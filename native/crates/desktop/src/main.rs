@@ -183,6 +183,7 @@ fn boot() -> (App, Task<Msg>) {
     app.remote_status_receiver = Some(remote_status_receiver);
     app.remote_cancel_generation = Some(remote_cancel_generation);
     app.tray_ready = tray_ready;
+    app.awake.power = Some(Box::<dawsha_winsafe::SystemPowerSource>::default());
     app.old_app = dawsha_desktop::old_app::installed_name();
     set_reduced(app.reduced_motion);
     app.window_visible = !start_hidden;
@@ -244,8 +245,13 @@ fn boot() -> (App, Task<Msg>) {
     (app, Task::batch(tasks))
 }
 
+fn framed(app: &App, window: window::Id) -> iced::Element<'_, Msg> {
+    dawsha_desktop::ui::frame_limit(view(app, window))
+}
+
 fn subscription(app: &App) -> Subscription<Msg> {
     wake::set_dragging(app.drags_pointer());
+    wake::set_away(!app.window_is_focused);
     let mut parts = vec![
         time::every(wake::pace(app)).map(|_| Msg::Tick),
         Subscription::run_with(wake::seen(app), wake::arrivals).map(|()| Msg::Tick),
@@ -257,7 +263,13 @@ fn subscription(app: &App) -> Subscription<Msg> {
             None
         }),
         keys(app),
-        window::events().map(|(id, event)| Msg::Window(id, event)),
+        iced::event::listen_with(|event, _status, id| match event {
+            iced::Event::Window(window::Event::Moved(to)) => {
+                wake::window_moved(id, to).then_some(Msg::Window(id, window::Event::Moved(to)))
+            }
+            iced::Event::Window(event) => Some(Msg::Window(id, event)),
+            _ => None,
+        }),
         away_subscription(),
         time::every(Duration::from_secs(5)).map(|_| Msg::TaskbarPoll),
     ];
@@ -267,20 +279,6 @@ fn subscription(app: &App) -> Subscription<Msg> {
             time::every(Duration::from_millis(80))
                 .map(|_| Msg::Files(dawsha_desktop::files_ui::FilesMsg::DebugPoll)),
         );
-    }
-    if app.settings.companion && app.window_visible {
-        parts.push(iced::event::listen_with(
-            |event, _status, window| match event {
-                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position })
-                    if wake::dragging() =>
-                {
-                    Some(Msg::Pip(dawsha_desktop::app::PipMsg::Cursor(
-                        window, position,
-                    )))
-                }
-                _ => None,
-            },
-        ));
     }
     if app.layout == dawsha_desktop::app::Layout::Files {
         parts.push(iced::event::listen_with(
@@ -449,7 +447,11 @@ fn main() -> iced::Result {
     if let Ok(mut held) = HANDOVER.lock() {
         *held = Some(receiver);
     }
-    let mut app = iced::daemon(boot, update, view);
+    // Waiting for the screen would hold up both windows, for as long as the slower of two screens takes.
+    let mut app = iced::daemon(boot, update, framed).settings(iced::Settings {
+        vsync: false,
+        ..iced::Settings::default()
+    });
     for font in dawsha_desktop::ui::fonts::FILES {
         app = app.font(*font);
     }

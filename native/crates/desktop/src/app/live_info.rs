@@ -14,6 +14,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 const READ_EVERY: Duration = Duration::from_secs(2);
+/// The same while no window of Dawsha shows.
+const HIDDEN_EVERY: Duration = Duration::from_secs(15);
 
 /// One read of the status folder.
 #[derive(Debug, Clone)]
@@ -35,9 +37,12 @@ pub fn pane_foot(app: &App, pane: &Pane) -> Option<Foot> {
             .and_then(|root| app.pane_git_status.get(root))
             .or_else(|| app.pane_git_status.get(&launch.cwd))
     });
+    // The line above the terminal already counts the steps while there is one.
+    let counted = super::quiet::plan(app, pane.snapshot.session).is_some();
     let plan = app
         .todo_feed
         .get(&pane.snapshot.session)
+        .filter(|_| !counted)
         .map(|progress| (progress.done, progress.total));
     let now = u64::try_from(crate::services::now_millis()).unwrap_or(0);
     let mut shown = foot(pane, status, git, plan, now);
@@ -90,10 +95,15 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
 }
 
 fn status_tick(app: &mut App, now: Instant) -> Task<Msg> {
+    let every = if crate::wake::seen(app) {
+        READ_EVERY
+    } else {
+        HIDDEN_EVERY
+    };
     if app
         .live
         .read_at
-        .is_some_and(|at| now.duration_since(at) < READ_EVERY)
+        .is_some_and(|at| now.duration_since(at) < every)
     {
         return Task::none();
     }

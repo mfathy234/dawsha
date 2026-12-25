@@ -179,6 +179,7 @@ fn start_change(
         return false;
     };
     if switching {
+        super::carry_on::account_switched(app);
         app.panel.accounts.notice = None;
         app.panel.accounts.switching = Some(PendingSwitch {
             request_id,

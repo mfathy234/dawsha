@@ -52,6 +52,7 @@ pub(crate) const KEYS: &[&str] = &[
     "keybindings",
     "paletteShortcut",
     "showRecap",
+    "keepAwake",
     "liveActivityMotion",
     "reduceMotion",
     "shellDrawerHeight",

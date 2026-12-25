@@ -52,13 +52,23 @@ impl ChatReader {
                 InventoryParser::new(InventoryAgent::Agy),
             ),
         };
-        let delta = tail::read_delta(&path, &mut cursor)?;
-        if delta.reset {
-            parser = InventoryParser::new(InventoryAgent::Agy);
-        }
-        parser.feed(&delta.text);
+        let mut budget = tail::READ_BUDGET;
+        let behind = loop {
+            let delta = tail::read_delta(&path, &mut cursor, true)?;
+            if delta.reset {
+                parser = InventoryParser::new(InventoryAgent::Agy);
+            }
+            parser.feed(&delta.text);
+            budget = budget.saturating_sub(delta.used);
+            if !delta.more || budget == 0 {
+                break delta.more;
+            }
+        };
         let mut inventory = parser.snapshot();
+        // Antigravity keeps no log for a helper, so nothing says how one stands.
+        inventory.helpers.clear();
         inventory.log_found = true;
+        inventory.truncated = behind;
         logs.push((path.clone(), cursor, parser));
         if logs.len() > LOGS_MAX {
             logs.remove(0);

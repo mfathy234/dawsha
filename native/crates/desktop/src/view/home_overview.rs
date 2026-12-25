@@ -354,10 +354,12 @@ pub(super) fn projects_body(app: &App, p: Palette) -> Element<'static, Msg> {
         );
         let name = name_of(folder);
         let row = ui::list_row(&look, name.clone())
-            .lead(ui::Lead::Element(
-                super::sidebar::picture(app, folder, ui::tokens::H_SM)
-                    .unwrap_or_else(|| ui::avatar(&look, &name)),
-            ))
+            .lead(ui::Lead::Element(ui::project_face(
+                &look,
+                &super::sidebar::folder_face(app, folder),
+                ui::tokens::H_SM,
+                1.0,
+            )))
             .secondary(meta.join(" · "))
             .trailing(ui::icon_btn(
                 &look,

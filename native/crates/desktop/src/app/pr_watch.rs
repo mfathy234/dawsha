@@ -55,7 +55,7 @@ fn last_segment(folder: &str) -> &str {
 /// The sentence for a session that the typed text cannot go into, or None when it may take the text.
 pub(super) fn refusal_of(pane: &Pane) -> Option<String> {
     let agent = pane.kind.agent().unwrap_or("shell");
-    let tail = status_tail(&pane.snapshot.lines);
+    let tail = status_tail(pane.live_lines());
     prompt_guard::refusal(
         &pane.name,
         agent,
@@ -71,7 +71,7 @@ pub(super) fn asks_now(pane: &Pane) -> bool {
         return false;
     };
     pane.activity == Some(RuleState::Blocked)
-        || dawsha_status::rules::detect_permission_prompt(&status_tail(&pane.snapshot.lines), agent)
+        || dawsha_status::rules::detect_permission_prompt(&status_tail(pane.live_lines()), agent)
 }
 
 /// [`asks_now`] without the agent's state alone, which a picker that only asks a question also sets.
@@ -79,7 +79,7 @@ pub(super) fn asks_approval(pane: &Pane) -> bool {
     let Some(agent) = pane.kind.agent() else {
         return false;
     };
-    dawsha_status::rules::detect_permission_prompt(&status_tail(&pane.snapshot.lines), agent)
+    dawsha_status::rules::detect_permission_prompt(&status_tail(pane.live_lines()), agent)
 }
 
 /// Types text into the pane at `index` and submits it, the way the chat box does. A refused pane keeps the text and shows

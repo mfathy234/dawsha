@@ -6,10 +6,12 @@ use super::pip_life::{burst, corner};
 use super::prefs::change_settings;
 use super::{update, App, Msg};
 use crate::mini::Pill;
-use crate::pip_life::{Note, NoteKind, PipAct, Walk, CHEER_FOR, RECAP_FOR};
+use crate::pip_life::{Note, NoteKind, Walk, CHEER_FOR, RECAP_FOR};
 use crate::pip_stats::Stat;
 use crate::services::now_millis;
-use iced::{window, Point, Task};
+use iced::{Point, Task};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const DRAG_FROM: f32 = 5.0;
@@ -28,13 +30,41 @@ pub struct Drag {
     last: (Point, Instant),
     speed: (f32, f32),
     moved: bool,
+    /// The farthest its top left corner may go.
+    room: (f32, f32),
+}
+
+impl Drag {
+    /// Where it is held, once it was really moved.
+    pub fn held_at(&self) -> Option<(f32, f32)> {
+        self.moved.then_some(self.at)
+    }
+
+    /// The drag once the pointer is at `point`.
+    #[must_use]
+    pub fn to(mut self, point: Point, now: Instant) -> Self {
+        self.moved |= (point.x - self.origin.x).hypot(point.y - self.origin.y) >= DRAG_FROM;
+        // Each layer that moves with it reports the same move.
+        if self.moved && point != self.last.0 {
+            self.at = within(self.room, (point.x - self.grip.0, point.y - self.grip.1));
+            let seconds = now.saturating_duration_since(self.last.1).as_secs_f32();
+            if seconds > 0.0 {
+                let speed =
+                    |to: f32, from: f32| ((to - from) / seconds).clamp(-THROW_MAX, THROW_MAX);
+                self.speed = (speed(point.x, self.last.0.x), speed(point.y, self.last.0.y));
+            }
+            self.last = (point, now);
+        }
+        self
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct PipUi {
     /// The pointer in the main window.
     pub cursor: Option<Point>,
-    pub drag: Option<Drag>,
+    /// Moved by the companion's own layer as the pointer moves, so a drag rebuilds no screen.
+    pub drag: Rc<Cell<Option<Drag>>>,
     /// Where the right-click menu is, and when it opened.
     pub menu: Option<(Point, Instant)>,
     pub napping: bool,
@@ -44,7 +74,6 @@ pub struct PipUi {
 
 #[derive(Debug, Clone)]
 pub enum PipMsg {
-    Cursor(window::Id, Point),
     /// Where the pointer is as a companion is pressed.
     At(Point),
     Press,
@@ -75,9 +104,12 @@ fn room(app: &App) -> (f32, f32) {
     )
 }
 
-pub(crate) fn inside(app: &App, (left, top): (f32, f32)) -> (f32, f32) {
-    let (right, bottom) = room(app);
+fn within((right, bottom): (f32, f32), (left, top): (f32, f32)) -> (f32, f32) {
     (left.clamp(EDGE, right), top.clamp(EDGE, bottom))
+}
+
+pub(crate) fn inside(app: &App, (left, top): (f32, f32)) -> (f32, f32) {
+    within(room(app), (left, top))
 }
 
 /// The point a saved spot stands for in this window.
@@ -94,7 +126,7 @@ fn to_spot(app: &App, (left, top): (f32, f32)) -> (f32, f32) {
 
 /// Where Pip is now: in the hand, on its way, or in its place.
 pub(crate) fn place(app: &App, now: Instant) -> (f32, f32) {
-    if let Some(drag) = app.pip_ui.drag.filter(|drag| drag.moved) {
+    if let Some(drag) = app.pip_ui.drag.get().filter(|drag| drag.moved) {
         return drag.at;
     }
     app.pip_life
@@ -116,31 +148,26 @@ fn waiting(app: &App) -> Vec<(usize, u64, String)> {
 pub(super) fn update_pip(app: &mut App, message: PipMsg) -> Task<Msg> {
     let now = Instant::now();
     match message {
-        PipMsg::Cursor(id, point) => {
-            if app.main_window.is_none_or(|main| main == id) {
-                app.pip_ui.cursor = Some(point);
-                drag_to(app, point, now);
-            }
-        }
         PipMsg::At(point) => app.pip_ui.cursor = Some(point),
         PipMsg::Press => {
             if let Some(cursor) = app.pip_ui.cursor {
                 let at = place(app, now);
                 app.pip_life.walk = None;
                 app.pip_ui.menu = None;
-                app.pip_ui.drag = Some(Drag {
+                app.pip_ui.drag.set(Some(Drag {
                     origin: cursor,
                     grip: (cursor.x - at.0, cursor.y - at.1),
                     at,
                     last: (cursor, now),
                     speed: (0.0, 0.0),
                     moved: false,
-                });
+                    room: room(app),
+                }));
             }
         }
         PipMsg::Release => return release(app, now),
         PipMsg::Menu => {
-            app.pip_ui.drag = None;
+            app.pip_ui.drag.set(None);
             app.pip_ui.menu = app.pip_ui.cursor.map(|cursor| (cursor, now));
         }
         PipMsg::CloseMenu => {
@@ -227,23 +254,6 @@ pub(super) fn update_pip(app: &mut App, message: PipMsg) -> Task<Msg> {
     Task::none()
 }
 
-fn drag_to(app: &mut App, point: Point, now: Instant) {
-    let Some(mut drag) = app.pip_ui.drag else {
-        return;
-    };
-    drag.moved |= (point.x - drag.origin.x).hypot(point.y - drag.origin.y) >= DRAG_FROM;
-    if drag.moved {
-        drag.at = inside(app, (point.x - drag.grip.0, point.y - drag.grip.1));
-        let seconds = now.saturating_duration_since(drag.last.1).as_secs_f32();
-        if seconds > 0.0 {
-            let speed = |to: f32, from: f32| ((to - from) / seconds).clamp(-THROW_MAX, THROW_MAX);
-            drag.speed = (speed(point.x, drag.last.0.x), speed(point.y, drag.last.0.y));
-        }
-        drag.last = (point, now);
-    }
-    app.pip_ui.drag = Some(drag);
-}
-
 /// A drag ends where it was let go, or a little further when thrown; a press without one is a click.
 fn release(app: &mut App, now: Instant) -> Task<Msg> {
     let Some(drag) = app.pip_ui.drag.take() else {
@@ -278,47 +288,32 @@ fn release(app: &mut App, now: Instant) -> Task<Msg> {
             home: true,
         });
     }
+    let arrives = if thrown == drag.at {
+        now
+    } else {
+        now + crate::pip_life::WALK
+    };
+    super::pip_play::landed(app, arrives);
     Task::none()
 }
 
 fn recap(app: &mut App, now: Instant) {
-    let waiting = waiting(app);
-    let mut lines = app
-        .pip_life
-        .recap(
-            now.checked_sub(Duration::from_secs(12 * 60 * 60))
-                .unwrap_or(now),
-            Duration::ZERO,
-            &[],
-            now,
-        )
-        .map_or_else(
-            || vec![app.settings.pip.who.quiet_day().to_string()],
-            |note| note.lines,
-        );
-    let today = chrono::Local::now().date_naive();
-    let stats = app.settings.pip_stats.on(today);
-    let streak = app.settings.pip_stats.streak_on(today);
-    let mut counted = format!(
-        "Cheers {} · Pets {} · Naps {}",
-        stats.cheers, stats.pets, stats.naps
-    );
-    if streak > 1 {
-        counted.push_str(&format!(" · {streak}-day streak"));
+    use chrono::Timelike;
+    // Pip only knows what it saw: since midnight, or since Dawsha was opened today.
+    let passed = chrono::Local::now().time().num_seconds_from_midnight();
+    let midnight = now.checked_sub(Duration::from_secs(u64::from(passed)));
+    let since = midnight.map_or(app.started, |midnight| midnight.max(app.started));
+    let mut told = super::pip_life::recap(app, since, now);
+    if told.is_empty() {
+        told.lines = vec![app.settings.pip.who.quiet_day().to_string()];
     }
-    lines.push(counted);
-    let mut actions = Vec::new();
-    if let Some((_, session, name)) = waiting.first() {
-        actions.push((format!("Go to {name}"), PipAct::Open(*session)));
-    }
-    actions.push(("Dismiss".to_string(), PipAct::Dismiss));
-    app.pip_life.note = Some(Note {
-        kind: NoteKind::Recap,
-        title: Some("Your day so far".to_string()),
-        lines,
-        actions,
-        until: Some(now + RECAP_FOR / 2),
-    });
+    let title = if since == app.started {
+        "Since you opened Dawsha"
+    } else {
+        "Your day so far"
+    };
+    let note = super::pip_life::recap_note(title.to_string(), told, now + RECAP_FOR);
+    app.pip_life.note = Some(note);
 }
 
 fn end_intro(app: &mut App, now: Instant) {
@@ -329,6 +324,7 @@ fn end_intro(app: &mut App, now: Instant) {
     app.pip_life.say(Note {
         kind: NoteKind::Cheer,
         title: None,
+        sessions: Vec::new(),
         lines: vec![app.settings.pip.who.goodbye().to_string()],
         actions: Vec::new(),
         until: Some(now + CHEER_FOR),
@@ -338,7 +334,7 @@ fn end_intro(app: &mut App, now: Instant) {
 /// Ends the focus countdown and starts the introduction once nothing else is in front.
 pub(super) fn tick(app: &mut App, now: Instant) {
     if !app.settings.companion {
-        app.pip_ui.drag = None;
+        app.pip_ui.drag.set(None);
         app.pip_ui.menu = None;
         app.pip_ui.intro = None;
         return;
@@ -353,6 +349,7 @@ pub(super) fn tick(app: &mut App, now: Instant) {
             app.pip_life.say(Note {
                 kind: NoteKind::Cheer,
                 title: None,
+                sessions: Vec::new(),
                 lines: vec![app.settings.pip.who.focus_done().to_string()],
                 actions: Vec::new(),
                 until: Some(now + CHEER_FOR),

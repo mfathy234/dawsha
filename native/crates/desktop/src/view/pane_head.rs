@@ -26,8 +26,6 @@ const CHIP_ICON: f32 = 18.0;
 const EDGES: f32 = 18.0;
 /// The least room worth showing a cut agent name in.
 const AGENT_ROOM: f32 = 28.0;
-/// What the session's name keeps before the branch may take room.
-const TITLE_ROOM: f32 = 104.0;
 
 /// What a header of one width shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -117,12 +115,11 @@ pub(super) fn pane_header<'a>(
     rect: Rectangle,
     p: Palette,
 ) -> Element<'a, Msg> {
-    // Quiet panes have no dark header, so the focused one is drawn like the others.
     let quiet = app.settings.appearance.quiet();
-    let focused = i == app.focused && !quiet;
-    let base = Look::new(p);
-    let look = if focused { base.on_anchor() } else { base };
+    let focused = i == app.focused;
+    let look = Look::new(p);
     let session = pane.snapshot.session.0;
+    // One session under the tabs: its tab has the mark, the name and the close button.
     let maximized = crate::app::sessions::single(app.layout);
     let fit = fit(rect.width, pane.kind.agent().is_some(), maximized);
     let mut used = EDGES + ICON_XL + SP2;
@@ -133,36 +130,26 @@ pub(super) fn pane_header<'a>(
     };
 
     let chip_width = |words: &str| ui::text_width(words, Role::Caption, None) + 24.0;
-    let mut branch_at = 0;
     if fit.pull_request {
         if let Some((words, chip)) = pr_watch::header_chip(app, pane, &look) {
             add(chip, chip_width(&words) + CHIP_ICON, &mut used);
-            branch_at = 1;
         }
     }
     if let Some((_, slot)) = crate::app::compare::side_of(app, pane.snapshot.session) {
         let words = crate::app::compare::slot_label(slot);
-        let tone = if focused { Tone::Accent } else { Tone::Muted };
         let chip = ui::tip_on(
             &look,
-            ui::chip(&look, tone, words),
+            ui::chip(&look, Tone::Muted, words),
             format!("Side {words} of a comparison"),
         );
         add(chip, chip_width(words), &mut used);
-        branch_at += 1;
     }
-    // The branch goes here, sized last: it takes only what the buttons and the name leave.
     let noted = note(pane, fit.long_note);
     // An ended pane's note already says so, and its header has no room to say it twice.
     let told = pane.ended() && noted.is_some();
     if let Some(words) = noted {
-        let tone = if focused {
-            Tone::NeedsOnDark
-        } else {
-            Tone::Needs
-        };
         let width = chip_width(&words);
-        add(ui::chip(&look, tone, words).into(), width, &mut used);
+        add(ui::chip(&look, Tone::Needs, words).into(), width, &mut used);
     }
 
     let state = state_of(app, pane);
@@ -188,7 +175,7 @@ pub(super) fn pane_header<'a>(
         );
         let switch = ui::segmented(
             &look,
-            SegStyle::Quiet,
+            SegStyle::Inset,
             true,
             vec![
                 ui::segment("Terminal", !chat, terminal),
@@ -209,7 +196,7 @@ pub(super) fn pane_header<'a>(
             && i == app.focused;
         let message = send(SidebarMsg::ToggleInventory(session));
         add(
-            icon_button(&look, icons::INVENTORY, "In this chat", on, message),
+            ui::icon_toggle(&look, icons::INVENTORY, "In this chat", on, Some(message)),
             BUTTON,
             &mut used,
         );
@@ -247,17 +234,19 @@ pub(super) fn pane_header<'a>(
         BUTTON,
         &mut used,
     );
-    add(
-        icon_button(
-            &look,
-            icons::CLOSE,
-            "Close pane",
-            false,
-            Msg::Tabs(TabsMsg::AskClosePane(session)),
-        ),
-        BUTTON,
-        &mut used,
-    );
+    if !maximized {
+        add(
+            icon_button(
+                &look,
+                icons::CLOSE,
+                "Close pane",
+                false,
+                Msg::Tabs(TabsMsg::AskClosePane(session)),
+            ),
+            BUTTON,
+            &mut used,
+        );
+    }
 
     let opener = opened_by(app, pane).filter(|_| fit.origin);
     if let Some(words) = opener {
@@ -269,21 +258,16 @@ pub(super) fn pane_header<'a>(
         );
     }
 
+    if maximized {
+        let room = (rect.width - used).max(0.0);
+        let lead = under_tab(app, pane, i, &look, room, fit);
+        return carried(app, i, session, ui::pane_header(quiet, lead, trailing));
+    }
     let title = if quiet {
         pane.name.clone()
     } else {
         format!("{} · {}", crate::app::tabs::number(app, i), pane.name)
     };
-    if let Some((words, ready)) = git_line(app, pane).filter(|_| fit.branch) {
-        let kept = ui::text_width(&title, Role::CardTitle, None).min(TITLE_ROOM);
-        let spare = rect.width - used - kept - SP2 - ui::pane::branch_width("");
-        if spare >= AGENT_ROOM {
-            let words = ui::fit_width(&ui::fit_text(&words, 40), spare, Role::MonoSm, None);
-            used += ui::pane::branch_width(&words) + SP2;
-            let press = ready.then_some(Msg::OpenPaneGit(i));
-            trailing.insert(branch_at, ui::pane::branch_link(&look, words, press));
-        }
-    }
     let room = (rect.width - used).max(0.0);
     let shown = ui::fit_width(&title, room, Role::CardTitle, None);
     // The agent's name takes only what the session's name leaves, so it gives way first.
@@ -308,7 +292,7 @@ pub(super) fn pane_header<'a>(
     if named {
         under.push(agent);
     }
-    let ink = if focused { Ink::Anchor } else { Ink::Text3 };
+    let ink = Ink::Text3;
     let mut spare = left;
     if spare >= AGENT_ROOM && (named || !under.is_empty()) {
         let all = under.join(" · ");
@@ -329,10 +313,10 @@ pub(super) fn pane_header<'a>(
         if spare >= width {
             spare -= width;
             let word = ui::line(&look, Role::Secondary, ink, word);
-            let word = match (app.settings.color_sessions_by_tag, focused) {
-                (false, _) => word,
-                (true, true) => word.color(ui::tags::anchor_tag_color(tag)),
-                (true, false) => word.color(ui::tags::tag_color(&look, tag)),
+            let word = if app.settings.color_sessions_by_tag {
+                word.color(ui::tags::tag_color(&look, tag))
+            } else {
+                word
             };
             lead.push(word.into());
         }
@@ -345,12 +329,55 @@ pub(super) fn pane_header<'a>(
     if !renamed && fit.fresh && spare >= ui::text_width(fresh, Role::Secondary, None) {
         lead.push(ui::line(&look, Role::Secondary, ink, fresh).into());
     }
-    let header = if quiet {
-        ui::pane::quiet_header(lead, trailing)
-    } else {
-        ui::pane_header(&look, focused, lead, trailing)
-    };
-    carried(app, i, session, header)
+    carried(app, i, session, ui::pane_header(quiet, lead, trailing))
+}
+
+/// What the header says of a session whose tab already has its mark and name: the project, the branch and its tag.
+fn under_tab<'a>(
+    app: &'a App,
+    pane: &Pane,
+    i: usize,
+    look: &Look,
+    room: f32,
+    fit: Fit,
+) -> Vec<Element<'a, Msg>> {
+    let mut spare = room;
+    let mut lead: Vec<Element<'a, Msg>> = Vec::new();
+    let place = project_name(app, pane).unwrap_or_else(|| short_name(pane.kind).to_string());
+    let place = ui::fit_width(&place, spare, Role::Label, None);
+    spare -= ui::text_width(&place, Role::Label, None) + SP2;
+    lead.push(ui::line(look, Role::Label, Ink::Text2, place).into());
+    if let Some((words, ready)) = git_line(app, pane).filter(|_| fit.branch) {
+        let bare = ui::pane::branch_width("");
+        if spare >= bare + AGENT_ROOM {
+            let words = ui::fit_width(&words, spare - bare, Role::Secondary, None);
+            spare -= ui::pane::branch_width(&words) + SP2;
+            let press = ready.then_some(Msg::OpenPaneGit(i));
+            lead.push(ui::pane::branch_link(look, words, press));
+        }
+    }
+    if let Some(tag) = tag_of(app, pane) {
+        let word = tag.label().to_lowercase();
+        let width = ui::text_width(&word, Role::Secondary, None) + SP2;
+        if spare >= width {
+            spare -= width;
+            let word = ui::line(look, Role::Secondary, Ink::Text3, word);
+            lead.push(if app.settings.color_sessions_by_tag {
+                word.color(ui::tags::tag_color(look, tag)).into()
+            } else {
+                word.into()
+            });
+        }
+    }
+    if crate::app::tabs::pinned(app, i) && spare >= ICON_XL {
+        lead.push(ui::icon_ink(
+            look,
+            icons::PIN,
+            ui::tokens::ICON_SM,
+            Ink::Text3,
+        ));
+    }
+    lead
 }
 
 /// Pressing the header focuses the pane, twice maximises it, and dragging it moves it.

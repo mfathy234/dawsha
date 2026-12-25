@@ -455,6 +455,36 @@ pub fn icon_btn<'a, M: Clone + 'a>(
     tip_on(&look, button, tip)
 }
 
+/// An [`icon_btn`] whose open state is a neutral chip, for a bar where the accent marks something else.
+pub fn icon_toggle<'a, M: Clone + 'a>(
+    look: &Look,
+    icon: Icon,
+    tip: &'a str,
+    on: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    let ink = if on { look.p.text } else { look.p.text2 };
+    let face = container(super::icon_sized(icon, ICON_MD, ink))
+        .center_x(Length::Fill)
+        .center_y(Length::Fill);
+    let button = super::press::press(face)
+        .key(tip)
+        .width(Length::Fixed(H_MD))
+        .height(Length::Fixed(H_MD))
+        .padding(0)
+        .on_press_maybe(on_press)
+        .style(move |_, status| {
+            let mut paint = paint(&look, Kind::Ghost, status);
+            if on {
+                paint.bg = look.tab_fill;
+                paint.ink = look.p.text;
+            }
+            style(paint, R_CONTROL.into())
+        });
+    tip_on(&look, button, tip)
+}
+
 /// A small [`icon_btn`] whose tooltip opens above it, for a bar with a native web page right under it.
 pub fn icon_btn_above<'a, M: Clone + 'a>(
     look: &Look,

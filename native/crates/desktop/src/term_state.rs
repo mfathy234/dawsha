@@ -150,7 +150,7 @@ pub struct State {
     /// Rows of the history briefly tinted after a jump.
     pub flash: Option<(SessionId, usize, usize)>,
     /// The pointer inside the hovered terminal, in pixels.
-    pub pointer: iced::Point,
+    pub pointer: std::cell::Cell<iced::Point>,
     /// Where the terminal last right-pressed starts in the window.
     pub origin: iced::Point,
     /// The window rectangle a copied image is cut from.

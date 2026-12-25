@@ -2,11 +2,12 @@
 
 use dawsha_agents::inventory::{CommandWindow, GeneratedFile, SessionCommit};
 use dawsha_core::local_path::is_local;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::process::Stdio;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -16,6 +17,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MTIME_SLACK_MS: i64 = 2_000;
 const MAX_CHANGES: usize = 2_000;
 const MAX_REPOSITORIES: usize = 6;
+const COMMITS_KNOWN: usize = 4_000;
 const COMMIT_BEFORE_MS: i64 = 30_000;
 const COMMIT_AFTER_MS: i64 = 180_000;
 
@@ -24,9 +26,18 @@ pub(super) fn generated_files(
     windows: &[CommandWindow],
     commits: &[SessionCommit],
 ) -> Vec<GeneratedFile> {
+    // A long session runs thousands of commands in a few folders; each folder is looked at once.
+    let folders: BTreeSet<&str> = windows
+        .iter()
+        .map(|window| window.cwd.as_str())
+        .chain(commits.iter().map(|commit| commit.cwd.as_str()))
+        .collect();
     let mut candidates = vec![folder.to_string()];
-    candidates.extend(windows.iter().map(|window| window.cwd.clone()));
-    candidates.extend(commits.iter().map(|commit| commit.cwd.clone()));
+    candidates.extend(folders.iter().map(ToString::to_string));
+    let real: RealFolders = folders
+        .into_iter()
+        .map(|cwd| (cwd, real_folder(if cwd.is_empty() { folder } else { cwd })))
+        .collect();
     let roots = repository_roots(&candidates);
     if roots.is_empty() {
         return Vec::new();
@@ -36,8 +47,8 @@ pub(super) fn generated_files(
     };
     let mut found = BTreeMap::<String, bool>::new();
     for root in roots.iter().take(MAX_REPOSITORIES) {
-        let root_windows = windows_for_root(windows, root, folder);
-        let root_commits = commits_for_root(commits, root, folder);
+        let root_windows = windows_for_root(windows, root, &real);
+        let root_commits = commits_for_root(commits, root, &real);
         let mut changes = Vec::new();
         for commit in &root_commits {
             if valid_sha(&commit.sha) {
@@ -140,31 +151,42 @@ fn stays_local(root: &Path) -> bool {
     }
 }
 
-fn windows_for_root(windows: &[CommandWindow], root: &Path, folder: &str) -> Vec<CommandWindow> {
+fn windows_for_root(
+    windows: &[CommandWindow],
+    root: &Path,
+    real: &RealFolders,
+) -> Vec<CommandWindow> {
     windows
         .iter()
-        .filter(|window| path_matches_root(&window.cwd, folder, root))
+        .filter(|window| is_under(real, &window.cwd, root))
         .cloned()
         .collect()
 }
 
-fn commits_for_root(commits: &[SessionCommit], root: &Path, folder: &str) -> Vec<SessionCommit> {
+fn commits_for_root(
+    commits: &[SessionCommit],
+    root: &Path,
+    real: &RealFolders,
+) -> Vec<SessionCommit> {
     commits
         .iter()
-        .filter(|commit| path_matches_root(&commit.cwd, folder, root))
+        .filter(|commit| is_under(real, &commit.cwd, root))
         .cloned()
         .collect()
 }
 
-fn path_matches_root(path: &str, fallback: &str, root: &Path) -> bool {
-    let candidate = if path.is_empty() { fallback } else { path };
-    if !is_local(Path::new(candidate)) {
-        return false;
-    }
-    Path::new(candidate)
-        .canonicalize()
-        .ok()
-        .is_some_and(|canonical| canonical.starts_with(root))
+/// Each folder commands ran in, with the real one behind it.
+type RealFolders<'a> = HashMap<&'a str, Option<PathBuf>>;
+
+fn real_folder(path: &str) -> Option<PathBuf> {
+    let path = Path::new(path);
+    is_local(path).then(|| path.canonicalize().ok()).flatten()
+}
+
+fn is_under(real: &RealFolders, cwd: &str, root: &Path) -> bool {
+    real.get(cwd)
+        .and_then(Option::as_ref)
+        .is_some_and(|folder| folder.starts_with(root))
 }
 
 fn valid_sha(sha: &str) -> bool {
@@ -302,7 +324,31 @@ fn encode_segment(value: &str) -> String {
     encoded
 }
 
+/// What each commit changed, by its repository and id.
+type KnownCommits = HashMap<(PathBuf, String), Vec<StatusEntry>>;
+
+/// What a commit changed. A commit never changes, so Git is asked once for each.
 fn commit_changes(root: &Path, sha: &str) -> Vec<StatusEntry> {
+    static KNOWN: OnceLock<Mutex<KnownCommits>> = OnceLock::new();
+    let known = KNOWN.get_or_init(Mutex::default);
+    let lock = || known.lock().unwrap_or_else(PoisonError::into_inner);
+    let key = (root.to_path_buf(), sha.to_string());
+    if let Some(changes) = lock().get(&key) {
+        return changes.clone();
+    }
+    let Some(changes) = read_commit(root, sha) else {
+        return Vec::new();
+    };
+    let mut known = lock();
+    if known.len() >= COMMITS_KNOWN {
+        known.clear();
+    }
+    known.insert(key, changes.clone());
+    changes
+}
+
+/// None when Git could not say, which is tried again.
+fn read_commit(root: &Path, sha: &str) -> Option<Vec<StatusEntry>> {
     let output = run_git(
         root,
         [
@@ -316,7 +362,7 @@ fn commit_changes(root: &Path, sha: &str) -> Vec<StatusEntry> {
             "--",
         ],
     );
-    output.map_or_else(Vec::new, |value| parse_git_log(&value))
+    output.map(|value| parse_git_log(&value))
 }
 
 fn commits_near(root: &Path, times: &[i64]) -> Vec<StatusEntry> {

@@ -86,7 +86,7 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
     let note = app.pip_life.note.clone().filter(|_| shown);
     let accent = app.settings.accent;
     // A card being dragged or introducing itself keeps the floating Pip; so does a card without Pip on it.
-    let seated = shown && app.pip_ui.drag.is_none() && app.pip_ui.intro.is_none();
+    let seated = shown && app.pip_ui.drag.get().is_none() && app.pip_ui.intro.is_none();
     let seat = app.pip_seated.clone();
     let (words, target) = line(who, groups);
     let body = iced::widget::responsive(move |size| {

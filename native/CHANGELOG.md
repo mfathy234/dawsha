@@ -2,6 +2,33 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.2] - 2026-12-25
+
+### Fixed
+
+- **To-do lists** show again in **In this chat**, with their progress on the session's tab and in the Mini window.
+- **In this chat:** pull requests, artifacts and the other lists show only what the session really made or used. Long sessions fill in step by step instead of after a long wait.
+- **Panes** come back in the same places, with the same sizes, tabs and names, after you close and open Dawsha.
+- **A session you never wrote in** starts fresh after a restart instead of ending with an error.
+- **Scrolling** no longer ends on an almost empty screen under an agent's text.
+- **Resizing a pane** no longer loses lines or shows them twice, also while an agent is writing.
+- **Arrow keys and Esc** go to the terminal again after you drag the line between two panes.
+- **Mini window and companion:** both move smoothly, also while agents work.
+- **Session state:** a session that is still working no longer jumps to Idle or Done, for example while hooks run or while you scroll back.
+- **The companion's recap** names each session once, with its replies, and what was merged and finished. Press a session to open it.
+
+### Added
+
+- **Carry on after a limit:** a session stopped by its usage limit continues by itself when the limit resets. The session says when, with **Cancel** beside it. It is on; you can turn it off in Settings, General.
+- **The PC stays awake** while agents work and it is plugged in, and may sleep when they are done. It is on; you can turn it off in Settings, General.
+- **Project icons:** projects have clear, solid tiles, and more of them find their own icon. Choose letters, a symbol or a picture, and a colour, with **Icon** in the project's menu.
+- **Resume in the project menu:** its last closed sessions are listed under their own label.
+- **Livelier companions:** they dangle when you drag them, land with a bounce, celebrate when work is done, worry when something fails, and juggle their toy.
+
+### Changed
+
+- **One calm frame:** the open tab, its header and the terminal are one surface, and the top bar is quieter: small layout buttons on the right, one ring for each agent's limits, and green only for where you are.
+
 ## [2.0.1] - 2026-12-24
 
 ### Fixed

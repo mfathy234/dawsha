@@ -178,7 +178,15 @@ fn plan<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
         Ink::Text3,
         head,
     ));
-    for step in steps {
+    let folded = crate::panel::folded_steps(steps.iter().map(|step| step.status.as_str()));
+    let open = app.panel.session.ui.done_steps;
+    if folded > 0 {
+        list = list.push(crate::view::in_chat::finished_steps(look, folded, open));
+    }
+    for step in steps
+        .iter()
+        .filter(|step| folded == 0 || open || step.status != "completed")
+    {
         let (icon, ink, words) = match step.status.as_str() {
             "completed" => (icons::CHECK, Ink::Text3, &step.label),
             "in_progress" => (

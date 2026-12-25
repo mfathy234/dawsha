@@ -5,6 +5,7 @@ mod broadcast;
 mod care_dialogs;
 mod care_rows;
 mod frame;
+mod icon_dialog;
 mod menus;
 mod rail;
 mod rows;
@@ -15,11 +16,13 @@ pub(super) use menus::layers;
 use crate::app::carry::{CarryMsg, Thing};
 use crate::app::sidebar::{projects, sessions, Menu, SidebarMsg};
 use crate::app::{App, Msg};
-use crate::frame::model::{sort_projects, zones, Entry, Session, Zones};
-use crate::frame::project::Project;
+use crate::frame::model::{monogram, project_color, sort_projects, zones, Entry, Session, Zones};
+use crate::frame::project::{Project, LETTERS_KEY, SYMBOL_KEY};
 use crate::frame::rows::{self as list, Input, Row};
+use crate::project_picture::Picture;
 use crate::theme::Palette;
 use crate::ui::drag::{drag, Mark};
+use crate::ui::project_icon::{Content, ProjectFace};
 use crate::ui::{self, icons, IconSize, Look};
 use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length};
@@ -47,7 +50,7 @@ pub(super) fn recent_of<'a>(app: &'a App, folder: &str) -> Option<&'a String> {
 }
 
 /// The picture the project is known by, when Home found or was given one.
-pub(super) fn icon_of<'a>(app: &'a App, folder: &str) -> Option<&'a str> {
+pub(super) fn icon_of<'a>(app: &'a App, folder: &str) -> Option<&'a Picture> {
     let initials = |p: &&Project| p.initials() && p.folder.eq_ignore_ascii_case(folder);
     if app.settings.sidebar.projects.iter().any(|p| initials(&p)) {
         return None;
@@ -57,21 +60,59 @@ pub(super) fn icon_of<'a>(app: &'a App, folder: &str) -> Option<&'a str> {
         .icon_paths
         .get(folder)
         .or_else(|| app.home.icon_paths.get(recent_of(app, folder)?))?;
-    found.as_deref()
+    found.as_ref()
 }
 
-/// The project's picture at `size`, where a list would otherwise draw a folder.
+/// The tile of a project: its symbol, its picture, or else its letters.
+pub(in crate::view) fn face_of(app: &App, project: &Project) -> ProjectFace {
+    let symbol = project
+        .saved_text(SYMBOL_KEY)
+        .and_then(ui::project_icon::symbol)
+        .map(Content::Symbol);
+    let picture = || icon_of(app, &project.folder).cloned().map(Content::Picture);
+    let letters = || {
+        let typed = project.saved_text(LETTERS_KEY).map(str::to_string);
+        Content::Letters(typed.unwrap_or_else(|| monogram(&project.name)))
+    };
+    ProjectFace {
+        content: symbol.or_else(picture).unwrap_or_else(letters),
+        color: project_color(&project.name, project.color.as_deref()),
+    }
+}
+
+fn saved_at<'a>(app: &'a App, folder: &str) -> Option<&'a Project> {
+    let projects = &app.settings.sidebar.projects;
+    projects
+        .iter()
+        .find(|p| crate::recent::same(&p.folder, folder))
+}
+
+/// The tile of the project in `folder`, saved or not.
+pub(in crate::view) fn folder_face(app: &App, folder: &str) -> ProjectFace {
+    match saved_at(app, folder) {
+        Some(project) => face_of(app, project),
+        None => face_of(app, &Project::new(folder)),
+    }
+}
+
+/// The project's tile at `size`, where a list would otherwise draw a folder; None for a folder
+/// that is no project and has no picture.
 pub(in crate::view) fn picture<'a, M: 'a>(
     app: &App,
     folder: &str,
     size: f32,
 ) -> Option<iced::Element<'a, M>> {
-    icon_of(app, folder).map(|path| ui::project_icon(path, size))
+    if saved_at(app, folder).is_none() && icon_of(app, folder).is_none() {
+        return None;
+    }
+    let look = ui::Look::new(crate::theme::palette_of(&app.settings));
+    let face = folder_face(app, folder);
+    Some(ui::project_face(&look, &face, size, 1.0))
 }
 
 /// [`picture`] as the lead of a row, or the folder icon.
 pub(in crate::view) fn folder_lead<'a, M: 'a>(app: &App, folder: &str) -> ui::Lead<'a, M> {
-    picture(app, folder, ui::tokens::ICON_MD)
+    picture(app, folder, ui::tokens::ICON_XL)
         .map_or(ui::Lead::Icon(icons::FOLDER), ui::Lead::Element)
 }
 

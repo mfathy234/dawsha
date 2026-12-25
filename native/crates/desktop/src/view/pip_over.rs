@@ -36,7 +36,7 @@ pub(super) fn intro_room(app: &App) -> Option<iced::Rectangle> {
 pub(super) fn layers(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
     let mut layers = Vec::new();
     let look = Look::new(p);
-    if app.pip_ui.drag.is_some() {
+    if app.pip_ui.drag.get().is_some() {
         layers.push(
             mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
                 .on_release(send(PipMsg::Release))

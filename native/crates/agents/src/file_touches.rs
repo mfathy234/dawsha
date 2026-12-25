@@ -22,9 +22,28 @@ const SEARCH_TOOLS: &[&str] = &[
 pub(crate) struct TouchBuilder {
     files: BTreeMap<String, FileTouch>,
     pending_writes: BTreeMap<String, String>,
+    /// What each running file tool added, taken back when it fails.
+    pending_touches: BTreeMap<String, Vec<Touched>>,
     cwd: String,
     /// The log has finished items, which then are the record of commands and file changes.
     items: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Touched {
+    key: String,
+    kind: TouchKind,
+    lines: (u64, u64),
+}
+
+/// One key for every way a path is written: Windows paths ignore case.
+pub(crate) fn path_key(path: &str) -> String {
+    let key = file_key(path);
+    if key.get(1..2) == Some(":") {
+        key.to_lowercase()
+    } else {
+        key
+    }
 }
 
 struct Call<'a> {
@@ -110,6 +129,8 @@ impl TouchBuilder {
                         .get("tool_use_id")
                         .and_then(Value::as_str)
                         .unwrap_or_default();
+                    let failed = part.get("is_error").and_then(Value::as_bool) == Some(true);
+                    self.settle(id, failed);
                     let Some(path) = self.pending_writes.remove(id) else {
                         continue;
                     };
@@ -118,8 +139,8 @@ impl TouchBuilder {
                         .pointer("/toolUseResult/type")
                         .and_then(Value::as_str)
                         == Some("create")
-                        && part.get("is_error").and_then(Value::as_bool) != Some(true);
-                    if let Some(file) = self.files.get_mut(&file_key(&path)) {
+                        && !failed;
+                    if let Some(file) = self.files.get_mut(&path_key(&path)) {
                         file.created |= created;
                     }
                 }
@@ -136,6 +157,19 @@ impl TouchBuilder {
             self.item(payload.get("item").unwrap_or(&Value::Null), at_ms);
             return;
         }
+        let kind = payload
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let id = payload
+            .get("call_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if kind.ends_with("_output") {
+            let raw = payload.get("output").unwrap_or(&Value::Null);
+            self.settle(id, dawsha_timeline::outcome::codex_output(raw).failed);
+            return;
+        }
         if self.items {
             return;
         }
@@ -145,7 +179,7 @@ impl TouchBuilder {
                 by_helper: false,
                 name: &tool.name,
             };
-            self.tool(&call, "", &tool.input);
+            self.tool(&call, id, &tool.input);
         }
     }
 
@@ -216,7 +250,7 @@ impl TouchBuilder {
         match classify_tool(call.name, input) {
             Some(Tool::Read { paths }) if !SEARCH_TOOLS.contains(&lower.as_str()) => {
                 for path in paths {
-                    self.touch(&path, TouchKind::Read, (0, 0), call, false);
+                    self.file_tool(id, &path, TouchKind::Read, (0, 0), call);
                 }
             }
             Some(Tool::Edit { edits }) => {
@@ -237,7 +271,7 @@ impl TouchBuilder {
                     } else {
                         TouchKind::Edit
                     };
-                    self.touch(&edit.path, kind, (edit.added, edit.removed), call, false);
+                    self.file_tool(id, &edit.path, kind, (edit.added, edit.removed), call);
                     if CREATE_TOOLS.contains(&lower.as_str()) && !id.is_empty() {
                         self.pending_writes.insert(id.to_string(), edit.path);
                     }
@@ -262,6 +296,52 @@ impl TouchBuilder {
         }
     }
 
+    /// A file tool's touch, remembered until its result says it worked.
+    fn file_tool(
+        &mut self,
+        id: &str,
+        path: &str,
+        kind: TouchKind,
+        lines: (u64, u64),
+        call: &Call<'_>,
+    ) {
+        if !self.touch(path, kind, lines, call, false) || id.is_empty() {
+            return;
+        }
+        let key = path_key(path);
+        let touched = Touched { key, kind, lines };
+        self.pending_touches
+            .entry(id.to_string())
+            .or_default()
+            .push(touched);
+    }
+
+    /// A refused or failed tool read and changed nothing.
+    fn settle(&mut self, id: &str, failed: bool) {
+        let Some(touched) = self.pending_touches.remove(id) else {
+            return;
+        };
+        if !failed {
+            return;
+        }
+        for each in touched {
+            let Some(file) = self.files.get_mut(&each.key) else {
+                continue;
+            };
+            if each.kind == TouchKind::Read {
+                file.reads = file.reads.saturating_sub(1);
+            } else {
+                file.edits = file.edits.saturating_sub(1);
+            }
+            file.created &= each.kind != TouchKind::Create;
+            file.added = file.added.saturating_sub(each.lines.0);
+            file.removed = file.removed.saturating_sub(each.lines.1);
+            if file.reads == 0 && file.edits == 0 {
+                self.files.remove(&each.key);
+            }
+        }
+    }
+
     fn shell(&mut self, command: &str, powershell: bool, cwd: &str, at_ms: i64, by_helper: bool) {
         let call = Call {
             at_ms,
@@ -280,15 +360,16 @@ impl TouchBuilder {
         lines: (u64, u64),
         call: &Call<'_>,
         via_shell: bool,
-    ) {
+    ) -> bool {
         let key = file_key(path);
         // A skill's file that is only read is listed under Skills.
         let skill = kind == TouchKind::Read && key.to_ascii_lowercase().ends_with("/skill.md");
         if path.is_empty() || skill || spill(&key) {
-            return;
+            return false;
         }
+        let key = path_key(path);
         if !self.files.contains_key(&key) && self.files.len() >= FILES_MAX {
-            return;
+            return false;
         }
         let file = self.files.entry(key).or_insert_with(|| FileTouch {
             path: path.to_string(),
@@ -313,6 +394,7 @@ impl TouchBuilder {
         file.last_at_ms = file.last_at_ms.max(call.at_ms);
         file.by_helper &= call.by_helper;
         file.via_shell &= via_shell;
+        true
     }
 }
 
@@ -321,14 +403,7 @@ pub fn merge_git_changes(
     files: &[FileTouch],
     changes: &[crate::inventory::GeneratedFile],
 ) -> Vec<FileTouch> {
-    let key = |path: &str| {
-        let key = file_key(path);
-        if key.get(1..2) == Some(":") {
-            key.to_lowercase()
-        } else {
-            key
-        }
-    };
+    let key = path_key;
     let mut out = files.to_vec();
     let mut index: BTreeMap<String, usize> = out
         .iter()

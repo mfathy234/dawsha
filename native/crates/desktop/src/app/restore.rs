@@ -2,6 +2,10 @@
 //! their list on disk. Only a launcher and its own resume words are started, never a saved command,
 //! and nothing is typed into any pane.
 
+mod list;
+#[cfg(test)]
+mod tests;
+
 use super::launch::spawn_request;
 use super::panes::resize_all;
 use super::{position, sessions, App, Layout, Msg, LAUNCHERS};
@@ -48,6 +52,8 @@ pub struct State {
     file: Option<PathBuf>,
     pub phase: Phase,
     saved: Saved,
+    /// Panes to start once their folders were looked at and the tools are ready.
+    wanted: Vec<(usize, SavedPane)>,
     /// Panes waiting for the supervisor's answer, by request id, with their saved place.
     asked: HashMap<u64, (usize, SavedPane)>,
     /// Sessions the supervisor started whose pane has not arrived yet.
@@ -56,8 +62,10 @@ pub struct State {
     places: HashMap<SessionId, usize>,
     /// The pane each saved grid place has become.
     boxes: HashMap<usize, SessionId>,
-    /// Panes that could not be started or were not restored; they stay in the file.
-    held: Vec<SavedPane>,
+    /// Panes that could not be started or were not restored; they stay in the file at their place.
+    held: Vec<(usize, SavedPane)>,
+    /// What a pane without a program was saved as running.
+    origin: HashMap<SessionId, (u64, u64)>,
     /// The notice that restoring was skipped is showing.
     pub skipped: bool,
     requests: u64,
@@ -75,7 +83,8 @@ pub struct State {
 }
 
 /// A saved pane, its place, and the folder it can start in.
-type Checked = (usize, SavedPane, Option<String>);
+/// A saved pane with its place, its folder when it can be used, and whether its conversation was never used.
+type Checked = (usize, SavedPane, Option<String>, bool);
 
 #[derive(Debug, Clone)]
 pub enum RestoreMsg {
@@ -115,6 +124,11 @@ pub fn load(app: &mut App, file: PathBuf) {
     } else {
         Phase::Waiting
     };
+    // Before any pane arrives, so a save made while restoring says the same view.
+    let maximised = matches!(saved.view.as_deref(), Some("focus" | "chat"));
+    if maximised && !saved.panes.is_empty() && sessions::is_sessions(app.layout) {
+        app.layout = Layout::Focus;
+    }
     app.restore.saved = saved;
 }
 
@@ -135,6 +149,15 @@ fn started_as(pane: &Pane) -> Option<(u64, u64)> {
     pane.launch
         .as_ref()
         .map(|launch| (pane.snapshot.session.0, launch.started_at))
+}
+
+/// The panes with a program, in the order [`live`] describes them.
+fn running_sessions(app: &App) -> Vec<SessionId> {
+    app.panes
+        .iter()
+        .filter(|pane| pane.missing.is_none())
+        .map(|pane| pane.snapshot.session)
+        .collect()
 }
 
 fn live(app: &App) -> Vec<Live> {
@@ -161,77 +184,94 @@ pub(super) fn answered(app: &mut App, full_answer: bool) -> Task<Msg> {
         return Task::none();
     }
     if !full_answer {
+        // What an older supervisor holds may be only part of it, so the saved list is left alone.
+        release(app);
         app.restore.phase = Phase::Done;
         return Task::none();
     }
     super::drawer::adopt(app, &app.restore.saved.drawers.clone());
     let panes = app.restore.saved.panes.clone();
-    let held = restore::running(&panes, &live(app));
-    for (place, (pane, _)) in panes
-        .iter()
-        .zip(&held)
-        .enumerate()
-        .filter(|(_, (_, held))| **held)
-    {
-        if let Some((id, _)) = pane.session {
-            app.restore.places.insert(SessionId(id), place);
-        }
-        let open = app
-            .panes
-            .iter()
-            .find(|each| {
-                pane.session.is_some() && started_as(each) == pane.session
-                    || pane.conversation.is_some() && each.agent_session == pane.conversation
-            })
-            .map(|each| each.snapshot.session);
-        if let Some(open) = open {
-            app.restore.places.insert(open, place);
-            // An agent that says nothing for a while cannot be matched to its log again, so what was known is kept.
-            if let Some(at) = position(app, open) {
-                let known = &mut app.panes[at].agent_session;
-                if known.is_none() {
-                    known.clone_from(&pane.conversation);
-                }
-            }
-            join(app, open, pane.tab);
-            reopen_chat(app, open, pane.chat.then_some(pane.kind));
+    let open = running_sessions(app);
+    let held = restore::matched(&panes, &live(app), true);
+    let mut wanted = Vec::new();
+    for (place, (pane, at)) in panes.into_iter().zip(held).enumerate() {
+        match at {
+            Some(at) => keep_running(app, open[at], place, &pane),
+            None => wanted.push((place, pane)),
         }
     }
-    let wanted: Vec<(usize, SavedPane)> = panes
-        .into_iter()
-        .enumerate()
-        .filter(|(place, _)| !held[*place])
-        .collect();
     if wanted.is_empty() {
         finish(app);
         return Task::none();
     }
     if app.restore.failures >= FAILURES_MAX {
-        app.restore.held = wanted.into_iter().map(|(_, pane)| pane).collect();
+        app.restore.held = wanted;
         app.restore.skipped = true;
         app.restore.failures = 0;
-        app.restore.phase = Phase::Done;
+        finish(app);
+        app.restore.settles_at = None;
         write(app);
         return Task::none();
     }
     begin(app, wanted)
 }
 
+/// A saved pane that is still running takes back its place and what the window alone knew of it.
+fn keep_running(app: &mut App, session: SessionId, place: usize, saved: &SavedPane) {
+    app.restore.places.insert(session, place);
+    let Some(i) = position(app, session) else {
+        return;
+    };
+    let pane = &mut app.panes[i];
+    // An agent that says nothing for a while cannot be matched to its log again, so what was known is kept.
+    if pane.agent_session.is_none() {
+        pane.agent_session.clone_from(&saved.conversation);
+    }
+    // A shell reports the folder it moved to only as it moves.
+    if pane.kind == crate::pane::Kind::Shell && !saved.folder.is_empty() {
+        if let Some(launch) = pane.launch.as_mut() {
+            launch.cwd.clone_from(&saved.folder);
+        }
+    }
+    if let Some(rank) = saved.rank {
+        pane.rank = SessionId(rank.into());
+    }
+    if let Some(before) = saved.session {
+        super::care::carry_over(app, i, before);
+    }
+    let mine = &mut app.panes[i].mine;
+    mine.name = mine.name.take().or_else(|| saved.name.clone());
+    mine.tag = mine
+        .tag
+        .or_else(|| saved.tag.as_deref().and_then(crate::care::Tag::from_id));
+    mine.starred |= saved.starred;
+    join(app, session, saved.tab);
+    reopen_chat(app, session, saved.chat.then_some(saved.kind));
+}
+
+/// The window no longer writes the list: another one, or an older supervisor, has the sessions.
+pub(super) fn release(app: &mut App) {
+    app.restore.file = None;
+}
+
 /// Counts the attempt on disk before anything starts, then looks at the folders off the window's thread.
 fn begin(app: &mut App, wanted: Vec<(usize, SavedPane)>) -> Task<Msg> {
     app.restore.failures = app.restore.failures.saturating_add(1);
     app.restore.failed = false;
-    app.restore.saved.failures = app.restore.failures;
-    let text = restore::encode(&app.restore.saved);
-    write_text(app, text);
     app.restore.phase = Phase::Checking;
+    app.restore.wanted.clone_from(&wanted);
+    write(app);
+    let homes = app.locations.sessions.clone();
     crate::work::perform(
         async move {
             wanted
                 .into_iter()
                 .map(|(place, pane)| {
                     let folder = restore::usable_folder(&pane.folder);
-                    (place, pane, folder)
+                    let unused = homes
+                        .as_ref()
+                        .is_some_and(|homes| restore::never_used(&pane, &homes.claude_projects));
+                    (place, pane, folder, unused)
                 })
                 .collect()
         },
@@ -263,18 +303,28 @@ fn start_when_ready(app: &mut App, now: Instant) -> Task<Msg> {
                 .to_string();
     }
     start(app, checked);
-    view_task(app)
+    Task::none()
 }
 
 fn start(app: &mut App, checked: Vec<Checked>) {
     app.restore.phase = Phase::Starting;
-    let wanted: Vec<SavedPane> = checked.iter().map(|(_, pane, _)| pane.clone()).collect();
+    app.restore.wanted.clear();
+    let wanted: Vec<SavedPane> = checked.iter().map(|(_, pane, ..)| pane.clone()).collect();
     let open = live(app);
-    let held = restore::running(&wanted, &open);
+    let sessions = running_sessions(app);
+    // A session opened while this waited is not one of the saved ones unless it resumed it.
+    let held = restore::matched(&wanted, &open, false);
     let arguments = restore::arguments(&wanted, &open);
-    for (((place, pane, folder), held), args) in checked.into_iter().zip(held).zip(arguments) {
-        if held {
+    for (((place, mut pane, folder, unused), held), mut args) in
+        checked.into_iter().zip(held).zip(arguments)
+    {
+        if let Some(at) = held {
+            keep_running(app, sessions[at], place, &pane);
             continue;
+        }
+        if unused {
+            pane.conversation = None;
+            args.clear();
         }
         match folder {
             Some(folder) => spawn(app, place, pane, folder, args),
@@ -291,7 +341,7 @@ fn spawn(app: &mut App, place: usize, pane: SavedPane, folder: String, args: Vec
     app.restore.requests += 1;
     let request = REQUESTS + app.restore.requests;
     if request >= REQUESTS_END {
-        app.restore.held.push(pane);
+        app.restore.held.push((place, pane));
         return;
     }
     let started = LAUNCHERS
@@ -302,7 +352,7 @@ fn spawn(app: &mut App, place: usize, pane: SavedPane, folder: String, args: Vec
         Some(_) => {
             app.restore.asked.insert(request, (place, pane));
         }
-        None => app.restore.held.push(pane),
+        None => app.restore.held.push((place, pane)),
     }
 }
 
@@ -325,12 +375,21 @@ fn placeholder(app: &mut App, place: usize, saved: SavedPane) {
     pane.missing = Some(saved.folder.clone());
     let tab = saved.tab;
     let chat = saved.chat.then_some(saved.kind);
-    give(&mut pane, saved);
+    let before = saved.session;
+    app.panes.push(pane);
+    if let Some(before) = before {
+        app.restore.origin.insert(session, before);
+        super::care::carry_over(app, app.panes.len() - 1, before);
+    }
+    let Some(pane) = app.panes.last_mut() else {
+        return;
+    };
+    give(pane, saved);
     // A network folder is named in the notice and nowhere else, so nothing else opens it.
     pane.folder = pane
         .folder
+        .take()
         .filter(|folder| dawsha_core::local_path::is_local(std::path::Path::new(folder)));
-    app.panes.push(pane);
     app.restore.places.insert(session, place);
     join(app, session, tab);
     name_panes(&mut app.panes);
@@ -354,6 +413,9 @@ fn give(pane: &mut Pane, saved: SavedPane) {
     pane.mine.name = saved.name;
     pane.mine.tag = saved.tag.as_deref().and_then(crate::care::Tag::from_id);
     pane.mine.starred = saved.starred;
+    if let Some(rank) = saved.rank {
+        pane.rank = SessionId(rank.into());
+    }
 }
 
 /// Makes a restored pane a tab beside the others of its saved place. Session ids are new after the
@@ -374,14 +436,8 @@ pub(super) fn coming(app: &App, conversation: &str) -> bool {
         .asked
         .values()
         .chain(restore.arriving.values())
-        .map(|(_, pane)| pane)
-        .chain(
-            restore
-                .ready_to_start
-                .iter()
-                .flat_map(|(checked, _)| checked.iter().map(|(_, pane, _)| pane)),
-        )
-        .any(|pane| pane.conversation.as_deref() == Some(conversation))
+        .chain(&restore.wanted)
+        .any(|(_, pane)| pane.conversation.as_deref() == Some(conversation))
 }
 
 /// The supervisor's answer to one restored start; false when the request was someone else's.
@@ -398,7 +454,7 @@ pub(super) fn spawned(app: &mut App, request: u64, session: Option<SessionId>) -
         }
         None => {
             app.restore.failed = true;
-            app.restore.held.push(pane);
+            app.restore.held.push((place, pane));
             finish_when_arrived(app);
         }
     }
@@ -413,7 +469,13 @@ pub(super) fn appeared(app: &mut App, session: SessionId) {
     if let Some(i) = position(app, session) {
         let tab = saved.tab;
         let chat = saved.chat.then_some(saved.kind);
+        if let Some(before) = saved.session {
+            super::care::carry_over(app, i, before);
+        }
         give(&mut app.panes[i], saved);
+        if app.panes[i].mine != Default::default() {
+            super::care::persist(app, i);
+        }
         reopen_chat(app, session, chat);
         app.restore.places.insert(session, place);
         join(app, session, tab);
@@ -442,84 +504,23 @@ fn finish(app: &mut App) {
             .unwrap_or(usize::MAX)
     });
     super::tabs::gather(app);
-    if let Some(focus) = app
-        .panes
-        .iter()
-        .position(|pane| places.get(&pane.snapshot.session) == Some(&app.restore.saved.focus))
-    {
+    let at_place = |place: usize| {
+        app.panes
+            .iter()
+            .position(|pane| places.get(&pane.snapshot.session) == Some(&place))
+    };
+    let focus = at_place(app.restore.saved.focus);
+    let large = app.restore.saved.large.and_then(at_place);
+    if let Some(focus) = focus {
         app.focused = focus;
+    }
+    if let Some(large) = large {
+        app.sessions.large = Some(app.panes[large].snapshot.session.0);
     }
     name_panes(&mut app.panes);
     resize_all(app);
     if !app.restore.failed {
         app.restore.settles_at = Some(Instant::now() + SETTLED_AFTER);
-    }
-}
-
-fn view_task(app: &App) -> Task<Msg> {
-    if !sessions::is_sessions(app.layout) || app.panes.is_empty() {
-        return Task::none();
-    }
-    match app.restore.saved.view.as_deref() {
-        Some("focus") => Task::done(Msg::SetLayout(Layout::Focus)),
-        Some("chat") => Task::done(Msg::SetLayout(Layout::Focus))
-            .chain(Task::done(Msg::SetLayout(Layout::Chat))),
-        _ => Task::none(),
-    }
-}
-
-fn current(app: &App) -> Saved {
-    let mut groups: Vec<SessionId> = Vec::new();
-    let mut panes: Vec<SavedPane> = app
-        .panes
-        .iter()
-        .map(|pane| {
-            let group = super::tabs::group_of(pane);
-            let at = groups.iter().position(|g| *g == group).unwrap_or_else(|| {
-                groups.push(group);
-                groups.len() - 1
-            });
-            SavedPane {
-                kind: pane.kind,
-                folder: folder_of(pane),
-                session: started_as(pane),
-                conversation: pane.agent_session.clone(),
-                name: pane.mine.name.clone(),
-                tag: pane.mine.tag.map(|tag| tag.id().to_string()),
-                starred: pane.mine.starred,
-                tab: Some((at, !pane.behind)),
-                chat: app.chat.shown(pane.snapshot.session),
-            }
-        })
-        .collect();
-    // A pane not on screen yet keeps its place beside the tabs that already are.
-    let placed = |pane: &SavedPane| {
-        let mut pane = pane.clone();
-        pane.tab = pane.tab.map(|(at, front)| {
-            let shown = app.restore.boxes.get(&at);
-            let shown = shown.and_then(|group| groups.iter().position(|g| g == group));
-            (shown.unwrap_or(WAITING + at), front)
-        });
-        pane
-    };
-    let mut coming: Vec<&(usize, SavedPane)> = app
-        .restore
-        .asked
-        .values()
-        .chain(app.restore.arriving.values())
-        .collect();
-    coming.sort_by_key(|(place, _)| *place);
-    panes.extend(coming.into_iter().map(|(_, pane)| placed(pane)));
-    panes.extend(app.restore.held.iter().map(placed));
-    Saved {
-        panes,
-        focus: app.focused,
-        view: match app.layout {
-            Layout::Focus => Some("focus".to_string()),
-            _ => None,
-        },
-        failures: app.restore.failures,
-        drawers: super::drawer::remembered(app),
     }
 }
 
@@ -538,10 +539,10 @@ fn write_text(app: &mut App, text: String) {
 
 /// Writes the list now, unless the saved one has not been restored yet.
 pub(super) fn write(app: &mut App) {
-    if matches!(app.restore.phase, Phase::Waiting | Phase::Checking) {
+    if app.restore.phase == Phase::Waiting {
         return;
     }
-    let text = restore::encode(&current(app));
+    let text = restore::encode(&list::current(app));
     write_text(app, text);
 }
 
@@ -593,6 +594,8 @@ fn save_due(app: &mut App, now: Instant) {
 }
 
 fn relocate(app: &mut App, old: String, folder: String) {
+    let large = app.sessions.large.map(SessionId);
+    app.restore.saved.large = large.and_then(|session| position(app, session));
     let mut replaced: Vec<(SessionId, usize, SavedPane)> = app
         .panes
         .iter()
@@ -602,13 +605,14 @@ fn relocate(app: &mut App, old: String, folder: String) {
             let saved = SavedPane {
                 kind: pane.kind,
                 folder: folder.clone(),
-                session: None,
+                session: app.restore.origin.get(&pane.snapshot.session).copied(),
                 conversation: pane.agent_session.clone(),
                 name: pane.mine.name.clone(),
                 tag: pane.mine.tag.map(|tag| tag.id().to_string()),
                 starred: pane.mine.starred,
                 tab: None,
                 chat: app.chat.shown(pane.snapshot.session),
+                rank: u32::try_from(pane.rank.0).ok(),
             };
             (pane.snapshot.session, place, saved)
         })
@@ -660,6 +664,43 @@ fn relocate(app: &mut App, old: String, folder: String) {
     finish_when_arrived(app);
 }
 
+/// Starts what restoring had skipped, each pane at the place it was saved in.
+fn resume_skipped(app: &mut App) -> Task<Msg> {
+    let mut held = std::mem::take(&mut app.restore.held);
+    held.sort_by_key(|(place, _)| *place);
+    let skipped: Vec<SavedPane> = held.iter().map(|(_, pane)| pane.clone()).collect();
+    let open = restore::matched(&skipped, &live(app), false);
+    let mut order: Vec<Option<SessionId>> = app
+        .panes
+        .iter()
+        .map(|pane| Some(pane.snapshot.session))
+        .collect();
+    let mut wanted = Vec::new();
+    for ((place, pane), running) in held.into_iter().zip(open) {
+        if running.is_none() {
+            let at = place.min(order.len());
+            order.insert(at, None);
+            wanted.push(pane);
+        }
+    }
+    let gaps = order.iter().enumerate().filter(|(_, pane)| pane.is_none());
+    let wanted: Vec<(usize, SavedPane)> = gaps.map(|(at, _)| at).zip(wanted).collect();
+    app.restore.places = order
+        .iter()
+        .enumerate()
+        .filter_map(|(at, session)| Some(((*session)?, at)))
+        .collect();
+    let at_place = |i: usize| {
+        let session = app.panes.get(i)?.snapshot.session;
+        app.restore.places.get(&session).copied()
+    };
+    let large = app.sessions.large.map(SessionId);
+    let large = large.and_then(|session| app.restore.places.get(&session).copied());
+    app.restore.saved.focus = at_place(app.focused).unwrap_or(0);
+    app.restore.saved.large = large;
+    begin(app, wanted)
+}
+
 pub(super) fn update(app: &mut App, message: RestoreMsg) -> Task<Msg> {
     match message {
         RestoreMsg::Checked(checked) => {
@@ -672,29 +713,7 @@ pub(super) fn update(app: &mut App, message: RestoreMsg) -> Task<Msg> {
         RestoreMsg::RestoreSkipped => {
             if app.restore.phase == Phase::Done && app.restore.skipped {
                 app.restore.skipped = false;
-                app.restore.places = app
-                    .panes
-                    .iter()
-                    .enumerate()
-                    .map(|(at, pane)| (pane.snapshot.session, at))
-                    .collect();
-                let after = app.panes.len();
-                let held = std::mem::take(&mut app.restore.held);
-                let open = restore::running(&held, &live(app));
-                let wanted: Vec<(usize, SavedPane)> = held
-                    .into_iter()
-                    .zip(open)
-                    .filter(|(_, running)| !running)
-                    .map(|(pane, _)| pane)
-                    .enumerate()
-                    .map(|(at, pane)| (after + at, pane))
-                    .collect();
-                app.restore.saved = current(app);
-                app.restore
-                    .saved
-                    .panes
-                    .extend(wanted.iter().map(|(_, pane)| pane.clone()));
-                return begin(app, wanted);
+                return resume_skipped(app);
             }
         }
         RestoreMsg::DismissSkipped => app.restore.skipped = false,

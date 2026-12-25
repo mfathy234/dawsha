@@ -86,10 +86,13 @@ pub(super) fn update(app: &mut crate::app::App, message: FilesMsg) -> Option<Tas
                     .done
                     .as_ref()
                     .is_some_and(|done| done.ok && !done.cancelled && done.error.is_none());
+            let over = event.done.as_ref().is_some_and(|done| !done.cancelled);
             app.files.testing.apply_event(event);
             let testing = &app.files.testing;
             if passed && !testing.results.is_empty() && testing.failed_ids().is_empty() {
                 crate::app::pip_life::happened(app, crate::pip_life::PipEvent::TestsPassed);
+            } else if over && !testing.failed_ids().is_empty() {
+                crate::app::pip_play::worried(app);
             }
             if load_coverage {
                 let totals = testing_coverage(&mut app.files);

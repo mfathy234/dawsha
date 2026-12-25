@@ -203,8 +203,12 @@ fn detect(agent: &str, title: &str, text: &str, options: &DetectionOptions) -> O
         let scope = region_text(&rule, title, &lines);
         let started = Instant::now();
         let matched = rule.matchers.iter().all(|matcher| matches(matcher, &scope));
-        // A slow run still counts: its answer is right, only late.
-        lock(&SLOW).record(&rule_key, started.elapsed() > RULE_BUDGET);
+        // A slow run still counts: its answer is right, only late. Only a person's own rule can be too slow; ours
+        // are slow when the PC is busy, and without them a working agent would look idle from then on.
+        let own = |over: &AgentRule| over.agent == rule.agent && over.id == rule.id;
+        if options.overrides.iter().any(own) {
+            lock(&SLOW).record(&rule_key, started.elapsed() > RULE_BUDGET);
+        }
         if !matched {
             continue;
         }

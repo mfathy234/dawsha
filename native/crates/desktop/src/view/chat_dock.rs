@@ -1,7 +1,7 @@
 //! What stands between the thread and the box: the plan above it, and a question, a menu, an approval, a usage limit or a
 //! kept message under it.
 
-use crate::app::{App, ComposeMsg, DockMsg, Msg, SwitchMsg};
+use crate::app::{App, CarryOnMsg, ComposeMsg, DockMsg, Msg, SwitchMsg};
 use crate::chat_compose::{Limit, Pending};
 use crate::model_list::{full_name, maker_name, same_model, short_name, Stage};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role};
@@ -134,7 +134,10 @@ pub(super) fn cards<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         let turns = &app.chat.stretches.last()?.turns;
         crate::chat_log::limit_in(turns, now)
     };
-    if let Some(limit) = screen.limit.or_else(logged) {
+    let waited = app.carry_on.limits.waiting_until(session).map(|at| Limit {
+        resets_at: Some(at),
+    });
+    if let Some(limit) = waited.or(screen.limit).or_else(logged) {
         body = body.push(limit_card(app, look, session, limit));
     }
     let held = if starting {
@@ -237,7 +240,7 @@ fn to_terminal(look: &Look, sentence: String) -> Element<'static, Msg> {
 }
 
 /// The time, with its day when that is not today: weekly limits reset days later.
-fn clock(at_ms: i64) -> String {
+pub(super) fn clock(at_ms: i64) -> String {
     let Some(at) = chrono::DateTime::from_timestamp_millis(at_ms) else {
         return String::new();
     };
@@ -282,6 +285,14 @@ fn limit_card<'a>(app: &'a App, look: &Look, session: SessionId, limit: Limit) -
     let stopped = app.chat.stopped_message().is_some();
     let now = chrono::Utc::now().timestamp_millis();
     let mut actions = Row::new().spacing(ui::tokens::SP2);
+    let carried = app.carry_on.limits.waiting_until(session);
+    if carried.is_some() {
+        actions = actions.push(
+            ui::btn(look, ui::Kind::Ghost, "Cancel")
+                .size(ui::Size::Sm)
+                .on_press(Msg::CarryOn(CarryOnMsg::Cancel(session))),
+        );
+    }
     if let Some(at) = limit.resets_at {
         if stopped && !scheduled {
             actions = actions.push(
@@ -304,7 +315,10 @@ fn limit_card<'a>(app: &'a App, look: &Look, session: SessionId, limit: Limit) -
     }
     let has = crate::app::current_model(app, session).model;
     let title = format!("{} has reached its limit", maker_name(has.maker));
-    let reset = reset_line(limit.resets_at, now, stopped && !scheduled);
+    let mut reset = reset_line(limit.resets_at, now, stopped && !scheduled);
+    if let Some(at) = carried {
+        reset = format!("{reset} Continues at {}.", clock(at));
+    }
     let mut body = column![column![
         ui::t(look, Role::CardTitle, title),
         ui::tc(

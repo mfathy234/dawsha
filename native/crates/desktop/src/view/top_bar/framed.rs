@@ -4,7 +4,7 @@ use super::{context, is_sessions, limits, plan::plan};
 use crate::app::{App, Layout, Msg};
 use crate::theme::{Palette, FRAME_BAR};
 use crate::ui::tokens::{H_MD, SP1, SP2, SP3};
-use crate::ui::{self, icons, IconSize, Kind, Look, Size};
+use crate::ui::{self, icons, Kind, Look, Size};
 use crate::updates::{pill_label, show_pill, UpdateStatus};
 use iced::alignment::Vertical;
 use iced::widget::{container, responsive, row, Space};
@@ -22,11 +22,7 @@ pub(in crate::view) fn rings_room(app: &App) -> f32 {
     let rings = if all.is_empty() {
         0.0
     } else {
-        let parts = limits::Parts {
-            percent: false,
-            both: false,
-        };
-        limits::width(&all, parts) + SP3
+        limits::width(&all, false) + SP3
     };
     rings + H_MD + SP3
 }
@@ -47,7 +43,6 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         0.0
     };
     let mut shown = plan(app, width);
-    shown.words = width >= 760.0;
     shown.view_word = width >= 640.0;
     let mut bar = row![].spacing(SP2).align_y(Vertical::Center);
     if is_sessions(app.layout) && !app.show_settings && !tabs {
@@ -76,18 +71,14 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     }
     let usage = limits::usage(app);
     if !usage.is_empty() && app.layout != Layout::Files {
-        let parts = limits::Parts {
-            percent: !tabs && width >= 760.0,
-            both: !tabs && width >= 640.0,
-        };
-        bar = bar.push(limits::rings(app, &look, usage, parts));
+        let percent = !tabs && width >= 640.0;
+        bar = bar.push(limits::rings(app, &look, usage, percent));
     }
     if has_panel_toggle(app) {
-        bar = bar.push(ui::icon_btn(
+        bar = bar.push(ui::icon_toggle(
             &look,
             icons::PANEL_RIGHT,
             "Session panel",
-            IconSize::Md,
             app.panel.open,
             Some(Msg::TogglePanel),
         ));

@@ -93,8 +93,14 @@ jobs:
           $setup = Get-ChildItem target/dist/Dawsha-Setup-*.exe | Select-Object -First 1
           pwsh packaging/try-update.ps1 -Old "$env:RUNNER_TEMP/Dawsha-Setup-1.16.6.exe" -New $setup.FullName
           if ($LASTEXITCODE -ne 0) { throw "the update did not go as it should" }
+      # Named after the exact files it was built from, so the release can use this build (packaging/reuse-build.ps1).
+      - name: Name the build
+        id: build
+        shell: bash
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: dawsha-native-preview
+          name: dawsha-${{ steps.build.outputs.tree }}
+          overwrite: true
           path: native/target/dist/*
           retention-days: 14

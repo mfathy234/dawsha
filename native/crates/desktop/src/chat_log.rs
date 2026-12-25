@@ -52,6 +52,16 @@ pub struct PlanLine {
     pub active: Option<String>,
 }
 
+impl From<dawsha_agents::inventory::InventoryStep> for PlanLine {
+    fn from(step: dawsha_agents::inventory::InventoryStep) -> Self {
+        Self {
+            label: step.label,
+            status: step.status,
+            active: step.active,
+        }
+    }
+}
+
 /// Checks a transcript image against its canonical project or paste root before reading bounded bytes.
 pub fn read_transcript_image(path: &Path, project_folder: &Path) -> Result<Vec<u8>, String> {
     read_transcript_image_with(
@@ -276,11 +286,15 @@ pub fn latest_todo(text: &str) -> Option<Progress> {
 fn latest_plan(text: &str) -> Option<Vec<PlanLine>> {
     text.lines()
         .rev()
-        .filter(|line| line.contains("TodoWrite") || line.contains("update_steps"))
+        .filter(|line| {
+            ["TodoWrite", "update_steps", "update_plan"]
+                .iter()
+                .any(|name| line.contains(name))
+        })
         .find_map(todos_of_line)
 }
 
-fn progress_of(steps: &[PlanLine]) -> Option<Progress> {
+pub(crate) fn progress_of(steps: &[PlanLine]) -> Option<Progress> {
     if steps.is_empty() {
         return None;
     }
@@ -303,6 +317,9 @@ fn progress_of(steps: &[PlanLine]) -> Option<Progress> {
 
 fn todos_of_line(line: &str) -> Option<Vec<PlanLine>> {
     let record: Value = serde_json::from_str(line).ok()?;
+    if let Some(steps) = dawsha_agents::inventory::codex_plan(&record) {
+        return Some(steps.into_iter().map(PlanLine::from).collect());
+    }
     let todos = match record.pointer("/message/content").and_then(Value::as_array) {
         Some(content) => content
             .iter()

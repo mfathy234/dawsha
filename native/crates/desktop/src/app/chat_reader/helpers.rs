@@ -1,7 +1,7 @@
 //! The session's own sub-agents: Claude's transcripts beside the session log, and the rollouts Codex spawned.
 
 use super::{ChatReader, Role};
-use dawsha_agents::inventory::{ChatInventory, InventoryHelper, InventoryParser};
+use dawsha_agents::inventory::{merge_helper, ChatInventory, InventoryHelper, InventoryParser};
 use dawsha_agents::worker_logs::{WorkerRow, WorkerState};
 use dawsha_agents::workers::AgentKind;
 use serde_json::Value;
@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const HELPERS_MAX: usize = 40;
+/// The newest helpers a session is read with.
+const HELPERS_READ: usize = 1_000;
 const QUIET_MS: i64 = 15 * 60 * 1000;
 const LIST_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -29,6 +31,16 @@ pub(super) struct HelperCache {
     /// What each rollout's first line said; `None` for one that is not a helper's.
     rollouts: HashMap<PathBuf, Option<CodexHelper>>,
     listed: Option<(Instant, Vec<PathBuf>)>,
+    fold: Fold,
+}
+
+/// What a session's resting helpers used, added up once instead of on every pass.
+#[derive(Debug, Default)]
+struct Fold {
+    session: String,
+    /// Each helper in it, with how far its log was read.
+    logs: HashMap<PathBuf, u64>,
+    inventory: ChatInventory,
 }
 
 fn now_ms() -> i64 {
@@ -72,25 +84,71 @@ fn helper(id: &str, label: &str, kind: &str, row: WorkerRow) -> InventoryHelper 
     }
 }
 
+/// One helper to read: its log, and what the list says about it.
+struct Asked {
+    path: PathBuf,
+    id: String,
+    /// The folder or the title its row starts from.
+    about: String,
+}
+
 impl ChatReader {
-    /// One helper's row, with what it used folded into the session's inventory.
-    fn helper_row(
+    /// The helpers' rows, in the order asked, with what they used folded into the session's inventory. A helper
+    /// whose log is not read to its end yet has no row.
+    fn helper_rows(
         &mut self,
         inventory: &mut ChatInventory,
-        path: &Path,
+        session: &str,
         agent: AgentKind,
-        id: &str,
-        cwd: &str,
-    ) -> Result<Option<WorkerRow>, String> {
-        let log = self.track(path, agent, Role::Helper)?;
-        if let Some(child) = log.inventory.as_ref().map(InventoryParser::snapshot) {
-            merge(inventory, child);
+        asked: &[Asked],
+    ) -> Result<Vec<Option<WorkerRow>>, String> {
+        let mut fold = std::mem::take(&mut self.helpers.fold);
+        if fold.session != session {
+            fold = Fold::default();
+            fold.session = session.to_string();
         }
-        Ok(log.row.as_ref().map(|parser| {
-            let alive =
-                parser.last_time() == 0 || now_ms().saturating_sub(parser.last_time()) < QUIET_MS;
-            parser.row(id, cwd, parser.first_time(), alive)
-        }))
+        let mut stands = Vec::with_capacity(asked.len());
+        for each in asked {
+            let log = self.track(&each.path, agent, Role::Helper)?;
+            inventory.truncated |= log.cut;
+            stands.push(log.stand());
+        }
+        let moved = asked
+            .iter()
+            .zip(&stands)
+            .any(|(each, stand)| fold.logs.get(&each.path).is_some_and(|at| at != &stand.0));
+        if moved {
+            fold = Fold::default();
+            fold.session = session.to_string();
+        }
+        let mut rows = Vec::with_capacity(asked.len());
+        for (each, (offset, resting)) in asked.iter().zip(stands) {
+            let Some(log) = self.logs.get(&(each.path.clone(), Role::Helper)) else {
+                rows.push(None);
+                continue;
+            };
+            if !fold.logs.contains_key(&each.path) {
+                if let Some(child) = log.inventory.as_ref().map(InventoryParser::snapshot) {
+                    if resting {
+                        merge_helper(&mut fold.inventory, child);
+                        fold.logs.insert(each.path.clone(), offset);
+                    } else {
+                        merge_helper(inventory, child);
+                    }
+                }
+            }
+            let row = log.row.as_ref().filter(|_| !log.cut).map(|parser| {
+                let alive = parser.last_time() == 0
+                    || now_ms().saturating_sub(parser.last_time()) < QUIET_MS;
+                parser.row(&each.id, &each.about, parser.first_time(), alive)
+            });
+            rows.push(row);
+        }
+        if !fold.logs.is_empty() {
+            merge_helper(inventory, fold.inventory.clone());
+        }
+        self.helpers.fold = fold;
+        Ok(rows)
     }
 
     pub(super) fn claude_helpers(
@@ -99,6 +157,8 @@ impl ChatReader {
         session_log: &Path,
         session_id: &str,
     ) -> Result<(), String> {
+        // Only a helper with a log of its own says how it stands.
+        inventory.helpers.clear();
         let Some(project) = session_log.parent() else {
             return Ok(());
         };
@@ -110,7 +170,7 @@ impl ChatReader {
         };
         let entries = std::fs::read_dir(&folder)
             .map_err(|_| "The Claude helper folder could not be read.".to_string())?;
-        let mut found = Vec::new();
+        let mut listed = Vec::new();
         for entry in entries.filter_map(Result::ok) {
             let name = entry.file_name();
             let Some(id) = name
@@ -135,11 +195,36 @@ impl ChatReader {
                     .and_then(Value::as_str)
                     .filter(|value| !value.trim().is_empty())
             };
-            let label = text("description").unwrap_or("Claude helper");
-            let Some(row) = self.helper_row(inventory, &log, AgentKind::Claude, id, label)? else {
+            let label = text("description").unwrap_or("Claude helper").to_string();
+            let modified = std::fs::metadata(&log).and_then(|log| log.modified());
+            let asked = Asked {
+                path: log,
+                id: id.to_string(),
+                about: label,
+            };
+            listed.push((modified.unwrap_or(UNIX_EPOCH), asked, details));
+        }
+        // The newest first: they are what the panel shows while the rest is still to be read.
+        listed.sort_by_key(|(modified, ..)| std::cmp::Reverse(*modified));
+        listed.truncate(HELPERS_READ);
+        let (asked, details): (Vec<Asked>, Vec<Value>) = listed
+            .into_iter()
+            .map(|(_, asked, details)| (asked, details))
+            .unzip();
+        let rows = self.helper_rows(inventory, session_id, AgentKind::Claude, &asked)?;
+        let mut found = Vec::new();
+        for ((asked, details), row) in asked.iter().zip(details).zip(rows) {
+            let Some(row) = row else {
                 continue;
             };
-            let mut row = helper(id, label, text("agentType").unwrap_or("agent"), row);
+            let text = |key: &str| {
+                details
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.trim().is_empty())
+            };
+            let kind = text("agentType").unwrap_or("agent");
+            let mut row = helper(&asked.id, &asked.about, kind, row);
             if details.get("finished").and_then(Value::as_bool) == Some(true) {
                 row.status = "done".to_string();
             }
@@ -206,7 +291,8 @@ impl ChatReader {
             .as_ref()
             .map(|(_, paths)| paths.clone())
             .unwrap_or_default();
-        let mut found = Vec::new();
+        let mut asked = Vec::new();
+        let mut metas = Vec::new();
         for path in paths {
             let Some(meta) = self.codex_meta(&path)? else {
                 continue;
@@ -214,9 +300,17 @@ impl ChatReader {
             if meta.parent != parent_id {
                 continue;
             }
-            let Some(row) =
-                self.helper_row(inventory, &path, AgentKind::Codex, &meta.id, &meta.cwd)?
-            else {
+            asked.push(Asked {
+                path,
+                id: meta.id.clone(),
+                about: meta.cwd.clone(),
+            });
+            metas.push(meta);
+        }
+        let rows = self.helper_rows(inventory, parent_id, AgentKind::Codex, &asked)?;
+        let mut found = Vec::new();
+        for (meta, row) in metas.into_iter().zip(rows) {
+            let Some(row) = row else {
                 continue;
             };
             let started = row.started_at_ms.max(meta.started_at_ms);
@@ -224,11 +318,9 @@ impl ChatReader {
             row.started_at_ms = started;
             found.push(row);
         }
-        if !found.is_empty() {
-            found.sort_by_key(|helper| std::cmp::Reverse(helper.started_at_ms));
-            found.truncate(HELPERS_MAX);
-            inventory.helpers = found;
-        }
+        found.sort_by_key(|helper| std::cmp::Reverse(helper.started_at_ms));
+        found.truncate(HELPERS_MAX);
+        inventory.helpers = found;
         Ok(())
     }
 
@@ -282,89 +374,4 @@ fn codex_head(line: &str) -> Option<CodexHelper> {
             .unwrap_or(0),
         id: meta.session_id,
     })
-}
-
-/// Adds what a helper used to the session's own inventory.
-fn merge(parent: &mut ChatInventory, child: ChatInventory) {
-    parent.commands.count = parent.commands.count.saturating_add(child.commands.count);
-    parent.commands.failed = parent.commands.failed.saturating_add(child.commands.failed);
-    parent
-        .commands
-        .recent
-        .extend(child.commands.recent.into_iter().map(|mut command| {
-            command.by_helper = true;
-            command
-        }));
-    parent
-        .commands
-        .recent
-        .sort_by_key(|command| std::cmp::Reverse(command.at_ms));
-    parent.commands.recent.truncate(100);
-    for connector in child.connectors {
-        if let Some(current) = parent
-            .connectors
-            .iter_mut()
-            .find(|entry| entry.name == connector.name)
-        {
-            current.calls = current.calls.saturating_add(connector.calls);
-            current.failed = current.failed.saturating_add(connector.failed);
-            current.recent.extend(connector.recent);
-            let extra = current.recent.len().saturating_sub(20);
-            current.recent.drain(..extra);
-        } else {
-            parent.connectors.push(connector);
-        }
-    }
-    for skill in child.skills {
-        if let Some(current) = parent
-            .skills
-            .iter_mut()
-            .find(|entry| entry.name == skill.name)
-        {
-            current.uses = current.uses.saturating_add(skill.uses);
-        } else {
-            parent.skills.push(skill);
-        }
-    }
-    for mut file in child.files {
-        file.by_helper = true;
-        if let Some(current) = parent.files.iter_mut().find(|f| f.path == file.path) {
-            current.reads = current.reads.saturating_add(file.reads);
-            current.edits = current.edits.saturating_add(file.edits);
-            current.created |= file.created;
-            current.added = current.added.saturating_add(file.added);
-            current.removed = current.removed.saturating_add(file.removed);
-            current.last_at_ms = current.last_at_ms.max(file.last_at_ms);
-            current.via_shell &= file.via_shell;
-        } else {
-            parent.files.push(file);
-        }
-    }
-    parent.artifacts.extend(child.artifacts);
-    parent
-        .artifacts
-        .sort_by_key(|artifact| std::cmp::Reverse(artifact.last_at_ms));
-    for file in child.files_read {
-        if !parent.files_read.contains(&file) {
-            parent.files_read.push(file);
-        }
-    }
-    parent.command_windows.extend(child.command_windows);
-    parent.commits.extend(child.commits);
-    parent.pull_commands.extend(child.pull_commands);
-    for pull in child.pulls {
-        if !parent
-            .pulls
-            .iter()
-            .any(|existing| existing.url.eq_ignore_ascii_case(&pull.url))
-        {
-            parent.pulls.push(pull);
-        }
-    }
-    parent
-        .connectors
-        .sort_by(|left, right| left.name.cmp(&right.name));
-    parent
-        .skills
-        .sort_by(|left, right| left.name.cmp(&right.name));
 }

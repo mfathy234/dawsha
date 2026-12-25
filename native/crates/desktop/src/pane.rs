@@ -94,11 +94,15 @@ pub struct Pane {
     pub exit: Option<Option<i32>>,
     /// Lines scrolled back into the history; 0 is the live screen.
     pub offset: u32,
+    /// The end of the terminal while the view is scrolled back.
+    pub live: Option<Vec<String>>,
     pub selection: Option<Selection>,
     /// The name shown in the session list and the pane header, such as "Claude Code 2".
     pub name: String,
     /// What the agent is doing, read from its screen about once a second; None for shells.
     pub activity: Option<dawsha_status::rules::RuleState>,
+    /// How many looks in a row missed a working agent's status line.
+    pub activity_doubts: u8,
     /// The process and folder the supervisor started the pane's program with; None until it reports them.
     pub launch: Option<Launch>,
     /// The folder that was current when the window first saw this session, for one that reports none.
@@ -143,9 +147,11 @@ impl Pane {
             kind,
             exit: None,
             offset: 0,
+            live: None,
             selection: None,
             name: kind.label().to_string(),
             activity: None,
+            activity_doubts: 0,
             launch: None,
             folder: None,
             agent_session: None,
@@ -171,10 +177,18 @@ impl Pane {
         display_line(line, self.kind.prints_visual_order())
     }
 
-    /// The rows as the user reads them, for copying: always reading order.
+    /// The rows at the end of the terminal, also while the view is scrolled back to older ones. What the program
+    /// does or asks now is read from these.
+    pub fn live_lines(&self) -> &[String] {
+        match &self.live {
+            Some(live) if self.offset > 0 => live,
+            _ => &self.snapshot.lines,
+        }
+    }
+
+    /// [`Pane::live_lines`] as the user reads them: always reading order.
     pub fn reading_lines(&self) -> Vec<String> {
-        self.snapshot
-            .lines
+        self.live_lines()
             .iter()
             .map(|l| self.display_line(l))
             .collect()
@@ -270,7 +284,7 @@ pub fn read_activity(
     if pane.exit.is_some() {
         return None;
     }
-    let text = status_tail(&pane.snapshot.lines);
+    let text = status_tail(pane.live_lines());
     let screen = dawsha_status::rules::Screen {
         text: &text,
         title: None,

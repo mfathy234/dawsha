@@ -32,7 +32,7 @@ pub(super) fn project_of(app: &App, pane: &Pane) -> String {
 }
 
 fn screen_tail(pane: &Pane, rows: usize) -> String {
-    let lines = &pane.snapshot.lines;
+    let lines = pane.live_lines();
     let kept = lines
         .iter()
         .map(|line| line.trim_end())
@@ -220,7 +220,11 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
             ),
         ]
         .spacing(ui::tokens::SP1);
-        for step in plan {
+        let folded = crate::panel::folded_steps(plan.iter().map(|step| step.status.as_str()));
+        for step in plan
+            .iter()
+            .filter(|step| folded == 0 || step.status != "completed")
+        {
             let (mark, ink, label) = match step.status.as_str() {
                 "completed" => (
                     ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_MD, Ink::Accent),

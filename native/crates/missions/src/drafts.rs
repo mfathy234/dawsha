@@ -26,7 +26,6 @@ pub fn list_drafts(
     let mut drafts = Vec::new();
     for (index, section) in plan
         .sections
-        .as_slice()
         .iter()
         .enumerate()
         .filter(|(_, s)| s.kind == Kind::Work)

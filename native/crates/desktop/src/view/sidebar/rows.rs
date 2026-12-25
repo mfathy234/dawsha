@@ -5,7 +5,7 @@ use super::session::{session, Listing};
 use super::{data, menu_top, open, Data};
 use crate::app::sidebar::{Hover, Menu, SidebarMsg};
 use crate::app::{App, Msg};
-use crate::frame::model::{monogram, project_color, project_state, ProjectState, State};
+use crate::frame::model::{project_state, ProjectState, State};
 use crate::frame::rows::{visible, Row, GAP};
 use crate::ui::frame::{cut_line, row_shell, RowSpec};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role};
@@ -187,13 +187,7 @@ fn project<'a>(
         .filter(|s| s.project == id)
         .map(|s| s.state)
         .collect();
-    let tile = ui::frame::project_tile(
-        look,
-        monogram(&project.name),
-        super::icon_of(app, &project.folder),
-        project_color(&project.name, project.color.as_deref()),
-        quiet,
-    );
+    let tile = ui::frame::project_tile(look, &super::face_of(app, project), quiet);
     let ink = if quiet { Ink::Text2 } else { Ink::Text };
     let role = if quiet { Role::Body } else { Role::CardTitle };
     let mut face = row![tile, cut_line(look, role, ink, project.name.clone())]
@@ -209,12 +203,15 @@ fn project<'a>(
     }
     if !hovered {
         if let Some(state) = project_state(&states) {
-            let (words, ink) = match state {
-                ProjectState::Needs(words) => (words, Ink::Needs),
-                ProjectState::Working => ("working".into(), Ink::Working),
-                ProjectState::Count(n) => (n.to_string(), Ink::Text3),
+            let said = match state {
+                ProjectState::Needs(words) => Some((words, Ink::Needs)),
+                // Its sessions stand right under it and say so themselves.
+                ProjectState::Working => None,
+                ProjectState::Count(n) => Some((n.to_string(), Ink::Text3)),
             };
-            face = face.push(ui::line(look, Role::Secondary, ink, words));
+            if let Some((words, ink)) = said {
+                face = face.push(ui::line(look, Role::Secondary, ink, words));
+            }
         }
     } else {
         face = face.push(Space::new().width(Length::Fixed(2.0 * ui::tokens::H_SM)));

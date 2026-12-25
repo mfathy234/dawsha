@@ -101,6 +101,7 @@ fn setting_label(key: &str) -> &str {
         "paletteShortcut" => "Command palette shortcut",
         "appearance" => "Appearance",
         "showRecap" => "Session recap",
+        "keepAwake" => "Keep the PC awake while agents work",
         "liveActivityMotion" => "Live activity motion",
         "reduceMotion" => "Reduce motion",
         "shellDrawerHeight" => "Shell drawer height",

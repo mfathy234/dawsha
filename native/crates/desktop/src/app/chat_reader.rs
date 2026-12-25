@@ -7,7 +7,8 @@ mod tail;
 mod workers;
 
 use dawsha_agents::inventory::{
-    ChatInventory, GeneratedFile, InventoryAgent, InventoryParser, PullRequest,
+    merge_pull_state, ChatInventory, GeneratedFile, InventoryAgent, InventoryParser, PullCommand,
+    PullRequest,
 };
 use dawsha_agents::worker_logs::{printed_ids_from_tool_results, WorkerLogParser};
 use dawsha_agents::workers::AgentKind;
@@ -19,8 +20,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const LOGS_MAX: usize = 300;
+/// More than the helpers one session is read with, so no log is dropped and read again on every pass.
+const LOGS_MAX: usize = 1_200;
 const PRINTED_MAX: usize = 100;
+/// A helper's log that long without a word is taken as finished.
+const RESTED: Duration = Duration::from_secs(60);
 const GIT_EVERY: Duration = Duration::from_secs(10);
 
 /// How much work the reads have done.
@@ -50,7 +54,7 @@ struct Log {
     row: Option<WorkerLogParser>,
     /// Session ids the focused session's command output printed.
     printed: Vec<String>,
-    /// Whether the older part of the log was left out.
+    /// Whether part of the log is still to be read, or was left out.
     cut: bool,
     used: u64,
 }
@@ -69,6 +73,31 @@ impl Log {
             printed: Vec::new(),
             cut: false,
             used: 0,
+        }
+    }
+
+    /// How far the log was read, and whether it is read to its end and has rested since.
+    fn stand(&self) -> (u64, bool) {
+        self.cursor.map_or((0, false), |at| {
+            (at.offset(), !self.cut && at.rested(RESTED))
+        })
+    }
+
+    fn feed(&mut self, role: Role, text: &str) {
+        if let Some(inventory) = &mut self.inventory {
+            inventory.feed(text);
+        }
+        if let Some(row) = &mut self.row {
+            row.feed(text);
+        }
+        if role == Role::Session {
+            for id in printed_ids_from_tool_results(self.agent, text) {
+                if !self.printed.contains(&id) {
+                    self.printed.push(id);
+                }
+            }
+            let extra = self.printed.len().saturating_sub(PRINTED_MAX);
+            self.printed.drain(..extra);
         }
     }
 }
@@ -94,6 +123,19 @@ pub struct ChatReader {
     helpers: helpers::HelperCache,
     workers: workers::WorkerCache,
     antigravity: agy::AgyCache,
+    /// What this pass may still read; the rest waits for the next one.
+    left: u64,
+}
+
+/// The link of the one listed pull request with the command's number, when there is just one.
+fn only_with(pulls: &[PullRequest], command: &PullCommand) -> Option<String> {
+    let end = match command.host.as_str() {
+        "github" => format!("/pull/{}", command.number),
+        _ => format!("/pullrequest/{}", command.number),
+    };
+    let mut same = pulls.iter().filter(|pull| pull.url.ends_with(&end));
+    let found = same.next()?;
+    same.next().is_none().then(|| found.url.clone())
 }
 
 fn agent_of(name: &str) -> Option<(AgentKind, LogAgent)> {
@@ -163,32 +205,38 @@ impl ChatReader {
             .entry(key)
             .or_insert_with(|| Log::new(agent, role));
         log.used = self.tick;
-        let delta = tail::read_delta(path, &mut log.cursor)?;
-        if delta.reset {
-            let cursor = log.cursor;
-            *log = Log::new(agent, role);
-            log.cursor = cursor;
-            log.cut = delta.cut;
-            log.used = self.tick;
-        }
-        if delta.text.is_empty() {
-            return Ok(log);
-        }
-        self.stats.parses += 1;
-        if let Some(inventory) = &mut log.inventory {
-            inventory.feed(&delta.text);
-        }
-        if let Some(row) = &mut log.row {
-            row.feed(&delta.text);
-        }
-        if role == Role::Session {
-            for id in printed_ids_from_tool_results(log.agent, &delta.text) {
-                if !log.printed.contains(&id) {
-                    log.printed.push(id);
+        // A worker's row needs only how it ended; the session and its helpers need everything.
+        let whole = role != Role::Worker;
+        let mut parsed = false;
+        loop {
+            if self.left == 0 {
+                if whole {
+                    log.cut = tail::unread(path, log.cursor.as_ref());
                 }
+                break;
             }
-            let extra = log.printed.len().saturating_sub(PRINTED_MAX);
-            log.printed.drain(..extra);
+            let delta = tail::read_delta(path, &mut log.cursor, whole)?;
+            if delta.reset {
+                let cursor = log.cursor;
+                *log = Log::new(agent, role);
+                log.cursor = cursor;
+                log.cut = delta.cut;
+                log.used = self.tick;
+            }
+            if whole {
+                log.cut = delta.more;
+            }
+            if !delta.text.is_empty() {
+                parsed = true;
+                log.feed(role, &delta.text);
+            }
+            self.left = self.left.saturating_sub(delta.used);
+            if !delta.more {
+                break;
+            }
+        }
+        if parsed {
+            self.stats.parses += 1;
         }
         Ok(log)
     }
@@ -208,6 +256,7 @@ impl ChatReader {
         let Some((agent, path)) = self.session_log(homes, agent_name, session_id, folder)? else {
             return Ok(ChatInventory::default());
         };
+        self.left = tail::READ_BUDGET;
         let log = self.track(&path, agent, Role::Session)?;
         let cut = log.cut;
         let mut inventory = log
@@ -218,7 +267,13 @@ impl ChatReader {
         inventory.log_found = true;
         inventory.truncated = cut;
         match agent {
-            AgentKind::Claude => self.claude_helpers(&mut inventory, &path, session_id)?,
+            AgentKind::Claude => {
+                let tasks = dawsha_agents::claude_tasks::read(&homes.claude_projects, session_id);
+                if !tasks.is_empty() {
+                    inventory.plan = tasks;
+                }
+                self.claude_helpers(&mut inventory, &path, session_id)?;
+            }
             AgentKind::Codex => {
                 let sessions = homes.codex.join("sessions");
                 self.codex_helpers(&mut inventory, &sessions, session_id, now)?;
@@ -292,9 +347,11 @@ impl ChatReader {
                 .remotes
                 .entry(at.to_string())
                 .or_insert_with(|| crate::app::git_inventory::origin_url(at));
-            let Some(url) = remote.as_deref().and_then(|remote| {
+            let named = remote.as_deref().and_then(|remote| {
                 crate::app::git_inventory::pull_request_url(remote, &command.host, command.number)
-            }) else {
+            });
+            // A worktree may be gone since; its number still names the only listed request that has it.
+            let Some(url) = named.or_else(|| only_with(&inventory.pulls, command)) else {
                 continue;
             };
             if let Some(existing) = inventory
@@ -302,16 +359,16 @@ impl ChatReader {
                 .iter_mut()
                 .find(|pull| pull.url.eq_ignore_ascii_case(&url))
             {
-                existing.state.clone_from(&command.action);
+                existing.state = merge_pull_state(&existing.state, &command.action);
                 if !command.title.is_empty() {
                     existing.title.clone_from(&command.title);
                 }
-                existing.last_at_ms = command.at_ms;
+                existing.last_at_ms = existing.last_at_ms.max(command.at_ms);
             } else {
                 inventory.pulls.push(PullRequest {
                     url,
                     title: command.title.clone(),
-                    state: command.action.clone(),
+                    state: merge_pull_state("", &command.action),
                     last_at_ms: command.at_ms,
                 });
             }

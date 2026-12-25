@@ -359,7 +359,7 @@ fn ready_for_text(pane: &Pane) -> bool {
     if pane.kind.agent().is_none() {
         return true;
     }
-    let lines = &pane.snapshot.lines;
+    let lines = pane.live_lines();
     let tail = crate::pane::status_tail(lines);
     let screen = tail.to_lowercase();
     let asking = [

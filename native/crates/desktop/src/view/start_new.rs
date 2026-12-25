@@ -45,7 +45,7 @@ fn project_row<'a>(
     at: usize,
 ) -> Element<'a, Msg> {
     let agent = agent_of(dialog, project);
-    let path_room = PROJECTS - 180.0;
+    let path_room = PROJECTS - 200.0;
     let words = column![
         ui::line(
             look,
@@ -61,12 +61,8 @@ fn project_row<'a>(
         ),
     ];
     let content = row![
-        super::sidebar::picture(app, &project.folder, ICON_MD).unwrap_or_else(|| ui::icon_ink(
-            look,
-            icons::FOLDER,
-            ICON_MD,
-            Ink::Text3
-        )),
+        super::sidebar::picture(app, &project.folder, ui::tokens::ICON_XL)
+            .unwrap_or_else(|| ui::icon_ink(look, icons::FOLDER, ICON_MD, Ink::Text3)),
         words.width(Length::Fill),
         agent_mark(look, agent, app.settings.theme),
         ui::line(look, Role::Secondary, Ink::Text3, agent.label()),

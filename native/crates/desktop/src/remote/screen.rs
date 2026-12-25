@@ -10,7 +10,7 @@ use dawsha_remote::GONE_TERMINAL;
 
 /// The bottom rows of what the pane shows, without the empty rows under the last line.
 pub fn session_tail(pane: &Pane) -> String {
-    let lines = &pane.snapshot.lines;
+    let lines = pane.live_lines();
     let used = lines
         .iter()
         .rposition(|line| !line.trim().is_empty())

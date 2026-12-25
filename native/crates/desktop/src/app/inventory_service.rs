@@ -3,6 +3,10 @@
 use super::chat_reader::ChatReader;
 use dawsha_agents::inventory::{ChatInventory, CommandWindow, GeneratedFile, SessionCommit};
 use dawsha_sessions::SessionHomes;
+use std::time::Instant;
+
+/// The most passes over a long log for one answer.
+const PASSES: usize = 16;
 
 /// Reads only a focused Claude or Codex transcript inside that agent's canonical log folder.
 pub fn read_inventory(
@@ -12,13 +16,19 @@ pub fn read_inventory(
     folder: &str,
 ) -> Result<ChatInventory, String> {
     match homes {
-        Some(homes) => ChatReader::default().inventory(
-            homes,
-            agent_name,
-            session_id,
-            folder,
-            std::time::Instant::now(),
-        ),
+        Some(homes) => {
+            let mut reader = ChatReader::default();
+            let mut read =
+                || reader.inventory(homes, agent_name, session_id, folder, Instant::now());
+            let mut found = read()?;
+            for _ in 1..PASSES {
+                if !found.truncated {
+                    break;
+                }
+                found = read()?;
+            }
+            Ok(found)
+        }
         None => Ok(ChatInventory::default()),
     }
 }

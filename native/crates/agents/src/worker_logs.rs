@@ -128,6 +128,8 @@ fn worker_row(
 ) -> WorkerRow {
     let state = if parsed.failure {
         WorkerState::Failed
+    } else if parsed.interrupted {
+        WorkerState::Stopped
     } else if parsed.finished_at > 0 {
         WorkerState::Done
     } else if process_alive {
@@ -243,10 +245,30 @@ struct WorkerParse {
     finished_at: i64,
     result: String,
     failure: bool,
+    /// The person stopped the last turn.
+    interrupted: bool,
+}
+
+/// A new message after an end means the worker was asked again; the stop marker means it was cut off.
+fn claude_prompt(parsed: &mut WorkerParse, record: &Value, at: i64) {
+    let content = record.pointer("/message/content");
+    let text = content
+        .and_then(Value::as_str)
+        .or_else(|| content?.pointer("/0/text")?.as_str());
+    let Some(text) = text else {
+        return;
+    };
+    parsed.interrupted = text.starts_with("[Request interrupted");
+    parsed.finished_at = if parsed.interrupted { at } else { 0 };
 }
 
 fn read_claude(parsed: &mut WorkerParse, record: &Value, at: i64) {
-    if record.get("type").and_then(Value::as_str) != Some("assistant") {
+    let kind = record.get("type").and_then(Value::as_str);
+    if kind == Some("user") && record.get("isMeta").and_then(Value::as_bool) != Some(true) {
+        claude_prompt(parsed, record, at);
+        return;
+    }
+    if kind != Some("assistant") {
         return;
     }
     parsed.failure |= record.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true);
@@ -314,11 +336,19 @@ fn read_codex(parsed: &mut WorkerParse, record: &Value, at: i64) {
         Some("event_msg") => match payload.get("type").and_then(Value::as_str) {
             Some("task_complete") => {
                 parsed.finished_at = at;
+                parsed.interrupted = false;
                 if let Some(message) = payload.get("last_agent_message").and_then(Value::as_str) {
                     parsed.result = message.to_string();
                 }
             }
-            Some("turn_aborted") => parsed.finished_at = at,
+            Some("task_started") => {
+                parsed.finished_at = 0;
+                parsed.interrupted = false;
+            }
+            Some("turn_aborted") => {
+                parsed.finished_at = at;
+                parsed.interrupted = true;
+            }
             Some("error") => {
                 parsed.failure = true;
                 parsed.finished_at = at;

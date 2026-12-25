@@ -25,6 +25,7 @@ fn pane(kind: Kind, session: u64, conversation: Option<&str>) -> SavedPane {
         tag: None,
         starred: false,
         tab: None,
+        rank: None,
     }
 }
 
@@ -74,6 +75,22 @@ fn a_session_still_running_is_never_started_again() {
     let arguments = restore::arguments(&twice, &[]);
     assert_eq!(arguments[0], ["-r", "abc"]);
     assert!(arguments[1].is_empty() && arguments[2].is_empty());
+}
+
+#[test]
+fn a_session_nothing_was_said_in_is_not_resumed() {
+    let projects = folder("unused");
+    let used = projects.join("work");
+    std::fs::create_dir_all(&used).expect("project folder");
+    std::fs::write(used.join("abc.jsonl"), "{}").expect("log");
+    let unused = |kind, id| restore::never_used(&pane(kind, 1, Some(id)), &projects);
+    assert!(!unused(Kind::Claude, "abc") && unused(Kind::Claude, "def"));
+    assert!(!unused(Kind::Codex, "def"));
+    let gone = projects.join("missing");
+    assert!(!restore::never_used(
+        &pane(Kind::Claude, 1, Some("def")),
+        &gone
+    ));
 }
 
 #[test]

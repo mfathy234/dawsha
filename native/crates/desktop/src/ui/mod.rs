@@ -44,6 +44,7 @@ pub mod fold;
 pub mod fonts;
 pub mod frame;
 pub mod frame_icons;
+mod frame_limit;
 pub mod glyph_fonts;
 pub mod grid;
 mod grid_scroll;
@@ -69,6 +70,7 @@ pub mod marks;
 pub mod menu;
 pub mod mission;
 pub mod motion;
+mod moves;
 pub mod nav;
 pub mod note_list;
 pub mod notice;
@@ -163,8 +165,8 @@ pub use board_meta::{MetaPart, WorkMark};
 pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
 pub use button::{
     block_row, btn, content_button, detail_select, icon_btn, icon_btn_above, icon_btn_badged,
-    icon_btn_counted, run_button, run_config_picker, split, split_with_icon, tip_on, Btn, IconSize,
-    Kind, Size,
+    icon_btn_counted, icon_toggle, run_button, run_config_picker, split, split_with_icon, tip_on,
+    Btn, IconSize, Kind, Size,
 };
 pub use card::{
     anchor, card, card_button, card_headed, card_raised, card_rows, filled, floating_card, region,
@@ -188,6 +190,7 @@ pub use field::{
 };
 pub use file_mark::{file_mark, folder_mark, MARK_WIDTH};
 pub use file_row::{file_row, found_row, shorten_folder, FileRow, FoundRow, FOUND_H};
+pub use frame_limit::{frame_limit, Pace};
 pub use height_grip::height_grip;
 pub use highlight::{found_text, hit_row};
 pub use hover::{hover_actions, hover_area};
@@ -215,6 +218,7 @@ pub use menu::{
     menu_row, menu_separator, popup_centered, popup_layer, press_row, press_row_calm,
     press_row_lit, toast, Anchor,
 };
+pub use moves::on_moves;
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use pane_split::split_grid;
@@ -226,7 +230,7 @@ pub use pieces::{
 };
 pub use pip_seat::{notice_clear, notice_mark, seat_clear, seat_give_way, seat_mark, seat_take};
 pub use popover::{anchored, anchored_start};
-pub use project_icon::{project_icon, project_icon_faded};
+pub use project_icon::{project_face, ProjectFace};
 pub use review::{
     diff_line, diff_pair, diff_side, draft_box, surface_band, thread_card, Code, Comment, DiffMark,
     Half,

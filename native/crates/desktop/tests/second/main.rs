@@ -65,6 +65,7 @@ mod pr_notify_merge;
 mod pr_watch_ui;
 mod pr_watch_window;
 mod project_home_window;
+mod project_icons;
 mod prompt_guard;
 mod recent;
 mod recordings;

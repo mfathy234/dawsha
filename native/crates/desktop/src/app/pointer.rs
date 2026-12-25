@@ -30,10 +30,10 @@ fn cell_at(app: &App, i: usize, point: iced::Point) -> Point {
 
 pub(super) fn hover(app: &mut App, i: usize, point: iced::Point) {
     let cell = cell_at(app, i, point);
-    let moved = app.hover != Some((i, cell));
-    app.hover = Some((i, cell));
-    app.term.pointer = point;
-    if point.x < PANE_PAD + cell_of(app, i).0 {
+    let moved = app.hover.get() != Some((i, cell));
+    app.hover.set(Some((i, cell)));
+    app.term.pointer.set(point);
+    if at_left_edge(app, i, point) {
         if let Some(session) = app.panes.get(i).map(|p| p.snapshot.session) {
             super::term_tools::hover_left_edge(app, session);
         }
@@ -52,6 +52,43 @@ pub(super) fn hover(app: &mut App, i: usize, point: iced::Point) {
             pane.selection = pane.selection.map(|s| s.extended(cell));
         }
     }
+}
+
+fn at_left_edge(app: &App, i: usize, point: iced::Point) -> bool {
+    point.x < PANE_PAD + cell_of(app, i).0
+}
+
+/// Whether a move of the pointer over pane `i` needs [`hover`], which redraws everything. Any other move is only
+/// remembered, for the press or the wheel that may follow it.
+pub(super) fn noted(app: &App, i: usize, point: iced::Point) -> bool {
+    let cell = cell_at(app, i, point);
+    let was = app.hover.get();
+    let edge = at_left_edge(app, i, point);
+    let was_edge =
+        was.is_some_and(|(pane, _)| pane == i) && at_left_edge(app, i, app.term.pointer.get());
+    if was == Some((i, cell)) && edge == was_edge {
+        app.term.pointer.set(point);
+        return false;
+    }
+    let link = |cell: Point| {
+        app.panes
+            .get(i)
+            .and_then(|pane| crate::web_links::at(pane, cell.row, cell.col))
+            .map(|found| (cell.row, found.url))
+    };
+    let before = was.filter(|(pane, _)| *pane == i);
+    let needed = app.dragging
+        || app.term.mouse_held.is_some()
+        || app.modifiers.command()
+        || edge
+        || was_edge
+        || reads(app, i, MouseMode::Motion)
+        || before.and_then(|(_, cell)| link(cell)) != link(cell);
+    if !needed {
+        app.hover.set(Some((i, cell)));
+        app.term.pointer.set(point);
+    }
+    needed
 }
 
 /// Whether pane `i`'s program is to be told what the mouse does. Shift keeps it for selecting text, and a view that is
@@ -88,7 +125,10 @@ fn tell(app: &mut App, session: SessionId, kind: MouseKind, cell: Point) {
 pub(super) fn release(app: &mut App) {
     app.dragging = false;
     if let Some(session) = app.term.mouse_held.take() {
-        let cell = app.hover.map_or(Point { row: 0, col: 0 }, |(_, cell)| cell);
+        let cell = app
+            .hover
+            .get()
+            .map_or(Point { row: 0, col: 0 }, |(_, cell)| cell);
         tell(app, session, MouseKind::Release, cell);
     }
 }
@@ -115,7 +155,7 @@ pub(super) fn press(app: &mut App, i: usize) {
     if i >= app.panes.len() {
         return;
     }
-    let cell = app.hover.filter(|(p, _)| *p == i).map(|(_, c)| c);
+    let cell = app.hover.get().filter(|(p, _)| *p == i).map(|(_, c)| c);
     if app.modifiers.command() {
         let link = cell.and_then(|c| crate::web_links::at(app.panes.get(i)?, c.row, c.col));
         if let Some(link) = link {
@@ -152,7 +192,7 @@ pub(super) fn select_word(app: &mut App, i: usize) {
     if reads(app, i, MouseMode::Clicks) {
         return;
     }
-    let Some((_, cell)) = app.hover.filter(|(p, _)| *p == i) else {
+    let Some((_, cell)) = app.hover.get().filter(|(p, _)| *p == i) else {
         return;
     };
     let Some(pane) = app.panes.get_mut(i) else {
@@ -197,7 +237,11 @@ pub(super) fn wheel(app: &mut App, i: usize, delta: ScrollDelta) {
         return;
     };
     if reads(app, i, MouseMode::WheelKeys) {
-        let cell = app.hover.filter(|(p, _)| *p == i).map(|(_, cell)| cell);
+        let cell = app
+            .hover
+            .get()
+            .filter(|(p, _)| *p == i)
+            .map(|(_, cell)| cell);
         app.focused = i;
         wheel_to_program(app, session, lines / WHEEL_LINES, cell);
         return;

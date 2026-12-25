@@ -8,14 +8,14 @@ use crate::updates::{pill_label, show_pill};
 
 /// Under this width the views are icons.
 const ICONS_UNDER: f32 = 1100.0;
-/// Under this width the layouts are icons.
-const WORDS_UNDER: f32 = 1600.0;
 /// Under this width New session is its icon.
 const LONG_NEW_UNDER: f32 = 1280.0;
 /// Up to this width View has no word.
 const BARE_UP_TO: f32 = 900.0;
 
 const NEEDS: f32 = 104.0;
+/// The line between the layouts and the limits, with the room round it.
+pub(super) const SEAM: f32 = 2.0 * SP2 + 1.0;
 const NEW_LONG: f32 = 150.0;
 const NEW_SHORT: f32 = 60.0;
 pub(super) const UPDATE_SHORT: &str = "Update";
@@ -32,14 +32,10 @@ pub(super) enum Update {
 pub(super) struct Plan {
     /// The views other than the current one are icons.
     pub icons: bool,
-    /// The layouts have their words.
-    pub words: bool,
     pub title: bool,
     pub long_new: bool,
-    /// The account button has its name.
-    pub account: bool,
-    /// What stands beside each agent's mark.
-    pub limits: limits::Parts,
+    /// The used share stands beside each agent's ring.
+    pub percent: bool,
     pub view_button: bool,
     pub view_word: bool,
     pub rings: bool,
@@ -48,9 +44,9 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    /// Where the View menu hangs: under its button.
-    pub(super) fn view_menu_x(&self) -> f32 {
-        SP4 + logo_width(self.title) + SP2 + self.nav + SP2 + layouts_width(self.words) + SP1
+    /// How far the View button's end is from the window's end: its menu hangs there.
+    pub(super) fn view_menu_end(&self, app: &App) -> f32 {
+        SP4 + new_width(self) + SP2 + tools_width(app, self) + SEAM
     }
 }
 
@@ -63,8 +59,24 @@ fn logo_width(title: bool) -> f32 {
     H_MD + if title { 64.0 } else { 0.0 }
 }
 
-fn layouts_width(words: bool) -> f32 {
-    ui::nav::layout_switch_width(&LAYOUTS.map(|(label, ..)| label), words)
+/// The rings, the account and the four tools, with the gaps between them.
+fn tools_width(app: &App, plan: &Plan) -> f32 {
+    let mut sum = 4.0 * (H_LG + SP1);
+    if plan.rings {
+        sum += limits::width(&limits::usage(app), plan.percent) + SP3;
+    }
+    if limits::face(app).is_some() {
+        sum += limits::FACE + SP1;
+    }
+    sum
+}
+
+fn new_width(plan: &Plan) -> f32 {
+    if plan.long_new {
+        NEW_LONG
+    } else {
+        NEW_SHORT
+    }
 }
 
 fn view_button_width(word: bool) -> f32 {
@@ -76,11 +88,10 @@ fn view_button_width(word: bool) -> f32 {
 }
 
 fn need(app: &App, plan: &Plan) -> f32 {
-    let mut sum = 2.0 * SP4 + logo_width(plan.title) + plan.nav + 4.0 * (H_LG + SP1);
-    sum += if plan.long_new { NEW_LONG } else { NEW_SHORT };
-    sum += 6.0 * SP2;
+    let mut sum = 2.0 * SP4 + logo_width(plan.title) + plan.nav + tools_width(app, plan);
+    sum += new_width(plan) + 6.0 * SP2;
     if is_sessions(app.layout) {
-        sum += layouts_width(plan.words) + SP2;
+        sum += ui::nav::layout_switch_width(LAYOUTS.len()) + SEAM;
     }
     if plan.view_button {
         sum += view_button_width(plan.view_word) + SP1;
@@ -96,18 +107,11 @@ fn need(app: &App, plan: &Plan) -> f32 {
             Update::Icon => H_LG + SP2,
         };
     }
-    if plan.rings {
-        sum += limits::width(&limits::usage(app), plan.limits) + SP1;
-    }
-    if let Some(face) = limits::face(app) {
-        sum += limits::face_width(&face, plan.account) + SP1;
-    }
     sum
 }
 
-/// Decides what fits. In order: the layouts' words, the views' words, the words of New session,
-/// the account name, the View word, the update's words, the usage numbers and the second ring.
-/// The agents' marks and one ring each always stay.
+/// Decides what fits. In order: the views' words, the words of New session, the View word, the update's words and the
+/// usage numbers. The agents' marks and rings always stay.
 pub(super) fn plan(app: &App, width: f32) -> Plan {
     let words: f32 = VIEWS.iter().map(|(label, ..)| view_width(label)).sum();
     let current = VIEWS
@@ -118,14 +122,9 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
     let as_icons = (VIEWS.len() as f32 - shown) * (H_LG + SP_H) + current;
     let mut plan = Plan {
         icons: width < ICONS_UNDER,
-        words: width >= WORDS_UNDER,
         title: width > 1720.0,
         long_new: width >= LONG_NEW_UNDER,
-        account: true,
-        limits: limits::Parts {
-            percent: true,
-            both: true,
-        },
+        percent: true,
         view_button: is_sessions(app.layout),
         view_word: width > BARE_UP_TO,
         rings: !limits::usage(app).is_empty(),
@@ -135,19 +134,16 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
     if plan.icons {
         plan.nav = as_icons;
     }
-    let steps: [fn(&mut Plan, f32); 9] = [
-        |plan, _| plan.words = false,
+    let steps: [fn(&mut Plan, f32); 6] = [
         |plan, as_icons| {
             plan.icons = true;
             plan.nav = as_icons;
         },
         |plan, _| plan.long_new = false,
-        |plan, _| plan.account = false,
         |plan, _| plan.view_word = false,
         |plan, _| plan.update = Update::Short,
         |plan, _| plan.update = Update::Icon,
-        |plan, _| plan.limits.percent = false,
-        |plan, _| plan.limits.both = false,
+        |plan, _| plan.percent = false,
     ];
     for step in steps {
         if need(app, &plan) <= width {

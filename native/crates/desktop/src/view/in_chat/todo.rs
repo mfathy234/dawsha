@@ -38,7 +38,14 @@ pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
             ))
             .padding([ui::tokens::SP1, ui::tokens::SP3]),
         );
-        for step in plan {
+        let folded = crate::panel::folded_steps(plan.iter().map(|step| step.status.as_str()));
+        if folded > 0 {
+            content = content.push(finished(look, folded, state.ui.done_steps));
+        }
+        let shown = plan
+            .iter()
+            .filter(|step| folded == 0 || state.ui.done_steps || step.status != "completed");
+        for step in shown {
             let running = step.status == "in_progress";
             let (mark, ink) = match step.status.as_str() {
                 "completed" => (
@@ -70,6 +77,19 @@ pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
         format!("{done} of {}", plan.len())
     };
     card(look, state, ChatCard::Todo, count, false, content)
+}
+
+/// The line that shows or folds the finished steps of a long list.
+pub(in crate::view) fn finished<'a>(look: &Look, count: usize, open: bool) -> Element<'a, Msg> {
+    let words = if open {
+        format!("Hide {count} finished")
+    } else {
+        format!("Show {count} finished")
+    };
+    ui::btn(look, ui::Kind::Ghost, words)
+        .size(ui::Size::Sm)
+        .on_press(Msg::InChat(InChatMsg::DoneSteps))
+        .into()
 }
 
 /// Why there is no list: none written yet, or Claude's tools for it are off.

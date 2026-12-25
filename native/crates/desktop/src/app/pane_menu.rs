@@ -289,7 +289,7 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
             label,
             icon: None,
             hint: None,
-            press: press.map(&run),
+            press: press.map(run),
             reason: None,
             danger: false,
             checked: false,

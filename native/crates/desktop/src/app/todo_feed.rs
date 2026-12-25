@@ -142,6 +142,11 @@ fn read(
                 });
             match loaded {
                 Some((progress, plan, cache)) => {
+                    let (progress, plan) =
+                        match tasks_of(homes.as_ref(), &cache.request).filter(|t| !t.is_empty()) {
+                            Some(tasks) => (crate::chat_log::progress_of(&tasks), tasks),
+                            None => (progress, plan),
+                        };
                     next_cache.insert(session, cache);
                     (session, progress, plan)
                 }
@@ -155,11 +160,41 @@ fn read(
     }
 }
 
+/// The task files a Claude session keeps its list in.
+fn tasks_of(
+    homes: Option<&SessionHomes>,
+    request: &dawsha_timeline::log_tail::LogRequest,
+) -> Option<Vec<crate::chat_log::PlanLine>> {
+    if request.agent != dawsha_timeline::log_tail::LogAgent::Claude {
+        return None;
+    }
+    let tasks =
+        dawsha_agents::claude_tasks::read(&homes?.claude_projects, request.session_id.as_deref()?);
+    Some(tasks.into_iter().map(Into::into).collect())
+}
+
 /// One completed to-do feed poll, including its updated file cache.
 #[derive(Debug, Clone)]
 pub struct TodoFeedRead {
     pub(super) rows: Vec<(SessionId, Option<Progress>, Vec<crate::chat_log::PlanLine>)>,
     pub(super) cache: std::collections::HashMap<SessionId, CachedLog>,
+}
+
+/// The companion celebrates the lists that have just been finished, once for all of them.
+fn cheer_finished(
+    app: &mut App,
+    before: &std::collections::HashMap<SessionId, Progress>,
+    now: &std::collections::HashMap<SessionId, Progress>,
+) {
+    let name = app.panes.iter().find_map(|pane| {
+        let session = &pane.snapshot.session;
+        let finished = now.get(session).is_some_and(all_done)
+            && before.get(session).is_some_and(|was| !all_done(was));
+        finished.then(|| pane.name.clone())
+    });
+    if let Some(name) = name {
+        super::pip_life::happened(app, crate::pip_life::PipEvent::ListDone { name });
+    }
 }
 
 /// Applies a fresh scan, drops stale sessions and notifies when a to-do list becomes complete.
@@ -180,6 +215,9 @@ pub(super) fn loaded(
         .filter(|(_, _, plan)| !plan.is_empty())
         .map(|(session, _, plan)| (session, plan))
         .collect();
+    if app.todo_feed_initialized {
+        cheer_finished(app, &previous, &next);
+    }
     let notices = if app.todo_feed_initialized {
         next.iter()
             .filter(|(session, progress)| {

@@ -2,7 +2,8 @@
 //! terminals are resized once the drag rests.
 
 use super::panes::resize_all;
-use super::{change_settings, App, Msg};
+use super::prefs::save_now;
+use super::{App, Msg};
 use crate::layout::Rect;
 use crate::splits::{apply_delta, equal, shape_key, Axis, Split, STEP};
 use crate::theme::GAP;
@@ -18,6 +19,7 @@ pub struct GutterState {
     pub focused: Option<(Axis, usize)>,
     /// The sizes when the drag began.
     held: Option<Split>,
+    dragged: bool,
     resize_at: Option<Instant>,
 }
 
@@ -152,7 +154,7 @@ fn settle_now(app: &mut App) {
     app.gutters.resize_at = None;
     resize_all(app);
     // The shares are already in the settings; this writes the file.
-    change_settings(app, |_| {});
+    save_now(app);
 }
 
 pub(super) fn tick(app: &mut App, now: Instant) {
@@ -162,17 +164,17 @@ pub(super) fn tick(app: &mut App, now: Instant) {
     }
 }
 
-/// Arrows move the focused gutter, four steps with Shift; Escape lets go of it.
+/// Arrows move the focused gutter, four steps with Shift; Escape or typing lets go of it.
 pub(super) fn key(app: &mut App, event: &keyboard::Event) -> bool {
     let Some((axis, boundary)) = app.gutters.focused else {
         return false;
     };
-    let keyboard::Event::KeyPressed {
-        key: Key::Named(named),
-        modifiers,
-        ..
-    } = event
-    else {
+    let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
+        return false;
+    };
+    let Key::Named(named) = key else {
+        // Typing is for the terminal.
+        app.gutters.focused = None;
         return false;
     };
     let step = match (axis, named) {
@@ -182,7 +184,11 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> bool {
             app.gutters.focused = None;
             return true;
         }
-        _ => return false,
+        (_, Named::Shift) => return false,
+        _ => {
+            app.gutters.focused = None;
+            return false;
+        }
     };
     let step = if modifiers.shift() { step * 4.0 } else { step };
     let Some(current) = calm(app).map(|c| c.split) else {
@@ -201,6 +207,7 @@ pub(super) fn update(app: &mut App, message: GutterMsg) -> iced::Task<Msg> {
         GutterMsg::Start(axis, boundary) => {
             app.gutters.focused = Some((axis, boundary));
             app.gutters.held = calm(app).map(|c| c.split);
+            app.gutters.dragged = false;
         }
         GutterMsg::Drag(delta) => {
             let (Some((axis, boundary)), Some(from)) =
@@ -210,15 +217,20 @@ pub(super) fn update(app: &mut App, message: GutterMsg) -> iced::Task<Msg> {
             };
             if let Some((shape, next)) = moved(app, &from, axis, boundary, delta) {
                 keep(app, &shape, &next);
+                app.gutters.dragged = true;
                 app.gutters.resize_at = Some(Instant::now() + REST);
             }
         }
         GutterMsg::End => {
             app.gutters.held = None;
+            // After a drag the arrows belong to the terminal again; a click alone keeps them here.
+            if std::mem::take(&mut app.gutters.dragged) {
+                app.gutters.focused = None;
+            }
             settle_now(app);
         }
-        GutterMsg::Reset(axis, boundary) => {
-            app.gutters.focused = Some((axis, boundary));
+        GutterMsg::Reset(axis, _) => {
+            app.gutters.focused = None;
             app.gutters.held = None;
             if let Some(calm) = calm(app) {
                 let next = calm.split.with(axis, default_of(&calm.split, axis));

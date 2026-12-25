@@ -103,6 +103,7 @@ pub(super) fn drain_output(app: &mut App) -> (bool, Task<Msg>) {
             ));
         }
         if let Some((session, exit_code, duration_ms, command, folder)) = finished {
+            super::pip_play::command_ended(app, &command, exit_code);
             tasks.push(super::terminal::completed(
                 app,
                 session,
@@ -312,6 +313,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         Message::Scrolled { session, offset } => {
             if let Some(i) = position(app, session) {
                 app.panes[i].offset = offset;
+                super::live_tail::scrolled(app, i);
                 super::term_tools::scrolled(app, session, offset);
             }
         }
@@ -422,6 +424,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         },
         Message::Bye => {
             app.link = None;
+            super::restore::release(app);
             app.status = "This window was replaced by a newer Dawsha window.".into();
         }
         _ => {}

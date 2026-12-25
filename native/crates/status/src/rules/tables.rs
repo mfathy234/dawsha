@@ -183,8 +183,10 @@ fn claude_rules() -> Vec<AgentRule> {
             970,
             BottomLines(12),
             vec![any(vec![
-                regex(r"^[⏸⏵].*esc to interrupt(?:\s|·|$)"),
-                regex(r"^[*·✢✳✶✻✽]\s+\S.*…(?:\s+\([0-9]+[smh](?:\s|·)|\s*$)"),
+                // Claude indents its last line.
+                regex(r"^[ \t]*[⏸⏵].*esc to interrupt(?:\s|·|$)"),
+                // While hooks run, their count stands before the time.
+                regex(r"^[*·✢✳✶✻✽]\s+\S.*…(?:\s+\((?:[^()\n]*·\s+)?[0-9]+[smh](?:\s|·)|\s*$)"),
             ])],
         ),
         rule(

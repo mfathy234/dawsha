@@ -6,14 +6,13 @@ use super::panes::{remove_pane, resize_all};
 use super::{App, Layout, Msg};
 use crate::panel::PanelTab;
 use crate::sessions_prefs::{GridStyle, SessionsPrefs, SideTab, PANEL_MAX, PANEL_MIN};
-use crate::theme::GAP;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::Task;
 use std::time::Instant;
 
-/// The session tab strip's height and the gap under it.
-pub const STRIP: f32 = 36.0 + GAP;
+/// The session tab strip's height: the open tab runs into the pane under it.
+pub const STRIP: f32 = crate::ui::tokens::H_XL;
 /// The folded Side panel's rail.
 pub const PANEL_RAIL: f32 = 36.0;
 /// The board peek's header and reply bar.
@@ -291,7 +290,7 @@ fn send_reply(app: &mut App) -> Task<Msg> {
     };
     let kind = pane.kind;
     let session = pane.snapshot.session;
-    let tail = pane.snapshot.lines.join("\n");
+    let tail = pane.live_lines().join("\n");
     let waiting = pane.activity == Some(dawsha_status::rules::RuleState::Blocked);
     let agent = kind.agent().unwrap_or("shell");
     if let Some(why) = crate::prompt_guard::refusal(&pane.name, agent, pane.ended(), waiting, &tail)
@@ -428,7 +427,8 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
         }
         SessionsMsg::ResizeEnd => {
             if app.sessions.resize.take().is_some() {
-                prefs(app, |_| {});
+                // The width is already in the settings; this writes the file.
+                super::prefs::save_now(app);
             }
         }
         SessionsMsg::MoreTabs => app.sessions.more_tabs = !app.sessions.more_tabs,
@@ -455,7 +455,7 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
             resize_all(app);
         }
         SessionsMsg::OpenLink(url) => open_link(app, &url),
-        SessionsMsg::Unhover => app.hover = None,
+        SessionsMsg::Unhover => app.hover.set(None),
     }
     Task::none()
 }

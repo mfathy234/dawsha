@@ -1,14 +1,14 @@
 //! A project's own actions: its spending limit and the warnings for it, its worktree cleanup and
 //! its settings (colour, initials, icon).
 
+use super::project_icon_dialog::{self, IconDraft, IconMsg, LETTERS_ID};
 use super::{change_settings, App, Msg};
 use crate::care::store::Limit;
 use crate::delivery_ui::DeliveryMsg;
-use crate::frame::project::{Project, INITIALS_KEY};
+use crate::frame::project::{INITIALS_KEY, SYMBOL_KEY};
 use dawsha_usage::service::UsageService;
 use dawsha_usage::spend::{spend_period_key, SpendPeriod};
 use iced::Task;
-use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -25,11 +25,10 @@ pub enum Dialog {
     Amount { project: String, text: String },
     /// Whether the amount counts per day or per week.
     Period { project: String, amount_usd: f64 },
-    /// Name, icon and colour; `detected` is the picture the folder ships, once read.
-    Settings {
-        project: String,
-        detected: Option<String>,
-    },
+    /// Name, icon and colour.
+    Settings { project: String },
+    /// The tile being chosen.
+    Icon(Box<IconDraft>),
     /// Asks before interrupting the working sessions of a project.
     /// Interrupting the working agents of one project, or of all with None.
     Pause { project: Option<String> },
@@ -62,11 +61,7 @@ pub enum ProjectMsg {
     Checks(String),
     Settings(String),
     Colour(String, u32),
-    Initials(String),
-    ChooseIcon(String),
-    DetectedIcon(String),
-    DetectedRead(String, Option<String>),
-    IconRead(String, Option<String>),
+    Icon(IconMsg),
 }
 
 fn name_of(app: &App, id: &str) -> String {
@@ -220,47 +215,6 @@ fn pause(app: &mut App) {
     app.status = format!("Interrupted {} {noun}.", sessions.len());
 }
 
-/// The folder of a project's recent entry, which the icon actions are keyed by.
-fn icon_folder(app: &App, id: &str) -> Option<String> {
-    let project = super::sidebar_actions::find(app, id)?;
-    app.settings
-        .recent_folders
-        .iter()
-        .find(|recent| crate::recent::same(recent, &project.folder))
-        .cloned()
-}
-
-fn set_initials(project: &mut Project, on: bool) {
-    if on {
-        project.extra.insert(INITIALS_KEY.into(), Value::Bool(true));
-    } else {
-        project.extra.remove(INITIALS_KEY);
-    }
-}
-
-fn settings_dialog(app: &mut App, id: String) -> Task<Msg> {
-    let Some(project) = super::sidebar_actions::find(app, &id) else {
-        return Task::none();
-    };
-    app.sidebar.project_care.dialog = Some(Dialog::Settings {
-        project: id.clone(),
-        detected: None,
-    });
-    let folder = project.folder;
-    crate::work::perform(
-        async move {
-            crate::project_icons::detected_icon_label(&folder)
-                .ok()
-                .flatten()
-        },
-        move |found| {
-            Msg::Sidebar(super::sidebar::SidebarMsg::Project(
-                ProjectMsg::DetectedRead(id.clone(), found),
-            ))
-        },
-    )
-}
-
 /// Applies one project action.
 pub(super) fn update(app: &mut App, msg: ProjectMsg) -> Task<Msg> {
     match msg {
@@ -340,66 +294,29 @@ pub(super) fn update(app: &mut App, msg: ProjectMsg) -> Task<Msg> {
         ProjectMsg::Checks(id) => {
             return super::update(app, Msg::Turn(super::turns::TurnMsg::ChecksPick(id)))
         }
-        ProjectMsg::Settings(id) => return settings_dialog(app, id),
-        ProjectMsg::DetectedRead(id, found) => {
-            if let Some(Dialog::Settings { project, detected }) =
-                app.sidebar.project_care.dialog.as_mut()
-            {
-                if *project == id {
-                    *detected = found;
-                }
-            }
+        ProjectMsg::Settings(project) => {
+            app.sidebar.project_care.dialog = Some(Dialog::Settings { project });
         }
         ProjectMsg::Colour(id, color) => {
             super::sidebar_actions::change_project(app, &id, |p| {
                 p.color = Some(format!("#{color:06x}"));
             });
         }
-        ProjectMsg::Initials(id) => {
-            super::sidebar_actions::change_project(app, &id, |p| set_initials(p, true));
-            if let Some(folder) = icon_folder(app, &id) {
-                change_settings(app, |s| {
-                    s.project_icons.remove(&folder);
-                });
+        ProjectMsg::Icon(msg) => {
+            let opened = matches!(msg, IconMsg::Open(_));
+            let task = project_icon_dialog::update(app, msg);
+            if opened {
+                return Task::batch([task, iced::widget::operation::focus(LETTERS_ID)]);
             }
-        }
-        ProjectMsg::ChooseIcon(id) => {
-            if let Some(folder) = icon_folder(app, &id) {
-                return super::home::pick_project_icon(app, folder);
-            }
-        }
-        ProjectMsg::DetectedIcon(id) => {
-            super::sidebar_actions::change_project(app, &id, |p| set_initials(p, false));
-            if let Some(folder) = icon_folder(app, &id) {
-                super::home::use_detected_project_icon(app, &folder);
-                return crate::work::perform(
-                    async move {
-                        let path = crate::project_icons::resolved_icon_path(&folder, None);
-                        (folder, path)
-                    },
-                    |(folder, path)| {
-                        Msg::Sidebar(super::sidebar::SidebarMsg::Project(ProjectMsg::IconRead(
-                            folder, path,
-                        )))
-                    },
-                );
-            }
-        }
-        ProjectMsg::IconRead(folder, path) => {
-            // A picture chosen since wins over this older read.
-            if !app.settings.project_icons.contains_key(&folder) {
-                app.home.icon_paths.insert(folder, path);
-            }
+            return task;
         }
     }
     Task::none()
 }
 
-/// A picture was chosen for `folder`: it shows at once, instead of any initials.
-pub(super) fn icon_chosen(app: &mut App, folder: &str, path: &str) {
-    app.home
-        .icon_paths
-        .insert(folder.to_string(), Some(path.to_string()));
+/// A picture was chosen for `folder`: the next read shows it, instead of any initials or symbol.
+pub(super) fn icon_chosen(app: &mut App, folder: &str) {
+    app.home.icon_paths.remove(folder);
     let ids: Vec<String> = app
         .settings
         .sidebar
@@ -409,6 +326,9 @@ pub(super) fn icon_chosen(app: &mut App, folder: &str, path: &str) {
         .map(|p| p.id.clone())
         .collect();
     for id in ids {
-        super::sidebar_actions::change_project(app, &id, |p| set_initials(p, false));
+        super::sidebar_actions::change_project(app, &id, |p| {
+            p.extra.remove(INITIALS_KEY);
+            p.extra.remove(SYMBOL_KEY);
+        });
     }
 }

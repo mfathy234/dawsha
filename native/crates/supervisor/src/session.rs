@@ -93,6 +93,63 @@ pub struct Session {
     last_links: Vec<dawsha_core::snapshot::LinkRun>,
     /// The mouse mode the window was last told.
     last_mouse: dawsha_core::message::MouseMode,
+    resizing: Option<Resizing>,
+    /// The size to ask for next. The console gets one at a time: what it draws for a size that already changed again
+    /// fits no screen.
+    next_size: Option<(u16, u16)>,
+    /// A new size the window was not told yet.
+    resized: Option<(u16, u16)>,
+}
+
+/// A size the console was given, while what it draws may still be for the old one.
+struct Resizing {
+    cols: u16,
+    rows: u16,
+    /// When the screen takes the size whatever the console sent.
+    until: Instant,
+}
+
+/// How long the console's own repaint is waited for after a new size.
+const REPAINT_WAIT: Duration = Duration::from_millis(150);
+
+/// How many rows of `cols` cells the lines in `drawn` take, with those that wrap.
+fn rows_taken(drawn: &[u8], cols: u16) -> usize {
+    String::from_utf8_lossy(drawn)
+        .split('\n')
+        .map(|line| {
+            let mut cells = 0;
+            let mut escape = false;
+            for c in line.chars() {
+                match (escape, c) {
+                    (false, '\u{1b}') => escape = true,
+                    (true, _) => escape = !(c.is_ascii_alphabetic() || c == '~'),
+                    (false, c) if c.is_control() => {}
+                    (false, c) => cells += 1 + usize::from(dawsha_terminal::screen::is_wide(c)),
+                }
+            }
+            usize::from(cells > 0) * (cells.saturating_sub(1) / usize::from(cols.max(1))) + 1
+        })
+        .sum()
+}
+
+/// Where in `chunk` the console starts to draw for its new size of `cols` and `rows`. `below` is how many rows the
+/// screen still has under the cursor.
+fn repaint_start(chunk: &[u8], (cols, rows): (u16, u16), below: usize) -> Option<usize> {
+    let last = |mark: &[u8]| chunk.windows(mark.len()).rposition(|bytes| bytes == mark);
+    // The first time, the console says the size.
+    if let Some(at) = last(format!("\x1b[8;{rows};{cols}t").as_bytes()) {
+        return Some(at);
+    }
+    let breaks = |from: usize| chunk[from..].iter().filter(|byte| **byte == b'\n').count();
+    // Later it paints its whole screen from the top. A picture with more rows was drawn for a larger screen, and a
+    // step to the top without rows after it only places the cursor.
+    if let Some(at) = last(b"\x1b[H") {
+        if breaks(at) > 0 && rows_taken(&chunk[at..], cols) <= usize::from(rows) {
+            return Some(at);
+        }
+    }
+    // More rows than there is room for: this is for the larger screen already.
+    (usize::from(rows) > below && breaks(0) > below && breaks(0) < usize::from(rows)).then_some(0)
 }
 
 impl Session {
@@ -186,6 +243,9 @@ impl Session {
             _script_folder: integrated.and_then(|launch| launch.folder),
             last_links: Vec::new(),
             last_mouse: dawsha_core::message::MouseMode::Off,
+            resizing: None,
+            next_size: None,
+            resized: None,
         })
     }
 
@@ -251,6 +311,10 @@ impl Session {
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) -> Result<(), SessionError> {
+        if let Some(new) = &self.resizing {
+            self.next_size = Some((cols, rows)).filter(|size| *size != (new.cols, new.rows));
+            return Ok(());
+        }
         let size = PtySize {
             rows,
             cols,
@@ -260,8 +324,50 @@ impl Session {
         self.master
             .resize(size)
             .map_err(|e| SessionError::Pty(e.to_string()))?;
-        self.screen.resize(cols, rows);
+        self.resizing = Some(Resizing {
+            cols,
+            rows,
+            until: Instant::now() + REPAINT_WAIT,
+        });
+        if self.screen.size() == (cols, rows) {
+            self.take_size();
+        }
         Ok(())
+    }
+
+    /// Gives the screen the size the console already has.
+    fn take_size(&mut self) {
+        if let Some(Resizing { cols, rows, .. }) = self.resizing.take() {
+            self.screen.resize(cols, rows);
+            self.resized = Some((cols, rows));
+        }
+    }
+
+    /// The size the screen has taken since the last call.
+    pub fn take_resized(&mut self) -> Option<(u16, u16)> {
+        self.resized.take()
+    }
+
+    /// Feeds the screen. What the console still drew for the old size goes to the screen while it has that size: on a
+    /// smaller one its blank rows would push lines into the history that the repaint then shows again.
+    fn feed(&mut self, chunk: &[u8]) {
+        let start = self.resizing.as_ref().and_then(|new| {
+            let row = usize::from(self.screen.cursor_row());
+            let old = usize::from(self.screen.size().1);
+            // Only a taller screen has rows the old one lacks.
+            let below = if usize::from(new.rows) > old {
+                old.saturating_sub(row + 1)
+            } else {
+                usize::MAX
+            };
+            repaint_start(chunk, (new.cols, new.rows), below)
+        });
+        let (before, repaint) = chunk.split_at(start.unwrap_or(chunk.len()));
+        self.screen.feed(before);
+        if start.is_some() {
+            self.take_size();
+            self.screen.feed(repaint);
+        }
     }
 
     /// Feeds the output waiting on the pty into the screen and returns those bytes, so a recording gets
@@ -270,13 +376,26 @@ impl Session {
         let mut out = Vec::new();
         while let Ok(chunk) = self.output.try_recv() {
             self.last_output = Instant::now();
-            self.screen.feed(&chunk);
+            self.feed(&chunk);
             self.osc_events.extend(self.screen.take_osc_events());
             let overflow = self.osc_events.len().saturating_sub(MAX_QUEUED_OSC_EVENTS);
             if overflow > 0 {
                 self.osc_events.drain(..overflow);
             }
             out.extend_from_slice(&chunk);
+        }
+        if self
+            .resizing
+            .as_ref()
+            .is_some_and(|new| Instant::now() >= new.until)
+        {
+            self.take_size();
+        }
+        if self.resizing.is_none() {
+            if let Some((cols, rows)) = self.next_size.take() {
+                // An error means the program has exited; tick reports that.
+                let _ = self.resize(cols, rows);
+            }
         }
         let replies = self.screen.take_replies();
         if !replies.is_empty() {
@@ -371,6 +490,11 @@ impl Session {
         self.screen.pictures()
     }
 
+    /// Has history stand in for blank rows under the text, as an agent's pane wants.
+    pub fn fill_blank_rows(&mut self) {
+        self.screen.fill_blank_rows();
+    }
+
     pub fn clear_history(&mut self) {
         self.screen.clear_history();
     }
@@ -442,4 +566,32 @@ fn session_secret() -> Result<String, SessionError> {
         }
     }
     Ok(secret)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repaint_start;
+
+    #[test]
+    fn only_what_is_drawn_for_the_new_size_starts_it() {
+        let old = b"\x1b[?25l\x1b[Hone\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K";
+        let new = b"\x1b[?25l\x1b[Hone\x1b[K\r\n\x1b[K";
+        let start = |chunk: &[u8], rows| repaint_start(chunk, (80, rows), usize::MAX);
+        assert_eq!(start(old, 2), None);
+        assert_eq!(start(b"\r\nplain output", 2), None);
+        assert_eq!(
+            start(&[old.as_slice(), new].concat(), 2),
+            Some(old.len() + 6)
+        );
+        // The first repaint says its size and ends with the cursor at the top.
+        let first = b"\x1b[?25l\x1b[8;4;80t\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[H";
+        assert_eq!(start(first, 4), Some(6));
+        // As many rows, but a line of the wider screen does not fit in one.
+        let wide = format!("\x1b[H\x1b[32m{}\x1b[K\r\n\x1b[K", "x".repeat(81));
+        assert_eq!(start(wide.as_bytes(), 2), None);
+        assert_eq!(repaint_start(wide.as_bytes(), (81, 2), usize::MAX), Some(0));
+        // A blank taller screen, drawn from where the cursor is.
+        let taller = b"\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[H";
+        assert_eq!(repaint_start(taller, (80, 4), 1), Some(0));
+    }
 }

@@ -844,11 +844,8 @@ fn project_settings_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg
     let folder = app.home.project_settings.as_ref()?;
     let look = crate::ui::Look::new(p);
     let name = crate::recent::label(folder);
-    let icon: Element<'static, Msg> =
-        match app.home.icon_paths.get(folder).and_then(Option::as_deref) {
-            Some(path) => crate::ui::project_icon(path, 96.0),
-            None => crate::ui::icon_sized(crate::ui::icons::FOLDER, 96.0, look.p.text2),
-        };
+    let face = sidebar::folder_face(app, folder);
+    let icon: Element<'static, Msg> = crate::ui::project_face(&look, &face, 96.0, 1.0);
     let content = column![
         icon,
         crate::ui::t(&look, crate::ui::Role::Body, name),
@@ -1063,13 +1060,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         layer = layer.push(container(all_snoozed(app, p)).width(app.grid_area().w.max(1.0)));
     } else if crate::app::sessions::single(app.layout) {
         let room = app.grid_area().w;
-        let held = if app.settings.appearance.framed() {
-            top_bar::rings_room(app)
-        } else {
-            0.0
-        };
-        let tabs = sessions::strip::strip(app, p, (room - held).max(1.0));
-        layer = layer.push(container(tabs).width((room - held).max(1.0)));
+        let room = sessions::strip::room(app, room);
+        let tabs = sessions::strip::strip(app, p, room);
+        layer = layer.push(container(tabs).width(room));
     }
     if app.layout == Layout::Panel {
         let area = app.grid_area();
@@ -1266,7 +1259,6 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
     }
     let focused = i == app.focused;
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
-        .on_move(move |point| Msg::Hover(i, point))
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)
         .on_double_click(Msg::DoubleClick(i))
@@ -1276,9 +1268,10 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
     if terminal::hovered_web(app, pane, i).is_some() {
         terminal = terminal.interaction(iced::mouse::Interaction::Pointer);
     }
+    let terminal = crate::ui::on_moves(terminal, move |point| app.pointer_over(i, point));
     let terminal: Element<'a, Msg> = match app.terminal_caret(i) {
         Some(at) => crate::ui::ime::caret(terminal, at),
-        None => terminal.into(),
+        None => terminal,
     };
     let mut body: Element<'a, Msg> = container(terminal)
         .padding(PANE_PAD)

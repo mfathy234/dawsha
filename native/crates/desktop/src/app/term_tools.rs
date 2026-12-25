@@ -203,6 +203,9 @@ pub(super) fn take(app: &mut App, message: Message, tasks: &mut Vec<Task<Msg>>) 
                 ));
             }
         }
+        Message::Tail { request, text } if super::live_tail::is_answer(request) => {
+            super::live_tail::arrived(app, request, &text);
+        }
         Message::Tail { request, text } if request & TAIL_REQUEST != 0 => {
             if let Some((session, want)) = app.term.pending.remove(&(request & !TAIL_REQUEST)) {
                 let (rows, screen_top, offset) = from_tail(app, session, &text);
@@ -600,7 +603,7 @@ pub(super) fn update(app: &mut App, message: TermMsg) -> Task<Msg> {
             };
             let session = pane.snapshot.session;
             app.focused = i;
-            let at = app.term.pointer;
+            let at = app.term.pointer.get();
             app.term.origin =
                 iced::Point::new(app.cursor_position.x - at.x, app.cursor_position.y - at.y);
             if let Some((folder, file)) = term_paths::under_pointer(app, i) {

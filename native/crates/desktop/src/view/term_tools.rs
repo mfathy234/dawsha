@@ -342,7 +342,7 @@ fn line_time<'a>(
 ) -> Option<Element<'a, Msg>> {
     let (_, cell) = app.hovered_cell().filter(|(index, _)| *index == i)?;
     let (w, h) = app.pane_cell(pane);
-    if app.term.pointer.x > PANE_PAD + w {
+    if app.term.pointer.get().x > PANE_PAD + w {
         return None;
     }
     let stamp = cache.rows.get(cache.top(pane.offset) + cell.row)?.at;

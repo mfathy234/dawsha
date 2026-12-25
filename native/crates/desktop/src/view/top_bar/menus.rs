@@ -3,7 +3,7 @@
 use crate::app::{App, Msg, LAUNCHERS};
 use crate::pane::Kind as Agent;
 use crate::theme::{mark, Palette};
-use crate::ui::tokens::{SP1, SP4, TOP_BAR};
+use crate::ui::tokens::{SP1, SP4};
 use crate::ui::{self, icons, Anchor, Kind, Lead, Look, Severity, Size};
 use crate::view::sessions::view_items;
 use iced::widget::responsive;
@@ -18,10 +18,7 @@ pub(in crate::view) fn view_menu(app: &App, p: Palette) -> Element<'_, Msg> {
             if app.settings.appearance.framed() {
                 Anchor::At(app.sidebar_width() + SP4, crate::theme::FRAME_BAR - SP1)
             } else {
-                Anchor::At(
-                    super::plan::plan(app, size.width).view_menu_x(),
-                    TOP_BAR - SP1,
-                )
+                Anchor::TopEnd(super::plan::plan(app, size.width).view_menu_end(app))
             },
             Msg::ToggleViewMenu,
         )

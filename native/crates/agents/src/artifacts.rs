@@ -28,6 +28,26 @@ pub fn is_artifact_url(url: &str) -> bool {
     })
 }
 
+/// A page id in the one shape claude.ai makes, so a link can be built from it.
+fn page_id(slug: &str) -> bool {
+    slug.len() == 36
+        && slug.chars().enumerate().all(|(at, ch)| match at {
+            8 | 13 | 18 | 23 => ch == '-',
+            _ => ch.is_ascii_hexdigit(),
+        })
+}
+
+/// The part of a safe artifact link that names the page.
+fn id_of(url: &str) -> &str {
+    url.rsplit('/').next().unwrap_or_default()
+}
+
+/// The artifact connector under any of the names a setup gives it.
+fn is_artifact_server(server: &str) -> bool {
+    let server = server.to_ascii_lowercase().replace('_', "-");
+    server == "artifacts" || server.ends_with("claude-artifacts") || server == "claudeartifacts"
+}
+
 /// The first artifact link in a text.
 fn url_in(text: &str) -> Option<String> {
     URL_PREFIXES.iter().find_map(|prefix| {
@@ -96,11 +116,7 @@ fn call_of(name: &str, input: &Value, at_ms: i64) -> Option<Pending> {
         return Some(call);
     }
     let (server, tool) = name.strip_prefix("mcp__")?.split_once("__")?;
-    let server = server.to_ascii_lowercase().replace('_', "-");
-    if !matches!(
-        server.as_str(),
-        "artifacts" | "claude-artifacts" | "claudeartifacts"
-    ) {
+    if !is_artifact_server(server) {
         return None;
     }
     call.connector = true;
@@ -132,6 +148,11 @@ fn connector_page(texts: &[String]) -> (String, String, String) {
         .iter()
         .filter_map(|text| serde_json::from_str::<Value>(text).ok())
         .map(|value| {
+            // Some answers put the page one level down.
+            let value = match value.get("artifact") {
+                Some(inner) if inner.is_object() => inner.clone(),
+                _ => value,
+            };
             (
                 text_at(&value, "url"),
                 text_at(&value, "slug"),
@@ -149,6 +170,15 @@ fn connector_page(texts: &[String]) -> (String, String, String) {
 }
 
 impl ArtifactBuilder {
+    /// The link of the page `slug` names: one a result gave, or the usual one for a page id.
+    fn link_of(&self, slug: &str) -> String {
+        match self.slug_urls.get(slug) {
+            Some(url) => url.clone(),
+            None if page_id(slug) => format!("https://claude.ai/artifact/{slug}"),
+            None => String::new(),
+        }
+    }
+
     /// Newest publish first.
     pub fn list(&self) -> Vec<ArtifactEntry> {
         self.entries.iter().rev().cloned().collect()
@@ -189,15 +219,15 @@ impl ArtifactBuilder {
             _ => Vec::new(),
         };
         let known = if call.url.is_empty() {
-            self.slug_urls.get(&call.slug).cloned().unwrap_or_default()
+            self.link_of(&call.slug)
         } else {
             call.url.clone()
         };
-        let key_of = |url: &str| {
+        let key_of = |url: &str, slug: &str| {
             if !url.is_empty() {
-                url.to_string()
-            } else if !call.slug.is_empty() {
-                format!("slug:{}", call.slug)
+                format!("page:{}", id_of(url))
+            } else if !slug.is_empty() {
+                format!("page:{slug}")
             } else if !call.delete && !call.file.is_empty() {
                 format!("file:{}", call.file.replace('\\', "/"))
             } else {
@@ -206,7 +236,7 @@ impl ArtifactBuilder {
         };
         if call.delete {
             if !failed {
-                self.change(&key_of(&known), false, |entry| {
+                self.change(&key_of(&known, &call.slug), false, |entry| {
                     entry.deleted = true;
                     entry.failed = false;
                 });
@@ -219,13 +249,13 @@ impl ArtifactBuilder {
                 url_in(after)
             });
             if let Some(gone) = gone {
-                self.change(&gone, false, |entry| {
+                self.change(&key_of(&gone, ""), false, |entry| {
                     entry.deleted = true;
                     entry.failed = false;
                 });
                 return;
             }
-            self.change(&key_of(&known), true, |entry| {
+            self.change(&key_of(&known, &call.slug), true, |entry| {
                 if !known.is_empty() {
                     entry.url.clone_from(&known);
                 }
@@ -250,17 +280,25 @@ impl ArtifactBuilder {
                 .unwrap_or_else(|| call.url.clone());
             (url, String::new(), text_at(structured, "title"))
         };
-        let url = if url.is_empty() { known } else { url };
-        for slug in [&slug, &call.slug] {
-            if !slug.is_empty() && !url.is_empty() {
-                self.slug_urls.insert(slug.clone(), url.clone());
-            }
+        let made = if slug.is_empty() {
+            call.slug.clone()
+        } else {
+            slug
+        };
+        let url = if !url.is_empty() {
+            url
+        } else if !known.is_empty() {
+            known
+        } else {
+            self.link_of(&made)
+        };
+        if !made.is_empty() && !url.is_empty() {
+            self.slug_urls.insert(made.clone(), url.clone());
         }
-        let key = key_of(&url);
-        // A page first listed by its slug moves to its link once a result names one.
-        let early = if slug.is_empty() { &call.slug } else { &slug };
-        if !url.is_empty() && !early.is_empty() {
-            let early = format!("slug:{early}");
+        let key = key_of(&url, &made);
+        // A page first listed without a link moves to its link once one is known.
+        let early = format!("page:{made}");
+        if !made.is_empty() && early != key {
             if let Some(entry) = self.entries.iter_mut().find(|entry| entry.key == early) {
                 entry.key.clone_from(&key);
             }

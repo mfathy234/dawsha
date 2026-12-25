@@ -350,7 +350,7 @@ pub(super) fn project_icon_picked(
     }
     match result {
         Ok(Some(path)) => {
-            super::project_care::icon_chosen(app, folder, &path);
+            super::project_care::icon_chosen(app, folder);
             change_settings(app, |settings| {
                 settings.project_icons.insert(folder.to_string(), path);
             });
@@ -368,6 +368,7 @@ pub(super) fn use_detected_project_icon(app: &mut App, folder: &str) {
         .iter()
         .any(|recent| recent == folder)
     {
+        app.home.icon_paths.remove(folder);
         change_settings(app, |settings| {
             settings.project_icons.remove(folder);
         });

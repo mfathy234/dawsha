@@ -147,7 +147,8 @@ fn card_height(note: &Note) -> f32 {
         .sum::<usize>()
         + usize::from(note.title.is_some());
     let buttons = if note.actions.is_empty() { 0.0 } else { 38.0 };
-    rows as f32 * 20.0 + buttons + 28.0
+    let sessions = note.sessions.len() as f32 * 30.0;
+    rows as f32 * 20.0 + sessions + buttons + 28.0
 }
 
 /// Where a note's card goes over the panes: beside the companion where nothing it must keep clear is, else as near

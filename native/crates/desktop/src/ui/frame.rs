@@ -1,6 +1,7 @@
 //! The pieces of the project sidebar: the find field, its rows, project marks and the rail tile.
 
-use super::look::{alpha, mix, Ink, Look};
+use super::look::{alpha, Ink, Look};
+use super::project_icon::{project_face, ProjectFace};
 use super::tokens::*;
 use super::typo::{fit_width, line, Role};
 use super::{icons, tip_on};
@@ -10,12 +11,6 @@ use iced::{Background, Border, Color, Element, Length, Padding};
 
 /// The id of the find field, for focusing it.
 pub const FIND_ID: &str = "sidebar-find";
-
-/// A `0xrrggbb` colour.
-fn rgb(value: u32) -> Color {
-    let [_, r, g, b] = value.to_be_bytes();
-    Color::from_rgb8(r, g, b)
-}
 
 fn filled(color: Color, radius: f32) -> container::Style {
     container::Style {
@@ -183,44 +178,13 @@ pub fn cut_line<'a, M: 'a>(
     .into()
 }
 
-/// A project's picture, or else its letters on a tint of its colour; `quiet` fades the letters.
-pub fn project_tile<'a, M: 'a>(
-    look: &Look,
-    letters: String,
-    icon: Option<&str>,
-    color: u32,
-    quiet: bool,
-) -> Element<'a, M> {
-    if let Some(path) = icon {
-        let (raised, ring) = (look.p.raised, look.line);
-        return container(super::project_icon(path, 14.0))
-            .center_x(Length::Fixed(20.0))
-            .center_y(Length::Fixed(20.0))
-            .style(move |_| {
-                let mut style = filled(raised, R_BADGE);
-                style.border.color = ring;
-                style.border.width = 1.0;
-                style
-            })
-            .into();
-    }
-    let tone = rgb(color);
-    let (tint, ink) = if look.light {
-        (14.0, mix(tone, look.p.text, 40.0))
-    } else {
-        (10.0, tone)
-    };
-    let fade = if quiet { 55.0 } else { 100.0 };
-    let fill = alpha(mix(tone, look.p.surface, tint), fade);
-    let words = line(look, Role::Caption, Ink::Text, letters)
-        .font(super::fonts::ui_semi())
-        .color(alpha(ink, fade));
-    container(words)
-        .center_x(Length::Fixed(20.0))
-        .center_y(Length::Fixed(20.0))
-        .style(move |_| filled(fill, R_BADGE))
-        .into()
+/// The 20 px tile of a sidebar row; a project with nothing running is faded.
+pub fn project_tile<'a, M: 'a>(look: &Look, face: &ProjectFace, quiet: bool) -> Element<'a, M> {
+    project_face(look, face, 20.0, if quiet { QUIET } else { 1.0 })
 }
+
+/// How much of itself the tile of a project with nothing running keeps.
+const QUIET: f32 = 0.72;
 
 /// The rule above the "No sessions" projects.
 pub fn divider<'a, M: 'a>(look: &Look) -> Element<'a, M> {
@@ -229,15 +193,11 @@ pub fn divider<'a, M: 'a>(look: &Look) -> Element<'a, M> {
 
 /// What a rail tile shows.
 pub struct RailTile {
-    /// The project's letters.
-    pub letters: String,
-    /// Its picture, shown instead of the letters.
-    pub icon: Option<String>,
+    /// Its letters, symbol or picture.
+    pub face: ProjectFace,
     /// Its name and state, as the tooltip.
     pub tip: String,
-    /// Its colour, as `0xrrggbb`.
-    pub color: u32,
-    /// It has sessions, so its ring is drawn.
+    /// It has sessions, so it is not faded.
     pub open: bool,
     /// A session is busy.
     pub working: bool,
@@ -254,53 +214,18 @@ pub struct RailTile {
 /// A 40 px project tile of the folded sidebar.
 pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) -> Element<'a, M> {
     let look = *look;
-    let ring = if tile.working {
-        Some(look.p.working)
-    } else if tile.open {
-        Some(rgb(tile.color))
-    } else {
-        None
-    };
-    let ink = alpha(look.p.text, if tile.open { 100.0 } else { 55.0 });
-    let letters = line(&look, Role::Label, Ink::Text, tile.letters)
-        .font(super::fonts::ui_semi())
-        .color(ink);
     let selected = tile.selected;
-    let faded = if tile.open || selected || tile.hovered {
-        if tile.open {
-            1.0
-        } else {
-            0.85
-        }
+    let opacity = if tile.open || selected || tile.hovered {
+        1.0
     } else {
-        0.55
+        QUIET
     };
-    let inside: Element<'a, M> = match tile.icon.as_deref() {
-        Some(path) => super::project_icon_faded(path, 24.0, faded),
-        None => letters.into(),
-    };
-    let face = super::press::press(container(inside).center(Length::Fill))
+    let face = super::press::press(project_face(&look, &tile.face, 40.0, opacity))
         .width(Length::Fixed(40.0))
         .height(Length::Fixed(40.0))
         .padding(0)
         .on_press(on_press)
-        .style(move |_, status| {
-            let lifted = selected
-                || matches!(
-                    status,
-                    iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
-                );
-            iced::widget::button::Style {
-                background: Some(Background::Color(look.p.raised)),
-                text_color: look.p.text,
-                border: Border {
-                    color: ring.unwrap_or(look.line),
-                    width: if ring.is_some() { 2.0 } else { 1.0 },
-                    radius: if lifted { R_TILE } else { R_PILL }.into(),
-                },
-                ..iced::widget::button::Style::default()
-            }
-        });
+        .style(|_, _| iced::widget::button::Style::default());
     let mark_height = if selected {
         32.0
     } else if tile.hovered {
@@ -325,6 +250,28 @@ pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) ->
             .height(Length::Fixed(40.0))
             .align_y(Vertical::Center),
     );
+    if tile.working {
+        let dot = container(
+            Space::new()
+                .width(Length::Fixed(10.0))
+                .height(Length::Fixed(10.0)),
+        )
+        .style(move |_| {
+            let mut style = filled(look.p.working, R_PILL);
+            style.border.color = look.p.bg;
+            style.border.width = 2.0;
+            style
+        });
+        layers = layers.push(
+            container(dot)
+                .width(Length::Fill)
+                .padding(Padding {
+                    right: 7.0,
+                    ..Padding::ZERO
+                })
+                .align_x(iced::alignment::Horizontal::Right),
+        );
+    }
     if tile.needs > 0 {
         let badge = container(
             line(&look, Role::Caption, Ink::Text, tile.needs.to_string()).color(look.p.bg),

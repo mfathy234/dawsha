@@ -24,6 +24,7 @@ pub mod broadcast;
 pub mod browser;
 pub mod care;
 pub mod carry;
+pub mod carry_on;
 pub mod chat;
 mod chat_box;
 mod chat_dock;
@@ -94,6 +95,7 @@ pub use restore::{
 };
 pub mod layouts;
 pub mod live_info;
+mod live_tail;
 mod mcp;
 mod mcp_details;
 mod memory;
@@ -124,6 +126,7 @@ mod pr_tidy;
 mod pr_watch;
 mod prefs;
 pub mod project_care;
+pub mod project_icon_dialog;
 pub mod quiet;
 mod recordings;
 mod remote;
@@ -196,7 +199,7 @@ pub use self::mini_state::{
 pub(crate) use self::pip_play::may_move as pip_may_move;
 pub(crate) use self::pip_room::card_spot as pip_card_spot;
 pub(crate) use self::pip_ui::place as pip_place;
-pub use self::pip_ui::{PipMsg, PipUi, FOCUS_MS as PIP_FOCUS_MS};
+pub use self::pip_ui::{Drag as PipDrag, PipMsg, PipUi, FOCUS_MS as PIP_FOCUS_MS};
 pub(crate) use agent::handle as agent_request;
 pub use agent_hub::AgentHub;
 pub use agent_jobs::step as agent_step;
@@ -221,6 +224,7 @@ use self::ask::{db_error, profiler as ask_profiler};
 pub(crate) use self::ask::{sessions as ask_sessions, short_name};
 pub use self::ask::{AskStage, AskState, AskWait, PendingAsk};
 use self::bridge::confirm_bridge;
+pub use self::carry_on::CarryOnMsg;
 pub use self::chat_box::{BoxKey, ComposeMsg};
 pub use self::chat_dock::{look as look_at_chat_screen, DockMsg, Permit};
 use self::companion::{companion_tick, pet_counted};
@@ -741,6 +745,9 @@ pub struct App {
     pub tabs: tabs::TabsState,
     /// What the pointer is carrying.
     pub carry: carry::CarryState,
+    /// The sessions waiting for a usage limit to reset.
+    pub carry_on: carry_on::CarryOnState,
+    pub awake: crate::awake::Awake,
     /// The grid's gutters.
     pub gutters: gutters::GutterState,
     /// The bridge change waiting for the user's confirmation.
@@ -979,7 +986,8 @@ pub struct App {
     /// How far up from the window's bottom the notice in its corner reached when last drawn; 0 without one.
     pub notice_reach: std::rc::Rc<std::cell::Cell<f32>>,
     /// Where the mouse is over a pane: (pane index, cell).
-    hover: Option<(usize, Point)>,
+    /// The terminal cell under the pointer; most moves only change this and send no message.
+    hover: std::cell::Cell<Option<(usize, Point)>>,
     pub(crate) dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
@@ -1540,6 +1548,7 @@ pub enum Msg {
     Tabs(tabs::TabsMsg),
     /// Dragging a pane, a tab or a project.
     Carry(carry::CarryMsg),
+    CarryOn(carry_on::CarryOnMsg),
     /// The grid's gutters.
     Gutter(gutters::GutterMsg),
     /// A message of the Usage, Projects or Inbox page.
@@ -2049,7 +2058,7 @@ pub enum Msg {
     /// Home's data was read (or failed to read).
     HomeLoaded(Box<HomeLoad>),
     /// The pictures of projects not looked at before.
-    IconsRead(std::collections::HashMap<String, Option<String>>),
+    IconsRead(std::collections::HashMap<String, Option<crate::project_picture::Picture>>),
     /// Opens the picker for one recent project's icon.
     PickProjectIcon(String),
     /// Opens the project's Home settings.
@@ -2138,7 +2147,12 @@ pub enum Msg {
 impl App {
     /// Returns the pane and terminal cell currently under the pointer, when known.
     pub fn hovered_cell(&self) -> Option<(usize, Point)> {
-        self.hover
+        self.hover.get()
+    }
+
+    /// Takes note of the pointer over terminal `i`; the message to send when that changes what is shown or told.
+    pub fn pointer_over(&self, i: usize, at: iced::Point) -> Option<Msg> {
+        pointer::noted(self, i, at).then_some(Msg::Hover(i, at))
     }
 
     /// Whether Run and Debug has been used, so its events need reading.
@@ -2285,6 +2299,8 @@ impl App {
             bridge: None,
             layout: saved_layout,
             live: crate::live_info::LiveInfo::default(),
+            carry_on: Default::default(),
+            awake: Default::default(),
             merge: None,
             compare: compare::CompareState::default(),
             nudge: cleanup_nudge::Nudge::default(),
@@ -2416,7 +2432,7 @@ impl App {
             pip_ui: Default::default(),
             pip_seated: Default::default(),
             notice_reach: Default::default(),
-            hover: None,
+            hover: std::cell::Cell::default(),
             dragging: false,
             window_focused: true,
             window_is_focused: true,
@@ -2629,8 +2645,7 @@ impl App {
 
     /// Whether something is being dragged that needs every pointer move.
     pub fn drags_pointer(&self) -> bool {
-        self.pip_ui.drag.is_some()
-            || self.sessions.resize.is_some()
+        self.sessions.resize.is_some()
             || self.files.bottom_panel_drag_start.is_some()
             || self.files.column_drag_start.is_some()
             || self.files.shell.drag.is_some()
@@ -2727,6 +2742,7 @@ impl App {
         if let Some((session, bytes)) = typed {
             crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
             self.automation.note_input(session, bytes);
+            carry_on::person_typed(self, session, bytes);
         }
         if let Some(link) = self.link.as_ref() {
             if link.send(&message) {
@@ -2904,6 +2920,7 @@ fn routine(msg: &Msg) -> bool {
             | Msg::AwayPoll(..)
             | Msg::AccountsUpdated(..)
             | Msg::LiveStatusRead(..)
+            | Msg::CarryOn(carry_on::CarryOnMsg::Read(..))
             | Msg::MemoryRead(..)
             | Msg::OpsRead { .. }
             | Msg::PaneGitStatusBatchDone(..)
@@ -2985,6 +3002,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Html(message) => return html_view::update(app, message),
         Msg::Tabs(message) => return tabs::update(app, message),
         Msg::Carry(message) => return carry::update(app, message),
+        Msg::CarryOn(message) => return carry_on::update(app, message),
         Msg::Gutter(message) => return gutters::update(app, message),
         Msg::AskAgent(prompt, folder) => return ask::ask(app, prompt, folder, false),
         Msg::AskAgentTo(session) => return ask::to(app, session),
@@ -3184,6 +3202,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(when_done::tick(app, std::time::Instant::now()));
             run_autostart(app);
             scan_status(app);
+            cli_tasks.push(carry_on::tick(app, std::time::Instant::now()));
+            carry_on::keep_awake(app, std::time::Instant::now());
             windows::track_away_work(app, std::time::Instant::now());
             let alerts = needs_scan(app);
             let clicks = notify_clicks();
@@ -4329,6 +4349,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             care::finish_rename(app, true);
             let before = app.focused;
             app.focused = i;
+            app.gutters.focused = None;
             care::wake(app, app.panes[i].snapshot.session.0);
             return sessions::focused(app, before);
         }

@@ -1,12 +1,12 @@
 //! A terminal screen that wraps alacritty_terminal and returns plain lines, the cursor and dawsha-core snapshots.
 
 use alacritty_terminal::event::{Event, EventListener};
-use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::grid::{Dimensions, GridCell, Scroll};
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::test::TermSize;
 use alacritty_terminal::term::{Config, TermMode};
-use alacritty_terminal::vte::ansi::Processor;
+use alacritty_terminal::vte::ansi::{Handler, Processor};
 use alacritty_terminal::Term;
 
 use crate::images::{place, Cells, Scanner};
@@ -77,6 +77,8 @@ pub struct Screen {
     next_picture: u32,
     /// When rows were written: (row counted from the oldest history row, Unix milliseconds), rows ascending.
     stamps: Vec<(usize, u64)>,
+    /// Whether history stands in for the blank rows under an agent's drawing.
+    fill: bool,
 }
 
 /// The scheme of the link runs that mark an image's cells: `dawsha-image:<id>:<image row>:<first column>`.
@@ -118,7 +120,15 @@ impl Screen {
             new_pictures: Vec::new(),
             next_picture: 0,
             stamps: Vec::new(),
+            fill: false,
         }
+    }
+
+    /// Shows older lines above in place of blank rows under the text, so the last line sits at the bottom. For an
+    /// agent, which redraws in place and can leave most of the screen empty; a shell's `clear` keeps its prompt at
+    /// the top.
+    pub fn fill_blank_rows(&mut self) {
+        self.fill = true;
     }
 
     /// Feeds bytes into the terminal's processor.
@@ -280,7 +290,11 @@ impl Screen {
             });
         }
         rows.reverse();
-        let top = rows.len().saturating_sub(usize::from(screen));
+        let mut top = rows.len().saturating_sub(usize::from(screen));
+        // At the bottom the view starts above the live screen by the rows filled from history.
+        if self.display_offset() == 0 {
+            top = top.saturating_sub(self.floor());
+        }
         while rows.len() > top + 1 && rows.last().is_some_and(|row| row.text.is_empty()) {
             rows.pop();
         }
@@ -307,9 +321,81 @@ impl Screen {
             .unwrap_or_default()
     }
 
+    /// Changes the size. The Windows console keeps the line at the top of its screen where it is when it can, and
+    /// then repaints its screen from the top. The same line has to be at the top here, or the repaint covers lines
+    /// that are nowhere else, or shows lines a second time that are already in the history.
     pub fn resize(&mut self, cols: u16, rows: u16) {
-        self.term
-            .resize(TermSize::new(cols as usize, rows as usize));
+        let top = self.top_line();
+        let size = |rows: usize| TermSize::new(usize::from(cols), rows);
+        let rows = usize::from(rows);
+        self.term.resize(size(rows));
+        let Some(top) = top else {
+            return;
+        };
+        let at = self.row_of(top);
+        if at > 0 {
+            let above = usize::try_from(at).unwrap_or_default();
+            Handler::scroll_up(&mut self.term, above);
+            Handler::move_up(&mut self.term, above);
+        } else if at < 0 {
+            let hidden = usize::try_from(-at).unwrap_or_default();
+            let back = hidden.min(self.blank_below());
+            // Growing brings the rows back, and shrinking then takes the blank ones at the end.
+            self.term.resize(size(rows + back));
+            self.term.resize(size(rows));
+        }
+    }
+
+    /// Whether the text in `line` goes on in the row under it.
+    fn wraps(&self, line: i32) -> bool {
+        let grid = self.term.grid();
+        line >= grid.topmost_line().0
+            && grid[Line(line)][grid.last_column()]
+                .flags
+                .contains(Flags::WRAPLINE)
+    }
+
+    /// The first row of the text that `line` is a part of.
+    fn start_of(&self, line: i32) -> i32 {
+        let mut line = line;
+        while self.wraps(line - 1) {
+            line -= 1;
+        }
+        line
+    }
+
+    /// Where the top of the screen is in the text: how many whole lines above the cursor's, and how many cells into
+    /// its own line. None for a full-screen program, which has no history.
+    fn top_line(&self) -> Option<(usize, usize)> {
+        if self.term.mode().contains(TermMode::ALT_SCREEN) {
+            return None;
+        }
+        let grid = self.term.grid();
+        let start = self.start_of(0);
+        let mut line = self.start_of(grid.cursor.point.line.0);
+        let mut above = 0;
+        while line > start {
+            line = self.start_of(line - 1);
+            above += 1;
+        }
+        let rows = usize::try_from(-start).unwrap_or_default();
+        Some((above, rows * grid.columns()))
+    }
+
+    /// The row where that place is now; negative in the history.
+    fn row_of(&self, (above, cells): (usize, usize)) -> i32 {
+        let grid = self.term.grid();
+        let cursor = grid.cursor.point.line.0;
+        let mut line = self.start_of(cursor);
+        for _ in 0..above {
+            if line <= grid.topmost_line().0 {
+                break;
+            }
+            line = self.start_of(line - 1);
+        }
+        // Part of a line may be only in the history: its row stays there whole.
+        let into = i32::try_from(cells.div_ceil(grid.columns().max(1))).unwrap_or(i32::MAX);
+        line.saturating_add(into).min(cursor)
     }
 
     /// Returns the current dimensions of the screen.
@@ -344,7 +430,13 @@ impl Screen {
 
     /// The bytes that tell the program about `input`; empty when it did not ask for it.
     pub fn mouse_report(&self, input: &dawsha_core::message::MouseInput) -> Vec<u8> {
-        crate::mouse::report(*self.term.mode(), input)
+        // The program knows its own screen, which starts under the rows filled from history.
+        let filled = u16::try_from(self.floor()).unwrap_or(u16::MAX);
+        let Some(row) = input.row.checked_sub(filled) else {
+            return Vec::new();
+        };
+        let input = dawsha_core::message::MouseInput { row, ..*input };
+        crate::mouse::report(*self.term.mode(), &input)
     }
 
     /// The last `count` lines of the history and the screen together, ignoring where the view is scrolled to.
@@ -352,14 +444,13 @@ impl Screen {
         let (_, rows) = self.size();
         let history = i32::try_from(self.term.grid().history_size()).unwrap_or(i32::MAX);
         let mut lines: Vec<String> = (-history..i32::from(rows))
+            .rev()
             .map(|line| self.cells(Line(line)).0.trim_end_matches(' ').to_string())
+            .skip_while(String::is_empty)
+            .take(count)
             .collect();
-        while lines.last().is_some_and(String::is_empty) {
-            lines.pop();
-        }
-        lines
-            .split_off(lines.len().saturating_sub(count))
-            .join("\n")
+        lines.reverse();
+        lines.join("\n")
     }
 
     /// Drops the lines that scrolled off; the screen itself stays.
@@ -375,7 +466,14 @@ impl Screen {
 
     /// Scrolls the view into the history: positive `lines` go back (up), negative come forward.
     pub fn scroll(&mut self, lines: i32) {
-        self.term.scroll_display(Scroll::Delta(lines));
+        let floor = i32::try_from(self.floor()).unwrap_or(i32::MAX);
+        let from = self.offset();
+        let to = from.saturating_add(lines).max(0);
+        // Back at the filled rows is back at the live screen.
+        let to = if to <= floor { 0 } else { to };
+        let now = i32::try_from(self.display_offset()).unwrap_or(i32::MAX);
+        self.term
+            .scroll_display(Scroll::Delta(to.saturating_sub(now)));
     }
 
     /// Returns to the live screen (the bottom of the history).
@@ -388,8 +486,36 @@ impl Screen {
         self.term.grid().display_offset()
     }
 
+    /// How many rows of history the view shows: what was scrolled to, and never less than [`Screen::floor`].
     fn offset(&self) -> i32 {
-        i32::try_from(self.display_offset()).unwrap_or(i32::MAX)
+        i32::try_from(self.display_offset().max(self.floor())).unwrap_or(i32::MAX)
+    }
+
+    /// The blank rows under the text and the cursor that history can stand in for.
+    fn floor(&self) -> usize {
+        if !self.fill || self.term.mode().contains(TermMode::ALT_SCREEN) {
+            return 0;
+        }
+        self.blank_below().min(self.term.grid().history_size())
+    }
+
+    /// The blank rows at the end of the screen, under the cursor.
+    fn blank_below(&self) -> usize {
+        let grid = self.term.grid();
+        let cursor = usize::try_from(grid.cursor.point.line.0).unwrap_or_default();
+        let blank = |line: &usize| {
+            let row = &grid[Line(i32::try_from(*line).unwrap_or(i32::MAX))];
+            (0..grid.columns()).all(|x| row[Column(x)].is_empty())
+        };
+        (cursor + 1..grid.screen_lines())
+            .rev()
+            .take_while(blank)
+            .count()
+    }
+
+    /// The cursor's row on the program's own screen, wherever the view is.
+    pub fn cursor_row(&self) -> u16 {
+        u16::try_from(self.term.grid().cursor.point.line.0).unwrap_or(0)
     }
 
     /// Returns the current cursor position.

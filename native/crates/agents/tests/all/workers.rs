@@ -307,3 +307,16 @@ fn damaged_worker_links_are_kept_aside_before_recovery() {
 
     std::fs::remove_dir_all(folder).expect("remove isolated temp folder");
 }
+
+#[test]
+fn a_stopped_worker_is_not_running_and_one_asked_again_is_not_done() {
+    use dawsha_agents::worker_logs::{parse_worker_log, WorkerState};
+    use dawsha_agents::workers::AgentKind;
+    let ended = r#"{"type":"assistant","message":{"stop_reason":"end_turn","content":[]}}"#;
+    let asked = r#"{"type":"user","message":{"content":"One more thing"}}"#;
+    let stopped = r#"{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#;
+    let state =
+        |log: String| parse_worker_log(AgentKind::Claude, "a", "C:\\w", 0, &log, true).state;
+    assert_eq!(state(format!("{ended}\n{asked}\n")), WorkerState::Running);
+    assert_eq!(state(format!("{asked}\n{stopped}\n")), WorkerState::Stopped);
+}

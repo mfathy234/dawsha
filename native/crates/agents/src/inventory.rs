@@ -2,8 +2,10 @@
 
 pub use crate::artifacts::is_artifact_url;
 pub use crate::file_touches::merge_git_changes;
+pub use crate::merge::merge_helper;
+pub use crate::pulls::merge_pull_state;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// The log format to read for the inventory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -335,8 +337,9 @@ pub struct InventoryParser {
     skills: BTreeMap<String, usize>,
     typed_skill: Option<String>,
     skill_marks: SkillMarks,
-    pulls: BTreeMap<String, PullRequest>,
-    pending_pulls: BTreeMap<String, (String, String)>,
+    pulls: crate::pulls::PullBuilder,
+    /// Records already read; a resumed or compacted log may write one again.
+    seen: HashSet<String>,
     files_read: BTreeSet<String>,
     activity: crate::activity::ActivityBuilder,
     touches: crate::file_touches::TouchBuilder,
@@ -359,8 +362,8 @@ impl InventoryParser {
             skills: BTreeMap::new(),
             typed_skill: None,
             skill_marks: SkillMarks::default(),
-            pulls: BTreeMap::new(),
-            pending_pulls: BTreeMap::new(),
+            pulls: Default::default(),
+            seen: HashSet::new(),
             files_read: BTreeSet::new(),
             activity: crate::activity::ActivityBuilder::default(),
             touches: Default::default(),
@@ -388,8 +391,11 @@ impl InventoryParser {
                 };
                 record = retold;
             }
-            let retold = agy.then(|| record.to_string());
-            let line = retold.as_deref().unwrap_or(line);
+            if let Some(id) = record.get("uuid").and_then(Value::as_str) {
+                if !self.seen.insert(id.to_string()) {
+                    continue;
+                }
+            }
             match agent {
                 InventoryAgent::Claude => claude_record(
                     &record,
@@ -440,18 +446,12 @@ impl InventoryParser {
             if agent == InventoryAgent::Claude {
                 self.artifacts.observe(&record, at_ms);
             }
-            let (action, title, failed) = pull_record(agent, &record, &mut self.pending_pulls);
-            for url in find_pull_urls(line) {
-                touch_pull(&mut self.pulls, url, &action, &title, at_ms, failed);
-            }
+            self.pulls.observe(agent, &record, at_ms);
         }
     }
 
     /// Returns the current inventory without discarding parser state.
     pub fn snapshot(&self) -> ChatInventory {
-        let mut pull_rows = self.pulls.clone().into_values().collect::<Vec<_>>();
-        pull_rows.sort_by_key(|pull| std::cmp::Reverse(pull.last_at_ms));
-        pull_rows.truncate(50);
         let activity = self.activity.clone().finish();
         ChatInventory {
             log_found: false,
@@ -510,11 +510,11 @@ impl InventoryParser {
                     uses,
                 })
                 .collect(),
-            pulls: pull_rows,
+            pulls: self.pulls.pulls(),
             files_read: self.files_read.iter().take(2000).cloned().collect(),
             command_windows: activity.command_windows,
             commits: activity.commits,
-            pull_commands: activity.pull_commands,
+            pull_commands: self.pulls.commands(),
             commands: activity.commands,
             generated_files: Vec::new(),
             files: self.touches.files(),
@@ -530,326 +530,12 @@ pub fn parse_inventory(agent: InventoryAgent, text: &str) -> ChatInventory {
     parser.snapshot()
 }
 
-fn pull_record(
-    agent: InventoryAgent,
-    record: &Value,
-    pending: &mut BTreeMap<String, (String, String)>,
-) -> (String, String, bool) {
-    match agent {
-        InventoryAgent::Claude => {
-            let kind = record
-                .get("type")
-                .and_then(Value::as_str)
-                .map_or("", |value| value);
-            if kind == "assistant" {
-                let mut outcome = ("seen".to_string(), String::new(), false);
-                for part in record
-                    .pointer("/message/content")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                {
-                    if part.get("type").and_then(Value::as_str) != Some("tool_use") {
-                        continue;
-                    }
-                    let name = part
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .map_or("", |value| value);
-                    let input = part.get("input").map_or(&Value::Null, |value| value);
-                    let command = input
-                        .get("command")
-                        .or_else(|| input.get("cmd"))
-                        .and_then(Value::as_str)
-                        .map_or("", |value| value);
-                    let action = if pull_action(name) == "seen" {
-                        shell_pull_action(command)
-                    } else {
-                        pull_action(name)
-                    };
-                    if action == "seen" {
-                        continue;
-                    }
-                    let title = if action == "opened" {
-                        input
-                            .get("title")
-                            .and_then(Value::as_str)
-                            .map_or_else(|| shell_pull_title(command), |value| value.to_string())
-                            .chars()
-                            .take(200)
-                            .collect()
-                    } else {
-                        String::new()
-                    };
-                    let id = part
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .map_or("", |value| value);
-                    if !id.is_empty() {
-                        pending.insert(id.to_string(), (action.clone(), title.clone()));
-                    }
-                    outcome = (action, title, false);
-                }
-                outcome
-            } else if kind == "user" {
-                for part in record
-                    .pointer("/message/content")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                {
-                    if part.get("type").and_then(Value::as_str) != Some("tool_result") {
-                        continue;
-                    }
-                    let id = part
-                        .get("tool_use_id")
-                        .and_then(Value::as_str)
-                        .map_or("", |value| value);
-                    if let Some((action, title)) = pending.remove(id) {
-                        let failed = part.get("is_error").and_then(Value::as_bool) == Some(true);
-                        return (
-                            if failed { "seen" } else { &action }.to_string(),
-                            title,
-                            failed,
-                        );
-                    }
-                }
-                ("seen".to_string(), String::new(), false)
-            } else {
-                ("seen".to_string(), String::new(), false)
-            }
-        }
-        InventoryAgent::Codex | InventoryAgent::Agy => codex_pull_record(record, pending),
-    }
-}
-
-fn codex_pull_record(
-    record: &Value,
-    pending: &mut BTreeMap<String, (String, String)>,
-) -> (String, String, bool) {
-    let payload = record.get("payload").map_or(&Value::Null, |value| value);
-    let kind = payload
-        .get("type")
-        .and_then(Value::as_str)
-        .map_or("", |value| value);
-    if kind == "item_completed"
-        && payload.pointer("/item/type").and_then(Value::as_str) == Some("CommandExecution")
-    {
-        let command = payload
-            .pointer("/item/command")
-            .and_then(Value::as_str)
-            .map_or("", |value| value);
-        let action = shell_pull_action(command);
-        if action != "seen" {
-            let title = if action == "opened" {
-                shell_pull_title(command)
-            } else {
-                String::new()
-            };
-            let failed = payload.pointer("/item/status").and_then(Value::as_str) == Some("failed")
-                || payload
-                    .pointer("/item/exit_code")
-                    .and_then(Value::as_i64)
-                    .is_some_and(|code| code != 0);
-            return (
-                if failed { "seen" } else { &action }.to_string(),
-                title,
-                failed,
-            );
-        }
-    }
-    if kind == "function_call" {
-        let name = payload
-            .get("name")
-            .and_then(Value::as_str)
-            .map_or("", |value| value);
-        let action = pull_action(name);
-        let input = parse_call_arguments(payload.get("arguments"));
-        let title = if action == "opened" {
-            input
-                .get("title")
-                .and_then(Value::as_str)
-                .map_or("", |value| value)
-                .chars()
-                .take(200)
-                .collect()
-        } else {
-            String::new()
-        };
-        let id = payload
-            .get("call_id")
-            .and_then(Value::as_str)
-            .map_or("", |value| value);
-        if !id.is_empty() && action != "seen" {
-            pending.insert(id.to_string(), (action.clone(), title.clone()));
-        }
-        return (action, title, false);
-    }
-    if kind == "function_call_output" {
-        let id = payload
-            .get("call_id")
-            .and_then(Value::as_str)
-            .map_or("", |value| value);
-        if let Some((action, title)) = pending.remove(id) {
-            let failed = payload.get("is_error").and_then(Value::as_bool) == Some(true);
-            return (
-                if failed { "seen" } else { &action }.to_string(),
-                title,
-                failed,
-            );
-        }
-    }
-    if kind == "item_completed" {
-        let item = payload.get("item").map_or(&Value::Null, |value| value);
-        if item.get("type").and_then(Value::as_str) != Some("McpToolCall") {
-            return ("seen".to_string(), String::new(), false);
-        }
-        let server = item
-            .get("server")
-            .and_then(Value::as_str)
-            .map_or("", |value| value);
-        let tool = item
-            .get("tool")
-            .and_then(Value::as_str)
-            .map_or("", |value| value);
-        let action = pull_action(&format!("{server}__{tool}"));
-        let arguments = item.get("arguments").map_or(&Value::Null, |value| value);
-        let title = if action == "opened" {
-            arguments
-                .get("title")
-                .and_then(Value::as_str)
-                .map_or("", |value| value)
-                .chars()
-                .take(200)
-                .collect()
-        } else {
-            String::new()
-        };
-        let result = item.get("result").map_or(&Value::Null, |value| value);
-        let failed = item.get("status").and_then(Value::as_str) == Some("failed")
-            || result.get("isError").and_then(Value::as_bool) == Some(true);
-        return (action, title, failed);
-    }
-    ("seen".to_string(), String::new(), false)
-}
-
 fn parse_call_arguments(value: Option<&Value>) -> Value {
     match value {
         Some(Value::Object(_)) => value.map_or(Value::Null, Clone::clone),
         Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
         _ => Value::Null,
     }
-}
-
-fn pull_action(name: &str) -> String {
-    let name = name.to_ascii_lowercase();
-    if !name.contains("pull") && !name.contains("_pr") && !name.contains("pr_") {
-        return "seen".to_string();
-    }
-    if name.contains("create") {
-        "opened".to_string()
-    } else if name.contains("merge") || name.contains("complete") {
-        "merged".to_string()
-    } else if name.contains("close") || name.contains("abandon") {
-        "closed".to_string()
-    } else {
-        "seen".to_string()
-    }
-}
-
-fn shell_pull_action(command: &str) -> String {
-    let command = command.to_ascii_lowercase();
-    if command.contains("gh pr create") || command.contains("az repos pr create") {
-        "opened".to_string()
-    } else if command.contains("gh pr merge") || command.contains("az repos pr update") {
-        "merged".to_string()
-    } else if command.contains("gh pr close") {
-        "closed".to_string()
-    } else {
-        "seen".to_string()
-    }
-}
-
-fn shell_pull_title(command: &str) -> String {
-    let Some((_, rest)) = command
-        .split_once("--title")
-        .or_else(|| command.split_once("-t"))
-    else {
-        return String::new();
-    };
-    let rest = rest.trim_start();
-    let Some(first) = rest.chars().next() else {
-        return String::new();
-    };
-    let value = if first == '\'' || first == '"' {
-        rest.strip_prefix(first).map_or_else(String::new, |value| {
-            value
-                .chars()
-                .take_while(|character| *character != first)
-                .collect()
-        })
-    } else {
-        rest.split_whitespace()
-            .next()
-            .map_or_else(String::new, str::to_string)
-    };
-    value.chars().take(200).collect()
-}
-
-fn touch_pull(
-    pulls: &mut BTreeMap<String, PullRequest>,
-    url: String,
-    action: &str,
-    title: &str,
-    at_ms: i64,
-    failed: bool,
-) {
-    let key = url.to_ascii_lowercase();
-    if !pulls.contains_key(&key) && pulls.len() >= 50 {
-        return;
-    }
-    let previous = pulls.get(&key);
-    let old_state = previous.map_or("", |entry| entry.state.as_str());
-    let state = if failed {
-        if old_state.is_empty() {
-            "seen"
-        } else {
-            old_state
-        }
-    } else if action == "merged" {
-        "merged"
-    } else if action == "closed" {
-        if old_state == "merged" {
-            "merged"
-        } else {
-            "closed"
-        }
-    } else if action == "opened" {
-        if old_state == "merged" || old_state == "closed" {
-            old_state
-        } else {
-            "opened"
-        }
-    } else if old_state.is_empty() {
-        "seen"
-    } else {
-        old_state
-    };
-    let saved_title = if title.is_empty() {
-        previous.map_or("", |entry| entry.title.as_str())
-    } else {
-        title
-    };
-    let last_at_ms = previous.map_or(at_ms, |entry| entry.last_at_ms.max(at_ms));
-    pulls.insert(
-        key,
-        PullRequest {
-            url,
-            title: saved_title.to_string(),
-            state: state.to_string(),
-            last_at_ms,
-        },
-    );
 }
 
 /// What is known about a skill besides how often it ran.
@@ -1262,6 +948,7 @@ fn claude_record(
     let Some(content) = record.pointer("/message/content").and_then(Value::as_array) else {
         return;
     };
+    let sidechain = record.get("isSidechain").and_then(Value::as_bool) == Some(true);
     for part in content {
         if part.get("type").and_then(Value::as_str) != Some("tool_use") {
             continue;
@@ -1272,7 +959,7 @@ fn claude_record(
             .map_or("", |value| value);
         let input = part.get("input").map_or(&Value::Null, |value| value);
         add_connector(name, None, connectors);
-        if name.eq_ignore_ascii_case("todowrite") {
+        if name.eq_ignore_ascii_case("todowrite") && !sidechain {
             if let Some(steps) = input.get("todos").and_then(Value::as_array) {
                 *plan = parse_steps(steps);
             }
@@ -1322,15 +1009,9 @@ fn codex_record(
             .and_then(Value::as_str)
             .map_or("", |value| value);
         add_connector(name, Some(namespace), connectors);
-        let args = payload.get("arguments").map_or(&Value::Null, |value| value);
-        if name.eq_ignore_ascii_case("update_plan") || name.eq_ignore_ascii_case("todowrite") {
-            if let Some(steps) = args
-                .get("plan")
-                .or_else(|| args.get("todos"))
-                .and_then(Value::as_array)
-            {
-                *plan = parse_steps(steps);
-            }
+        let args = parse_call_arguments(payload.get("arguments"));
+        if let Some(steps) = codex_plan(record) {
+            *plan = steps;
         }
         if name.eq_ignore_ascii_case("skill") {
             if let Some(skill) = args.get("name").and_then(Value::as_str) {
@@ -1404,6 +1085,19 @@ fn codex_helper_event(payload: &Value, helpers: &mut BTreeMap<String, String>) {
     if !id.is_empty() {
         helpers.insert(id.to_string(), clean_label(label));
     }
+}
+
+/// The to-do list a Codex record sets, when it is a call to one of its plan tools.
+pub fn codex_plan(record: &Value) -> Option<Vec<InventoryStep>> {
+    let payload = record.get("payload")?;
+    let name = payload.get("name").and_then(Value::as_str)?;
+    let sets = name.eq_ignore_ascii_case("update_plan") || name.eq_ignore_ascii_case("todowrite");
+    if !sets || payload.get("type").and_then(Value::as_str) != Some("function_call") {
+        return None;
+    }
+    let args = parse_call_arguments(payload.get("arguments"));
+    let steps = args.get("plan").or_else(|| args.get("todos"))?.as_array()?;
+    Some(parse_steps(steps))
 }
 
 fn parse_steps(values: &[Value]) -> Vec<InventoryStep> {
@@ -1484,46 +1178,11 @@ fn skill_name(value: &str) -> String {
         .to_string()
 }
 
-fn clean_label(value: &str) -> String {
+pub(crate) fn clean_label(value: &str) -> String {
     value
         .chars()
         .take(160)
         .collect::<String>()
         .trim()
         .to_string()
-}
-
-fn find_pull_urls(line: &str) -> Vec<String> {
-    let mut result = Vec::new();
-    for prefix in ["https://github.com/", "https://dev.azure.com/"] {
-        let mut start = 0;
-        while let Some(found) = line.get(start..).and_then(|rest| rest.find(prefix)) {
-            let url_start = start + found;
-            let tail = line.get(url_start..).map_or("", |value| value);
-            let end = tail
-                .char_indices()
-                .find(|(_, ch)| {
-                    ch.is_whitespace() || matches!(ch, '"' | '\'' | '<' | '>' | ')' | ',')
-                })
-                .map(|(index, _)| index)
-                .unwrap_or(tail.len());
-            let url = tail
-                .get(..end)
-                .map_or("", |value| value)
-                .trim_end_matches(['.', ';']);
-            let is_pull = if prefix.contains("github") {
-                url.contains("/pull/")
-            } else {
-                url.contains("/pullrequest/")
-            };
-            if is_pull && !url.is_empty() && !result.iter().any(|known| known == url) {
-                result.push(url.to_string());
-            }
-            start = url_start.saturating_add(prefix.len());
-            if start >= line.len() {
-                break;
-            }
-        }
-    }
-    result
 }

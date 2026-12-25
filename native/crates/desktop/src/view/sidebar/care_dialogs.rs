@@ -4,10 +4,11 @@ use super::care_rows::care;
 use super::rows::send;
 use crate::app::care::{CareMsg, Dialog, NOTE_ID};
 use crate::app::project_care::{self, Dialog as ProjectDialog, ProjectMsg, AMOUNT_ID};
+use crate::app::project_icon_dialog::IconMsg;
 use crate::app::sidebar::SidebarMsg;
 use crate::app::{App, Msg};
 use crate::care::{note_stamp, SnoozeChoice, NOTE_MAX};
-use crate::frame::model::{project_color, PROJECT_COLORS};
+use crate::frame::model::PROJECT_COLORS;
 use crate::frame::project::Project;
 use crate::ui::{self, Ink, Kind, Look, Role};
 use iced::widget::{column, container, row, Row};
@@ -52,8 +53,11 @@ pub(super) fn layers<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
         }) => {
             layers.extend(find(app, project).map(|p| period(look, &p, *amount_usd)));
         }
-        Some(ProjectDialog::Settings { project, detected }) => {
-            layers.extend(find(app, project).map(|p| settings(app, look, &p, detected.as_deref())));
+        Some(ProjectDialog::Settings { project }) => {
+            layers.extend(find(app, project).map(|p| settings(app, look, &p)));
+        }
+        Some(ProjectDialog::Icon(draft)) => {
+            layers.push(super::icon_dialog::icon_dialog(look, draft))
         }
         Some(ProjectDialog::Pause { project }) => {
             layers.extend(match project {
@@ -209,50 +213,16 @@ fn setting<'a>(look: &Look, label: &'static str, value: Element<'a, Msg>) -> Ele
     .into()
 }
 
-fn settings<'a>(
-    app: &App,
-    look: &Look,
-    project: &Project,
-    detected: Option<&str>,
-) -> Element<'a, Msg> {
+fn settings<'a>(app: &App, look: &Look, project: &Project) -> Element<'a, Msg> {
     let id = project.id.clone();
-    let path = super::icon_of(app, &project.folder);
-    let chosen = super::recent_of(app, &project.folder)
-        .is_some_and(|folder| app.settings.project_icons.contains_key(folder));
-    let source = match detected {
-        _ if path.is_none() => "Initials".to_string(),
-        _ if chosen => "Your image".to_string(),
-        Some(found) => format!("Found in {found}"),
-        None => "Picture found in the folder".to_string(),
-    };
-    let color = project_color(&project.name, project.color.as_deref());
-    let tile = ui::frame::project_tile(
-        look,
-        crate::frame::model::monogram(&project.name),
-        path,
-        color,
-        false,
-    );
-    let mut icon = column![row![tile, ui::line(look, Role::Body, Ink::Text, source)]
-        .spacing(ui::tokens::SP2)
-        .align_y(Alignment::Center)]
-    .spacing(ui::tokens::SP2);
-    // The icon actions work on the folder's recent entry.
-    if super::recent_of(app, &project.folder).is_some() {
-        let action = |label: &'static str, msg: ProjectMsg| {
-            ui::btn(look, Kind::Default, label)
-                .size(ui::Size::Sm)
-                .on_press(project_msg(msg))
-        };
-        icon = icon.push(
-            row![
-                action("Choose image…", ProjectMsg::ChooseIcon(id.clone())),
-                action("Use detected", ProjectMsg::DetectedIcon(id.clone())),
-                action("Use initials", ProjectMsg::Initials(id.clone())),
-            ]
-            .spacing(ui::tokens::SP2),
-        );
-    }
+    let face = super::face_of(app, project);
+    let color = face.color;
+    let change = ui::btn(look, Kind::Default, "Change icon…")
+        .size(ui::Size::Sm)
+        .on_press(project_msg(ProjectMsg::Icon(IconMsg::Open(id.clone()))));
+    let icon = row![ui::frame::project_tile(look, &face, false), change]
+        .spacing(ui::tokens::SP3)
+        .align_y(Alignment::Center);
     let swatches = Row::with_children(PROJECT_COLORS.iter().map(|&choice| {
         let pick = project_msg(ProjectMsg::Colour(id.clone(), choice));
         ui::tags::color_dot(look, choice, choice == color, pick)

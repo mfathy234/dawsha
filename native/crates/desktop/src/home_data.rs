@@ -6,6 +6,7 @@ use crate::home_day::{recap_day, RecapDay};
 use crate::home_layout::HomeLayout;
 use crate::home_pr::PrGate;
 use crate::home_pr_load::PrLoad;
+use crate::project_picture::Picture;
 use crate::services::{usage_projects, UsageLocations};
 use crate::usage_view::UsageView;
 use dawsha_recap::work_commits::work_commit_changes;
@@ -68,7 +69,7 @@ pub struct HomeLoad {
     /// Detected folder icon labels.
     pub detected_icons: Result<HashMap<String, Option<String>>, String>,
     /// Confined selected or detected image paths, ready for the project sidebar.
-    pub icon_paths: HashMap<String, Option<String>>,
+    pub icon_paths: HashMap<String, Option<Picture>>,
 }
 
 /// What Home asks about before it changes the cards.
@@ -148,7 +149,7 @@ pub struct HomeState {
     /// Detected project icons, by recent folder.
     pub detected_icons: HashMap<String, Option<String>>,
     /// Confined selected or detected image paths, loaded off the window thread.
-    pub icon_paths: HashMap<String, Option<String>>,
+    pub icon_paths: HashMap<String, Option<Picture>>,
     /// Why a project icon could not be inspected.
     pub icons_error: Option<String>,
     /// A background read of project pictures is running.
@@ -204,16 +205,17 @@ pub fn load_home(
 pub fn detect_icon_paths(
     folders: &[String],
     selected: &BTreeMap<String, String>,
-) -> HashMap<String, Option<String>> {
+) -> HashMap<String, Option<Picture>> {
     folders
         .iter()
         .map(|folder| {
+            let path = crate::project_icons::resolved_icon_path(
+                folder,
+                selected.get(folder).map(String::as_str),
+            );
             (
                 folder.clone(),
-                crate::project_icons::resolved_icon_path(
-                    folder,
-                    selected.get(folder).map(String::as_str),
-                ),
+                path.and_then(|path| crate::project_picture::load(&path)),
             )
         })
         .collect()

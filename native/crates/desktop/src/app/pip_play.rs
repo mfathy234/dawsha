@@ -20,12 +20,11 @@ pub(crate) fn may_move(app: &App) -> bool {
         && shown
         && app.settings.pip.reacts
         && !app.reduced_motion
-        && !crate::ui::motion::reduced()
         && !app.settings.pip.quiet_at(minute_of_day())
 }
 
 fn in_hand(app: &App) -> bool {
-    app.pip_ui.drag.is_some() || app.pip_ui.menu.is_some() || app.pip_life.walk.is_some()
+    app.pip_ui.drag.get().is_some() || app.pip_ui.menu.is_some() || app.pip_life.walk.is_some()
 }
 
 /// Starts `gesture` if the companion may move.
@@ -43,6 +42,32 @@ pub(super) fn pleased(app: &mut App) {
         _ => Gesture::Wave,
     };
     start(app, gesture);
+}
+
+/// Set down at `at`: where it was let go, or where a throw ends.
+pub(super) fn landed(app: &mut App, at: Instant) {
+    if may_move(app) {
+        app.pip_life.play.start(Gesture::Land, at);
+    }
+}
+
+/// A test run failed. It says nothing: the failure is on screen already.
+pub(super) fn worried(app: &mut App) {
+    if app.settings.pip.celebrates {
+        start(app, Gesture::Worry);
+    }
+}
+
+/// Cheers or worries over a test run typed in a terminal.
+pub(super) fn command_ended(app: &mut App, command: &str, exit_code: i32) {
+    if !crate::gesture::is_test_run(command) {
+        return;
+    }
+    if exit_code == 0 {
+        super::pip_life::happened(app, crate::pip_life::PipEvent::TestsPassed);
+    } else {
+        worried(app);
+    }
 }
 
 /// The toy from the menu.
@@ -65,6 +90,7 @@ pub(super) fn arrived(app: &mut App) {
         app.pip_life.say(Note {
             kind: NoteKind::Cheer,
             title: None,
+            sessions: Vec::new(),
             lines: vec![app.settings.pip.who.hello().to_string()],
             actions: Vec::new(),
             until: Some(now + CHEER_FOR),
@@ -79,16 +105,23 @@ pub(super) fn arrived(app: &mut App) {
 /// a gesture now and then.
 pub(super) fn tick(app: &mut App, shown: Mood, now: Instant) {
     app.pip_life.play.expire(now);
+    // These answer the person or something that has just happened, so neither a waiting session nor sleep cuts them
+    // short.
+    let asked = matches!(
+        app.pip_life.play.at(now),
+        Some((
+            Gesture::Play | Gesture::Arrive | Gesture::Land | Gesture::Party | Gesture::Worry,
+            _
+        ))
+    );
+    if asked && may_move(app) {
+        return;
+    }
     let asleep = app.pip_ui.napping || shown == Mood::Sleeping;
     let fell = asleep && !app.pip_life.play.asleep;
     let woke = !asleep && app.pip_life.play.asleep;
     app.pip_life.play.asleep = asleep;
-    // The toy and the entrance were asked for, so a waiting session does not cut them short.
-    let asked = matches!(
-        app.pip_life.play.at(now),
-        Some((Gesture::Play | Gesture::Arrive, _))
-    );
-    if !may_move(app) || (!asked && (in_hand(app) || shown == Mood::Waiting)) {
+    if !may_move(app) || in_hand(app) || shown == Mood::Waiting {
         app.pip_life.play.stop();
         app.pip_life.play.rest();
         return;
