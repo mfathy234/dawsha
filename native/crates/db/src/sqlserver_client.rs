@@ -298,7 +298,7 @@ impl SqlServerClient {
 
 impl Driver for SqlServerClient {
     fn query(&self, sql: &str, options: RunOptions) -> Result<QueryResult, String> {
-        if options.read_only && is_write_statement(sql) {
+        if options.read_only && is_write_statement(Engine::SqlServer, sql) {
             return Err("This connection is read only.".into());
         }
         let safe = sql.to_owned();

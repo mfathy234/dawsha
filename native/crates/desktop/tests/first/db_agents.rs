@@ -294,7 +294,10 @@ fn an_agents_read_cannot_change_the_file_and_its_answer_is_cut() {
 
     // The write policy reads this one as a read, and it shrinks the file.
     let vacuum = "PRAGMA incremental_vacuum";
-    assert!(!dawsha_db::sql_policy::is_write_statement(vacuum));
+    assert!(!dawsha_db::sql_policy::is_write_statement(
+        dawsha_db::types::Engine::Sqlite,
+        vacuum
+    ));
     let copy = file.with_extension("copy");
     std::fs::write(&copy, &before).expect("copy");
     dawsha_db::sqlite_client::SqliteClient::open(&copy, false)

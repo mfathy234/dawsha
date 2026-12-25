@@ -41,8 +41,11 @@ fn line_comment(rest: &[u8], mysql: bool) -> bool {
     rest.starts_with(b"#") || (rest.starts_with(b"--") && spaced)
 }
 
-/// The statement's words and semicolons, without comments and quoted text, read the standard or the MySQL way.
-fn scrub(sql: &str, mysql: bool) -> Result<String, String> {
+/// The statement's words and semicolons, without comments and quoted text, read the way `engine` reads it.
+fn scrub(engine: Engine, sql: &str) -> Result<String, String> {
+    let mysql = engine == Engine::Mysql;
+    // `[name]` is a quoted name for these two; elsewhere the bracket is an array and hides nothing.
+    let names = matches!(engine, Engine::SqlServer | Engine::Sqlite);
     let bytes = sql.as_bytes();
     if lone_return(bytes) {
         return Err("The statement has a line break of an unknown kind.".into());
@@ -79,14 +82,17 @@ fn scrub(sql: &str, mysql: bool) -> Result<String, String> {
             out.push(' ');
             continue;
         }
-        if bytes[i] == b'\'' || bytes[i] == b'"' || bytes[i] == b'`' || bytes[i] == b'[' {
+        if bytes[i] == b'\'' || bytes[i] == b'"' || bytes[i] == b'`' || (names && bytes[i] == b'[')
+        {
             let open = bytes[i];
             let close = if open == b'[' { b']' } else { open };
+            // Only SQL Server writes `]` inside a bracketed name as `]]`.
+            let doubles = open != b'[' || engine == Engine::SqlServer;
             out.push(' ');
             i += 1;
             while i < bytes.len() {
                 if bytes[i] == close {
-                    if i + 1 < bytes.len() && bytes[i + 1] == close {
+                    if doubles && i + 1 < bytes.len() && bytes[i + 1] == close {
                         i += 2;
                         continue;
                     }
@@ -97,7 +103,7 @@ fn scrub(sql: &str, mysql: bool) -> Result<String, String> {
             }
             continue;
         }
-        if bytes[i] == b'$' {
+        if engine == Engine::Postgres && bytes[i] == b'$' {
             let mut end = i + 1;
             while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
                 end += 1;
@@ -132,14 +138,11 @@ fn words(plain: &str) -> Vec<String> {
 }
 
 /// Returns whether a statement might change data, structure, or session state.
-pub fn is_write_statement(sql: &str) -> bool {
+pub fn is_write_statement(engine: Engine, sql: &str) -> bool {
     if sql.contains("\\'") || sql.contains("\\\"") {
         return true;
     }
-    // The engine is not said here, so both readings count.
-    [false, true]
-        .into_iter()
-        .any(|mysql| scrub(sql, mysql).map_or(true, |plain| writes(&plain, sql)))
+    scrub(engine, sql).map_or(true, |plain| writes(&plain, sql))
 }
 
 fn writes(plain: &str, sql: &str) -> bool {
@@ -168,8 +171,8 @@ fn writes(plain: &str, sql: &str) -> bool {
 }
 
 /// Names the data or schema operation that caused the write policy to require confirmation.
-pub fn change_kind(sql: &str) -> String {
-    let Ok(plain) = scrub(sql, false) else {
+pub fn change_kind(engine: Engine, sql: &str) -> String {
+    let Ok(plain) = scrub(engine, sql) else {
         return "Statement".into();
     };
     let tokens = words(&plain);
@@ -214,7 +217,7 @@ pub fn explain_sql(engine: Engine, sql: &str) -> Result<String, String> {
     if body.is_empty() {
         return Err("Write a statement to explain.".into());
     }
-    let plain = scrub(body, false)?;
+    let plain = scrub(engine, body)?;
     if plain.contains(';') {
         return Err(
             "Explain one statement at a time. Select a single statement, then try again.".into(),
@@ -225,7 +228,7 @@ pub fn explain_sql(engine: Engine, sql: &str) -> Result<String, String> {
     if lead == "EXPLAIN" {
         return Err("This is already an EXPLAIN statement. Run it normally.".into());
     }
-    if !["SELECT", "WITH", "VALUES", "TABLE"].contains(&lead) || is_write_statement(body) {
+    if !["SELECT", "WITH", "VALUES", "TABLE"].contains(&lead) || is_write_statement(engine, body) {
         return Err("Only a SELECT query can be explained, so the plan never changes data.".into());
     }
     Ok(match engine {

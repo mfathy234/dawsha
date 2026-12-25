@@ -330,11 +330,13 @@ fn run_query(app: &mut App) -> Task<Msg> {
 
 /// Sends a statement, asking first when it writes.
 pub(super) fn start(app: &mut App, id: u64, sql: String) -> Task<Msg> {
-    if !sql_policy::is_write_statement(&sql) && !super::agents::doubtful(app, id, &sql) {
+    let engine = super::agents::place::engine(app.db.engine());
+    let writes = sql_policy::is_write_statement(engine, &sql);
+    if !writes && !super::agents::doubtful(app, id, &sql) {
         return send(app, DbOp::Query { sql, write: false }, Some(id));
     }
     if app.db.read_only() {
-        let message = if sql_policy::is_write_statement(&sql) {
+        let message = if writes {
             format!(
                 "{} is read only, so this statement was not run. Turn off read only on the connection to change data.",
                 target(app)

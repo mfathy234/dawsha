@@ -67,7 +67,7 @@ pub(super) fn sessions(state: &DbAgents) -> impl Iterator<Item = SessionId> + '_
     state.waiting().map(|(watch, _)| watch.session)
 }
 
-pub(super) fn engine(name: &str) -> Engine {
+pub(in crate::app::db) fn engine(name: &str) -> Engine {
     match name {
         "postgres" => Engine::Postgres,
         "mysql" => Engine::Mysql,
@@ -215,7 +215,7 @@ pub(super) fn query(
     }
     let catalog = read::catalog(app, &connection.id);
     let (doc, title, typing) = add_query(app, sql, title, catalog);
-    let writes = sql_policy::is_write_statement(sql);
+    let writes = sql_policy::is_write_statement(engine(&connection.engine), sql);
     let state = if !run_it {
         State::Written
     } else if agent_read::runs_without_asking(engine(&connection.engine), sql) {

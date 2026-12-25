@@ -174,7 +174,7 @@ pub(super) fn run_query(
     request: u64,
     refused: &std::sync::atomic::AtomicUsize,
 ) -> Result<QueryResult, String> {
-    if sql_policy::is_write_statement(sql) {
+    if sql_policy::is_write_statement(connection.engine, sql) {
         if connection.read_only {
             return Err("This connection is read only, so this statement was not run.".into());
         }

@@ -182,7 +182,7 @@ fn only_a_certain_read_runs_for_an_agent_without_the_person() {
         ),
         (
             Engine::SqlServer,
-            "SELECT TOP 5 [Customer Name], ISNULL(City, N'القاهرة') FROM dbo.Customers",
+            "WITH a (Name) AS (SELECT Comment FROM dbo.Orders WITH (NOLOCK)) SELECT TOP 5 [Customer Name], ISNULL(City, N'القاهرة') FROM dbo.Customers",
         ),
         (
             Engine::Mysql,
@@ -216,6 +216,12 @@ fn only_a_certain_read_runs_for_an_agent_without_the_person() {
         "SELECT 1 DROP TABLE t",
         "SELECT E'a'",
         "xp_cmdshell 'dir'",
+        "SELECT * FROM 'pragma_database_list'",
+        "SELECT file FROM main.'pragma_database_list'",
+        "SELECT * FROM mysql.servers",
+        "SELECT subconninfo FROM pg_subscription",
+        "SELECT physical_name FROM [sys].[master_files]",
+        "SELECT ARRAY['a]'] ; DELETE FROM t --'",
     ] {
         for engine in engines {
             assert!(!runs_without_asking(engine, sql), "{engine:?} {sql}");
@@ -224,23 +230,40 @@ fn only_a_certain_read_runs_for_an_agent_without_the_person() {
 }
 
 #[test]
-fn a_statement_read_two_ways_asks_the_person_and_a_plain_read_does_not() {
-    use dawsha_db::sql_policy::is_write_statement;
-    for sql in [
-        "SELECT 1 --1; DROP TABLE t",
-        "SELECT 1 /* /* */ ' */ DELETE FROM t --'",
-        "SELECT 1 /*M! ; DROP TABLE t */",
-        "SELECT 1 AS [x]]'] DELETE FROM dbo.Customers --'",
-        "SELECT 1 --\r DELETE FROM t",
-        "PRAGMA user_version = 3",
+fn each_engine_reads_a_hidden_write_its_own_way() {
+    use dawsha_db::{sql_policy::is_write_statement, types::Engine};
+    for (engine, sql) in [
+        (Engine::Mysql, "SELECT 1 --1; DROP TABLE t"),
+        (Engine::Mysql, "SELECT 1 $a$; DROP TABLE t; SELECT 1 $a$"),
+        (Engine::Mysql, "SELECT 1 /*M! ; DROP TABLE t */"),
+        (Engine::Postgres, "SELECT 1 /* /* */ ' */ DELETE FROM t --'"),
+        (Engine::Postgres, "SELECT ARRAY['a]'] ; DELETE FROM t --'"),
+        (
+            Engine::Postgres,
+            "WITH a AS (SELECT ARRAY[ARRAY[1]]), d AS (DELETE FROM t RETURNING *) SELECT * FROM d",
+        ),
+        (
+            Engine::SqlServer,
+            "SELECT 1 AS [x]]'] DELETE FROM dbo.Customers --'",
+        ),
+        (Engine::Sqlite, "SELECT 1 AS [x]] ; DELETE FROM t --]"),
+        (Engine::SqlServer, "SELECT 1 --\r DELETE FROM t"),
+        (Engine::Sqlite, "PRAGMA user_version = 3"),
     ] {
-        assert!(is_write_statement(sql), "{sql:?}");
+        assert!(is_write_statement(engine, sql), "{engine:?} {sql:?}");
     }
-    for sql in [
-        "SELECT * FROM t -- the open ones\r\nWHERE a = 1",
-        "SELECT [Name] FROM #held /* note */",
-        "PRAGMA table_info(t)",
+    for (engine, sql) in [
+        (
+            Engine::Postgres,
+            "SELECT * FROM t -- the open ones\r\nWHERE a[b[1]] = 1",
+        ),
+        (
+            Engine::SqlServer,
+            "SELECT [Update], [a]]b] FROM #held /* note */",
+        ),
+        (Engine::Sqlite, "PRAGMA table_info(t)"),
+        (Engine::Mysql, "SELECT `delete` FROM t # drop"),
     ] {
-        assert!(!is_write_statement(sql), "{sql:?}");
+        assert!(!is_write_statement(engine, sql), "{engine:?} {sql:?}");
     }
 }

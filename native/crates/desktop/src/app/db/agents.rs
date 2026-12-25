@@ -4,7 +4,7 @@
 mod answer;
 mod ask;
 mod outcome;
-mod place;
+pub(super) mod place;
 mod read;
 
 use crate::app::{session_tools::answer as reply_to, App, Msg};

@@ -15,7 +15,6 @@ const DENIED: &[&str] = &[
     "checkpoint",
     "close",
     "cluster",
-    "comment",
     "commit",
     "copy",
     "create",
@@ -48,9 +47,7 @@ const DENIED: &[&str] = &[
     "lock",
     "merge",
     "move",
-    "nolock",
     "notify",
-    "open",
     "opendatasource",
     "openquery",
     "openrowset",
@@ -84,7 +81,6 @@ const DENIED: &[&str] = &[
     "set",
     "setuser",
     "shutdown",
-    "start",
     "tablock",
     "tablockx",
     "throw",
@@ -289,21 +285,31 @@ const MYSQL: &[&str] = &[
 enum Token {
     /// A bare ASCII word, in lower case.
     Word(String),
-    /// A quoted name.
-    Name,
+    /// A quoted name, in lower case.
+    Name(String),
     /// A string literal or a number.
     Value,
     Mark(char),
+}
+
+/// Names of the server's own tables and schemas, which hold paths, hosts and logins.
+fn system(name: &str) -> bool {
+    let schemas = ["sys", "mysql", "performance_schema"];
+    schemas.contains(&name) || name.starts_with("pg_") || name.starts_with("pragma_")
 }
 
 type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
 
 /// The rest of a string literal; `''` is the only escape.
 fn literal(chars: &mut Chars<'_>) -> Option<Token> {
+    let mut held = String::new();
     loop {
-        if chars.next()? == '\'' && chars.next_if_eq(&'\'').is_none() {
-            return Some(Token::Value);
+        let next = chars.next()?;
+        if next == '\'' && chars.next_if_eq(&'\'').is_none() {
+            // SQLite takes a string for a table's name.
+            return (!system(&held)).then_some(Token::Value);
         }
+        held.push(next.to_ascii_lowercase());
     }
 }
 
@@ -321,7 +327,7 @@ fn name(chars: &mut Chars<'_>, close: char) -> Option<Token> {
         held.push(next.to_ascii_lowercase());
     }
     let doubled = chars.peek() == Some(&close);
-    (!doubled && !held.is_empty() && !held.starts_with("pragma_")).then_some(Token::Name)
+    (!doubled && !held.is_empty() && !system(&held)).then_some(Token::Name(held))
 }
 
 fn word(first: char, chars: &mut Chars<'_>) -> String {
@@ -396,8 +402,11 @@ fn tokens(engine: Engine, sql: &str) -> Option<Vec<Token>> {
 
 fn call_is_known(engine: Engine, tokens: &[Token], at: usize) -> bool {
     let before = at.checked_sub(1).and_then(|at| tokens.get(at));
+    // `WITH a (x) AS` names the columns of a, it calls nothing.
+    let leads = |word: &str| before == Some(&Token::Word(word.into()));
     match tokens.get(at) {
-        Some(Token::Name) => false,
+        Some(Token::Word(_) | Token::Name(_)) if leads("with") || leads("recursive") => true,
+        Some(Token::Name(_)) => false,
         Some(Token::Word(word)) => {
             let word = word.as_str();
             let own = match engine {
@@ -410,10 +419,12 @@ fn call_is_known(engine: Engine, tokens: &[Token], at: usize) -> bool {
             if before == Some(&Token::Mark('.')) {
                 return false;
             }
-            KEYWORDS.contains(&word)
+            // A table hint; the words in it are looked at like any other.
+            (word == "with" && engine == Engine::SqlServer)
+                || KEYWORDS.contains(&word)
                 || FUNCTIONS.contains(&word)
                 || own.contains(&word)
-                || (TYPES.contains(&word) && before == Some(&Token::Word("as".into())))
+                || (TYPES.contains(&word) && (leads("as") || before == Some(&Token::Mark(':'))))
         }
         _ => true,
     }
@@ -423,7 +434,7 @@ fn call_is_known(engine: Engine, tokens: &[Token], at: usize) -> bool {
 pub fn runs_without_asking(engine: Engine, sql: &str) -> bool {
     let body = sql.trim();
     let body = body.strip_suffix(';').unwrap_or(body);
-    if engine == Engine::MongoDb || is_write_statement(body) {
+    if engine == Engine::MongoDb || is_write_statement(engine, body) {
         return false;
     }
     let Some(tokens) = tokens(engine, body) else {
@@ -436,7 +447,7 @@ pub fn runs_without_asking(engine: Engine, sql: &str) -> bool {
                 let call = tokens.get(at + 1) == Some(&Token::Mark('('));
                 // `if(` is MySQL's function; a bare IF starts a SQL Server statement.
                 let function = call && word == "if" && engine == Engine::Mysql;
-                function || !(DENIED.contains(&word.as_str()) || word.starts_with("pragma_"))
+                function || !(DENIED.contains(&word.as_str()) || system(word))
             }
             _ => true,
         };

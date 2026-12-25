@@ -187,7 +187,7 @@ impl PostgresClient {
 
 impl Driver for PostgresClient {
     fn query(&self, sql: &str, options: RunOptions) -> Result<QueryResult, String> {
-        if options.read_only && is_write_statement(sql) {
+        if options.read_only && is_write_statement(Engine::Postgres, sql) {
             return Err("This connection is read only.".into());
         }
         self.cancel

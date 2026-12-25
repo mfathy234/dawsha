@@ -211,7 +211,7 @@ impl MysqlClient {
 
 impl Driver for MysqlClient {
     fn query(&self, sql: &str, options: RunOptions) -> Result<QueryResult, String> {
-        if options.read_only && is_write_statement(sql) {
+        if options.read_only && is_write_statement(Engine::Mysql, sql) {
             return Err("This connection is read only.".into());
         }
         self.cancel
