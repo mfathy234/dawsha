@@ -83,12 +83,15 @@ pub(super) fn try_out(app: &mut App, action: Action) -> Result<Task<Msg>, String
             let next =
                 questions::answer(&held, &question, &answer, allowed, AnsweredBy::Person, now)?;
             put(app, next);
+            if app.status == super::ASKS_YOU {
+                app.status.clear();
+            }
             tools::deliver(app, &run, &question);
             let task = advance(app, &run);
             let asked = held.questions.iter().find(|q| q.id == question);
             if let (true, Some(asked)) = (remember, asked) {
                 // The answer is given whether or not the rule fits.
-                let rule = format!("{} {answer}", asked.text);
+                let rule = dawsha_orchestrator::rules::learnt(&asked.text, &answer);
                 if let Err(error) = add_rule(app, &held.project, &rule) {
                     app.status = error;
                 }

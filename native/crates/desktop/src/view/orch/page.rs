@@ -384,6 +384,26 @@ fn terminal_asks<'a>(app: &'a App, look: &Look, run: &'a Run, session: u64) -> E
     says(app, look, run, said(look, words), Some(show.into()))
 }
 
+/// An answer too long for a button: a full row that shows all of it.
+fn long_answer<'a>(look: &Look, text: &str, on_press: Msg) -> Element<'a, Msg> {
+    let words = ui::t(look, Role::Label, text.to_owned()).width(Length::Fill);
+    let body = container(words).padding([SP2, SP3]).width(Length::Fill);
+    ui::press::press(body)
+        .on_press(on_press)
+        .padding(0)
+        .width(Length::Fill)
+        .style({
+            let look = *look;
+            move |_, status| {
+                ui::button::style(
+                    ui::button::paint(&look, Button::Default, status),
+                    14.0.into(),
+                )
+            }
+        })
+        .into()
+}
+
 fn ask_card<'a>(
     app: &'a App,
     look: &Look,
@@ -438,13 +458,27 @@ fn ask_card<'a>(
         );
     } else {
         let mut buttons = row![].spacing(SP2);
-        for (at, option) in question.options.iter().take(3).enumerate() {
+        let long = question
+            .options
+            .iter()
+            .any(|option| option.chars().count() > NAME_SHOWN);
+        if long {
+            let rows =
+                question.options.iter().take(3).map(|option| {
+                    long_answer(look, option, answer(option, questions::yes_no(option)))
+                });
+            card = card
+                .push(column(rows).spacing(SP2))
+                .push(Space::new().height(SP1));
+        }
+        let short = question.options.iter().filter(|_| !long).take(3);
+        for (at, option) in short.enumerate() {
             let kind = if at == 0 {
                 Button::Primary
             } else {
                 Button::Default
             };
-            let button = ui::btn(look, kind, words::cut(option, NAME_SHOWN))
+            let button = ui::btn(look, kind, option.clone())
                 .on_press(answer(option, questions::yes_no(option)));
             buttons = buttons.push(button);
         }

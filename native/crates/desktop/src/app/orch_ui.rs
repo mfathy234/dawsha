@@ -102,6 +102,12 @@ impl App {
         (own && chat).then_some(run)
     }
 
+    /// Whether the page of `run` is in front of the person now, in its own pane.
+    pub fn orch_page_on_screen(&self, run: &str) -> bool {
+        self.orch_session(run, None)
+            .is_some_and(|session| self.chat_on_screen(SessionId(session)))
+    }
+
     /// The Orchestrator's session of `run`, when it shows a question of its agent, such as a permission.
     pub(crate) fn orch_terminal_asks(&self, run: &str) -> Option<u64> {
         if !self.orch.example.is_empty() {

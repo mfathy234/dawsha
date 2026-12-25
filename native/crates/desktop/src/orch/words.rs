@@ -41,7 +41,7 @@ pub fn cut(text: &str, max: usize) -> String {
         return flat;
     }
     let kept: String = flat.chars().take(max.saturating_sub(1)).collect();
-    format!("{}…", kept.trim_end())
+    format!("{}…", kept.trim_end_matches([' ', ',', '.', ';', ':']))
 }
 
 pub fn run_badge(run: &Run) -> Badge {

@@ -599,8 +599,13 @@ fn the_orchestrators_pane_shows_its_plan_once_it_has_its_goal() {
     let (mut app, request) = planning("page");
     session_arrives(&mut app, request);
     assert!(app.orch_page_of(2).is_none(), "the terminal comes first");
+    assert!(!app.orch_page_on_screen("r1"));
     let _ = tick(&mut app, Instant::now() + Duration::from_secs(20));
     assert_eq!(app.orch_page_of(2).map(|run| run.id.as_str()), Some("r1"));
+    assert!(
+        app.orch_page_on_screen("r1"),
+        "its question is not said twice"
+    );
 
     // Words typed before the goal was sent stay the person's, and the run waits for Carry on.
     let (mut app, request) = planning("page-typed");

@@ -184,3 +184,12 @@ fn only_the_persons_yes_adds_a_file_to_a_task() {
     );
     assert_eq!(yes.decisions.len(), 1);
 }
+
+#[test]
+fn a_long_question_and_its_answer_still_become_a_rule() {
+    let rule = dawsha_orchestrator::rules::learnt(&"why ".repeat(200), "Round to two decimals");
+    assert!(rule.ends_with("… Round to two decimals"), "{rule}");
+    let rules = dawsha_orchestrator::rules::Rules::default();
+    let kept = rules.added("C:/shop", &rule).expect("it fits");
+    assert_eq!(kept.of("C:/shop"), [rule]);
+}

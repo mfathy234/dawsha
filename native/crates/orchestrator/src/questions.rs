@@ -5,7 +5,7 @@ use crate::plan::PATHS_MAX;
 
 pub const OPTIONS_MAX: usize = 3;
 const TEXT_CHARS: usize = 600;
-const OPTION_CHARS: usize = 60;
+const OPTION_CHARS: usize = 160;
 /// The most questions of one task that may be open at once.
 const OPEN_MAX: usize = 3;
 const QUESTIONS_MAX: usize = 100;
@@ -34,6 +34,18 @@ fn line(text: &str, max: usize) -> String {
         .chars()
         .take(max)
         .collect()
+}
+
+/// One answer to choose from, without the "(Recommended)" some agents add: the first one is marked on screen already.
+fn choice(option: &str) -> String {
+    const MARK: &str = "(recommended)";
+    let whole = line(option, usize::MAX);
+    let at = whole.len().saturating_sub(MARK.len());
+    let plain = match whole.get(at..) {
+        Some(end) if end.eq_ignore_ascii_case(MARK) => whole[..at].trim_end(),
+        _ => whole.as_str(),
+    };
+    line(plain, OPTION_CHARS)
 }
 
 fn waiting_on(run: &Run, id: Option<&str>, question: &str) -> Vec<Task> {
@@ -111,7 +123,7 @@ pub fn ask(run: &Run, asked: &Asked, now: i64) -> Result<(Run, String), String> 
         options: asked
             .options
             .iter()
-            .map(|option| line(option, OPTION_CHARS))
+            .map(|option| choice(option))
             .filter(|option| !option.is_empty())
             .take(OPTIONS_MAX)
             .collect(),

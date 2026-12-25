@@ -501,7 +501,7 @@ fn orchestrator_asks(app: &App) -> Option<(String, String)> {
         return None;
     }
     app.orch_asks()
-        .next()
+        .find(|(run, _)| !app.orch_page_on_screen(&run.id))
         .map(|(run, question)| (run.id.clone(), question.to_owned()))
         .filter(|(run, question)| {
             app.pip_life.put_off.as_ref() != Some(&(run.clone(), question.clone()))

@@ -522,7 +522,7 @@ fn answer(app: &mut App, run: &Run, said: Question) -> Result<(Value, Task<Msg>)
             files: &[],
         };
         let (next, asked) = questions::ask(run, &new, now)?;
-        app.status = "The Orchestrator has a question for you.".into();
+        super::notice_question(app, id);
         put(app, next);
         return Ok((json!({ "question_id": asked }), advance(app, id)));
     };
@@ -531,7 +531,7 @@ fn answer(app: &mut App, run: &Run, said: Question) -> Result<(Value, Task<Msg>)
             return Err(ALONE.into());
         }
         put(app, questions::to_person(run, &question)?);
-        app.status = "The Orchestrator has a question for you.".into();
+        super::notice_question(app, id);
         return Ok((json!({ "waits_for": "the person" }), advance(app, id)));
     }
     let text = said.answer.unwrap_or_default();

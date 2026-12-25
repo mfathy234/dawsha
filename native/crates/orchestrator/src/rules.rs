@@ -24,6 +24,24 @@ pub fn key(project: &str) -> String {
         .to_lowercase()
 }
 
+/// The rule an answered question becomes. A long question is shortened, never the answer unless it alone is too long.
+pub fn learnt(question: &str, answer: &str) -> String {
+    let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let short = |text: &str, max: usize| -> String {
+        if text.chars().count() <= max {
+            return text.to_owned();
+        }
+        let kept: String = text.chars().take(max.saturating_sub(1)).collect();
+        format!("{}…", kept.trim_end())
+    };
+    let answer = short(&flat(answer), RULE_CHARS);
+    let room = RULE_CHARS.saturating_sub(answer.chars().count() + 1);
+    if room < 20 {
+        return answer;
+    }
+    format!("{} {answer}", short(&flat(question), room))
+}
+
 impl Rules {
     pub fn of(&self, project: &str) -> &[String] {
         self.projects.get(&key(project)).map_or(&[], Vec::as_slice)

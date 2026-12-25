@@ -25,6 +25,16 @@ pub use state::{Place, State};
 /// Said when the plan waits for the person; it goes away once they agree.
 pub(crate) const PLAN_READY: &str = "The plan is ready for you to read.";
 
+/// Said when a question waits for the person; it goes away with the answer.
+pub(crate) const ASKS_YOU: &str = "The Orchestrator has a question for you.";
+
+/// Says that a question waits, unless its page is in front of the person already.
+fn notice_question(app: &mut App, run: &str) {
+    if !app.orch_page_on_screen(run) {
+        app.status = ASKS_YOU.into();
+    }
+}
+
 pub(crate) use tools::request;
 pub use watch::tick;
 
