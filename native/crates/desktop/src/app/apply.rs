@@ -209,6 +209,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     }))
                     .and_then(dawsha_git::sanitize_baseline);
                 let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
+                super::knowledge_agents::pin(app, &mut pane);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
                 super::quiet::appeared(app, kind);
@@ -290,6 +291,9 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     let kind = app.panes[i].kind;
                     crate::remote::session_started(app, session, kind, &launch.cwd);
                     app.panes[i].launch = Some(launch);
+                    let mut pane = app.panes.remove(i);
+                    super::knowledge_agents::pin(app, &mut pane);
+                    app.panes.insert(i, pane);
                     app.panes[i].baseline = app
                         .settings
                         .session_baselines

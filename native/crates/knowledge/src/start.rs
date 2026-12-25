@@ -4,6 +4,8 @@ use crate::{doubt, place, Fact, Kind, Result, State, Store};
 use sha2::{Digest, Sha256};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The most characters of the whole text.
 pub const LETTERS_MAX: usize = 1_500;
@@ -98,11 +100,20 @@ pub fn empty_file(folder: &Path) -> PathBuf {
     folder.join("start").join("empty.txt")
 }
 
+/// Held from reading the facts until their start file is written, so an older read never lands last.
+pub fn lock() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    // A writer that panicked left a whole file or none.
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Writes a text whole or not at all.
 pub fn write(file: &Path, text: &str) -> io::Result<()> {
     let folder = file.parent().ok_or_else(|| io::Error::other("no folder"))?;
     std::fs::create_dir_all(folder)?;
-    let temp = file.with_extension(format!("{}.tmp", std::process::id()));
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let temp = file.with_extension(format!("{}-{number}.tmp", std::process::id()));
     std::fs::write(&temp, text)?;
     std::fs::rename(&temp, file)
 }

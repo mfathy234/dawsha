@@ -35,14 +35,32 @@ fn matches(rule: &'static str, cell: &'static OnceLock<Option<Regex>>, text: &st
 }
 
 fn hidden(c: char) -> bool {
-    matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+    matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}' | '\u{061c}' | '\u{180e}' | '\u{fff9}'..='\u{fffb}' | '\u{e0100}'..='\u{e01ef}' | '\u{e0000}'..='\u{e007f}')
+}
+
+/// The text with each commit hash (7 to 64 hex characters standing as a word) put as a plain word, so it is not taken
+/// for a key.
+fn without_hashes(text: &str) -> String {
+    let edge = |c: char| "()[]{}<>.,;:!?\"'`".contains(c);
+    text.split_inclusive(char::is_whitespace)
+        .map(|piece| {
+            let word = piece.trim_end().trim_matches(edge);
+            let hash =
+                (7..=64).contains(&word.len()) && word.chars().all(|c| c.is_ascii_hexdigit());
+            match hash {
+                true => piece.replacen(word, "hash", 1),
+                false => piece.to_string(),
+            }
+        })
+        .collect()
 }
 
 /// Refuses a secret. The words given back never hold the text.
 pub fn no_secret(text: &str, mask: &Mask) -> Result<()> {
     static SPOKEN: OnceLock<Option<Regex>> = OnceLock::new();
     static SHAPES: OnceLock<Option<Regex>> = OnceLock::new();
-    let found = mask(text) != text
+    let plain = without_hashes(text);
+    let found = mask(&plain) != plain
         || matches(SPOKEN_SECRET, &SPOKEN, text)
         || matches(TOKEN_SHAPES, &SHAPES, text);
     match found {
@@ -67,7 +85,7 @@ pub fn runnable(text: &str) -> bool {
     text.lines().any(|line| matches(RUNNABLE, &RULE, line))
 }
 
-fn field(text: &str, max: usize, lines: bool, name: &str) -> Result<String> {
+pub(crate) fn field(text: &str, max: usize, lines: bool, name: &str) -> Result<String> {
     let text = text.trim().replace("\r\n", "\n");
     let odd = text
         .chars()

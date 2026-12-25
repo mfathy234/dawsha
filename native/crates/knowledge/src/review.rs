@@ -2,7 +2,7 @@
 
 use crate::guard::{self, Mask};
 use crate::propose::{links, new_fact};
-use crate::store::{all, change, erase, load, Stamp};
+use crate::store::{all, change, erase, load, optimize, Stamp};
 use crate::{Draft, Error, Fact, FileLink, Result, Source, State, Store, KEPT_MAX};
 use rusqlite::{params, Connection};
 use std::path::Path;
@@ -264,6 +264,14 @@ impl Store {
                         removed_at: now,
                         ..was.clone()
                     });
+                // Back in the bin, its thirty days start again.
+                let next = match next.state {
+                    State::Removed => Fact {
+                        removed_at: now,
+                        ..next
+                    },
+                    _ => next,
+                };
                 group = record(db, project, Some(&was), &next, "Undone", now, group)?.1;
             }
             Ok(())
@@ -278,7 +286,7 @@ impl Store {
                     erase(db, fact.id)?;
                 }
             }
-            Ok(())
+            Ok(optimize(db)?)
         })
     }
 }

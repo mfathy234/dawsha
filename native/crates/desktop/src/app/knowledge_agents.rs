@@ -6,13 +6,15 @@ use super::{session_tools::answer, App, Msg};
 use crate::knowledge_settings::KnowledgeSettings;
 use crate::knowledge_work::{name_of, place_of, refresh_start};
 use crate::mcp_attach;
-use crate::pane::Kind;
+use crate::pane::{Kind, Pane};
 use dawsha_cli::knowledge_mcp::{INSTRUCTIONS, TOOLS};
 use dawsha_cli::Reply;
 use dawsha_core::ids::SessionId;
 use dawsha_knowledge::{
-    parse_label, place::Place, start, Draft, Error, Fact, Hit, Kind as FactKind, Mark, Query,
-    Reader, Saved, Source, State, Store,
+    parse_label,
+    place::{self, Place},
+    start, Draft, Error, Fact, Hit, Kind as FactKind, Mark, Query, Reader, Saved, Source, State,
+    Store,
 };
 use iced::Task;
 use serde_json::{json, Value};
@@ -26,16 +28,60 @@ const HOW: &str = "Use the tools of the dawsha-knowledge MCP server.";
 const UNREADABLE: &str = "No project by that name can be read from here.";
 const NOT_READY: &str = "Dawsha cannot keep facts right now.";
 
+/// Finds the project of a launch before its program runs, keeps it for the pane, and gives the arguments of
+/// [`start_args`]. A restored pane brings the project it was first launched in.
+pub(super) fn launch_args(app: &mut App, kind: Kind, cwd: &str) -> Vec<String> {
+    let restored = app.knowledge.restoring.take();
+    if app.knowledge.folder.is_none() || cwd.is_empty() {
+        return Vec::new();
+    }
+    let at = restored.unwrap_or_else(|| resolve(app, cwd));
+    app.knowledge.launched.insert(place::key(cwd), at.clone());
+    start_args(app, kind, cwd, &at)
+}
+
+fn resolve(app: &App, cwd: &str) -> Place {
+    let home = app.knowledge.home.as_deref();
+    place_of(cwd, &app.settings.recent_folders, home)
+}
+
+/// Gives a pane its project once, when it appears; nothing a session does later moves it.
+pub(super) fn pin(app: &App, pane: &mut Pane) {
+    if pane.place.is_some() || app.knowledge.folder.is_none() {
+        return;
+    }
+    let launched = pane.launch.as_ref().map(|launch| launch.cwd.as_str());
+    let Some(cwd) = launched.and_then(crate::recent::clean) else {
+        return;
+    };
+    let held = app.knowledge.launched.get(&place::key(&cwd)).cloned();
+    pane.place = Some(held.unwrap_or_else(|| resolve(app, &cwd)));
+}
+
+/// Whether Knowledge is on for a session in `cwd`: for its project, and for every added project that holds the folder,
+/// so a repository made inside or around one does not switch it back on.
+fn on_here(settings: &KnowledgeSettings, at: &Place, cwd: &str, projects: &[String]) -> bool {
+    settings.is_on(&at.key)
+        && projects
+            .iter()
+            .filter(|added| {
+                let held = std::slice::from_ref(*added);
+                crate::agent_control::rules::project_for_folder(held, cwd).is_some()
+            })
+            .all(|added| settings.is_on(&place::key(added)))
+}
+
 /// The arguments a new pane in `cwd` gets for Knowledge: the server, and for Claude the file of facts. A resumed or
 /// restored session is started the same way.
-pub(super) fn start_args(app: &App, kind: Kind, cwd: &str) -> Vec<String> {
+fn start_args(app: &App, kind: Kind, cwd: &str, at: &Place) -> Vec<String> {
     let settings = &app.settings.knowledge;
     let wanted = settings.for_agent(kind) && app.settings.session_tools.any_knowledge();
     let (Some(entries), true) = (&app.session_tools.entries, wanted && !cwd.is_empty()) else {
         return Vec::new();
     };
-    let project = place_of(cwd, &app.settings.recent_folders).key;
-    if !settings.is_on(&project) {
+    let project = &at.key;
+    let wide = place::too_wide(project, app.knowledge.home.as_deref());
+    if wide || !on_here(settings, at, cwd, &app.settings.recent_folders) {
         return Vec::new();
     }
     let mut args = mcp_attach::knowledge_args(&entries.knowledge, kind);
@@ -44,7 +90,7 @@ pub(super) fn start_args(app: &App, kind: Kind, cwd: &str) -> Vec<String> {
             app.knowledge
                 .folder
                 .as_deref()
-                .and_then(|folder| facts_file(folder, &project)),
+                .and_then(|folder| facts_file(folder, project)),
         );
     }
     args
@@ -70,7 +116,9 @@ fn facts_file(folder: &Path, project: &str) -> Option<String> {
 struct Call {
     folder: PathBuf,
     cwd: String,
+    at: Place,
     projects: Vec<String>,
+    home: Option<PathBuf>,
     settings: KnowledgeSettings,
     source: Source,
     kind: Kind,
@@ -87,19 +135,20 @@ pub struct Answer {
 fn caller(app: &App, session: SessionId, agent: &str) -> Result<Call, String> {
     let folder = app.knowledge.folder.clone().ok_or(NOT_READY)?;
     let pane = app.panes.iter().find(|p| p.snapshot.session == session);
+    let no_project = "This session has no folder, so it has no project.";
+    let at = pane.and_then(|pane| pane.place.clone()).ok_or(no_project)?;
     let cwd = pane
-        .and_then(|pane| {
-            let launched = pane.launch.as_ref().map(|launch| launch.cwd.as_str());
-            launched.or(pane.folder.as_deref())
-        })
-        .and_then(crate::recent::clean)
-        .ok_or("This session has no folder, so it has no project.")?;
+        .and_then(|pane| pane.launch.as_ref())
+        .map(|launch| launch.cwd.clone())
+        .unwrap_or_default();
     let source = source_of(app, session).ok_or(HOW)?;
     let kind = super::notebook_links::kind_of(agent).ok_or(HOW)?;
     Ok(Call {
         folder,
         cwd,
+        at,
         projects: app.settings.recent_folders.clone(),
+        home: app.knowledge.home.clone(),
         settings: app.settings.knowledge.clone(),
         source,
         kind,
@@ -159,9 +208,10 @@ fn said(error: Error) -> String {
 }
 
 fn run(call: &Call, word: &str, input: Option<&str>) -> Answer {
-    let at = place_of(&call.cwd, &call.projects);
+    let at = &call.at;
+    let wide = place::too_wide(&at.key, call.home.as_deref());
     if word == "start" {
-        let result = Ok(json!({ "instructions": instructions(call, &at) }));
+        let result = Ok(json!({ "instructions": instructions(call, at) }));
         return Answer {
             result,
             waiting: None,
@@ -169,21 +219,24 @@ fn run(call: &Call, word: &str, input: Option<&str>) -> Answer {
     }
     let mut waiting = None;
     let result = (|| {
-        if !call.settings.is_on(&at.key) {
+        if wide {
+            return Err(place::NOT_A_PROJECT.to_string());
+        }
+        if !on_here(&call.settings, at, &call.cwd, &call.projects) {
             return Err(OFF.to_string());
         }
         let input: Value =
             serde_json::from_str(input.unwrap_or_default()).map_err(|_| HOW.to_string())?;
         let mut store = Store::open(&call.folder).map_err(said)?;
         match word {
-            "search" => search(&mut store, call, &at, &input),
+            "search" => search(&mut store, call, at, &input),
             "save" => {
-                let saved = save(&mut store, call, &at, &input)?;
+                let saved = save(&mut store, call, at, &input)?;
                 waiting = Some(store.waiting().map_err(said)?);
                 Ok(saved)
             }
             "mark" => {
-                let marked = mark(&mut store, call, &at, &input)?;
+                let marked = mark(&mut store, call, at, &input)?;
                 waiting = Some(store.waiting().map_err(said)?);
                 Ok(marked)
             }
@@ -199,7 +252,8 @@ fn instructions(call: &Call, at: &Place) -> String {
     let gives = call.kind != Kind::Claude
         && settings.for_agent(call.kind)
         && settings.give_at_start
-        && settings.is_on(&at.key);
+        && on_here(settings, at, &call.cwd, &call.projects)
+        && !place::too_wide(&at.key, call.home.as_deref());
     let facts = gives
         .then(|| Store::open(&call.folder).and_then(|s| s.start(&at.key, &at.root, call.now)))
         .and_then(Result::ok);
@@ -214,9 +268,10 @@ fn instructions(call: &Call, at: &Place) -> String {
 fn readable(call: &Call, key: &str) -> Vec<(String, Place)> {
     let mut found: Vec<(String, Place)> = Vec::new();
     for folder in &call.projects {
-        let other = place_of(folder, &call.projects);
+        let other = place_of(folder, &call.projects, call.home.as_deref());
         let held = found.iter().any(|(_, held)| held.key == other.key);
         let allowed = other.key != key
+            && !place::too_wide(&other.key, call.home.as_deref())
             && call.settings.may_read(key, &other.key)
             && call.settings.is_on(&other.key);
         if held || !allowed {
@@ -416,16 +471,16 @@ mod tests {
         app.knowledge.folder = Some(base.join("data"));
         let cwd = project.display().to_string();
         let prompt = "--append-system-prompt-file=";
-        let claude = start_args(&app, Kind::Claude, &cwd);
+        let claude = launch_args(&mut app, Kind::Claude, &cwd);
         assert!(claude.iter().any(|arg| arg.starts_with(prompt)));
-        let codex = start_args(&app, Kind::Codex, &cwd);
+        let codex = launch_args(&mut app, Kind::Codex, &cwd);
         assert!(codex.iter().any(|arg| arg.contains("dawsha-knowledge")));
         assert!(!codex.iter().any(|arg| arg.starts_with(prompt)));
-        assert!(start_args(&app, Kind::Antigravity, &cwd).is_empty());
-        let key = place_of(&cwd, &[]).key;
+        assert!(launch_args(&mut app, Kind::Antigravity, &cwd).is_empty());
+        let key = place_of(&cwd, &[], None).key;
         app.settings.knowledge = app.settings.knowledge.with_project(&key, false);
-        assert!(start_args(&app, Kind::Claude, &cwd).is_empty());
-        assert!(start_args(&app, Kind::Codex, &cwd).is_empty());
+        assert!(launch_args(&mut app, Kind::Claude, &cwd).is_empty());
+        assert!(launch_args(&mut app, Kind::Codex, &cwd).is_empty());
         // What is left of a temp folder does not fail a test.
         let _ = std::fs::remove_dir_all(&base);
     }

@@ -1,6 +1,6 @@
 use dawsha_knowledge::{
     place, start, Draft, Error, Kind, Mark, Query, Reader, Saved, Source, State, Store, BIN_AGE,
-    DAY, PER_SESSION,
+    CONFIRMS_PER_SESSION, DAY, PER_SESSION,
 };
 use std::path::{Path, PathBuf};
 
@@ -223,4 +223,54 @@ fn a_worktree_is_its_project_only_when_the_repository_points_back() {
     let of = |folder: &Path| place::place(&folder.display().to_string()).key;
     assert_eq!(of(&tree), of(&main));
     assert_ne!(of(&liar), of(&main));
+}
+
+#[test]
+fn an_agent_confirming_over_and_over_never_pushes_out_the_persons_history() {
+    let mut temp = temp("history");
+    let root = temp.project.clone();
+    let draft = Draft::new(Kind::Rule, "Branch from main");
+    let id = temp
+        .store
+        .add("shop", &root, &draft, &mask, NOW)
+        .expect("added");
+    temp.store.pin("shop", id, true, NOW).expect("pinned");
+    let label = format!("K{id}");
+    let confirm = |temp: &mut Temp, pane: usize| {
+        let who = session(&pane.to_string());
+        let said = temp
+            .store
+            .mark("shop", &root, &label, Mark::Confirmed, "", &who, &mask, NOW);
+        said.is_ok()
+    };
+    let taken = (0..60).filter(|_| confirm(&mut temp, 1)).count();
+    assert_eq!(taken, CONFIRMS_PER_SESSION);
+    for pane in 2..10 {
+        (0..CONFIRMS_PER_SESSION).for_each(|_| {
+            confirm(&mut temp, pane);
+        });
+    }
+    let history = temp.store.history("shop", id).expect("history");
+    let mine = history.iter().filter(|entry| entry.who == "the person");
+    assert_eq!(mine.count(), 2);
+}
+
+#[test]
+fn undoing_a_restore_gives_the_bin_its_thirty_days_again() {
+    let mut temp = temp("undo-bin");
+    let root = temp.project.clone();
+    let draft = Draft::new(Kind::Rule, "Branch from main");
+    let id = temp
+        .store
+        .add("shop", &root, &draft, &mask, NOW)
+        .expect("added");
+    temp.store.remove("shop", id, NOW).expect("removed");
+    let later = NOW + BIN_AGE - DAY;
+    temp.store.restore("shop", id, later).expect("restored");
+    let entry = temp.store.history("shop", id).expect("history")[0].id;
+    temp.store
+        .undo("shop", entry, later + 2 * DAY)
+        .expect("undone");
+    temp.store.sweep(later + 3 * DAY).expect("swept");
+    assert_eq!(state(&temp, id), State::Removed);
 }

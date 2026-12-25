@@ -22,6 +22,7 @@ const REFRESH_EVERY: Duration = Duration::from_secs(600);
 /// The one prompt "What did this session learn?" types.
 pub const LEARN_PROMPT: &str = "What did you learn in this session that a later session should know about this project? Save at most three facts with knowledge_save, one per call. If there is nothing, say so.";
 
+const TYPED: &str = "Send or clear what you typed first";
 const NOT_IDLE: &str = "Wait until this session is idle, then ask it again.";
 const NOT_AN_AGENT: &str = "Only a Claude or Codex session can be asked.";
 
@@ -55,6 +56,8 @@ pub enum Ask {
     Remove {
         id: i64,
         title: String,
+        folder: String,
+        name: String,
     },
     DeleteProject {
         folder: String,
@@ -62,6 +65,7 @@ pub enum Ask {
         count: usize,
     },
     EmptyBin {
+        folder: String,
         name: String,
         count: usize,
     },
@@ -83,7 +87,7 @@ impl Ask {
                     facts(*count)
                 )
             }
-            Ask::EmptyBin { name, count } => format!(
+            Ask::EmptyBin { name, count, .. } => format!(
                 "Delete the {} in the bin of {name} for good?",
                 facts(*count)
             ),
@@ -114,6 +118,12 @@ pub struct Shown {
 pub struct Knowledge {
     /// Where the facts are kept; None reads and writes nothing.
     pub folder: Option<PathBuf>,
+    /// The person's home folder, which is never a project.
+    pub home: Option<PathBuf>,
+    /// The project of each folder a session was launched in, for the pane that is about to appear.
+    pub(super) launched: HashMap<String, place::Place>,
+    /// The saved project of the pane being restored now.
+    pub(super) restoring: Option<place::Place>,
     /// The folder of the project the screens show.
     pub project: Option<String>,
     /// Its facts, once read.
@@ -237,6 +247,7 @@ fn scope(app: &App, project: String) -> Option<Scope> {
         folder: app.knowledge.folder.clone()?,
         project,
         projects: app.settings.recent_folders.clone(),
+        home: app.knowledge.home.clone(),
         settings: app.settings.knowledge.clone(),
         selected: app.knowledge.selected,
         now: crate::services::now_millis(),
@@ -438,7 +449,7 @@ fn save(app: &mut App) -> Task<Msg> {
         Target::Edit(id) => Action::Edit(id, draft(form)),
         Target::New | Target::Replace(_) => Action::Add(draft(form), form.pinned),
     };
-    app.knowledge.project = Some(project.clone());
+    switch_to(app, &project);
     app.knowledge.saving = Some(app.knowledge.asked + 1);
     job(app, project, action)
 }
@@ -449,8 +460,9 @@ fn edit_form(app: &mut App, how: impl FnOnce(&mut Form)) {
     }
 }
 
-fn show(app: &mut App, project: String) -> Task<Msg> {
-    if app.knowledge.project.as_deref() != Some(project.as_str()) {
+/// Points the screens at a project; nothing read or asked about another one stays.
+fn switch_to(app: &mut App, project: &str) {
+    if app.knowledge.project.as_deref() != Some(project) {
         let held = &mut app.knowledge;
         held.view = None;
         held.selected = None;
@@ -459,19 +471,31 @@ fn show(app: &mut App, project: String) -> Task<Msg> {
         held.bin_open = false;
         held.error = None;
     }
-    app.knowledge.project = Some(project.clone());
+    app.knowledge.project = Some(project.to_owned());
+}
+
+fn show(app: &mut App, project: String) -> Task<Msg> {
+    switch_to(app, &project);
     job(app, project, Action::Read)
 }
 
+/// The shown project's folder and what was read of it.
+fn shown_view(app: &App) -> Option<(String, &View)> {
+    let folder = app.knowledge.project.clone()?;
+    Some((folder, app.knowledge.view.as_ref()?))
+}
+
 fn ask_remove(app: &mut App, id: i64) {
-    app.knowledge.ask = app
-        .knowledge
-        .row(id)
-        .filter(|row| row.fact.state != FactState::Removed)
-        .map(|row| Ask::Remove {
+    let ask = shown_view(app)
+        .zip(app.knowledge.row(id))
+        .filter(|(_, row)| row.fact.state != FactState::Removed)
+        .map(|((folder, view), row)| Ask::Remove {
             id,
             title: row.fact.title.clone(),
+            folder,
+            name: view.name.clone(),
         });
+    app.knowledge.ask = ask;
 }
 
 /// The question to delete a project's facts needs that project read, for the count.
@@ -490,22 +514,21 @@ fn ask_delete(app: &mut App, folder: String) {
 }
 
 fn ask_empty(app: &mut App) {
-    app.knowledge.ask = app
-        .knowledge
-        .view
-        .as_ref()
-        .filter(|view| !view.bin.is_empty())
-        .map(|view| Ask::EmptyBin {
+    let ask = shown_view(app)
+        .filter(|(_, view)| !view.bin.is_empty())
+        .map(|(folder, view)| Ask::EmptyBin {
+            folder,
             name: view.name.clone(),
             count: view.bin.len(),
         });
+    app.knowledge.ask = ask;
 }
 
 fn confirm(app: &mut App) -> Task<Msg> {
     match app.knowledge.ask.take() {
         None => Task::none(),
-        Some(Ask::Remove { id, .. }) => change(app, Action::Remove(id)),
-        Some(Ask::EmptyBin { .. }) => change(app, Action::EmptyBin),
+        Some(Ask::Remove { id, folder, .. }) => job(app, folder, Action::Remove(id)),
+        Some(Ask::EmptyBin { folder, .. }) => job(app, folder, Action::EmptyBin),
         Some(Ask::DeleteProject { folder, .. }) => {
             let key = app.knowledge.key_of(&folder);
             change_settings(app, |s| s.knowledge = s.knowledge.without_readers_of(&key));
@@ -521,7 +544,8 @@ fn switched(app: &mut App, how: impl FnOnce(&mut crate::settings::Settings)) -> 
 }
 
 fn enabled(app: &mut App, folder: &str, on: bool) -> Task<Msg> {
-    let key = work::place_of(folder, &app.settings.recent_folders).key;
+    let home = app.knowledge.home.as_deref();
+    let key = work::place_of(folder, &app.settings.recent_folders, home).key;
     app.knowledge.keys.insert(folder.to_owned(), key.clone());
     switched(app, |s| s.knowledge = s.knowledge.with_project(&key, on))
 }
@@ -571,7 +595,8 @@ fn busy(app: &App, session: SessionId) -> Option<String> {
 /// Types the prompt into an idle session; Enter follows after the agent's paste delay.
 fn learn(app: &mut App, session: u64) -> Task<Msg> {
     let session = SessionId(session);
-    if let Some(why) = busy(app, session) {
+    let typed = super::carry_on::drafted(app, session).then(|| TYPED.to_string());
+    if let Some(why) = busy(app, session).or(typed) {
         app.status = why;
         return Task::none();
     }

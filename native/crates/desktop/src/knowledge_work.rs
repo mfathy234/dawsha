@@ -16,6 +16,8 @@ pub struct Scope {
     pub project: String,
     /// The added projects.
     pub projects: Vec<String>,
+    /// The person's home folder, which is never a project.
+    pub home: Option<PathBuf>,
     pub settings: KnowledgeSettings,
     /// The fact whose history is wanted.
     pub selected: Option<i64>,
@@ -90,16 +92,22 @@ pub fn name_of(folder: &str) -> String {
 }
 
 /// The project of a folder: the main checkout of its repository, else the added project that holds it.
-pub fn place_of(folder: &str, projects: &[String]) -> place::Place {
+/// A repository at the home folder or above it makes no project of the folders under it.
+pub fn place_of(folder: &str, projects: &[String], home: Option<&Path>) -> place::Place {
+    let wide = |at: &place::Place| place::too_wide(&at.key, home);
     let found = place::place(folder);
     let dot = found.checkout.join(".git");
-    if is_local(&dot) && stays_local(&dot) && dot.exists() {
+    if !wide(&found) && is_local(&dot) && stays_local(&dot) && dot.exists() {
         return found;
     }
-    match crate::agent_control::rules::project_for_folder(projects, folder) {
-        Some(project) => place::place(project),
-        None => found,
-    }
+    let held = crate::agent_control::rules::project_for_folder(projects, folder)
+        .map(place::place)
+        .filter(|at| !wide(at));
+    held.unwrap_or_else(|| place::Place {
+        key: place::key(folder),
+        root: PathBuf::from(folder),
+        checkout: PathBuf::from(folder),
+    })
 }
 
 /// Writes the text a project's next Claude session starts with, or takes it away.
@@ -111,6 +119,7 @@ pub fn refresh_start(
     settings: &KnowledgeSettings,
     now: i64,
 ) -> Result<(), String> {
+    let _one = start::lock();
     let file = start::file(folder, project);
     let written = if settings.give_at_start && settings.is_on(project) {
         let given = store.start(project, root, now).map_err(said)?;
@@ -159,8 +168,8 @@ fn others(scope: &Scope, key: &str) -> Vec<Other> {
     let mut seen = vec![key.to_owned()];
     let mut others = Vec::new();
     for folder in &scope.projects {
-        let other = place_of(folder, &scope.projects).key;
-        if seen.contains(&other) {
+        let other = place_of(folder, &scope.projects, scope.home.as_deref()).key;
+        if seen.contains(&other) || place::too_wide(&other, scope.home.as_deref()) {
             continue;
         }
         others.push(Other {
@@ -217,12 +226,16 @@ pub struct Done {
 
 /// Makes the change and reads the project again. A refused change leaves everything as it was.
 pub fn run(scope: &Scope, action: &Action) -> Result<Done, String> {
-    let at = place_of(&scope.project, &scope.projects);
+    let at = place_of(&scope.project, &scope.projects, scope.home.as_deref());
     let mut store = Store::open(&scope.folder).map_err(said)?;
-    let refused = change(&mut store, &at.key, &at.root, action, scope.now)
-        .err()
-        .map(said);
-    if *action != Action::Read && refused.is_none() {
+    let wide = place::too_wide(&at.key, scope.home.as_deref());
+    let refused = match wide && *action != Action::DeleteProject {
+        true => Some(place::NOT_A_PROJECT.to_string()),
+        false => change(&mut store, &at.key, &at.root, action, scope.now)
+            .err()
+            .map(said),
+    };
+    if *action != Action::Read && refused.is_none() && !wide {
         refresh_start(
             &store,
             &scope.folder,
@@ -261,7 +274,10 @@ pub fn refresh_all(scope: &Scope) -> Result<Totals, String> {
         keys: scope
             .projects
             .iter()
-            .map(|folder| (folder.clone(), place_of(folder, &scope.projects).key))
+            .map(|folder| {
+                let at = place_of(folder, &scope.projects, scope.home.as_deref());
+                (folder.clone(), at.key)
+            })
             .collect(),
     })
 }

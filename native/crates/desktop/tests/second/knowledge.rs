@@ -9,7 +9,8 @@ use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::knowledge::{Ask, KnowledgeMsg};
 use dawsha_desktop::app::{self, App, Msg};
 use dawsha_desktop::cli::handle;
-use dawsha_desktop::settings::Settings;
+use dawsha_desktop::settings::{self, Settings};
+use dawsha_desktop::settings_transfer;
 use iced_runtime::futures::futures::StreamExt;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -182,6 +183,95 @@ fn switched_off_refuses_every_call_and_keeps_the_facts_until_a_named_delete() {
     send(&mut app, KnowledgeMsg::Confirm);
     let still = call(&mut app, 1, "search", json!({}));
     assert_eq!(titles(&still), ["Branch from main"]);
+}
+
+#[test]
+fn a_home_folder_or_a_drive_is_no_project_and_learn_never_adds_to_typed_text() {
+    let (mut app, base, shop, blog) = two_projects("wide");
+    app.knowledge.home = Some(shop.join("me"));
+    let fact = json!({ "kind": "rule", "title": "Branch from main" });
+    let refused = call(&mut app, 1, "save", fact.clone());
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(call(&mut app, 2, "save", fact)["ok"], true);
+    for wide in [base.0.clone(), shop.clone(), PathBuf::from("C:\\")] {
+        send(&mut app, KnowledgeMsg::Show(wide.display().to_string()));
+        let said = app.knowledge.error.as_deref().unwrap_or_default();
+        assert!(said.contains("not a project"), "{}", wide.display());
+    }
+    send(&mut app, KnowledgeMsg::Show(blog.display().to_string()));
+    assert_eq!(app.knowledge.error, None);
+
+    app.pr_watch.typed.insert(SessionId(1));
+    send(&mut app, KnowledgeMsg::Learn(1));
+    assert_eq!(app.status, "Send or clear what you typed first");
+}
+
+#[test]
+fn the_switches_survive_a_save_and_a_load_and_are_never_exported() {
+    let mut mine = Settings::default();
+    mine.session_tools = mine.session_tools.with_knowledge_tool(1, false);
+    mine.knowledge = mine
+        .knowledge
+        .with_project("c:/a", false)
+        .with_reader("c:/b", "c:/c", true);
+    mine.knowledge.codex = false;
+    mine.knowledge.give_at_start = false;
+    let loaded = settings::parse(&settings::to_json(&mine)).0;
+    assert_eq!(loaded.knowledge, mine.knowledge);
+    assert_eq!(loaded.session_tools, mine.session_tools);
+
+    let name = format!("dawsha-knowledge-export-{}.json", std::process::id());
+    let file = Temp(std::env::temp_dir().join(name));
+    let written = settings_transfer::export_to(&file.0, &mine).expect("exported");
+    let text = std::fs::read_to_string(written).expect("read");
+    assert!(!text.contains("c:/"), "{text}");
+    let _ = std::fs::remove_file(&file.0);
+}
+
+#[test]
+fn a_repository_made_or_rewritten_by_an_agent_moves_no_running_session() {
+    let (mut app, base, shop, _blog) = two_projects("moved");
+    let fact = json!({ "kind": "rule", "title": "Branch from main" });
+    assert_eq!(call(&mut app, 1, "save", fact)["result"]["id"], "K1");
+
+    std::fs::create_dir_all(base.0.join(".git")).expect("a repository above");
+    let found = call(&mut app, 1, "search", json!({}));
+    assert_eq!(titles(&found), ["Branch from main"], "{found}");
+
+    let shop_key = shop.display().to_string().replace('\\', "/").to_lowercase();
+    app.settings.knowledge = app.settings.knowledge.with_project(&shop_key, false);
+    let inner = shop.join("sub");
+    std::fs::create_dir_all(inner.join(".git")).expect("a repository inside");
+    open_pane(&mut app, 3, "claude", &inner);
+    assert_eq!(call(&mut app, 3, "search", json!({}))["ok"], false);
+}
+
+#[test]
+fn a_question_about_one_project_never_empties_the_bin_of_another() {
+    let (mut app, _base, shop, blog) = two_projects("bins");
+    let removed = |app: &mut App, folder: &Path, title: &str| {
+        send(app, KnowledgeMsg::Show(folder.display().to_string()));
+        send(app, KnowledgeMsg::AddBlank);
+        send(app, KnowledgeMsg::FormTitle(title.into()));
+        send(app, KnowledgeMsg::FormSave);
+        let id = app.knowledge.view.as_ref().expect("read").rows[0].fact.id;
+        send(app, KnowledgeMsg::AskRemove(id));
+        send(app, KnowledgeMsg::Confirm);
+    };
+    removed(&mut app, &blog, "Blog posts are drafts");
+    removed(&mut app, &shop, "Branch from main");
+
+    send(&mut app, KnowledgeMsg::AskEmptyBin);
+    send(&mut app, KnowledgeMsg::AddBlank);
+    send(
+        &mut app,
+        KnowledgeMsg::FormProject(blog.display().to_string()),
+    );
+    send(&mut app, KnowledgeMsg::FormTitle("Posts are short".into()));
+    send(&mut app, KnowledgeMsg::FormSave);
+    assert_eq!(app.knowledge.ask, None);
+    send(&mut app, KnowledgeMsg::Confirm);
+    assert_eq!(app.knowledge.view.as_ref().expect("read").bin.len(), 1);
 }
 
 #[test]
