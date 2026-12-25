@@ -69,6 +69,7 @@ mod project_icons;
 mod prompt_guard;
 mod recent;
 mod recordings;
+mod redraw;
 mod remote_bridge;
 mod responsive_pages_window;
 mod restart;

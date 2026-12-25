@@ -31,7 +31,7 @@ pub(super) fn project_of(app: &App, pane: &Pane) -> String {
         .map_or_else(|| crate::recent::label(folder), |(_, name)| name.clone())
 }
 
-fn screen_tail(pane: &Pane, rows: usize) -> String {
+pub(super) fn screen_tail(pane: &Pane, rows: usize) -> String {
     let lines = pane.live_lines();
     let kept = lines
         .iter()
