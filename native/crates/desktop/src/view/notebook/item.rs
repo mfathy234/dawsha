@@ -151,6 +151,15 @@ pub(super) fn may_read(look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
     })
 }
 
+/// Opens the form for a fact, filled with the note.
+pub(super) fn keep_button(look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
+    let keep = crate::app::knowledge::KnowledgeMsg::AddFromNote(item.id.clone());
+    ui::btn(look, Kind::Ghost, "Keep as knowledge")
+        .size(Size::Sm)
+        .on_press(Msg::Knowledge(keep))
+        .into()
+}
+
 pub(super) fn send_button(app: &App, look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
     let target = send_target(app, item);
     let words = target.as_ref().map_or_else(
@@ -201,6 +210,14 @@ fn words_after(
     words
 }
 
+/// A note can be kept as knowledge; a task has nothing in this place.
+fn note_keep(look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
+    match item.note {
+        true => keep_button(look, item),
+        false => Space::new().into(),
+    }
+}
+
 fn title_words(look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
     if item.done {
         ui::struck(look, item.text.clone())
@@ -238,6 +255,7 @@ pub(super) fn item_row<'a>(
                 .push(editors(&look, item, editing))
                 .push(link_line(app, &look, item, true))
                 .push(may_read(&look, item))
+                .push(note_keep(&look, item))
                 .push(
                     row![
                         send_button(app, &look, item),

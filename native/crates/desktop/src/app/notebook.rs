@@ -49,6 +49,8 @@ pub enum Menu {
     DraftProject,
     Links(String),
     Project(String),
+    /// Who may read the knowledge of the project in this folder.
+    Readers(String),
 }
 
 /// The item whose words are being edited.
@@ -123,6 +125,8 @@ pub enum NotebookMsg {
     AllNotes,
     /// Open the page on the knowledge of this project.
     AllFacts(String),
+    /// Ask before the knowledge of the project in this folder is deleted.
+    ForgetFacts(String),
     Saved(Result<(), String>),
 }
 
@@ -294,8 +298,11 @@ fn add(app: &mut App, item: HomeTodo) -> Option<(String, Task<Msg>)> {
 
 /// Opens the form for a new fact, with what was typed as its first line.
 fn fact_add(app: &mut App) -> Task<Msg> {
-    let words = std::mem::take(&mut app.notebook.draft);
     let open = super::update(app, Msg::Knowledge(KnowledgeMsg::AddBlank));
+    if app.knowledge.form.is_none() {
+        return open;
+    }
+    let words = std::mem::take(&mut app.notebook.draft);
     let fill = super::update(
         app,
         Msg::Knowledge(KnowledgeMsg::FormTitle(words.trim().to_owned())),
@@ -526,6 +533,11 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
         NotebookMsg::KeepIt => ui.asking = None,
         NotebookMsg::Delete(id) => return delete(app, &id),
         NotebookMsg::AllNotes => return super::update(app, Msg::SetLayout(Layout::Notes)),
+        NotebookMsg::ForgetFacts(folder) => {
+            let shown = Msg::Knowledge(KnowledgeMsg::Show(folder.clone()));
+            let asked = Msg::Knowledge(KnowledgeMsg::AskDeleteProject(folder));
+            return Task::batch([super::update(app, shown), super::update(app, asked)]);
+        }
         NotebookMsg::AllFacts(folder) => {
             ui.shown = Shown::Knowledge;
             ui.scope = Scope::Project(folder);

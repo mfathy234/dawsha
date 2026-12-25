@@ -81,6 +81,8 @@ pub struct Totals {
     pub keys: HashMap<String, String>,
     /// How many facts a new session of each project starts with, by the project's key.
     pub starts: HashMap<String, usize>,
+    /// How many facts each project holds, the bin counted, by the project's key.
+    pub counts: HashMap<String, usize>,
 }
 
 /// The name a project is shown and asked for by.
@@ -236,6 +238,7 @@ pub fn refresh_all(scope: &Scope) -> Result<Totals, String> {
     start::write(&start::empty_file(&scope.folder), &start::empty().text)
         .map_err(|error| format!("The facts for new sessions could not be written: {error}"))?;
     let mut starts = HashMap::new();
+    let mut counts = HashMap::new();
     for project in store.projects().map_err(said)? {
         let root = PathBuf::from(&project);
         let given = refresh_start(
@@ -246,10 +249,14 @@ pub fn refresh_all(scope: &Scope) -> Result<Totals, String> {
             &scope.settings,
             scope.now,
         )?;
+        let held = store.facts(&project).map_err(said)?;
+        let count = held.iter().filter(|f| f.state != State::Replaced).count();
+        counts.insert(project.clone(), count);
         starts.insert(project, given);
     }
     Ok(Totals {
         starts,
+        counts,
         waiting: store.waiting().map_err(said)?,
         keys: scope
             .projects

@@ -88,6 +88,11 @@ impl Ask {
         }
     }
 
+    /// [`Ask::button`] under a name the screens may call.
+    pub fn go_ahead(&self) -> String {
+        self.button()
+    }
+
     /// The words on the button that goes ahead.
     pub fn button(&self) -> String {
         match self {
@@ -128,6 +133,8 @@ pub struct Knowledge {
     keys: HashMap<String, String>,
     /// How many facts a new session of each project starts with, once read.
     pub starts: Option<HashMap<String, usize>>,
+    /// How many facts each project holds, by its key, as of the last refresh.
+    pub counts: HashMap<String, usize>,
     /// How many facts each session started with, by its id.
     pub started: HashMap<u64, usize>,
     /// The newest job, so an older one that ends later is ignored.
@@ -474,16 +481,16 @@ fn ask_remove(app: &mut App, id: i64) {
 /// The question to delete a project's facts needs that project read, for the count.
 fn ask_delete(app: &mut App, folder: String) {
     let key = app.knowledge.key_of(&folder);
-    app.knowledge.ask = app
-        .knowledge
-        .view
-        .as_ref()
-        .filter(|view| view.key == key)
-        .map(|view| Ask::DeleteProject {
-            name: view.name.clone(),
-            count: view.rows.len() + view.bin.len(),
-            folder,
-        });
+    let read = app.knowledge.view.as_ref().filter(|view| view.key == key);
+    let count = match read {
+        Some(view) => Some(view.rows.len() + view.bin.len()),
+        None => app.knowledge.counts.get(&key).copied(),
+    };
+    app.knowledge.ask = count.map(|count| Ask::DeleteProject {
+        name: work::name_of(&folder),
+        count,
+        folder,
+    });
 }
 
 fn ask_empty(app: &mut App) {
@@ -661,6 +668,7 @@ pub(super) fn update(app: &mut App, message: KnowledgeMsg) -> Task<Msg> {
             app.knowledge.waiting = totals.waiting;
             app.knowledge.keys = totals.keys;
             app.knowledge.starts = Some(totals.starts);
+            app.knowledge.counts = totals.counts;
         }
         KnowledgeMsg::Refreshed(Err(error)) => app.status = error,
         form => form_message(app, form),

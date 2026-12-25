@@ -300,7 +300,7 @@ fn first_visit(app: &App, look: &Look, name: &str) -> Element<'static, Msg> {
 }
 
 /// The fact the right side shows: the chosen one, else the first of the list.
-fn shown_row<'a>(app: &'a App) -> Option<&'a Row> {
+fn shown_row(app: &App) -> Option<&Row> {
     app.knowledge
         .selected
         .and_then(|id| app.knowledge.row(id))
@@ -341,8 +341,9 @@ pub(super) fn body<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     };
     let name = project_name(app, Some(&folder));
     let held = &app.knowledge;
+    let key = held.key_of(&folder);
     let loaded = held.project.as_deref() == Some(folder.as_str());
-    let Some(view) = held.view.as_ref().filter(|_| loaded) else {
+    let Some(view) = held.view.as_ref().filter(|view| loaded && view.key == key) else {
         return match &held.error {
             Some(error) => ui::empty_line(look, error.clone()),
             None => ui::loading(look, format!("Reading the facts of {name}")),

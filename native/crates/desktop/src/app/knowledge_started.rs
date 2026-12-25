@@ -24,7 +24,7 @@ fn given(app: &App, pane: &Pane) -> usize {
 }
 
 /// Notes the count for panes not seen before. It waits until the counts are read.
-pub(super) fn record(app: &mut App) {
+pub fn record(app: &mut App) {
     if app.knowledge.starts.is_none() {
         return;
     }

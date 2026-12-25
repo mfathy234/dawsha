@@ -268,6 +268,23 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
         let chat = item("In this chat", icons::INVENTORY, chat);
         push(keyed(app, chat, "pane.inventory"));
     }
+    if app.settings.knowledge.for_agent(pane.kind) {
+        let ask = super::knowledge::KnowledgeMsg::Learn(session);
+        let learn = item(
+            "What did this session learn?",
+            icons::READING,
+            run(Msg::Knowledge(ask)),
+        );
+        let on =
+            super::notebook_links::pane_project(app, pane.snapshot.session).is_some_and(|folder| {
+                let key = app.knowledge.key_of(&folder);
+                app.settings.knowledge.is_on(&key)
+            });
+        push(match on {
+            true => learn,
+            false => off(learn, "Knowledge is off for this project"),
+        });
+    }
     // A repository's status is kept under the root Git reports for the folder.
     let repository = pane.launch.as_ref().is_some_and(|launch| {
         let root = app.pane_git_roots.get(&launch.cwd).unwrap_or(&launch.cwd);

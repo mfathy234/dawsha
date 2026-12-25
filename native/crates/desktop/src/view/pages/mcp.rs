@@ -93,6 +93,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         .spacing(SP2)
     ]
     .spacing(SP3);
+    let knowledge = super::mcp_knowledge::section(app, &look);
     let stops = Stops::new(None);
     let others = column![
         section(
@@ -103,7 +104,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         mcp::mcp_body(app, p, &stops)
     ]
     .spacing(SP3);
-    let body = container(column![own, others].spacing(SP7))
+    let body = container(column![own, knowledge, others].spacing(SP7))
         .max_width(LIST + 2.0 * SP7)
         .padding(Padding {
             top: SP5,
@@ -114,7 +115,11 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     ui::scroll(&look, column![head, body])
 }
 
-fn section(look: &Look, title: &'static str, hint: &'static str) -> Column<'static, Msg> {
+pub(super) fn section(
+    look: &Look,
+    title: &'static str,
+    hint: &'static str,
+) -> Column<'static, Msg> {
     column![
         ui::tc(look, Role::DialogTitle, Ink::Text, title),
         ui::tc(look, Role::Secondary, Ink::Text2, hint)
@@ -337,7 +342,7 @@ fn tool_row(
 }
 
 /// A server's name, what it is for and a ruled list under it.
-fn switches(
+pub(super) fn switches(
     look: &Look,
     title: &'static str,
     server: &'static str,
@@ -360,7 +365,7 @@ fn switches(
     })
 }
 
-fn switch_card(
+pub(super) fn switch_card(
     look: &Look,
     icon: icons::Icon,
     words: Column<'static, Msg>,

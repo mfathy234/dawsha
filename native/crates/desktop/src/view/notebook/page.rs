@@ -1,6 +1,8 @@
 //! The "Notes and tasks" page: the tasks with their Done group, or the notes beside the one being read and written.
 
-use super::item::{delete_button, heading, link_line, may_read, project_menu, rows, send_button};
+use super::item::{
+    delete_button, heading, keep_button, link_line, may_read, project_menu, rows, send_button,
+};
 use super::{folders, project_name, send};
 use crate::app::notebook::{Menu, NotebookMsg, Scope, Shown};
 use crate::app::{notebook, App, Msg};
@@ -251,6 +253,7 @@ fn editor<'a>(app: &'a App, look: &Look, item: &'a HomeTodo) -> Element<'a, Msg>
     let actions = row![
         send_button(app, &look, item),
         container(may_read(&look, item)).padding(Padding::ZERO.left(SP2)),
+        keep_button(&look, item),
         Space::new().width(Length::Fill),
         delete_button(&look, item),
     ]

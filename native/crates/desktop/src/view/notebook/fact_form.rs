@@ -156,7 +156,7 @@ fn ask_dialog(look: &Look, ask: &Ask) -> Element<'static, Msg> {
         ui::tc(look, Role::Body, Ink::Text2, ask.question()).into(),
         vec![
             ui::btn(look, Kind::Default, "Cancel").on_press(no).into(),
-            ui::btn(look, Kind::Danger, ask.button())
+            ui::btn(look, Kind::Danger, ask.go_ahead())
                 .on_press(yes)
                 .into(),
         ],

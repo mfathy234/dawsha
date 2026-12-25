@@ -138,14 +138,15 @@ pub(super) fn body<'a>(app: &'a App, look: &Look, project: Option<&str>) -> Elem
     };
     let name = name_of(folder);
     let held = &app.knowledge;
-    if !app.settings.knowledge.is_on(&held.key_of(folder)) {
+    let key = held.key_of(folder);
+    if !app.settings.knowledge.is_on(&key) {
         return ui::empty_line(
             look,
             format!("Knowledge is off for {name}. No session reads its facts."),
         );
     }
     let loaded = held.project.as_deref() == Some(folder);
-    match held.view.as_ref().filter(|_| loaded) {
+    match held.view.as_ref().filter(|view| loaded && view.key == key) {
         Some(view) => lists(app, look, view, folder).into(),
         None if loaded && held.error.is_none() => {
             ui::loading(look, format!("Reading the facts of {name}"))
