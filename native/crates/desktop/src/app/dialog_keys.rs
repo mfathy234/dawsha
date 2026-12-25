@@ -82,6 +82,9 @@ impl App {
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     use super::start_flow::StartMsg;
+    if let Some(message) = app.orch.dismiss() {
+        return Some(Msg::OrchUi(message));
+    }
     if app.data_import.is_some() {
         let close = crate::data_import::ImportMsg::Close;
         return Some(Msg::DataImport(Box::new(close)));

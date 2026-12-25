@@ -60,14 +60,38 @@ pub(crate) fn kind_of(agent: &str) -> Option<Kind> {
         .find(|kind| kind.agent() == Some(agent))
 }
 
-/// Where an orchestrator task's name, agent and opening come from. There is no orchestrator yet, so none is known.
-fn resolve_task(_app: &App, _run: &str, _task: &str) -> Option<Target> {
-    None
+/// A task of the Orchestrator: its title, its agent's mark, and its page.
+fn resolve_task(app: &App, run: &str, task: &str) -> Option<Target> {
+    let run = app.orch_run(run)?;
+    run.task(task).map(|task| task_target(&run.id, task))
 }
 
-/// The orchestrator tasks an item can be linked to.
-fn task_targets(_app: &App) -> Vec<Target> {
-    Vec::new()
+/// The tasks of the open runs, which an item can be linked to.
+fn task_targets(app: &App) -> Vec<Target> {
+    app.orch_runs()
+        .iter()
+        .filter(|run| run.is_open())
+        .flat_map(|run| run.tasks.iter().map(|task| task_target(&run.id, task)))
+        .collect()
+}
+
+fn task_target(run: &str, task: &dawsha_orchestrator::Task) -> Target {
+    let agent = task.agent.kind.clone();
+    Target {
+        kind: kind_of(&agent),
+        open: Some(Msg::OrchUi(crate::orch::OrchUiMsg::OpenTask(
+            run.to_owned(),
+            task.id.clone(),
+        ))),
+        link: Linked {
+            to: Link::Task {
+                run: run.to_owned(),
+                task: task.id.clone(),
+            },
+            name: task.title.clone(),
+            agent,
+        },
+    }
 }
 
 /// What `link` is now; a gone one keeps the name it was last seen with.
@@ -109,7 +133,11 @@ pub fn targets(app: &App) -> Vec<Target> {
 pub fn links_pane(app: &App, item: &HomeTodo, index: usize) -> bool {
     item.links.iter().any(|link| match &link.to {
         Link::Session { id } => pane_of(app, id) == Some(index),
-        Link::Task { .. } => false,
+        Link::Task { run, task } => app.orch_session(run, Some(task)).is_some_and(|id| {
+            app.panes
+                .get(index)
+                .is_some_and(|p| p.snapshot.session.0 == id)
+        }),
     })
 }
 

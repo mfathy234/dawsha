@@ -84,6 +84,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
             card(&look, &HTTP, http_access(app, &look)),
             card(&look, &PLAN, plan_switch(app, &look)),
             card(&look, &CHECKS, checks_switch(app, &look)),
+            super::mcp_orchestrator::card(app, &look),
             notes_card(app, &look),
         ]
         .spacing(SP2)

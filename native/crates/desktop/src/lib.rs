@@ -121,6 +121,8 @@ pub mod notify_toast;
 pub mod old_app;
 pub mod old_shortcuts;
 pub mod ops_feed;
+pub mod orch;
+pub mod orchestrator_settings;
 pub mod outline;
 pub mod paint;
 pub mod palette;

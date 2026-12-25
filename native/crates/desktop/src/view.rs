@@ -132,6 +132,7 @@ mod missions_wizard_plan;
 mod missions_wizard_review;
 mod notebook;
 mod notify_history;
+mod orch;
 mod pages;
 pub(crate) mod palette;
 mod pane_drawer;
@@ -391,6 +392,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(pr_watch::tidy_confirm(app, p));
     slots.push(pr_watch::command_dialog(app, p));
     slots.push(branch_picker::branch_picker(app, p));
+    slots.push(group(orch::layers(app, p)));
     slots.push(missions::ask_layer(app, p));
     slots.push(app.agent_update.ask.as_ref().map(|plan| {
         let look = crate::ui::Look::new(p);
@@ -986,6 +988,9 @@ fn companion_effects(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if let Some(page) = orch::page(app, p) {
+        return page;
+    }
     if let Some(page) = pages::page_view(app, p) {
         return page;
     }
@@ -1259,6 +1264,9 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
         return restore::missing_folder(pane.snapshot.session, i, folder, p);
     }
     let session = pane.snapshot.session;
+    if let Some(page) = orch::session_page(app, session.0) {
+        return page;
+    }
     app.chat.select(Some(session));
     if app.chat.shown {
         let shown = chat::pane_chat(app, p);

@@ -19,6 +19,7 @@ const REFUSED: &[(&str, &str)] = &[
         "sessionAgentTools",
         "plan, notes and checks access for agents",
     ),
+    ("orchestrator", "the Orchestrator's switches"),
     ("remoteAccess", "remote access"),
     ("remoteAccessAutoReconnect", "remote access"),
     ("presets", "presets"),

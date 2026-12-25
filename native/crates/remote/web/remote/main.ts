@@ -8,6 +8,7 @@ import { DEFAULT_THEME_ID, findTheme } from '../shared/themes'
 import type { AgentKind } from '../shared/types'
 import { TERMINAL_FONT } from './terminalFont'
 import { initChat, refreshChat, setChatVisible } from './chat'
+import { initOrchestrator, refreshOrchestrator } from './orchestrator'
 import { initApprovals, reconnectApprovals, refresh as refreshApprovals, setApprovalsEnabled, setApprovalsVisible } from './approvals'
 import './remote.css'
 
@@ -909,6 +910,7 @@ async function loadState(initial: boolean): Promise<void> {
     if (!activeTerminalId && activeProjectId) activeTerminalId = projectTerminals(activeProjectId)[0]?.id ?? null
     setNotice('')
     render()
+    if (initial) refreshOrchestrator()
   } catch (error) {
     if (error instanceof RemoteRequestError && error.status === 401) {
       if (state) showPair('This browser is not paired or its access was revoked.')
@@ -966,6 +968,10 @@ initChat({
     refreshState: () => { void loadState(false) },
     onUnpaired: () => showPair('This browser pairing has expired or was revoked.')
   }
+})
+initOrchestrator(sessionsView, {
+  request: apiRequest,
+  onUnpaired: () => showPair('This browser pairing has expired or was revoked.')
 })
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { reconnectApprovals(); void refreshApprovals(); refreshChat() } })
 document.querySelector<HTMLButtonElement>('#remote-new-session')!.addEventListener('click', () => showSessionDialog(activeProjectId ?? undefined))

@@ -247,3 +247,38 @@ fn show_window() -> Task<Msg> {
         None => Task::none(),
     })
 }
+
+/// Records one line in the notification history and shows it as a toast, off the window's thread.
+pub(super) fn say(app: &mut App, line: String, session: Option<u64>) -> Task<Msg> {
+    let Some(folder) = app.notification_folder.clone() else {
+        return Task::none();
+    };
+    let show_toasts = app.settings.notify_needs && !app.window_focused;
+    let sound = app.settings.notification_sound;
+    let now = crate::services::now_millis();
+    crate::work::perform(
+        async move {
+            append_history(&folder, |id| {
+                let mut entry = serde_json::json!({
+                    "id": id, "message": line, "kind": "needs", "source": "needs",
+                    "at": now, "read": false
+                });
+                if let Some(session) = session {
+                    entry["target"] =
+                        serde_json::json!({"type": "pane", "paneId": session.to_string()});
+                }
+                entry
+            })?;
+            if show_toasts {
+                let text = NotificationText {
+                    title: "Orchestrator".into(),
+                    body: line.clone(),
+                    attribution: String::new(),
+                };
+                notify_toast::show(&text, !sound, session.unwrap_or_default(), None)?;
+            }
+            Ok::<(), String>(())
+        },
+        Msg::Notified,
+    )
+}

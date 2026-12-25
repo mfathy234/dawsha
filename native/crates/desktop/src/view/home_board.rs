@@ -102,8 +102,10 @@ pub(super) fn welcome_card(
     let summary = (done, today, all_limits(app));
     let told = today > 0 || summary.2.iter().any(|card| card.lead.is_some());
     let look = Look::new(p);
-    let live = if !groups.needs.is_empty() {
-        let needs = match groups.needs.len() {
+    let asking = app.orch_asks().count();
+    let needing = groups.needs.len() + asking;
+    let live = if needing > 0 {
+        let needs = match needing {
             1 => "1 needs you".to_string(),
             many => format!("{many} need you"),
         };
@@ -118,7 +120,7 @@ pub(super) fn welcome_card(
     } else {
         "All quiet".to_string()
     };
-    let dot = if !groups.needs.is_empty() {
+    let dot = if needing > 0 {
         p.needs
     } else if !groups.working.is_empty() {
         p.working
@@ -136,6 +138,15 @@ pub(super) fn welcome_card(
             )
         })
         .or_else(|| {
+            app.orch_asks().next().map(|(run, question)| {
+                (
+                    format!("Needs you: {}", ui::joined(&ui::fit_text(question, 48))),
+                    "Go there",
+                    Msg::OrchUi(crate::orch::OrchUiMsg::Open(run.id.clone())),
+                )
+            })
+        })
+        .or_else(|| {
             super::home_quiet::last_session(app, groups).map(|entry| {
                 (
                     format!(
@@ -147,7 +158,7 @@ pub(super) fn welcome_card(
                 )
             })
         });
-    let attention = !groups.needs.is_empty();
+    let attention = needing > 0;
     let rows = cell.rows;
     let body = iced::widget::responsive(move |size| {
         // The dot, the words, gap, the field.

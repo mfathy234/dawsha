@@ -12,7 +12,7 @@ use std::time::Instant;
 pub(super) fn companion_tick(app: &mut App) {
     let now = Instant::now();
     let pills: Vec<Pill> = app.panes.iter().map(pill_for).collect();
-    let needs = pills.iter().filter(|p| **p == Pill::NeedsYou).count();
+    let needs = pills.iter().filter(|p| **p == Pill::NeedsYou).count() + app.orch_asks().count();
     let working = pills.iter().filter(|p| **p == Pill::Working).count();
     let was_working = app.companion.working > 0;
     let slept = app.companion.asleep;

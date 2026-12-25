@@ -6,6 +6,7 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dawsha-core = { path = "../core" }
 dawsha-git = { path = "../git" }
 dawsha-missions = { path = "../missions" }

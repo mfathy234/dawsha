@@ -21,6 +21,7 @@ fn icon_of(tab: SideTab) -> icons::Icon {
         SideTab::InChat => icons::INVENTORY,
         SideTab::Notes => icons::NAV_NOTES,
         SideTab::Http => icons::NAV_HTTP,
+        SideTab::Work => icons::RELAY,
     }
 }
 
@@ -43,7 +44,12 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
             .height(Length::Fill)
             .into();
     }
-    let tab = app.settings.sessions.panel_tab;
+    let run = app.orch_run_here();
+    let orchestrated = run.is_some() || app.settings.orchestrator.enabled;
+    let tab = match app.settings.sessions.panel_tab {
+        SideTab::Work if !orchestrated => SideTab::Session,
+        tab => tab,
+    };
     let close = ui::icon_btn(
         &look,
         icons::CLOSE,
@@ -79,7 +85,7 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
     let head = head.push(close);
     let tabs = ui::panel_tabs(
         &look,
-        SideTab::ALL
+        tabs_of(orchestrated)
             .into_iter()
             .map(|each| ui::PanelTabItem {
                 icon: icon_of(each),
@@ -98,6 +104,10 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
         (Some(_), SideTab::Notes) => crate::view::notebook::tab_body(app, p),
         (Some(_), SideTab::InChat) => crate::view::in_chat::in_chat_body(app, p, width),
         (Some(pane), SideTab::Http) => super::http::calls(app, pane, &look),
+        (Some(_), SideTab::Work) => match run {
+            Some(run) => crate::view::orch::tab_body(app, p, run),
+            None => crate::view::orch::no_run(app, &look),
+        },
     };
     let edge =
         ui::sessions::resize_edge(send(SessionsMsg::ResizeStart), send(SessionsMsg::ResizeEnd));
@@ -135,6 +145,10 @@ fn count_of(app: &App, tab: SideTab) -> String {
                 format!("{done}/{}", steps.len())
             }),
         SideTab::Checks if super::checks::running(app, session) => "…".to_owned(),
+        SideTab::Work => app.orch_run_here().map_or_else(String::new, |run| {
+            let (done, all) = run.progress();
+            format!("{done}/{all}")
+        }),
         SideTab::Notes => match app
             .settings
             .home_todos
@@ -253,4 +267,13 @@ fn steps<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
         );
     }
     list.into()
+}
+
+/// The tabs shown: the Work tab joins them while the Orchestrator is on, or a run is here.
+fn tabs_of(orchestrated: bool) -> Vec<SideTab> {
+    let mut tabs = SideTab::ALL.to_vec();
+    if orchestrated {
+        tabs.insert(2, SideTab::Work);
+    }
+    tabs
 }

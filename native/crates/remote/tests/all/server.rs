@@ -213,7 +213,7 @@ async fn serves_embedded_client_with_dawsha_1_cache_and_security_headers() {
     let asset = raw_request(
         server.address,
         "GET",
-        "/dawsha/assets/remote-CHjJXrTl.js",
+        "/dawsha/assets/remote-lu91AWtB.js",
         "https://phone.example",
         "",
         "",

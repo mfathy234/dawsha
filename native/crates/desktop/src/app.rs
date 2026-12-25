@@ -107,6 +107,8 @@ mod notes_history;
 pub(crate) use self::notes_history::action as notice_action;
 mod notify;
 mod ops;
+mod orch_ui;
+pub mod orchestrator;
 pub mod pages;
 pub mod palette;
 pub mod pane_menu;
@@ -915,6 +917,8 @@ pub struct App {
     pub mcp_entry: Option<crate::mcp_attach::McpEntry>,
     /// The Missions layout: the engine, the mission list and the New mission form.
     pub missions: MissionsState,
+    /// What the Orchestrator's screens remember.
+    pub orch: crate::orch::Screen,
     /// The Services layout: the folder's run commands, dev ports, resource history and packages.
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
@@ -940,6 +944,7 @@ pub struct App {
     pub http_agents: http::agents::HttpAgents,
     /// The plan and checks servers, and the plans agents set.
     pub session_tools: session_tools::SessionTools,
+    pub orchestrator: orchestrator::State,
     /// What is open on the Notes page and tab.
     pub notebook: notebook::Notebook,
     /// Run and debug services, created the first time the Files panel starts an app.
@@ -1358,6 +1363,7 @@ pub enum Msg {
     /// The approval prompt of agent HTTP requests.
     HttpAgents(http::agents::HttpAgentMsg),
     SessionTools(session_tools::SessionToolMsg),
+    Orchestrator(orchestrator::OrchestratorMsg),
     Notebook(notebook::NotebookMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
@@ -1957,6 +1963,8 @@ pub enum Msg {
     TaskbarUpdated(Result<(), String>),
     /// Notices were written to the history and shown, or why they were not.
     Notified(Result<(), String>),
+    /// A press on one of the Orchestrator's screens.
+    OrchUi(crate::orch::OrchUiMsg),
     /// To-do progress from the open agent logs.
     TodoFeedLoaded(
         Vec<(
@@ -2399,6 +2407,7 @@ impl App {
             control: Control::default(),
             mcp_entry: None,
             missions: MissionsState::default(),
+            orch: crate::orch::Screen::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
             work: crate::work_ui::WorkState::default(),
@@ -2414,6 +2423,7 @@ impl App {
             http: http::HttpState::default(),
             http_agents: Default::default(),
             session_tools: Default::default(),
+            orchestrator: Default::default(),
             notebook: Default::default(),
             debug_runtime: None,
             worktree_launch: false,
@@ -2753,6 +2763,7 @@ impl App {
         if let Some((session, bytes)) = typed {
             crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
             self.automation.note_input(session, bytes);
+            orchestrator::note_input(self, session, bytes);
             carry_on::person_typed(self, session, bytes);
         }
         if let Some(link) = self.link.as_ref() {
@@ -3042,6 +3053,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
         Msg::SessionTools(message) => return session_tools::update(app, message),
+        Msg::Orchestrator(message) => return orchestrator::update(app, message),
         Msg::Notebook(message) => return notebook::update(app, message),
         Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
@@ -3239,6 +3251,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             carry_on::keep_awake(app, std::time::Instant::now());
             windows::track_away_work(app, std::time::Instant::now());
             let alerts = needs_scan(app);
+            cli_tasks.push(orch_ui::notice_questions(app));
             let clicks = notify_clicks();
             let todos = todo_feed_tick(app, std::time::Instant::now());
             companion_tick(app);
@@ -3289,6 +3302,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let prompts = prompt_tick(app, now);
             let clock = chrono::Utc::now().timestamp_millis();
             cli_tasks.push(automation::tick(app, clock, now));
+            cli_tasks.push(orchestrator::tick(app, now));
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
             sessions::tick(app);
@@ -4319,6 +4333,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AskDeleteAllRecordings => recordings::ask_delete_all(app),
         Msg::CancelDeleteAllRecordings => recordings::cancel_delete_all(app),
         Msg::ConfirmDeleteAllRecordings => recordings::confirm_delete_all(app),
+        Msg::OrchUi(message) => return orch_ui::update(app, message),
         Msg::MissionsRead => return missions_read(app),
         Msg::MissionsLoaded(result) => missions_loaded(app, result),
         Msg::SelectMission(id) => select_mission(app, id),
@@ -4634,6 +4649,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetLayout(Layout::Chat) => return chat::open(app),
         Msg::FromPane(..) | Msg::PaneChat(..) => {}
         Msg::SetLayout(layout) => {
+            orch_ui::leave(app);
             http::tree_ops::remember_return(app, layout);
             if app.show_settings {
                 background::close_settings(app);

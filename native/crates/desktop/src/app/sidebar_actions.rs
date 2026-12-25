@@ -61,6 +61,7 @@ fn open(app: &mut App, session: u64) -> Task<Msg> {
         return Task::none();
     };
     super::recordings::leave_replay(app);
+    super::orch_ui::leave(app);
     let shown = matches!(
         app.layout,
         Layout::Grid | Layout::Focus | Layout::Chat | Layout::Panel

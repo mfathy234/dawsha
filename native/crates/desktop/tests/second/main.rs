@@ -53,6 +53,8 @@ mod notebook;
 mod notify;
 mod notify_history_view;
 mod ops_window;
+mod orchestrator;
+mod orchestrator_screens;
 mod pages_guard;
 mod palette_app;
 mod palette_match;

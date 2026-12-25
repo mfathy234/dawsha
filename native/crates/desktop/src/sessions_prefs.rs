@@ -50,6 +50,8 @@ pub enum SideTab {
     InChat,
     /// The HTTP calls it made.
     Http,
+    /// The Orchestrator's work, only for its own sessions; never saved as the open tab of others.
+    Work,
 }
 
 impl SideTab {
@@ -72,6 +74,7 @@ impl SideTab {
             Self::InChat => "inventory",
             Self::Notes => "notes",
             Self::Http => "http",
+            Self::Work => "work",
         }
     }
 
@@ -92,6 +95,7 @@ impl SideTab {
             Self::InChat => "In this chat",
             Self::Notes => "Notes",
             Self::Http => "HTTP",
+            Self::Work => "Work",
         }
     }
 }

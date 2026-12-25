@@ -133,6 +133,11 @@ fn boot() -> (App, Task<Msg>) {
         starts.push(Msg::SetLayout(layout));
     }
     starts.extend(demo_starts());
+    // DAWSHA_ORCH_EXAMPLE=<state> shows a made-up run of the Orchestrator, to photograph its screens (debug builds).
+    #[cfg(debug_assertions)]
+    if let Ok(kind) = std::env::var("DAWSHA_ORCH_EXAMPLE") {
+        starts.push(Msg::OrchUi(dawsha_desktop::orch::OrchUiMsg::Example(kind)));
+    }
     let greets = dawsha_desktop::old_app::take_greeting() && warnings.is_empty();
     if greets {
         starts.push(Msg::DataImport(Box::new(
@@ -224,6 +229,7 @@ fn boot() -> (App, Task<Msg>) {
     }
     tasks.push(dawsha_desktop::app::http::agents::prepare());
     tasks.push(dawsha_desktop::app::session_tools::prepare());
+    tasks.push(dawsha_desktop::app::orchestrator::prepare());
     tasks.push(dawsha_desktop::app::background::restore(&mut app));
     tasks.push(dawsha_desktop::app::missions_start(&mut app));
     // A chosen code font sets the terminal cell width, so its metrics are read at start, not only
