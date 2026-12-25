@@ -313,6 +313,7 @@ use crate::missions_ui::{Engine, Loaded, MissionTab, MissionsState};
 use crate::notify::NeedsWatch;
 use crate::pane::{Kind, Pane};
 use crate::panel::{Confirm, Panel, PanelTab};
+use crate::redraw::Cause;
 use crate::selection::Point;
 use crate::services::{open_accounts, system_clock, AccountOp, AccountsUpdate, Locations};
 use crate::services_ui::ServicesState;
@@ -1052,6 +1053,10 @@ pub struct App {
     pub suggestion_gate: dawsha_accounts::SuggestionGate,
     /// Whether the main window is visible rather than started hidden in the tray.
     pub window_visible: bool,
+    /// Whether the main window is minimised, so nothing of it can be seen.
+    pub main_minimized: bool,
+    /// Which windows the last message changed.
+    pub redraw: crate::redraw::Redraw,
     /// When something other than the clock last reached the window; it ticks slower after a while.
     pub stirred: std::time::Instant,
     /// The frames in a row whose budget left supervisor messages for the next one.
@@ -2472,6 +2477,8 @@ impl App {
             account_suggestion: None,
             suggestion_gate: dawsha_accounts::SuggestionGate::default(),
             window_visible: true,
+            main_minimized: false,
+            redraw: Default::default(),
             stirred: std::time::Instant::now(),
             drains_behind: 0,
             visible_now: Default::default(),
@@ -2943,8 +2950,28 @@ fn routine(msg: &Msg) -> bool {
     )
 }
 
-/// Applies one message.
+/// What brought `msg`, which decides the windows it repaints.
+fn cause_of(msg: &Msg) -> Cause {
+    match msg {
+        Msg::Output => Cause::Output,
+        Msg::Tick | Msg::TaskbarPoll | Msg::AwayPoll(..) => Cause::Clock,
+        // Links are underlined only under the pointer, so they can wait for the clock.
+        Msg::FileLinksPaneLoaded(..) => Cause::Report,
+        msg if routine(msg) => Cause::Report,
+        _ => Cause::Person,
+    }
+}
+
+/// Applies one message and marks the windows it changed.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
+    let cause = cause_of(&msg);
+    let task = apply_message(app, msg);
+    crate::redraw::settle(app, cause, std::time::Instant::now());
+    task
+}
+
+/// Applies one message.
+fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
     if !routine(&msg) {
         app.stirred = std::time::Instant::now();
     }

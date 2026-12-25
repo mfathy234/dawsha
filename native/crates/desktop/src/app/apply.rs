@@ -164,6 +164,11 @@ fn prune_session_baselines(
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
 pub fn apply(app: &mut App, message: Message) -> bool {
+    match &message {
+        Message::Delta(delta) => app.printed_by(delta.session),
+        Message::Links { session, .. } => app.printed_by(*session),
+        _ => app.redraw.all = true,
+    }
     if super::drawer::take(app, &message) {
         return false;
     }

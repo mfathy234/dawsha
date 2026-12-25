@@ -223,6 +223,11 @@ use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
 
+/// The end of a terminal as Mini's detail reads it, to tell when that window has something new to show.
+pub(crate) fn mini_screen(pane: &Pane) -> String {
+    mini_detail::screen_tail(pane, crate::pane::STATUS_TAIL_ROWS)
+}
+
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
 pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
     let p = crate::theme::palette_of(&app.settings);
