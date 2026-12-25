@@ -226,6 +226,7 @@ fn keep_strict(current: &Settings, merged: &mut Settings) {
     next.agy &= here.agy;
     next.ask_open |= here.ask_open;
     next.ask_prompt |= here.ask_prompt;
+    merged.db_grants = current.db_grants.clone();
     let mine = &current.account_settings;
     let theirs = &mut merged.account_settings;
     if theirs.near_limit == NearLimit::Auto && mine.near_limit != NearLimit::Auto {

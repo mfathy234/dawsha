@@ -135,6 +135,8 @@ fn main_print(app: &App) -> u64 {
     print.add((&app.turns.offer, &app.limit_warning));
     print.add(crate::view::limit_numbers(app));
     add_orchestrator(&mut print, app);
+    print.add((app.db.agents.revision, &app.db.selected, app.db.active));
+    print.add(app.db.docs.len());
     print.0.finish()
 }
 

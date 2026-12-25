@@ -15,14 +15,21 @@ pub(super) fn finished(app: &mut App, result: DbResult) -> Task<Msg> {
         failed_change,
     } = result;
     match op {
-        DbOp::Preview { .. } | DbOp::Query { .. } | DbOp::Explain { .. } | DbOp::Apply { .. } => {
+        DbOp::Preview { .. }
+        | DbOp::Query { .. }
+        | DbOp::AgentRead { .. }
+        | DbOp::Explain { .. }
+        | DbOp::Apply { .. } => {
             let waiting = app
                 .db
                 .docs
                 .iter()
                 .any(|d| Some(d.id) == tag.doc && d.running == Some(tag.request));
             match tag.doc.filter(|_| waiting) {
-                Some(id) => super::arrived::document(app, id, op, outcome, failed_change),
+                Some(id) => {
+                    super::agents::ran(app, id, &op, &outcome, failed_change.is_some());
+                    super::arrived::document(app, id, op, outcome, failed_change)
+                }
                 None => Task::none(),
             }
         }

@@ -277,6 +277,8 @@ pub enum DbMsg {
     Answer(bool),
     /// Open a connection, and optionally `/table`, as a person's clicks would.
     Demo(String),
+    /// An agent's request, or the person's answer to one.
+    Agent(Box<super::AgentMsg>),
     /// A worker finished.
     Finished(Box<DbResult>),
 }
@@ -304,6 +306,8 @@ pub enum DbOp {
     Preview { schema: String, table: String },
     /// Run a statement; `write` carries the person's confirmation.
     Query { sql: String, write: bool },
+    /// Run an agent's read, with the read-only option on whatever the connection's setting is.
+    AgentRead { sql: String },
     /// Plan a statement.
     Explain { sql: String },
     /// Stop the statement of a request.

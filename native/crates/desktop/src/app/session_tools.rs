@@ -6,6 +6,7 @@ use crate::chat_log::PlanLine;
 use crate::home_todos as todos;
 use crate::mcp_attach::{self, SessionEntries};
 use crate::pane::Kind;
+use crate::settings::DbGrant;
 use dawsha_chat::todo::Progress;
 use dawsha_cli::session_mcp::{STATUSES, STEPS_MAX, TEXT_MAX};
 use dawsha_cli::{Reply, Request};
@@ -19,7 +20,8 @@ use std::sync::mpsc::Sender;
 
 /// The most characters of one check's output an agent reads.
 const OUTPUT_MAX: usize = 4_000;
-const HOW: &str = "Use the tools of the dawsha-plan, dawsha-checks and dawsha-notes MCP servers.";
+const HOW: &str =
+    "Use the tools of the dawsha-plan, dawsha-checks, dawsha-notes and dawsha-db MCP servers.";
 
 /// A plan an agent set itself, and the to-do list its log held then. A newer list in the log takes over again.
 #[derive(Debug, Clone)]
@@ -31,11 +33,13 @@ struct AgentPlan {
 /// The servers new agent panes start with, and the plans agents set.
 #[derive(Debug, Default)]
 pub struct SessionTools {
-    /// The plan, checks and notes servers, once their files are written.
+    /// The plan, checks, notes and database servers, once their files are written.
     pub entries: Option<SessionEntries>,
     /// Whether writing them has finished or failed.
     pub settled: bool,
     plans: HashMap<SessionId, AgentPlan>,
+    /// The database permission whose removal is being confirmed.
+    pub forgetting: Option<DbGrant>,
 }
 
 /// What happens to the servers and to a check run an agent asked for.
@@ -45,6 +49,11 @@ pub enum SessionToolMsg {
     ChecksAccess(bool),
     /// Switch one tool of `dawsha-notes`, by its place in the list.
     NotesAccess(usize, bool),
+    /// Switch one tool of `dawsha-db`, by its place in the list.
+    DbAccess(usize, bool),
+    /// Ask before taking back an "Always" permission, or close that question.
+    DbForgetAsk(Option<DbGrant>),
+    DbForget(DbGrant),
     Ready(Result<SessionEntries, String>),
     Planned(SessionId, Result<Vec<PlannedCheck>, String>, Sender<Reply>),
 }
@@ -82,6 +91,9 @@ pub(super) fn start_args(app: &App, kind: Kind) -> Vec<String> {
     if access.any_notes() {
         args.extend(mcp_attach::notes_args(&entries.notes, kind));
     }
+    if access.any_db() {
+        args.extend(mcp_attach::db_args(&entries.db, kind));
+    }
     args
 }
 
@@ -92,6 +104,14 @@ pub(super) fn update(app: &mut App, message: SessionToolMsg) -> Task<Msg> {
         SessionToolMsg::NotesAccess(tool, on) => change_settings(app, |s| {
             s.session_tools = s.session_tools.with_note_tool(tool, on);
         }),
+        SessionToolMsg::DbAccess(tool, on) => change_settings(app, |s| {
+            s.session_tools = s.session_tools.with_db_tool(tool, on);
+        }),
+        SessionToolMsg::DbForgetAsk(grant) => app.session_tools.forgetting = grant,
+        SessionToolMsg::DbForget(grant) => {
+            app.session_tools.forgetting = None;
+            change_settings(app, |s| s.db_grants.retain(|held| *held != grant));
+        }
         SessionToolMsg::Ready(result) => {
             app.session_tools.settled = true;
             match result {
@@ -122,7 +142,7 @@ const OFF_PLAN: &str = "The plan tools are off. The person can turn them on unde
 const OFF_CHECKS: &str =
     "The checks tools are off. The person can turn them on under MCP in Dawsha.";
 
-fn answer(app: &App, reply: &Sender<Reply>, result: Result<Value, String>) {
+pub(crate) fn answer(app: &App, reply: &Sender<Reply>, result: Result<Value, String>) {
     let ok = result.is_ok();
     let text = match result {
         Ok(value) => json!({ "ok": true, "result": value }),
@@ -162,6 +182,9 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
         let (result, saved) = super::notebook_agents::request(app, rest, session, &folder, agent);
         answer(app, &reply, result);
         return saved;
+    }
+    if let ["db", rest @ ..] = words.as_slice() {
+        return super::db::agents::request(app, rest, session, &folder, agent, reply);
     }
     let result = match words.as_slice() {
         ["plan", ..] if !access.plan => Err(OFF_PLAN.into()),

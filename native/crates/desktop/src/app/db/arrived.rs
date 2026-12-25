@@ -135,7 +135,7 @@ fn query(
     };
     let shows_rows = !result.columns.is_empty();
     let sql = match op {
-        DbOp::Query { sql, .. } => sql.clone(),
+        DbOp::Query { sql, .. } | DbOp::AgentRead { sql } => sql.clone(),
         _ => String::new(),
     };
     doc.info = None;

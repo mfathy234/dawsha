@@ -56,9 +56,9 @@ mod term_keys;
 pub mod term_tools;
 mod zoom;
 pub use db::{
-    explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
-    DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
-    COPY_FORMATS,
+    explorer_objects, AgentMsg as DbAgentMsg, CellEdit, Confirm as DbConfirm, Context, ContextMenu,
+    DbMenu, DbMsg, DbOp, DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode,
+    Question as DbQuestion, Tag, ARM_AFTER as DB_ARM_AFTER, CELL_TEXT_ID, COPY_FORMATS,
 };
 mod data_import;
 mod delivery;
@@ -820,6 +820,8 @@ pub struct App {
     pub notes: clips::NotesState,
     /// State for the Databases workspace.
     pub db: db::DbState,
+    /// The database pane beside the terminals, while it is open.
+    pub db_beside: Option<db::Beside>,
     /// The right side panel: its tabs and what they have loaded.
     pub panel: Panel,
     /// The active terminal recording replay, when one is open.
@@ -2350,6 +2352,7 @@ impl App {
             clips: clips::ClipsState::default(),
             notes: clips::NotesState::default(),
             db: db::DbState::default(),
+            db_beside: None,
             panel: Panel::default(),
             recording_replay: None,
             recording_replay_request: None,
@@ -3252,6 +3255,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                     Task::none()
                 };
             cli_tasks.push(http::agents::tick(app));
+            cli_tasks.push(db::agents::tick(app));
             cli_tasks.push(http::disk::tick(app));
             let supervisor = drain(app);
             cli_tasks.push(restore::tick(app, std::time::Instant::now()));

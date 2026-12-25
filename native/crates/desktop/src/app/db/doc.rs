@@ -105,6 +105,8 @@ pub struct Doc {
     pub catalog: String,
     /// Table or query.
     pub kind: DocKind,
+    /// A name given to a query tab in place of its number.
+    pub label: Option<String>,
     /// A preview tab is replaced by the next table until it is kept.
     pub keep: bool,
     /// How far down the SQL editor is scrolled.
@@ -151,6 +153,7 @@ impl Doc {
             catalog: catalog.to_owned(),
             keep: matches!(kind, DocKind::Query { .. }),
             kind,
+            label: None,
             editor: text_editor::Content::with_text(sql),
             editor_scroll: 0.0,
             result: None,
@@ -196,7 +199,10 @@ impl Doc {
     /// The tab's title, as Dawsha 1 writes it.
     pub fn title(&self, engine: &str) -> String {
         let name = match &self.kind {
-            DocKind::Query { number } => format!("Query {number}"),
+            DocKind::Query { number } => self
+                .label
+                .clone()
+                .unwrap_or_else(|| format!("Query {number}")),
             DocKind::Table { schema, table } => {
                 if engine == "sqlite" || engine == "mongodb" || schema.is_empty() {
                     table.clone()

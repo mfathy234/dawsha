@@ -4,9 +4,10 @@ use crate::app::session_tools::SessionToolMsg;
 use crate::app::settings_screen::{HttpSetting, SettingsMsg};
 use crate::app::AgentMsg;
 use crate::app::{App, Msg};
+use crate::settings::DbGrant;
 use crate::theme::Palette;
 use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP5, SP7, SP8};
-use crate::ui::{self, icons, Ink, Look, Role, Tone};
+use crate::ui::{self, icons, Ink, Kind, Look, Role, Size, Tone};
 use crate::view::{mcp, stops::Stops};
 use dawsha_http::agent::AgentAccess;
 use iced::alignment::Vertical;
@@ -86,6 +87,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
             card(&look, &CHECKS, checks_switch(app, &look)),
             super::mcp_orchestrator::card(app, &look),
             notes_card(app, &look),
+            db_card(app, &look),
         ]
         .spacing(SP2)
     ]
@@ -166,47 +168,166 @@ const TOOL_NAME: f32 = 126.0;
 
 /// The notes server, each tool with its own switch.
 fn notes_card(app: &App, look: &Look) -> Element<'static, Msg> {
-    let name = row![
-        ui::tc(look, Role::CardTitle, Ink::Text, "Notes"),
-        ui::tc(look, Role::Mono, Ink::Text3, "dawsha-notes"),
-    ]
-    .spacing(SP2)
-    .align_y(Vertical::Center);
-    let mut words = column![
-        name,
-        ui::tc(
-            look,
-            Role::Body,
-            Ink::Text2,
-            "Your notes and tasks, for every session. Agents cannot delete, and never see what you keep to yourself.",
-        ),
-    ]
-    .spacing(SP1)
-    .width(Length::Fill);
-    for (tool, (id, about)) in dawsha_cli::notes_mcp::TOOLS
+    let rows = dawsha_cli::notes_mcp::TOOLS
         .iter()
         .zip(NOTE_TOOLS)
         .enumerate()
-    {
-        let switch = ui::toggle(
-            look,
-            app.settings.session_tools.note_tool(tool),
-            move |on| Msg::SessionTools(SessionToolMsg::NotesAccess(tool, on)),
+        .map(|(tool, (id, about))| {
+            let on = app.settings.session_tools.note_tool(tool);
+            let switch = ui::toggle(look, on, move |on| {
+                Msg::SessionTools(SessionToolMsg::NotesAccess(tool, on))
+            });
+            tool_row(look, id, about, switch)
+        })
+        .collect();
+    let words = switches(
+        look,
+        "Notes",
+        "dawsha-notes",
+        "Your notes and tasks, for every session. Agents cannot delete, and never see what you keep to yourself.",
+        rows,
+    );
+    switch_card(look, icons::NAV_NOTES, words)
+}
+
+/// What each tool of `dawsha-db` does, in the order of `db_mcp::TOOLS`.
+const DB_TOOLS: [&str; 7] = [
+    "List your saved connections by name",
+    "List the tables of a connection",
+    "Read the columns and keys of a table",
+    "Open a table in the database pane",
+    "Put a query in the pane without running it",
+    "Run a query that reads; one that may write waits for you",
+    "Read what became of its query",
+];
+
+/// The database server, its tools and the connections it may always read.
+fn db_card(app: &App, look: &Look) -> Element<'static, Msg> {
+    let rows = dawsha_cli::db_mcp::TOOLS
+        .iter()
+        .zip(DB_TOOLS)
+        .enumerate()
+        .map(|(tool, (id, about))| {
+            let on = app.settings.session_tools.db_tool(tool);
+            let switch = ui::toggle(look, on, move |on| {
+                Msg::SessionTools(SessionToolMsg::DbAccess(tool, on))
+            });
+            tool_row(look, id, about, switch)
+        })
+        .chain(
+            app.settings
+                .db_grants
+                .iter()
+                .map(|grant| permission(app, look, grant)),
+        )
+        .collect();
+    let words = switches(
+        look,
+        "Databases",
+        "dawsha-db",
+        "Your saved connections, in the database pane. You are asked before a session first reads one, and agents never change data.",
+        rows,
+    );
+    switch_card(look, icons::DATABASE, words)
+}
+
+/// One "Always in this project" permission, with a way to take it back.
+fn permission(app: &App, look: &Look, grant: &DbGrant) -> Element<'static, Msg> {
+    let folder = std::path::Path::new(&grant.project)
+        .file_name()
+        .map_or_else(
+            || grant.project.clone(),
+            |name| name.to_string_lossy().into_owned(),
         );
-        let entry = row![
-            ui::tc(look, Role::Mono, Ink::Text, *id).width(Length::Fixed(TOOL_NAME)),
-            ui::tc(look, Role::Body, Ink::Text2, about).width(Length::Fill),
-            switch,
+    let name = ui::fit_text(&grant.name, 30);
+    let asking = app.session_tools.forgetting.as_ref() == Some(grant);
+    let line = if asking {
+        format!("Agents in {folder} will be asked again before reading {name}.")
+    } else {
+        format!("{name} is always read by agents in {folder}.")
+    };
+    let button = |kind, label: String, message| {
+        ui::btn(look, kind, label)
+            .size(Size::Sm)
+            .on_press(Msg::SessionTools(message))
+    };
+    let buttons = if asking {
+        row![
+            button(
+                Kind::Default,
+                "Keep".into(),
+                SessionToolMsg::DbForgetAsk(None)
+            ),
+            button(
+                Kind::Danger,
+                format!("Remove {name} access"),
+                SessionToolMsg::DbForget(grant.clone())
+            ),
         ]
-        .spacing(SP2)
-        .align_y(Vertical::Center);
-        words = words
+    } else {
+        row![button(
+            Kind::Ghost,
+            format!("Remove {name}"),
+            SessionToolMsg::DbForgetAsk(Some(grant.clone()))
+        )]
+    };
+    row![
+        ui::tc(look, Role::Body, Ink::Text2, line).width(Length::Fill),
+        buttons.spacing(SP2),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center)
+    .into()
+}
+
+fn tool_row(
+    look: &Look,
+    id: &'static str,
+    about: &'static str,
+    switch: Element<'static, Msg>,
+) -> Element<'static, Msg> {
+    row![
+        ui::tc(look, Role::Mono, Ink::Text, id).width(Length::Fixed(TOOL_NAME)),
+        ui::tc(look, Role::Body, Ink::Text2, about).width(Length::Fill),
+        switch,
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center)
+    .into()
+}
+
+/// A server's name, what it is for and a ruled list under it.
+fn switches(
+    look: &Look,
+    title: &'static str,
+    server: &'static str,
+    about: &'static str,
+    rows: Vec<Element<'static, Msg>>,
+) -> Column<'static, Msg> {
+    let name = row![
+        ui::tc(look, Role::CardTitle, Ink::Text, title),
+        ui::tc(look, Role::Mono, Ink::Text3, server),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    let words = column![name, ui::tc(look, Role::Body, Ink::Text2, about)]
+        .spacing(SP1)
+        .width(Length::Fill);
+    rows.into_iter().fold(words, |words, entry| {
+        words
             .push(container(ui::rule(look)).padding(Padding::ZERO.top(SP2)))
-            .push(entry);
-    }
+            .push(entry)
+    })
+}
+
+fn switch_card(
+    look: &Look,
+    icon: icons::Icon,
+    words: Column<'static, Msg>,
+) -> Element<'static, Msg> {
     ui::flat_card(
         look,
-        row![ui::icon_sized(icons::NAV_NOTES, ICON, look.p.text2), words].spacing(SP4),
+        row![ui::icon_sized(icon, ICON, look.p.text2), words].spacing(SP4),
     )
     .width(Length::Fill)
     .into()

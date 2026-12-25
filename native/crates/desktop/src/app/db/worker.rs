@@ -172,6 +172,7 @@ pub(super) fn run_query(
     sql: &str,
     confirmed_write: bool,
     request: u64,
+    refused: &std::sync::atomic::AtomicUsize,
 ) -> Result<QueryResult, String> {
     if sql_policy::is_write_statement(sql) {
         if connection.read_only {
@@ -182,14 +183,18 @@ pub(super) fn run_query(
         }
     }
     driver::with_driver(connection, request, |driver| {
-        driver.query(
+        let result = driver.query(
             sql,
             RunOptions {
                 max_rows: 1000,
                 timeout_ms: 30_000,
                 read_only: connection.read_only,
             },
-        )
+        );
+        if result.is_err() {
+            refused.store(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        result
     })
 }
 

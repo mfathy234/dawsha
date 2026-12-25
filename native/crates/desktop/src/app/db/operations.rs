@@ -3,7 +3,7 @@
 use super::discover::discover;
 use super::worker;
 use super::{DbOp, DbPayload, DbResult, Tag};
-use dawsha_db::{query_history::HistoryEntry, types::Engine};
+use dawsha_db::{connection::ResolvedConnection, query_history::HistoryEntry, types::Engine};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -118,22 +118,13 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
         }
         DbOp::Query { sql, write } => {
             let connection = open()?;
-            match worker::run_query(&connection, sql, *write, request) {
-                Ok(result) => {
-                    record_history(
-                        &data,
-                        HistoryEntry::new(id, sql.as_str(), now_ms(), result.ms, result.row_count),
-                    )?;
-                    let info = worker::source_info(&connection, sql, &result);
-                    Ok(DbPayload::Query(result, info))
-                }
-                Err(error) => {
-                    let mut entry = HistoryEntry::new(id, sql.as_str(), now_ms(), 0, 0);
-                    entry.error = Some(error.chars().take(300).collect());
-                    record_history(&data, entry)?;
-                    Err(error)
-                }
-            }
+            statement(&data, job, &connection, &connection, sql, *write, failed)
+        }
+        DbOp::AgentRead { sql } => {
+            let connection = open()?;
+            let mut strict = connection.clone();
+            strict.read_only = true;
+            statement(&data, job, &strict, &connection, sql, false, failed)
         }
         DbOp::Apply {
             schema: _,
@@ -174,6 +165,36 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
             Ok(DbPayload::History(Vec::new()))
         }
         DbOp::Discover => discover(job.project_root.as_deref()),
+    }
+}
+
+/// Runs one statement on `run_on` and records it; `saved` says whether its rows may be edited. `failed` is set when
+/// the database itself refused the statement.
+fn statement(
+    data: &Path,
+    job: &Job,
+    run_on: &ResolvedConnection,
+    saved: &ResolvedConnection,
+    sql: &str,
+    write: bool,
+    failed: &AtomicUsize,
+) -> Result<DbPayload, String> {
+    let (id, request) = (job.tag.connection.as_str(), job.tag.request);
+    match worker::run_query(run_on, sql, write, request, failed) {
+        Ok(result) => {
+            record_history(
+                data,
+                HistoryEntry::new(id, sql, now_ms(), result.ms, result.row_count),
+            )?;
+            let info = worker::source_info(saved, sql, &result);
+            Ok(DbPayload::Query(result, info))
+        }
+        Err(error) => {
+            let mut entry = HistoryEntry::new(id, sql, now_ms(), 0, 0);
+            entry.error = Some(error.chars().take(300).collect());
+            record_history(data, entry)?;
+            Err(error)
+        }
     }
 }
 

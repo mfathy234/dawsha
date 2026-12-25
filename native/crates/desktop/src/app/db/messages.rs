@@ -38,6 +38,7 @@ fn statement_offset(text: &str, offset: usize) -> String {
 pub(crate) fn update(app: &mut App, message: DbMsg) -> Task<Msg> {
     match message {
         DbMsg::Finished(result) => super::finished::finished(app, *result),
+        DbMsg::Agent(message) => super::agents::update(app, *message),
         DbMsg::Grid(message) => super::grid_update::grid(app, message),
         DbMsg::Answer(yes) => super::answers::answer(app, yes),
         DbMsg::Load => load(app),
@@ -242,6 +243,9 @@ fn document(app: &mut App, message: DbMsg) -> Task<Msg> {
             }
         }
         DbMsg::Edit(action) => {
+            if action.is_edit() {
+                app.db.agents.person_typed();
+            }
             if let Some(doc) = app.db.active_doc_mut() {
                 doc.editor.perform(action);
             }
@@ -326,7 +330,7 @@ fn run_query(app: &mut App) -> Task<Msg> {
 
 /// Sends a statement, asking first when it writes.
 pub(super) fn start(app: &mut App, id: u64, sql: String) -> Task<Msg> {
-    if !sql_policy::is_write_statement(&sql) {
+    if !sql_policy::is_write_statement(&sql) && !super::agents::doubtful(app, id, &sql) {
         return send(app, DbOp::Query { sql, write: false }, Some(id));
     }
     if app.db.read_only() {

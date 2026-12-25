@@ -1,8 +1,10 @@
 //! State of the Databases workspace: connections, the explorer and the open documents.
 
+pub(crate) mod agents;
 mod answers;
 mod arrived;
 mod ask;
+pub(crate) mod beside;
 mod context;
 mod discover;
 mod doc;
@@ -21,7 +23,9 @@ mod source;
 mod types;
 mod worker;
 
+pub use agents::{AgentMsg, DbAgents, Question, ARM_AFTER};
 pub(crate) use ask::{picked as ask_table, sessions as ask_sessions};
+pub use beside::Beside;
 pub(crate) use context::{entries as context_entries, Entry as ContextEntry};
 pub use doc::{CellEdit, Doc, DocError, DocKind, Grid, Mode, Resize};
 pub use form::ConnectionForm;
@@ -150,6 +154,8 @@ pub struct DbState {
     pub candidates: Vec<Candidate>,
     /// A connection and table to open at start, for screenshots and demos.
     pub demo: Option<(String, Option<String>)>,
+    /// What agents asked for and put in the pane.
+    pub agents: DbAgents,
 }
 
 impl Default for DbState {
@@ -198,6 +204,7 @@ impl Default for DbState {
             discovery_open: false,
             candidates: Vec::new(),
             demo: None,
+            agents: DbAgents::default(),
         }
     }
 }
