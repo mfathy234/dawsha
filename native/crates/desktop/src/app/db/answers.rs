@@ -65,6 +65,13 @@ pub(super) fn answer(app: &mut App, yes: bool) -> Task<Msg> {
         Confirm::CloseDoc { doc } => app.db.close_doc(doc),
         Confirm::Reload { doc } => return reload(app, doc),
         Confirm::Switch { id } => return super::messages::switch(app, id),
+        Confirm::Save { doc } => {
+            if app.db.active == Some(doc) {
+                return super::save::save(app);
+            }
+        }
+        Confirm::PaneSwitch { doc, to } => return super::beside::switch_discarding(app, doc, to),
+        Confirm::ClosePane => return super::beside::close_discarding(app),
         Confirm::Clipped { save } => {
             return super::export::export(app, dawsha_db::export::ExportFormat::Sql, save, true)
         }

@@ -2,14 +2,18 @@
 //! and every confirmation.
 
 use super::{connection_form::connection_form, db};
-use crate::app::db::{changes_to, Confirm, DbMsg};
+use crate::app::db::{changes_to, Confirm, DbMsg, PaneTarget};
 use crate::app::{App, Msg};
 use crate::ui::{self, Kind, Look, Role};
 use iced::widget::{column, stack};
 use iced::{Element, Length};
 
 /// `screen` under the open dialog, if one is open.
-pub(super) fn layer<'a>(look: &Look, app: &'a App, screen: Element<'a, Msg>) -> Element<'a, Msg> {
+pub(in crate::view) fn layer<'a>(
+    look: &Look,
+    app: &'a App,
+    screen: Element<'a, Msg>,
+) -> Element<'a, Msg> {
     let state = &app.db;
     if let Some(confirm) = &state.confirm {
         let dialog = question(look, app, confirm);
@@ -242,6 +246,42 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
                 true,
             )
         }
+        Confirm::Save { doc } => {
+            let (count, table) = of(*doc).map_or_else(Default::default, |d| {
+                (d.pending(), d.table_name())
+            });
+            let noun = if count == 1 { "change" } else { "changes" };
+            (
+                format!("Save {count} {noun} to {table}?"),
+                format!("This writes to the table {table} in {connection}. It cannot be undone from here."),
+                format!("Save to {table}"),
+                false,
+            )
+        }
+        Confirm::PaneSwitch { doc, to } => {
+            let what = lost(*doc);
+            let old = of(*doc).map_or_else(String::new, |d| d.table_name());
+            let next = match to {
+                PaneTarget::Table(table) => table.clone(),
+                PaneTarget::Doc(id) => of(*id).map_or_else(String::new, |d| d.title(engine)),
+                PaneTarget::Query | PaneTarget::NewQuery => "a query".to_owned(),
+            };
+            (
+                format!("Switch to {next} and discard {what}?"),
+                format!("The changes to {old} have not been saved."),
+                format!("Discard {what}"),
+                true,
+            )
+        }
+        Confirm::ClosePane => {
+            let what = app.db.unsaved_words();
+            (
+                format!("Close {connection} and discard {what}?"),
+                "They have not been saved.".into(),
+                format!("Discard {what}"),
+                true,
+            )
+        }
         Confirm::Clipped { .. } => (
             "Export the clipped rows?".into(),
             "Some values were cut when they were loaded, so these INSERT statements would not copy the data exactly.".into(),
@@ -259,6 +299,26 @@ fn question<'a>(look: &Look, app: &'a App, confirm: &Confirm) -> Element<'a, Msg
         body = body.push(ui::grid::well(
             look,
             iced::widget::container(ui::scroll(look, text))
+                .height(Length::Shrink)
+                .max_height(160.0),
+        ));
+    }
+    if let Confirm::Save { doc } = confirm {
+        let previews = app
+            .db
+            .docs
+            .iter()
+            .find(|d| d.id == *doc)
+            .map(|d| &d.previews);
+        let lines = previews
+            .into_iter()
+            .flatten()
+            .fold(column![].spacing(2), |lines, (sql, ok)| {
+                lines.push(ui::sql_highlight::preview(look, sql, !*ok))
+            });
+        body = body.push(ui::grid::well(
+            look,
+            iced::widget::container(ui::scroll(look, lines))
                 .height(Length::Shrink)
                 .max_height(160.0),
         ));

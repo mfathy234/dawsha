@@ -3,6 +3,10 @@
 mod answers;
 mod arrived;
 mod ask;
+pub(crate) mod beside;
+mod beside_room;
+mod beside_rows;
+pub(crate) mod beside_watch;
 mod context;
 mod discover;
 mod doc;
@@ -15,6 +19,7 @@ mod leave;
 mod messages;
 mod operations;
 mod queries;
+pub mod rows_text;
 mod run;
 mod save;
 mod source;
@@ -22,6 +27,9 @@ mod types;
 mod worker;
 
 pub(crate) use ask::{picked as ask_table, sessions as ask_sessions};
+pub use beside::{Beside, BesideMsg, PaneUi};
+pub use beside_room::{Columns, SWITCH};
+pub(crate) use beside_rows::chosen as put_rows;
 pub(crate) use context::{entries as context_entries, Entry as ContextEntry};
 pub use doc::{CellEdit, Doc, DocError, DocKind, Grid, Mode, Resize};
 pub use form::ConnectionForm;
@@ -32,8 +40,8 @@ pub(crate) use leave::changes_to;
 pub(super) use messages::update;
 pub(super) use run::load;
 pub use types::{
-    Confirm, Context, ContextMenu, DbMenu, DbMsg, DbOp, DbPayload, DbResult, GridMsg, SaveDialog,
-    Tag, COPY_FORMATS,
+    Confirm, Context, ContextMenu, DbMenu, DbMsg, DbOp, DbPayload, DbResult, GridMsg, PaneTarget,
+    SaveDialog, Tag, COPY_FORMATS,
 };
 
 use dawsha_db::{discovery::Candidate, query_history::HistoryEntry, query_store::SavedQuery};
@@ -150,6 +158,8 @@ pub struct DbState {
     pub candidates: Vec<Candidate>,
     /// A connection and table to open at start, for screenshots and demos.
     pub demo: Option<(String, Option<String>)>,
+    /// What the pane beside the terminals holds while it is open.
+    pub pane: PaneUi,
 }
 
 impl Default for DbState {
@@ -198,6 +208,7 @@ impl Default for DbState {
             discovery_open: false,
             candidates: Vec::new(),
             demo: None,
+            pane: PaneUi::default(),
         }
     }
 }

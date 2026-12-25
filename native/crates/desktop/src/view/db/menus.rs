@@ -10,48 +10,55 @@ use iced::{Element, Length};
 
 const WIDTH: f32 = 300.0;
 
-/// `base` with the open menu over it.
+/// Where each menu of the Databases page opens, beside the `side` wide table list.
+pub(super) fn page_place(app: &App, side: f32) -> impl Fn(DbMenu) -> Place {
+    let catalogs = app.db.database_catalogs.len() > 1;
+    move |menu| {
+        let below_bar = TABS + BAR;
+        let left = |top: f32, left: f32| Place::Left { top, left };
+        match menu {
+            DbMenu::Connections => left(44.0, 8.0),
+            DbMenu::Database => left(84.0, 8.0),
+            DbMenu::Schema => left(if catalogs { 124.0 } else { 84.0 }, 8.0),
+            DbMenu::Saved => left(below_bar, side + 176.0),
+            DbMenu::History => left(below_bar, side + 256.0),
+            DbMenu::Agent => Place::Right {
+                top: ui::tokens::SP1,
+                right: ui::tokens::SP3,
+            },
+            DbMenu::Export | DbMenu::Tables | DbMenu::Pane | DbMenu::PaneMove | DbMenu::Put => {
+                Place::Right {
+                    top: below_bar,
+                    right: ui::tokens::SP3,
+                }
+            }
+        }
+    }
+}
+
+/// `base` with the open menu over it, where `place` puts it in the area `base` is drawn in.
 pub(super) fn layer<'a>(
     look: &Look,
     app: &'a App,
     base: Element<'a, Msg>,
-    side: f32,
+    place: impl Fn(DbMenu) -> Place,
 ) -> Element<'a, Msg> {
     let Some(menu) = app.db.menu else {
         // Always the same shape, so scroll positions under it survive a menu opening.
         return stack![base].into();
     };
-    let below_bar = TABS + BAR;
-    let left = |top: f32, left: f32| Place::Left { top, left };
-    let (items, width, place) = match menu {
-        DbMenu::Connections => (connections(look, app), WIDTH, left(44.0, 8.0)),
-        DbMenu::Database => (databases(look, app), WIDTH, left(84.0, 8.0)),
-        DbMenu::Schema => {
-            let top = if app.db.database_catalogs.len() > 1 {
-                124.0
-            } else {
-                84.0
-            };
-            (schemas(look, app), 240.0, left(top, 8.0))
-        }
-        DbMenu::Saved => (saved(look, app), WIDTH, left(below_bar, side + 176.0)),
-        DbMenu::History => (history(look, app), 380.0, left(below_bar, side + 256.0)),
-        DbMenu::Agent => (
-            agents(look, app),
-            WIDTH,
-            Place::Right {
-                top: ui::tokens::SP1,
-                right: ui::tokens::SP3,
-            },
-        ),
-        DbMenu::Export => (
-            export(look),
-            240.0,
-            Place::Right {
-                top: below_bar,
-                right: ui::tokens::SP3,
-            },
-        ),
+    let (items, width) = match menu {
+        DbMenu::Connections => (connections(look, app), WIDTH),
+        DbMenu::Database => (databases(look, app), WIDTH),
+        DbMenu::Schema => (schemas(look, app), 240.0),
+        DbMenu::Saved => (saved(look, app), WIDTH),
+        DbMenu::History => (history(look, app), 380.0),
+        DbMenu::Agent => (agents(look, app), WIDTH),
+        DbMenu::Export => (export(look), 240.0),
+        DbMenu::Tables => (super::beside_menus::tables(look, app), 280.0),
+        DbMenu::Pane => (super::beside_menus::pane(look, app), 240.0),
+        DbMenu::PaneMove => (super::beside_menus::sides(look, app), 240.0),
+        DbMenu::Put => (super::beside_menus::sessions(look, app), 260.0),
     };
     let list = column(items).spacing(1);
     let content: Element<'a, Msg> = container(ui::scroll(look, list))
@@ -61,7 +68,7 @@ pub(super) fn layer<'a>(
     drop_down(
         base,
         ui::menu(look, width, vec![content]),
-        place,
+        place(menu),
         db(DbMsg::Menu(None)),
     )
 }
@@ -91,7 +98,7 @@ fn agents<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
     items
 }
 
-fn engine_name(engine: &str) -> &'static str {
+pub(super) fn engine_name(engine: &str) -> &'static str {
     match engine {
         "postgres" => "PostgreSQL",
         "mysql" => "MySQL",
@@ -121,7 +128,12 @@ pub(super) fn connection_detail(value: &serde_json::Value) -> String {
     format!("{}   ·   {address}", engine_name(engine))
 }
 
-fn item<'a>(look: &Look, label: &str, checked: bool, message: DbMsg) -> Element<'a, Msg> {
+pub(super) fn item<'a>(
+    look: &Look,
+    label: &str,
+    checked: bool,
+    message: DbMsg,
+) -> Element<'a, Msg> {
     ui::menu_item(look, Lead::None, label, None, checked, Some(db(message)))
 }
 

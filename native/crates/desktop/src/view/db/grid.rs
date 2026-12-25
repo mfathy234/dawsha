@@ -148,7 +148,7 @@ fn state(doc: &Doc, row: usize, column: Option<usize>) -> CellState {
         gone: edits.is_some_and(|e| e.is_gone(row)),
         bad: edits.is_some_and(|e| e.is_failed(row)),
         picked: column.is_some_and(|c| doc.grid.picked == Some((row, c))),
-        hover: doc.grid.hover == Some(row),
+        hover: doc.grid.hover == Some(row) || doc.grid.selected.contains(&row),
     }
 }
 
@@ -159,13 +159,26 @@ fn number<'a>(look: &Look, doc: &Doc, row: usize, shown: usize) -> Element<'a, M
     } else {
         shown.to_string()
     };
-    let ink = if state.bad { Ink::Danger } else { Ink::Text2 };
-    grid::side_cell(
+    let chosen = doc.grid.selected.contains(&row);
+    let ink = match (state.bad, chosen) {
+        (true, _) => Ink::Danger,
+        (_, true) => Ink::Accent,
+        _ => Ink::Text2,
+    };
+    let cell = grid::side_cell(
         look,
         ui::tc(look, Role::Secondary, ink, label),
         state,
         GRID_GUTTER,
-    )
+    );
+    if !doc.selecting {
+        return cell;
+    }
+    // In the pane beside the terminals a row's number selects it, for "Put in terminal".
+    iced::widget::mouse_area(cell)
+        .on_press(act(GridMsg::SelectRow(row)))
+        .interaction(iced::mouse::Interaction::Pointer)
+        .into()
 }
 
 fn action<'a>(look: &Look, doc: &Doc, row: usize) -> Element<'a, Msg> {

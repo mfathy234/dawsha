@@ -45,6 +45,8 @@ pub struct SessionsState {
     pub layouts_open: bool,
     /// The pointer's x and the panel's width when a resize began.
     pub resize: Option<(f32, f32)>,
+    /// The widths when the panel's edge was taken.
+    pub dock: Option<super::dock_resize::Held>,
     /// The session in Calm focus's large spot.
     pub large: Option<u64>,
     /// Keeps one click from opening a link twice.
@@ -107,6 +109,8 @@ pub enum SessionsMsg {
     ResizeStart,
     /// The pointer let go of it.
     ResizeEnd,
+    /// The panel's edge, dragged.
+    Dock(super::dock_resize::DockMsg),
     /// Open or close the list of hidden tabs.
     MoreTabs,
     /// Show a session picked from that list.
@@ -410,6 +414,7 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
             resize_all(app);
             sync_side(app);
         }
+        SessionsMsg::Dock(message) => super::dock_resize::update(app, message),
         SessionsMsg::ResizeStart => {
             app.sessions.resize = Some((-1.0, app.settings.sessions.panel_width));
         }

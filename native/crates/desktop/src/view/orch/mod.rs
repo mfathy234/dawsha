@@ -170,9 +170,14 @@ pub(super) fn page(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     Some(
         row![
             container(chat).width(Length::Fill),
-            container(panel).width(Length::Fixed(width.min(app.window.width * 0.42)))
+            crate::view::sessions::panel::edge(
+                &look,
+                app.window.height - app.top_height() - 2.0 * GAP
+            ),
+            container(panel).width(Length::Fixed(
+                width.min(app.window.width * crate::app::dock_resize::PAGE_SHARE)
+            ))
         ]
-        .spacing(SP2)
         .padding(GAP)
         .height(Length::Fill)
         .into(),

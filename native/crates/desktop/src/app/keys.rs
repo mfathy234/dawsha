@@ -133,6 +133,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
             Msg::Agent(super::AgentMsg::Decide(request, Decision::Deny)),
         );
     }
+    if super::db::beside::has_keys(app) {
+        return Task::none();
+    }
     if app.chat_shown() {
         if let Some(task) = chat_key(app, event) {
             return task;
@@ -311,6 +314,7 @@ pub(super) fn terminal_shown(app: &App) -> bool {
     matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
         && !app.show_settings
         && app.recording_replay.is_none()
+        && !super::db::beside::has_keys(app)
 }
 
 /// With a card peeked on the board, the arrows move to the next card or column.

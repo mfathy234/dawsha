@@ -14,6 +14,37 @@ pub const PANEL_DEFAULT: f32 = 380.0;
 /// The session beside the Side panel never gets narrower than this.
 pub const SESSION_MIN: f32 = 480.0;
 
+/// The database pane's narrowest, widest and first width.
+pub const DB_PANE_MIN: f32 = 420.0;
+/// The widest.
+pub const DB_PANE_MAX: f32 = 900.0;
+/// The first width.
+pub const DB_PANE_DEFAULT: f32 = 640.0;
+
+/// The database pane beside the terminals, as it was left.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DbPanePrefs {
+    /// Whether it is open.
+    pub open: bool,
+    /// Its width.
+    pub width: f32,
+    /// Whether it stands left of the terminals.
+    pub left: bool,
+    /// The id of the connection last used.
+    pub connection: String,
+}
+
+impl Default for DbPanePrefs {
+    fn default() -> Self {
+        Self {
+            open: false,
+            width: DB_PANE_DEFAULT,
+            left: false,
+            connection: String::new(),
+        }
+    }
+}
+
 /// How the Grid layout arranges its sessions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GridStyle {
@@ -121,6 +152,8 @@ pub struct SessionsPrefs {
     pub chat_order: Vec<ChatCard>,
     /// The In this chat cards folded to their title.
     pub chat_folded: Vec<ChatCard>,
+    /// The database pane beside the terminals.
+    pub db_pane: DbPanePrefs,
 }
 
 impl Default for SessionsPrefs {
@@ -135,6 +168,7 @@ impl Default for SessionsPrefs {
             panel_tab: SideTab::InChat,
             chat_order: ChatCard::ALL.to_vec(),
             chat_folded: Vec::new(),
+            db_pane: DbPanePrefs::default(),
         }
     }
 }
@@ -185,6 +219,31 @@ pub fn read(object: &Map<String, Value>) -> SessionsPrefs {
             .unwrap_or_default(),
         chat_order: order(panel.and_then(|p| p.get("inventoryOrder"))),
         chat_folded: folded(panel.and_then(|p| p.get("inventoryFolded"))),
+        db_pane: db_pane(object.get("databasePane").and_then(Value::as_object)),
+    }
+}
+
+/// The saved database pane; anything missing or out of range keeps its default.
+fn db_pane(saved: Option<&Map<String, Value>>) -> DbPanePrefs {
+    let start = DbPanePrefs::default();
+    let Some(saved) = saved else {
+        return start;
+    };
+    DbPanePrefs {
+        open: saved.get("open").and_then(Value::as_bool).unwrap_or(false),
+        width: saved
+            .get("width")
+            .and_then(Value::as_f64)
+            .filter(|width| width.is_finite())
+            .map_or(start.width, |width| {
+                (width.round() as f32).clamp(DB_PANE_MIN, DB_PANE_MAX)
+            }),
+        left: saved.get("side").and_then(Value::as_str) == Some("left"),
+        connection: saved
+            .get("connection")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
 
@@ -237,6 +296,15 @@ pub fn write(prefs: &SessionsPrefs, object: &mut Map<String, Value>) {
             "tab": prefs.panel_tab.id(),
             "inventoryOrder": prefs.chat_order.iter().map(|card| card.id()).collect::<Vec<_>>(),
             "inventoryFolded": prefs.chat_folded.iter().map(|card| card.id()).collect::<Vec<_>>(),
+        }),
+    );
+    put(
+        "databasePane",
+        json!({
+            "open": prefs.db_pane.open,
+            "width": prefs.db_pane.width,
+            "side": if prefs.db_pane.left { "left" } else { "right" },
+            "connection": prefs.db_pane.connection,
         }),
     );
 }

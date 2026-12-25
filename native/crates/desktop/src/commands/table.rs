@@ -53,6 +53,7 @@ pub const DEFS: &[Def] = &[
     def("session.new", "New session", "", &["Ctrl+N"]),
     searched(def("session.new-other", "New session with the next agent", "", &["Ctrl+Shift+N"])),
     def("session.resume", "Resume a session", "", &["Ctrl+Shift+R"]),
+    def("database.beside", "Database beside the terminals", "db sql table rows query pane side", &[]),
     def("replay.open", "Replay a session…", "recording recorded playback history terminal watch", &[]),
     def("layout.restore-earlier", "Restore an earlier layout", "layout history snapshot restore recover", &[]),
     def("layout.save", "Save current layout…", "layout workspace panes", &[]),

@@ -33,6 +33,7 @@ mod companion;
 mod compare;
 pub mod connected_accounts;
 mod db;
+mod db_beside;
 pub mod delivery;
 mod delivery_pr_tool;
 mod delivery_review;
@@ -316,8 +317,11 @@ fn one_layer(layers: Vec<Element<'_, Msg>>) -> Element<'_, Msg> {
 fn notice<'a>(app: &App, toast: Element<'a, Msg>) -> Option<Element<'a, Msg>> {
     let menu = app.sidebar.menu.is_some() || app.show_view_menu || app.show_more || app.show_new;
     // An error stays until it is closed, so it must not stand on the page's own buttons.
-    let raised =
-        container(toast).padding(iced::Padding::ZERO.bottom(crate::app::pip_life::foot_room(app)));
+    let raised = container(toast).padding(iced::Padding {
+        bottom: crate::app::pip_life::foot_room(app),
+        right: app.db_pane_right(),
+        ..iced::Padding::ZERO
+    });
     (!menu).then(|| crate::ui::notice_mark(&app.notice_reach, raised))
 }
 
@@ -349,6 +353,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(notebook::dialog(app, p));
     slots.push(group(chat_thread::overlays(app, p)));
     slots.push(group(sessions::overlays(app, p)));
+    slots.push(db::beside::dialog(app, p));
     slots.push(app.show_folders.then(|| folder_menu(app, p)));
     slots.push(app.show_resume.then(|| resume::picker(app, p)));
     slots.push(app.shell_history.open.then(|| shell_history_menu(app, p)));
@@ -1084,24 +1089,34 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         });
         layer = layer.push(placed);
     }
-    if app.panes.is_empty() {
-        layer = layer.push(container(empty_state(app, p)).width(app.grid_area().w.max(1.0)));
+    // Left of the terminals the database pane moves everything here to its right.
+    let shift = Padding::ZERO.left(app.grid_area().x);
+    if app.db_pane_fills() {
+        // The database pane has the terminals' room.
+    } else if app.panes.is_empty() {
+        let empty = container(empty_state(app, p)).width(app.grid_area().w.max(1.0));
+        layer = layer.push(container(empty).padding(shift));
     } else if app.panes.iter().all(|pane| pane.mine.snooze.is_some()) {
-        layer = layer.push(container(all_snoozed(app, p)).width(app.grid_area().w.max(1.0)));
+        let snoozed = container(all_snoozed(app, p)).width(app.grid_area().w.max(1.0));
+        layer = layer.push(container(snoozed).padding(shift));
     } else if crate::app::sessions::single(app.layout) {
         let room = app.grid_area().w;
         let room = sessions::strip::room(app, room);
         let tabs = sessions::strip::strip(app, p, room);
-        layer = layer.push(container(tabs).width(room));
+        layer = layer.push(container(container(tabs).width(room)).padding(shift));
+    }
+    for part in db_beside::layers(app, p) {
+        layer = layer.push(part);
     }
     if app.layout == Layout::Panel {
         let area = app.grid_area();
         let beside = app.beside_width(app.sessions_room());
-        let start = if app.side_shown(app.sessions_room()) {
-            area.w
-        } else {
-            area.w + GAP
-        };
+        let start = area.x
+            + if app.side_shown(app.sessions_room()) {
+                area.w
+            } else {
+                area.w + GAP
+            };
         let side = sessions::panel::panel(app, p, beside - GAP);
         layer = layer.push(container(side).padding(Padding::ZERO.left(start)));
     }
@@ -1290,7 +1305,7 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
         let shown = chat::pane_chat(app, p);
         return shown.map(move |message| Msg::FromPane(session, Box::new(message)));
     }
-    let focused = i == app.focused;
+    let focused = i == app.focused && !crate::app::db::beside::has_keys(app);
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)
@@ -1331,7 +1346,7 @@ fn pane_view<'a>(
     rect: iced::Rectangle,
     p: Palette,
 ) -> Element<'a, Msg> {
-    let focused = i == app.focused;
+    let focused = i == app.focused && !crate::app::db::beside::has_keys(app);
     let header = pane_head::pane_header(app, pane, i, rect, p);
     let look = crate::ui::Look::new(p);
     let mut body = pane_body(app, pane, i, p);
