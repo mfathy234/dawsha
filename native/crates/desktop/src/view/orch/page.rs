@@ -20,10 +20,7 @@ const LISTED: usize = 12;
 
 /// The page for a session of the Orchestrator, in place of its terminal.
 pub(in crate::view) fn session_page<'a>(app: &'a App, session: u64) -> Option<Element<'a, Msg>> {
-    let run = app
-        .orch_runs()
-        .iter()
-        .find(|run| run.session.as_deref() == Some(session.to_string().as_str()))?;
+    let run = app.orch_page_of(session)?;
     let look = Look::new(crate::theme::palette_of(&app.settings));
     Some(body(app, &look, run))
 }
@@ -130,6 +127,9 @@ fn conversation<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg>
             None,
         ));
     }
+    if let Some(session) = app.orch_terminal_asks(&run.id).filter(|_| run.is_open()) {
+        talk = talk.push(terminal_asks(app, look, run, session));
+    }
     if let Some(question) = run.asks_person().filter(|_| run.is_open()) {
         talk = talk.push(ask_card(app, look, run, question));
     }
@@ -159,6 +159,9 @@ fn history<'a>(
         .filter(|t| matches!(t.state, TaskState::Working | TaskState::Checking))
         .count();
     let count = run.tasks.len();
+    if count == 0 {
+        return talk;
+    }
     let mut intro = format!("{count} {}.", if count == 1 { "task" } else { "tasks" });
     if run.small.kind == "local" {
         intro.push_str(" The small ones go to the free model on this PC.");
@@ -363,6 +366,22 @@ pub(super) fn agent_choices<'a>(
         list = list.push(button);
     }
     container(list.wrap()).padding([SP1, 26.0]).into()
+}
+
+/// The agent waits at a question of its own, which only its terminal can answer.
+fn terminal_asks<'a>(app: &'a App, look: &Look, run: &'a Run, session: u64) -> Element<'a, Msg> {
+    let session = dawsha_core::ids::SessionId(session);
+    let words = format!(
+        "{} asks for your permission in its terminal.",
+        agent_name(app, &run.planner)
+    );
+    let show = ui::btn(look, Button::Primary, "Show the terminal")
+        .size(ui::Size::Sm)
+        .on_press(Msg::FromPane(
+            session,
+            Box::new(Msg::Dock(crate::app::DockMsg::ShowTerminal)),
+        ));
+    says(app, look, run, said(look, words), Some(show.into()))
 }
 
 fn ask_card<'a>(

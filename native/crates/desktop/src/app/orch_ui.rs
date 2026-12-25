@@ -90,11 +90,25 @@ impl App {
         if let Some(place) = self.orchestrator.run_of(SessionId(session)) {
             return Some(place.run);
         }
-        let id = session.to_string();
-        let id = Some(id.as_str());
-        self.orch_runs().iter().map(Arc::as_ref).find(|run| {
-            run.session.as_deref() == id || run.tasks.iter().any(|t| t.session.as_deref() == id)
-        })
+        None
+    }
+
+    /// The run whose plan and talk stand in the pane of `session` instead of its terminal: the Orchestrator's own
+    /// session, while the pane shows Chat.
+    pub fn orch_page_of(&self, session: u64) -> Option<&Run> {
+        let run = self.orch_run_of(session)?;
+        let own = self.orch_session(&run.id, None) == Some(session);
+        let chat = !self.orch.example.is_empty() || self.chat.shown(SessionId(session));
+        (own && chat).then_some(run)
+    }
+
+    /// The Orchestrator's session of `run`, when it shows a question of its agent, such as a permission.
+    pub(crate) fn orch_terminal_asks(&self, run: &str) -> Option<u64> {
+        if !self.orch.example.is_empty() {
+            return None;
+        }
+        self.orch_session(run, None)
+            .filter(|session| super::orchestrator::launch::asks(self, SessionId(*session)))
     }
 
     /// The open pane's session of a task, or of the Orchestrator itself when no task is named.
@@ -102,16 +116,7 @@ impl App {
         if !self.orch.example.is_empty() {
             return self.example_pane(run, task);
         }
-        let bound = self.orchestrator.session_of(run, task).map(|s| s.0);
-        let id = bound.or_else(|| {
-            let run = self.orch_run(run)?;
-            match task {
-                Some(task) => run.task(task)?.session.as_deref(),
-                None => run.session.as_deref(),
-            }?
-            .parse()
-            .ok()
-        })?;
+        let id = self.orchestrator.session_of(run, task)?.0;
         self.panes
             .iter()
             .any(|p| p.snapshot.session.0 == id)
@@ -158,6 +163,8 @@ pub(super) fn update(app: &mut App, message: Ui) -> Task<Msg> {
         Ui::Write => after = iced::widget::operation::focus(crate::orch::ANSWER_ID),
         Ui::Review(id) => after = read_review(app, id),
         Ui::Attach => return pick_file(),
+        // The new run shows in its own session.
+        Ui::SetupStart => leave(app),
         Ui::Confirmed => {
             if let Some(Confirm::PullRequest { run }) = &app.orch.confirm {
                 after = open_pull_request(app, run);
@@ -316,7 +323,7 @@ pub(super) fn notice_questions(app: &mut App) -> Task<Msg> {
         .iter()
         .filter_map(|run| {
             let (id, line) = words::ask_line(run)?;
-            let session = run.session.as_deref().and_then(|s| s.parse().ok());
+            let session = app.orch_session(&run.id, None);
             Some((format!("{}:{id}", run.id), line, session))
         })
         .collect();
@@ -349,7 +356,7 @@ fn open_session(app: &mut App, session: u64) -> Task<Msg> {
     leave(app);
     let own = app
         .orch_run_of(session)
-        .is_some_and(|run| run.session.as_deref() == Some(session.to_string().as_str()));
+        .is_some_and(|run| app.orch_session(&run.id, None) == Some(session));
     let shown = super::update(app, Msg::Sidebar(super::sidebar::SidebarMsg::Open(session)));
     if !own {
         return shown;

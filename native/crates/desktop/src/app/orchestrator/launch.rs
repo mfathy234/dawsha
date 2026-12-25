@@ -223,8 +223,14 @@ fn report_failure(app: &mut App, run: &str, task: Option<&str>, why: &str) {
             let words = format!("The task {task} stopped: {why}");
             tell(app, run, None, &words);
         }
-        // Carry on starts it again.
-        None => change(app, run, flow::pause),
+        // Carry on starts it again, also when there is no plan yet.
+        None => change(app, run, |run| match run.state {
+            RunState::Planning => dawsha_orchestrator::Run {
+                state: RunState::Paused,
+                ..run.clone()
+            },
+            _ => flow::pause(run),
+        }),
     }
     app.status = why.to_string();
 }
@@ -458,6 +464,17 @@ fn paste(app: &mut App, message: Message) {
     app.orchestrator.engine.pasting = false;
 }
 
+/// Whether the session shows a question that is the person's to answer.
+pub(in crate::app) fn asks(app: &App, session: SessionId) -> bool {
+    let Some(pane) = app.panes.iter().find(|p| p.snapshot.session == session) else {
+        return false;
+    };
+    let tail = crate::app::agent_panes::screen_of(app, session, 30);
+    crate::app::pr_watch::refusal_of(pane).is_some()
+        || crate::app::pr_watch::asks_approval(pane)
+        || crate::chat_compose::detect_terminal_menu(&tail)
+}
+
 /// Moves one start on: paste when the agent is ready, then press Enter.
 fn advance(app: &mut App, request: u64, now: Instant) {
     let Some(at) = at_request(app, request) else {
@@ -501,9 +518,7 @@ fn advance(app: &mut App, request: u64, now: Instant) {
     }
     let kind = pane.kind;
     let tail = crate::app::agent_panes::screen_of(app, session, 30);
-    let asking = crate::app::pr_watch::refusal_of(pane).is_some()
-        || crate::app::pr_watch::asks_approval(pane)
-        || crate::chat_compose::detect_terminal_menu(&tail);
+    let asking = asks(app, session);
     if typed {
         if now < deadline {
             return;
@@ -519,6 +534,12 @@ fn advance(app: &mut App, request: u64, now: Instant) {
                 bytes: crate::chat::SUBMIT.to_vec(),
             },
         );
+        if task.is_none() {
+            // From here on the pane shows the plan and the talk; its switch leads back to the terminal.
+            let chat = app.chat.ensure(session);
+            chat.start(session, kind);
+            chat.shown = true;
+        }
         for words in later {
             tell(app, &run, task.as_deref(), &words);
         }

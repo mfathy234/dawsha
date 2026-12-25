@@ -141,7 +141,7 @@ pub(super) fn run_row<'a>(app: &'a App, look: &Look, id: &str) -> Element<'a, Ms
             .get(app.focused)
             .is_some_and(|p| p.snapshot.session.0 == session)
     });
-    let selected = (open || focused) && !task;
+    let selected = (open || (focused && app.orch.open.is_none())) && !task;
     let press = match pane {
         Some(session) => Msg::OrchUi(OrchUiMsg::OpenSession(session)),
         None => Msg::OrchUi(OrchUiMsg::Open(run.id.clone())),

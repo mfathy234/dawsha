@@ -65,6 +65,7 @@ pub fn run_sub(run: &Run) -> String {
     match run.state {
         RunState::Planning => String::new(),
         RunState::NeedsApproval | RunState::Scheduled => tasks_count(all, " planned"),
+        _ if all == 0 => String::new(),
         _ => format!("{done} of {all} done"),
     }
 }

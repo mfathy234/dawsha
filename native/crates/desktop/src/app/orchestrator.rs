@@ -74,12 +74,16 @@ pub fn prepare() -> Task<Msg> {
     Task::batch([load, attach])
 }
 
-/// Something typed into a session, so a start under way never presses Enter over the person's words.
+/// Something typed into a session, so a start under way never presses Enter over the person's words. The answer to a
+/// question on screen, such as whether to trust the folder, leaves no words behind and does not count.
 pub(super) fn note_input(app: &mut App, session: dawsha_core::ids::SessionId, bytes: &[u8]) {
+    if app.orchestrator.engine.launches.is_empty() || launch::asks(app, session) {
+        return;
+    }
     let engine = &mut app.orchestrator.engine;
     // Reports and arrow keys start with an escape; typed or pasted words do not count as those.
     let words = bytes.first().is_some_and(|b| *b != 0x1b) || bytes.starts_with(b"\x1b[200~");
-    if !engine.launches.is_empty() && !engine.pasting && words {
+    if !engine.pasting && words {
         engine.typed.insert(session);
     }
 }

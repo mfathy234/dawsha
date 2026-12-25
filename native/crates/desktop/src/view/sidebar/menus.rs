@@ -125,7 +125,7 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
         .then(|| Msg::OrchUi(crate::orch::OrchUiMsg::SetupOpen(project.folder.clone())));
     items.push(ui::menu_item(
         look,
-        Lead::Icon(icons::RELAY),
+        Lead::Element(super::super::home_marks::icon_mark(look, icons::RELAY)),
         "Start an Orchestrator",
         None,
         false,

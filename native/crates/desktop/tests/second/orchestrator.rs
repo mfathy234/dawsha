@@ -19,6 +19,7 @@ use dawsha_orchestrator::plan::Draft;
 use dawsha_orchestrator::questions::{self, Asked};
 use dawsha_orchestrator::store::Store;
 use dawsha_orchestrator::{flow, plan, Action, Agent, Run, RunState, Setup, Size, TaskState, When};
+use iced::keyboard::{key, Event, Key, Location, Modifiers};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -180,9 +181,11 @@ fn a_run(id: &str, tasks: &[&str]) -> Run {
 }
 
 fn open_pane(app: &mut App, session: u64) {
+    open_pane_showing(app, session, &["ready", "> "]);
+}
+
+fn open_pane_showing(app: &mut App, session: u64, rows: &[&str]) {
     let id = SessionId(session);
-    let mut lines = vec!["ready".to_string(), "> ".to_string()];
-    lines.resize(24, String::new());
     for message in [
         Message::Info {
             session: id,
@@ -198,19 +201,26 @@ fn open_pane(app: &mut App, session: u64) {
             session: id,
             token: PaneToken::new([session as u8; 32]),
         },
-        Message::Snapshot(Snapshot {
-            session: id,
-            generation: 1,
-            seq: 0,
-            cols: 80,
-            rows: 24,
-            lines,
-            styles: Vec::new(),
-            cursor: Cursor { row: 0, col: 0 },
-        }),
     ] {
         let _ = apply(app, message);
     }
+    show(app, session, 0, rows);
+}
+
+fn show(app: &mut App, session: u64, seq: u64, rows: &[&str]) {
+    let mut lines: Vec<String> = rows.iter().map(|row| row.to_string()).collect();
+    lines.resize(24, String::new());
+    let screen = Snapshot {
+        session: SessionId(session),
+        generation: 1,
+        seq,
+        cols: 80,
+        rows: 24,
+        lines,
+        styles: Vec::new(),
+        cursor: Cursor { row: 0, col: 0 },
+    };
+    let _ = apply(app, Message::Snapshot(screen));
 }
 
 fn ask(app: &mut App, pane: u64, tool: &str, arguments: Value) -> Value {
@@ -488,6 +498,95 @@ fn session_arrives(app: &mut App, request: u64) {
 
 fn sent(app: &App, wanted: impl Fn(&Message) -> bool) -> bool {
     app.unsent.iter().any(wanted)
+}
+
+fn enter_key() -> Event {
+    let key = Key::Named(key::Named::Enter);
+    Event::KeyPressed {
+        modified_key: key.clone(),
+        key,
+        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+        location: Location::Standard,
+        modifiers: Modifiers::empty(),
+        text: Some("\r".into()),
+        repeat: false,
+    }
+}
+
+/// The agent asks whether to trust the folder before it takes any work.
+#[test]
+fn answering_the_agents_own_question_does_not_hold_back_its_task() {
+    let paste = |m: &Message| matches!(m, Message::PasteText { .. });
+    let (mut app, request) = starting("start-trust");
+    prepared(&mut app, request);
+    let session = Some(SessionId(2));
+    let _ = apply(&mut app, Message::SpawnAskResult { request, session });
+    let question = [
+        " Trust this folder?",
+        "",
+        " Files here can run code without asking.",
+        "",
+        " \u{276f} No, exit",
+        "   Yes, I trust this folder",
+        "",
+        " enter to confirm \u{b7} esc to cancel",
+    ];
+    open_pane_showing(&mut app, 2, &question);
+    let _ = tick(&mut app, Instant::now());
+    assert!(!sent(&app, paste), "pasted over the question");
+    let enter = |m: &Message| matches!(m, Message::Input { bytes, .. } if bytes == b"\r");
+    let _ = update(&mut app, Msg::Key(enter_key()));
+    assert!(sent(&app, enter), "the answer did not reach the session");
+    show(&mut app, 2, 1, &["ready", "> "]);
+    let _ = tick(&mut app, Instant::now());
+    assert!(sent(&app, paste), "no task: {}", app.status);
+}
+
+/// A window with a run that has no plan yet, its Orchestrator's session on the way.
+fn planning(name: &str) -> (App, u64) {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.orchestrator.open(temp(name));
+    let entry = McpEntry {
+        program: "dawsha.exe".into(),
+        claude_config: "orchestrator.json".into(),
+    };
+    let attached = OrchestratorMsg::Attached(Ok((entry.clone(), entry)));
+    let _ = update(&mut app, Msg::Orchestrator(attached));
+    let run = Run {
+        state: RunState::Planning,
+        tasks: Vec::new(),
+        ..a_run("r1", &["a"])
+    };
+    app.orchestrator.put(run.into());
+    act(&mut app, Action::Resume { run: "r1".into() });
+    let request = (1 << 62) + (1 << 60) + 1;
+    let made = Prepared {
+        reserved: None,
+        worktree: None,
+        cwd: PROJECT.into(),
+        args: Vec::new(),
+    };
+    let message = OrchestratorMsg::Prepared(request, Ok(made));
+    let _ = update(&mut app, Msg::Orchestrator(message));
+    (app, request)
+}
+
+#[test]
+fn the_orchestrators_pane_shows_its_plan_once_it_has_its_goal() {
+    let (mut app, request) = planning("page");
+    session_arrives(&mut app, request);
+    assert!(app.orch_page_of(2).is_none(), "the terminal comes first");
+    let _ = tick(&mut app, Instant::now() + Duration::from_secs(20));
+    assert_eq!(app.orch_page_of(2).map(|run| run.id.as_str()), Some("r1"));
+
+    // Words typed before the goal was sent stay the person's, and the run waits for Carry on.
+    let (mut app, request) = planning("page-typed");
+    let session = Some(SessionId(2));
+    let _ = apply(&mut app, Message::SpawnAskResult { request, session });
+    open_pane(&mut app, 2);
+    let _ = update(&mut app, Msg::Key(enter_key()));
+    let _ = tick(&mut app, Instant::now());
+    assert_eq!(app.orch_runs()[0].state, RunState::Paused);
 }
 
 #[test]
