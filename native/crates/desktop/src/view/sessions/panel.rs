@@ -6,6 +6,7 @@ use crate::app::{App, Layout, Msg, PaneGitStatus};
 use crate::pane::Pane;
 use crate::sessions_prefs::SideTab;
 use crate::theme::Palette;
+use crate::todo_truth::Mark;
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
 use iced::widget::{column, container, row, Column, Space};
 use iced::{Alignment, Element, Length};
@@ -183,22 +184,24 @@ fn plan<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
     if folded > 0 {
         list = list.push(crate::view::in_chat::finished_steps(look, folded, open));
     }
+    let state = Some(crate::app::sidebar::pane_state(pane));
     for step in steps
         .iter()
         .filter(|step| folded == 0 || open || step.status != "completed")
     {
-        let (icon, ink, words) = match step.status.as_str() {
-            "completed" => (icons::CHECK, Ink::Text3, &step.label),
-            "in_progress" => (
-                icons::CHEVRON_RIGHT,
-                Ink::Text,
-                step.active.as_ref().unwrap_or(&step.label),
-            ),
-            _ => (icons::MINUS, Ink::Text2, &step.label),
+        let (mark, ink, words) = match crate::todo_truth::mark(&step.status, state) {
+            Mark::Done => (Some(icons::CHECK), Ink::Text3, &step.label),
+            Mark::Turning => (None, Ink::Text, step.active.as_ref().unwrap_or(&step.label)),
+            Mark::Paused => (Some(icons::CIRCLE_HALF), Ink::Text, &step.label),
+            Mark::Open => (Some(icons::MINUS), Ink::Text2, &step.label),
+        };
+        let mark = match mark {
+            Some(icon) => ui::icon_ink(look, icon, ui::tokens::ICON_SM, ink),
+            None => ui::spinner::spinner(look),
         };
         list = list.push(
             row![
-                ui::icon_ink(look, icon, ui::tokens::ICON_SM, ink),
+                mark,
                 ui::tc(look, Role::Body, ink, words.clone()).width(Length::Fill),
             ]
             .spacing(ui::tokens::SP2),

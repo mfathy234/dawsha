@@ -31,6 +31,7 @@ use std::time::Duration;
 pub(super) mod checks;
 mod commit;
 mod diff;
+mod found;
 mod rewind;
 mod try_again;
 
@@ -43,6 +44,7 @@ pub use commit::CommitRead;
 use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use diff::DiffRead;
 use diff::{diff_read, read_diff};
+pub use found::Offer;
 pub(in crate::app) use rewind::restore_mark;
 pub use rewind::{Preview, RewindMsg, Row};
 pub(super) use try_again::tick as name_tried;
@@ -81,6 +83,9 @@ pub enum TurnMsg {
     PickAuto(bool),
     PickSave,
     PickCancel,
+    FoundRead(String, Result<Vec<crate::check_finder::Found>, String>),
+    FoundTick(String, bool),
+    FoundUse,
     ChecksRead(CardKey, Result<Vec<PlannedCheck>, String>),
     ChecksStop(SessionId),
     /// The person asks for the checks of this reply once more.
@@ -400,6 +405,9 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
         }
         TurnMsg::PickSave => pick_save(app),
         TurnMsg::PickCancel => app.turns.picker = None,
+        TurnMsg::FoundRead(folder, result) => found::read_done(app, folder, result),
+        TurnMsg::FoundTick(id, on) => found::tick_one(app, id, on),
+        TurnMsg::FoundUse => found::use_them(app),
         TurnMsg::ChecksRead(key, result) => return checks_read(app, key, result),
         TurnMsg::ChecksAgain(key) => return plan_checks(app, key),
         TurnMsg::ChecksStop(session) => {

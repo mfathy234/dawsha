@@ -16,6 +16,7 @@ mod home_arrange_asks;
 mod home_board;
 mod home_day;
 mod home_todos;
+mod honest_sessions;
 mod html_preview;
 mod http3_safety;
 mod http_approval_window;

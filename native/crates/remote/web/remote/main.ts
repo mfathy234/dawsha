@@ -13,7 +13,7 @@ import './remote.css'
 
 interface RemoteSession { id: string; title: string; modifiedAt: number; agent: AgentKind }
 interface RemoteProject { id: string; name: string; defaultAgent: AgentKind; sessions: RemoteSession[] }
-interface RemoteTerminal { id: string; projectId: string | null; agent: AgentKind | null; startedAt: number; cols?: number; rows?: number; remoteManaged?: boolean }
+interface RemoteTerminal { id: string; projectId: string | null; agent: AgentKind | null; startedAt: number; cols?: number; rows?: number; remoteManaged?: boolean; steps?: { done: number; total: number; paused: number } | null }
 interface RemoteState {
   device: { id: string; name: string } | null
   projects: RemoteProject[]
@@ -560,7 +560,11 @@ function renderSessionOverview(): void {
     const live = document.createElement('span')
     live.className = 'live-pill'
     live.textContent = 'Live'
-    row.append(cardMeta(item.agent ?? 'codex', project?.name ?? 'Workspace', `${agentName} · started ${relativeTime(item.startedAt)}`), live, chevron())
+    const steps = item.steps
+    const detail = steps
+      ? `${steps.done} of ${steps.total} steps${steps.paused ? ` · ${steps.paused} paused` : ''}`
+      : `${agentName} · started ${relativeTime(item.startedAt)}`
+    row.append(cardMeta(item.agent ?? 'codex', project?.name ?? 'Workspace', detail), live, chevron())
     return row
   }))
 

@@ -260,7 +260,7 @@ pub fn agent_name(agent: LogAgent) -> &'static str {
     }
 }
 
-fn read_tail(path: &Path) -> io::Result<String> {
+pub(crate) fn read_tail(path: &Path) -> io::Result<String> {
     let mut file = File::open(path)?;
     let length = file.metadata()?.len();
     file.seek(SeekFrom::Start(length.saturating_sub(TODO_TAIL_BYTES)))?;

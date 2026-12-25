@@ -150,6 +150,17 @@ fn plans(app: &App, look: &Look, mut body: Column<'static, Msg>) -> Column<'stat
         } else {
             todo.current.clone()
         };
+        let session = pane.snapshot.session;
+        let state = crate::app::todo_feed::state_of_session(app, session);
+        let held = crate::todo_truth::active(app.todo_plans.get(&session).map(Vec::as_slice));
+        let current = if held > 0 && !crate::todo_truth::turns(state) {
+            format!(
+                "{} · {current}",
+                crate::todo_truth::active_words(held, state)
+            )
+        } else {
+            current
+        };
         let line = row![
             agent_mark(look, pane.kind, app.settings.theme),
             column![

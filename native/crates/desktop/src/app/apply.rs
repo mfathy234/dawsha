@@ -225,6 +225,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         Message::Delta(delta) => {
             super::ask::output(app, delta.session);
             if let Some(i) = position(app, delta.session) {
+                app.panes[i].output_at = std::time::Instant::now();
                 let known = &mut app.panes[i].snapshot;
                 // A supervisor from an older build resizes without saying so.
                 let lowest = delta.rows.iter().map(|(row, _)| *row).max();

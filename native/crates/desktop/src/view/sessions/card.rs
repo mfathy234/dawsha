@@ -70,6 +70,9 @@ pub(super) fn card<'a>(
         }
         body = body.push(line);
     }
+    if let Some(minutes) = crate::app::silence::silent_minutes(app, pane) {
+        body = body.push(crate::view::pane_head::silent_mark(look, minutes));
+    }
     if lane != Lane::Reviewed {
         if let Some(todo) = todo(app, look, pane, room) {
             body = body.push(todo);
