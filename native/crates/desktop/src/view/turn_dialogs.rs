@@ -18,6 +18,7 @@ fn turn(message: TurnMsg) -> Msg {
 /// Every dialog of the cards that is open.
 pub(super) fn layers<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
     let mut layers = Vec::new();
+    layers.extend(super::plan_dialog::layer(app, look));
     if let Some(picker) = &app.turns.picker {
         layers.push(picker_dialog(look, picker));
     }

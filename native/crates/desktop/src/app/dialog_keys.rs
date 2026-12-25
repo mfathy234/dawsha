@@ -98,6 +98,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         let cancel = super::start_chat::ChatMsg::Cancel;
         return Some(Msg::StartUi(StartMsg::Chat(cancel)));
     }
+    if app.panel.session.ui.plan.is_some() {
+        return Some(Msg::InChat(crate::panel::InChatMsg::ClosePlan));
+    }
     if app.pip_ui.menu.is_some() {
         return Some(Msg::Pip(super::PipMsg::CloseMenu));
     }

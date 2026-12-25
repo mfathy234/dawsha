@@ -37,9 +37,6 @@ impl GridStyle {
 /// The tabs of the Side panel that have something to show in this app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SideTab {
-    /// The session's context and outputs.
-    #[default]
-    Session,
     /// The files changed in its folder.
     Changes,
     /// Its to-do list.
@@ -49,6 +46,7 @@ pub enum SideTab {
     /// The notes and tasks of the session, its project and everywhere.
     Notes,
     /// What it planned, used and started.
+    #[default]
     InChat,
     /// The HTTP calls it made.
     Http,
@@ -56,8 +54,7 @@ pub enum SideTab {
 
 impl SideTab {
     /// Every tab, in the order shown.
-    pub const ALL: [Self; 7] = [
-        Self::Session,
+    pub const ALL: [Self; 6] = [
         Self::Changes,
         Self::Plan,
         Self::Notes,
@@ -69,7 +66,6 @@ impl SideTab {
     /// The saved word.
     pub fn id(self) -> &'static str {
         match self {
-            Self::Session => "session",
             Self::Changes => "changes",
             Self::Plan => "plan",
             Self::Checks => "checks",
@@ -90,7 +86,6 @@ impl SideTab {
     /// The shown word.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Session => "Session",
             Self::Changes => "Changes",
             Self::Plan => "Plan",
             Self::Checks => "Checks",
@@ -133,7 +128,7 @@ impl Default for SessionsPrefs {
             dim_others: false,
             panel_open: true,
             panel_width: PANEL_DEFAULT,
-            panel_tab: SideTab::Session,
+            panel_tab: SideTab::InChat,
             chat_order: ChatCard::ALL.to_vec(),
             chat_folded: Vec::new(),
         }

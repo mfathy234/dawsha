@@ -143,8 +143,6 @@ pub enum SidebarMsg {
     Restore,
     /// Show only this session's pane.
     Maximize(u64),
-    /// A pane header's "In this chat": the side panel on this session.
-    PaneInfo(u64),
     /// Show what a pane's chat used.
     PaneInventory(u64),
     /// The pane header's button: shows what the chat used, or closes the panel that shows it.

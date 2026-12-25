@@ -50,7 +50,7 @@ pub(super) fn select_tab(app: &mut App, tab: PanelTab) -> Task<Msg> {
             app,
             Msg::Commands(super::palette::CommandMsg::OpenRecordings),
         ),
-        PanelTab::Session => super::sessions::show_side(app, SideTab::Session),
+        PanelTab::Session => super::sessions::show_side(app, SideTab::InChat),
         PanelTab::InChat => super::sessions::show_side(app, SideTab::InChat),
         PanelTab::Timeline => {
             invalidate_hidden_reads(app);

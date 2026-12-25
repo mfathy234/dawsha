@@ -62,10 +62,6 @@ pub enum TurnMsg {
     /// Opens the pull request form for this folder's branch.
     PullRequest(String),
     OpenFile(String, String),
-    OutputMenu(String),
-    RetrySession,
-    Reveal(String, String),
-    Revealed(Result<(), String>),
     CommitOpen(CardKey),
     CommitRead(CardKey, Result<CommitRead, String>),
     CommitMessage(CardKey, String),
@@ -286,26 +282,6 @@ fn card<'a>(app: &'a mut App, key: &CardKey) -> &'a mut Card {
     app.turns.cards.entry(key.clone()).or_default()
 }
 
-/// Selects a file the session wrote in the file manager. A path outside its folder is refused.
-fn reveal(folder: String, path: String) -> Task<Msg> {
-    crate::work::perform(
-        async move {
-            let joined = Path::new(&folder).join(&path);
-            if !is_local(Path::new(&folder)) || !is_local(&joined) {
-                return Err("Network and device paths are not opened.".to_string());
-            }
-            let root = std::fs::canonicalize(&folder).map_err(|error| error.to_string())?;
-            let file = std::fs::canonicalize(&joined)
-                .map_err(|_| "The file could not be found.".to_string())?;
-            if !file.starts_with(&root) {
-                return Err("That file is outside this project.".to_string());
-            }
-            crate::services::reveal_usage_export(&file)
-        },
-        |result| msg(TurnMsg::Revealed(result)),
-    )
-}
-
 pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
     match message {
         TurnMsg::Tool(id) => {
@@ -346,27 +322,12 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
             return Task::batch([shown, form]);
         }
         TurnMsg::OpenFile(folder, path) => {
-            app.panel.session.menu = None;
             let file = crate::file_links::FileRef {
                 path,
                 line: None,
                 column: None,
             };
             return super::files::open_file_link(app, folder, file);
-        }
-        TurnMsg::OutputMenu(path) => {
-            let menu = &mut app.panel.session.menu;
-            *menu = (menu.as_ref() != Some(&path)).then_some(path);
-        }
-        TurnMsg::Reveal(folder, path) => {
-            app.panel.session.menu = None;
-            return reveal(folder, path);
-        }
-        TurnMsg::RetrySession => return super::session::session_read(app),
-        TurnMsg::Revealed(result) => {
-            if let Err(error) = result {
-                app.status = error;
-            }
         }
         TurnMsg::CommitOpen(key) => return commit_open(app, key),
         TurnMsg::CommitRead(key, result) => commit_ready(app, key, result),

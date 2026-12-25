@@ -134,6 +134,7 @@ pub mod pip_fx;
 pub mod pip_life;
 pub mod pip_recap;
 pub mod pip_stats;
+pub mod plan_file;
 pub mod plantuml;
 pub mod pr_tidy;
 pub mod pr_watch;

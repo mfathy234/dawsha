@@ -276,9 +276,7 @@ pub use self::resume::checked_folder;
 pub use self::resume::ResumeEntry;
 use self::resume::{resume, resume_checked};
 use self::services_ui::{services_show, services_tick, services_update};
-use self::session::{
-    inventory_loaded, inventory_read, session_loaded, workers_loaded, workers_read,
-};
+use self::session::{inventory_loaded, inventory_read, workers_loaded, workers_read};
 use self::skills::{
     ask_remove, cancel_remove, cancel_replace, change_skill, confirm_remove, confirm_replace,
     copy_path, export_skill, export_skills, skill_changed, skills_exported, skills_loaded,
@@ -316,7 +314,6 @@ use crate::panel::{Confirm, Panel, PanelTab};
 use crate::selection::Point;
 use crate::services::{open_accounts, system_clock, AccountOp, AccountsUpdate, Locations};
 use crate::services_ui::ServicesState;
-use crate::session_outputs::SessionOutput;
 use crate::settings::{Accent, Settings, Theme};
 use crate::skills_service::{SkillExport, SkillOp, SkillsUpdate};
 use crate::skills_view::{SkillFilter, SkillKind};
@@ -1828,11 +1825,6 @@ pub enum Msg {
     SkillsExported(Result<Option<SkillExport>, String>),
     /// Copy a skill's folder path to the clipboard.
     CopySkillPath(String),
-    /// The focused session's log was read: the files it wrote, or why it could not be read.
-    SessionLoaded(
-        Option<crate::panel::PanelOf>,
-        Result<Vec<SessionOutput>, String>,
-    ),
     /// The focused session's linked worker transcripts.
     WorkersLoaded {
         generation: u64,
@@ -3272,7 +3264,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(automation::tick(app, clock, now));
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
-            cli_tasks.push(sessions::tick(app, now));
+            sessions::tick(app);
             cli_tasks.push(session_timeline::tick(app, now));
             cli_tasks.push(pages::tick(app));
             let mut refreshes = Vec::new();
@@ -3963,7 +3955,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SkillOpened(result) => self::skills::skill_opened(app, result),
         Msg::SkillsExported(result) => skills_exported(app, result),
         Msg::CopySkillPath(path) => return copy_path(app, path),
-        Msg::SessionLoaded(of, result) => session_loaded(app, of.as_ref(), result),
         Msg::WorkersLoaded {
             generation,
             agent,
@@ -4361,11 +4352,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
             care::finish_rename(app, true);
-            let before = app.focused;
             app.focused = i;
             app.gutters.focused = None;
             care::wake(app, app.panes[i].snapshot.session.0);
-            return sessions::focused(app, before);
+            return sessions::focused(app);
         }
         Msg::Focus(_) => {}
         Msg::Commands(message) => return palette::update(app, message),
