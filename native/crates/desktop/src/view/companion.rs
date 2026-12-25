@@ -39,6 +39,15 @@ pub struct Motion {
     still: bool,
     reacts: bool,
     late: bool,
+    /// Breathing is left out: only hops and gestures move it.
+    calm: bool,
+}
+
+impl Motion {
+    /// For a window that is always on top of other work: breathing alone would redraw it all day.
+    pub fn calm(self) -> Self {
+        Self { calm: true, ..self }
+    }
 }
 
 pub fn motion(app: &App) -> Motion {
@@ -54,6 +63,7 @@ pub fn motion(app: &App) -> Motion {
         still: app.reduced_motion,
         reacts: app.settings.pip.reacts,
         late: gesture::late(chrono::Local::now().hour()),
+        calm: false,
     }
 }
 
@@ -206,7 +216,7 @@ impl Alive {
         } else if self.gesture(now).is_some() {
             Some(Action::request_redraw_at(now + GESTURE))
         } else {
-            animate.then(|| Action::request_redraw_at(now + BREATH))
+            (animate && !motion.calm).then(|| Action::request_redraw_at(now + BREATH))
         }
     }
 

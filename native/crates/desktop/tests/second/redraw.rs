@@ -115,6 +115,28 @@ fn minimising_leaves_the_terminals_at_their_size() {
 }
 
 #[test]
+fn a_minimised_window_rests_and_comes_back_as_it_was() {
+    use iced::advanced::widget::Tree;
+    use iced::widget::{scrollable, space};
+
+    let long_ago = Instant::now() - Duration::from_secs(5);
+    let mut app = app_at_rest(long_ago);
+    assert!(!app.main_sleeps());
+    app.main_minimized = true;
+    assert!(app.main_sleeps());
+    settle(&mut app, Cause::Person, Instant::now());
+    assert!(!app.main_sleeps(), "what a person asked for reaches it");
+
+    let shown = || dawsha_desktop::ui::frame_limit::<Msg>(scrollable(space()));
+    let mut tree = Tree::new(shown());
+    let kept = tree.children[0].tag;
+    tree.diff(dawsha_desktop::ui::asleep(Msg::MainMinimized(false)));
+    assert_eq!(tree.children[0].tag, kept);
+    tree.diff(shown());
+    assert_eq!(tree.children[0].tag, kept);
+}
+
+#[test]
 fn an_idle_tick_repaints_nothing_and_a_changed_state_repaints_both() {
     let start = Instant::now();
     let mut app = app_at_rest(start);

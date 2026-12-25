@@ -156,7 +156,7 @@ fn header(
     let face = app
         .settings
         .companion
-        .then(|| (pip_for(app, std::time::Instant::now()), motion(app)));
+        .then(|| (pip_for(app, std::time::Instant::now()), motion(app).calm()));
     let listing = !in_form && selected.is_none();
     if !listing {
         line = line.push(icon(

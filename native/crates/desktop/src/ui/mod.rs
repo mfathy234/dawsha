@@ -195,7 +195,7 @@ pub use field::{
 };
 pub use file_mark::{file_mark, folder_mark, MARK_WIDTH};
 pub use file_row::{file_row, found_row, shorten_folder, FileRow, FoundRow, FOUND_H};
-pub use frame_limit::{frame_limit, Pace};
+pub use frame_limit::{asleep, frame_limit, Pace};
 pub use height_grip::height_grip;
 pub use highlight::{found_text, hit_row};
 pub use hover::{hover_actions, hover_area};

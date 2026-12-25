@@ -266,6 +266,9 @@ fn step(app: &mut App, message: Msg) -> Task<Msg> {
 }
 
 fn framed(app: &App, window: window::Id) -> iced::Element<'_, Msg> {
+    if app.main_window == Some(window) && app.main_sleeps() {
+        return dawsha_desktop::ui::asleep(Msg::MainMinimized(false));
+    }
     dawsha_desktop::ui::frame_limit(view(app, window))
 }
 

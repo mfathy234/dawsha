@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 /// How long after a person's message the clock still repaints, for work that waits a moment before it shows.
 const TOUCHED: Duration = Duration::from_millis(500);
+/// How long a minimised main window is still built after a person's message.
+const SLEEP_AFTER: Duration = Duration::from_secs(2);
 /// The longest the main window keeps a picture the fingerprint does not see into, such as an elapsed time.
 const STALE_BUSY: Duration = Duration::from_secs(1);
 const STALE_IDLE: Duration = Duration::from_secs(2);
@@ -169,6 +171,16 @@ impl App {
     /// Whether the main window's picture can be seen at all.
     pub fn main_on_screen(&self) -> bool {
         self.window_visible && !self.main_minimized
+    }
+
+    /// Whether the main window need not be built: it is minimised and the person has not asked for anything lately.
+    /// What they asked for may still move focus or a scroll in it.
+    pub fn main_sleeps(&self) -> bool {
+        self.main_minimized
+            && self
+                .redraw
+                .touched
+                .is_none_or(|at| at.elapsed() >= SLEEP_AFTER)
     }
 
     /// Notes that `session` printed: the main window repaints when it draws that session's text.
