@@ -22,12 +22,17 @@ const NUDGE_AFTER: Duration = Duration::from_secs(90);
 const GIVE_UP_AFTER: Duration = Duration::from_secs(5 * 60);
 /// An agent without Dawsha's tools is finished once it rests this long after working.
 const RESTS_AFTER: Duration = Duration::from_secs(30);
+/// A session never seen working is taken as resting from this long after it was first looked at.
+const GRACE: Duration = Duration::from_secs(2 * 60);
+/// A question the Orchestrator left unanswered this long goes to the person.
+const PLANNER_WAIT: i64 = 10 * 60 * 1000;
 const REMINDER: &str =
     "If your task is complete, call `report` with finished true. If you are stuck, call `ask`.";
 
 /// What the engine saw of one working task's session.
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct Watch {
+    seen: Option<Instant>,
     worked: bool,
     idle_since: Option<Instant>,
     reminded: bool,
@@ -77,6 +82,7 @@ fn recover(app: &mut App) {
         let next = flow::recover(run, |key| keys.contains_key(key), now);
         let planner = next.session.as_ref().is_some_and(|k| keys.contains_key(k));
         let next = if next.state == RunState::Planning && !planner {
+            app.orchestrator.engine.lost_planner.insert(next.id.clone());
             flow_paused(next)
         } else {
             next
@@ -91,6 +97,59 @@ fn flow_paused(run: Run) -> Run {
     Run {
         state: RunState::Paused,
         ..run
+    }
+}
+
+/// Takes back the sessions that turned up after they were given up as lost.
+fn take_back(app: &mut App, keys: &HashMap<String, SessionId>) {
+    let found = |key: &Option<String>| key.as_ref().is_some_and(|k| keys.contains_key(k));
+    let runs: Vec<_> = app.orchestrator.runs.clone();
+    for run in runs.iter().filter(|run| run.is_open()) {
+        for task in &run.tasks {
+            let lost =
+                task.state == TaskState::Stopped && task.summary.as_deref() == Some(flow::LOST);
+            if lost && found(&task.session) {
+                change(app, &run.id, |run| flow::revived(run, &task.id, now_ms()));
+            }
+        }
+        if found(&run.session) && app.orchestrator.engine.lost_planner.remove(&run.id) {
+            change(app, &run.id, |run| Run {
+                state: match run.state {
+                    RunState::Paused if run.tasks.is_empty() => RunState::Planning,
+                    state => state,
+                },
+                ..run.clone()
+            });
+        }
+    }
+}
+
+/// Says the words kept for a session whose first prompt the person sent, once it works.
+fn release_held(app: &mut App) {
+    let working: Vec<(String, Option<String>)> = app
+        .orchestrator
+        .engine
+        .held
+        .keys()
+        .filter(|(run, task)| {
+            open_session(app, run, task.as_deref()).is_some_and(|session| {
+                app.panes.iter().any(|p| {
+                    p.snapshot.session == session && matches!(p.activity, Some(RuleState::Working))
+                })
+            })
+        })
+        .cloned()
+        .collect();
+    for key in working {
+        for words in app
+            .orchestrator
+            .engine
+            .held
+            .remove(&key)
+            .unwrap_or_default()
+        {
+            tell(app, &key.0, key.1.as_deref(), &words);
+        }
     }
 }
 
@@ -135,6 +194,8 @@ fn follow_all(app: &mut App, now: Instant) -> Task<Msg> {
     app.orchestrator.keep(|session| open.contains(&session));
     let keys = keys(app);
     bind(app, &keys);
+    take_back(app, &keys);
+    release_held(app);
     let ids: Vec<String> = app
         .orchestrator
         .runs
@@ -153,22 +214,20 @@ fn follow_all(app: &mut App, now: Instant) -> Task<Msg> {
     Task::batch(tasks)
 }
 
-/// With the Orchestrator's session gone, open questions go to the person.
+/// Open questions go to the person when the Orchestrator's session is gone or does not answer.
 fn hand_to_person(app: &mut App, id: &str) {
-    if open_session(app, id, None).is_some()
-        || app
-            .orchestrator
-            .engine
-            .launches
-            .iter()
-            .any(|l| l.of(id, None))
-    {
-        return;
-    }
+    let starting = app
+        .orchestrator
+        .engine
+        .launches
+        .iter()
+        .any(|l| l.of(id, None));
+    let alone = !starting && open_session(app, id, None).is_none();
+    let late = now_ms() - PLANNER_WAIT;
     change(app, id, |run| {
         run.questions
             .iter()
-            .filter(|q| q.answer.is_none() && !q.for_person)
+            .filter(|q| q.answer.is_none() && !q.for_person && (alone || q.asked <= late))
             .fold(run.clone(), |run, q| {
                 questions::to_person(&run, &q.id).unwrap_or(run)
             })
@@ -220,7 +279,7 @@ fn follow(app: &mut App, id: &str, now: Instant) -> Vec<Task<Msg>> {
         let session = open_session(app, id, Some(&task.id));
         let pane = session.and_then(|s| app.panes.iter().find(|p| p.snapshot.session == s));
         let (Some(session), Some(pane)) = (session, pane) else {
-            let why = "The session was closed before it finished.";
+            let why = flow::LOST;
             change(app, id, |run| flow::stopped(run, &task.id, why, now_ms()));
             tools::release(app, id, Some(&task.id));
             tell(
@@ -246,7 +305,7 @@ fn follow(app: &mut App, id: &str, now: Instant) -> Vec<Task<Msg>> {
                 continue;
             }
             (TaskState::Limited { until }, _) => {
-                let over = wait.is_none() && until.is_some_and(|at| at <= now_ms());
+                let over = wait.is_none() && until.is_none_or(|at| at <= now_ms());
                 if working || over {
                     change(app, id, |run| flow::carried_on(run, &task.id, now_ms()));
                 }
@@ -264,8 +323,17 @@ fn follow(app: &mut App, id: &str, now: Instant) -> Vec<Task<Msg>> {
         let held = app.orchestrator.engine.watches.get(&key).copied();
         let mut watch = held.unwrap_or_default();
         watch.worked |= working;
+        let seen = *watch.seen.get_or_insert(now);
+        // A prompt the person still has to send is not an agent resting.
+        let unsent = !working
+            && app
+                .orchestrator
+                .engine
+                .held
+                .contains_key(&(id.to_string(), Some(task.id.clone())));
+        let begun = watch.worked || now.duration_since(seen) >= GRACE;
         watch.idle_since =
-            (resting && watch.worked && !asking).then(|| watch.idle_since.unwrap_or(now));
+            (resting && begun && !asking && !unsent).then(|| watch.idle_since.unwrap_or(now));
         let rested = watch.idle_since.map(|at| now.duration_since(at));
         let mut finished = false;
         if let Some(rested) = rested {
@@ -281,7 +349,7 @@ fn follow(app: &mut App, id: &str, now: Instant) -> Vec<Task<Msg>> {
         app.orchestrator.engine.watches.insert(key, watch);
         if finished {
             change(app, id, |run| {
-                flow::report(run, &task.id, &[], None, true, now_ms())
+                flow::report(run, &task.id, &[], Some(flow::UNREPORTED), true, now_ms())
                     .unwrap_or_else(|_| run.clone())
             });
             tasks.push(finish::inspect(app, id, &task.id));

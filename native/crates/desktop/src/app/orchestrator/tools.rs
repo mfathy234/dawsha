@@ -151,6 +151,7 @@ struct Question {
     no_rule: bool,
     to_person: bool,
     task: Option<String>,
+    files: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -196,6 +197,18 @@ struct Text {
     text: String,
 }
 
+/// Only Dawsha asks the question about rewritten checks, so an agent cannot get a yes under its name.
+fn own_words(said: &Question) -> Result<(), String> {
+    let taken = [&said.question, &said.answer]
+        .into_iter()
+        .flatten()
+        .any(|text| text.trim_start().starts_with(questions::REWRITTEN));
+    if taken {
+        return Err("Ask that in other words.".into());
+    }
+    Ok(())
+}
+
 fn answered(run: &Run, question: &str) -> Option<Value> {
     let held = run.questions.iter().find(|q| q.id == question)?;
     let answer = held.answer.as_ref()?;
@@ -205,6 +218,7 @@ fn answered(run: &Run, question: &str) -> Option<Value> {
 fn ask(app: &mut App, caller: &Caller, arguments: &str, reply: Sender<Reply>) -> Task<Msg> {
     let task = caller.task.clone().unwrap_or_default();
     let asked = read::<Question>(arguments).and_then(|asked| {
+        own_words(&asked)?;
         let run = run_of(app, &caller.run).ok_or("This work has ended.")?;
         match asked.question_id {
             Some(id) => run
@@ -215,19 +229,31 @@ fn ask(app: &mut App, caller: &Caller, arguments: &str, reply: Sender<Reply>) ->
                 .ok_or_else(|| "You asked no question with that id.".to_string()),
             None => {
                 // With no Orchestrator to answer, the question goes to the person.
-                let alone = open_session(app, &caller.run, None).is_none()
+                let starting = app
+                    .orchestrator
+                    .engine
+                    .launches
+                    .iter()
+                    .any(|l| l.of(&caller.run, None));
+                let alone = (!starting && open_session(app, &caller.run, None).is_none())
                     || !app.settings.orchestrator.tool_on("answer");
+                let more = !asked.files.is_empty();
+                let yes_no = ["Yes".to_string(), "No".to_string()];
                 let new = questions::Asked {
                     task: Some(&task),
                     text: asked.question.as_deref().unwrap_or_default(),
                     why: &asked.why,
-                    options: &asked.options,
+                    options: if more { &yes_no } else { &asked.options },
                     for_person: alone,
+                    files: &asked.files,
                 };
                 let (next, id) = questions::ask(&run, &new, now_ms())?;
                 let fresh = next.questions.len() != run.questions.len();
                 put(app, next);
-                if fresh && !alone {
+                if fresh && more {
+                    app.status = "A task asks to change more files.".into();
+                }
+                if fresh && !alone && !more {
                     let words = format!(
                         "The task {task} asks ({id}): {} Why: {} Answer it with `answer`.",
                         new.text, new.why
@@ -275,7 +301,7 @@ pub(super) fn deliver(app: &mut App, id: &str, question: &str) {
         send(app, &ask.reply, Ok(value.clone()));
     }
     let held = run.questions.iter().find(|q| q.id == question);
-    let Some(held) = held else {
+    let Some(held) = held.filter(|q| !q.text.starts_with(questions::REWRITTEN)) else {
         return;
     };
     let answer = held.answer.as_deref().unwrap_or_default();
@@ -466,7 +492,14 @@ fn carry_out(
             add_rule(app, &run.project, &rule.text)?;
             quiet(json!({ "rules": app.orchestrator.rules(&run.project) }))
         }
-        "answer" => answer(app, &run, read(arguments)?),
+        "answer" => {
+            let said: Question = read(arguments)?;
+            own_words(&said)?;
+            if !said.files.is_empty() {
+                return Err("Only a task asks for more files.".into());
+            }
+            answer(app, &run, said)
+        }
         _ => Err("Unknown tool.".into()),
     }
 }
@@ -486,6 +519,7 @@ fn answer(app: &mut App, run: &Run, said: Question) -> Result<(Value, Task<Msg>)
             why: &said.why,
             options: &said.options,
             for_person: true,
+            files: &[],
         };
         let (next, asked) = questions::ask(run, &new, now)?;
         app.status = "The Orchestrator has a question for you.".into();

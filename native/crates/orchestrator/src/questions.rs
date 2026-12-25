@@ -1,6 +1,7 @@
 //! Questions between the workers, the Orchestrator and the person.
 
 use crate::model::{AnsweredBy, Decision, Question, Run, Task, TaskState};
+use crate::plan::PATHS_MAX;
 
 pub const OPTIONS_MAX: usize = 3;
 const TEXT_CHARS: usize = 600;
@@ -9,6 +10,10 @@ const OPTION_CHARS: usize = 60;
 const OPEN_MAX: usize = 3;
 const QUESTIONS_MAX: usize = 100;
 const DECISIONS_MAX: usize = 100;
+/// Ends a question that asks for more files; only [`ask`] writes it, from the files it is given.
+const ALSO: &str = "[May it also change:";
+/// Starts the question Dawsha itself asks before it runs a check the way a task rewrote it.
+pub const REWRITTEN: &str = "Run the checks with the new definitions of";
 
 /// A question as it is asked.
 #[derive(Debug, Clone, Default)]
@@ -18,6 +23,8 @@ pub struct Asked<'a> {
     pub why: &'a str,
     pub options: &'a [String],
     pub for_person: bool,
+    /// Files outside its list the task wants to change. Only the person can agree to that.
+    pub files: &'a [String],
 }
 
 fn line(text: &str, max: usize) -> String {
@@ -51,9 +58,28 @@ fn waiting_on(run: &Run, id: Option<&str>, question: &str) -> Vec<Task> {
 
 /// Adds a question, or finds the same open one. Gives the run and the question's id.
 pub fn ask(run: &Run, asked: &Asked, now: i64) -> Result<(Run, String), String> {
-    let text = line(asked.text, TEXT_CHARS);
+    let mut text = line(&asked.text.replace(ALSO, "("), TEXT_CHARS);
     if text.is_empty() {
         return Err("Write the question.".into());
+    }
+    let mut for_person = asked.for_person;
+    if !asked.files.is_empty() {
+        if asked.task.is_none() || asked.files.len() > PATHS_MAX {
+            return Err("Ask for files of one task, not too many at once.".into());
+        }
+        let files = asked
+            .files
+            .iter()
+            .map(|file| {
+                crate::paths::clean(file)
+                    .filter(|file| !file.contains([',', '[', ']']))
+                    .ok_or_else(|| format!("\"{file}\" is not a path a task may change."))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let also = format!("{ALSO} {}]", files.join(", "));
+        let room = TEXT_CHARS.saturating_sub(also.chars().count() + 1);
+        text = format!("{} {also}", line(&text, room));
+        for_person = true;
     }
     if asked.task.is_some_and(|id| run.task(id).is_none()) {
         return Err("There is no such task.".into());
@@ -89,7 +115,7 @@ pub fn ask(run: &Run, asked: &Asked, now: i64) -> Result<(Run, String), String> 
             .filter(|option| !option.is_empty())
             .take(OPTIONS_MAX)
             .collect(),
-        for_person: asked.for_person,
+        for_person,
         asked: now,
         answer: None,
         allowed: None,
@@ -109,7 +135,7 @@ pub fn ask(run: &Run, asked: &Asked, now: i64) -> Result<(Run, String), String> 
         .cloned()
         .chain([question])
         .collect();
-    let tasks = if asked.for_person {
+    let tasks = if for_person {
         waiting_on(run, asked.task, &id)
     } else {
         run.tasks.clone()
@@ -171,7 +197,7 @@ pub fn answer(
         .iter()
         .map(|task| match &task.state {
             TaskState::NeedsAnswer { question } if question == id => Task {
-                state: if task.branch.is_some() {
+                state: if task.branch.is_some() && task.session.is_some() {
                     TaskState::Working
                 } else {
                     TaskState::Waiting
@@ -181,7 +207,7 @@ pub fn answer(
             _ => task.clone(),
         })
         .collect();
-    Ok(Run {
+    let next = Run {
         questions: map_question(run, id, |q| Question {
             answer: Some(answer.clone()),
             allowed,
@@ -191,7 +217,44 @@ pub fn answer(
         }),
         tasks,
         ..run.clone()
-    })
+    };
+    let agreed = by == AnsweredBy::Person && allowed == Some(true);
+    match (agreed, &held.task, also(&held.text)) {
+        (true, Some(task), files) if !files.is_empty() => Ok(widen(&next, task, &files, now)),
+        _ => Ok(next),
+    }
+}
+
+/// The files a question asks for.
+fn also(text: &str) -> Vec<String> {
+    text.rsplit_once(ALSO)
+        .and_then(|(_, rest)| rest.strip_suffix(']'))
+        .map(|list| list.split(", ").filter_map(crate::paths::clean).collect())
+        .unwrap_or_default()
+}
+
+/// The person agreed to more files for a task.
+fn widen(run: &Run, id: &str, files: &[String], now: i64) -> Run {
+    let tasks = run
+        .tasks
+        .iter()
+        .map(|task| {
+            if task.id != id {
+                return task.clone();
+            }
+            let new = crate::paths::outside(&task.may_change, files);
+            Task {
+                may_change: task.may_change.iter().cloned().chain(new).collect(),
+                ..task.clone()
+            }
+        })
+        .collect();
+    let next = Run {
+        tasks,
+        ..run.clone()
+    };
+    let line = format!("You let {id} also change {}.", files.join(", "));
+    decided(&next, Some(id), &line, now)
 }
 
 /// Notes something the Orchestrator decided alone, for the morning report.

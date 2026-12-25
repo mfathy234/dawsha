@@ -5,24 +5,97 @@
 use crate::worktree_launch::short_id;
 use crate::worktree_setup::store_at;
 use dawsha_core::local_path::{is_local, stays_local};
-use dawsha_git::run_git;
+use dawsha_git::{check_local, run_git, READ_ONLY_SAFE};
 use dawsha_orchestrator::Agent;
 use dawsha_workspace::{create_session_worktree, SessionStart};
+use std::collections::BTreeMap;
+use std::fs::File;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 const TIMEOUT: Duration = Duration::from_secs(120);
+/// For the commands that run the repository's own hooks.
+const HOOKED: Duration = Duration::from_secs(10 * 60);
+const OUTPUT_TAIL: usize = 2_000;
 const BATCH: usize = 100;
 const NOT_LOCAL: &str = "Network and device paths are not opened.";
 const NOT_REPO: &str =
     "This project is not a git repository with a commit, so tasks cannot get their own worktrees.";
 
-/// Two merges or worktree additions at once would trip over git's own lock files.
-static REPOSITORY: Mutex<()> = Mutex::new(());
+/// One lock for each repository: two merges or worktree additions at once would trip over git's own lock files.
+static REPOSITORIES: Mutex<BTreeMap<String, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
 
-fn locked() -> MutexGuard<'static, ()> {
-    REPOSITORY.lock().unwrap_or_else(PoisonError::into_inner)
+fn repository(project: &str) -> Arc<Mutex<()>> {
+    let mut all = held(&REPOSITORIES);
+    Arc::clone(
+        all.entry(dawsha_orchestrator::rules::key(project))
+            .or_default(),
+    )
+}
+
+fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Runs a command whose hooks may take long. On a failure it gives what git and the hook said; past the limit the
+/// whole process tree is stopped.
+fn hooked(folder: &Path, args: &[&str]) -> Result<(), String> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    check_local(folder)?;
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let said = std::env::temp_dir().join(format!("dawsha-git-{}-{number}.log", std::process::id()));
+    let result = run_hooked(folder, args, &said);
+    let _ = std::fs::remove_file(&said);
+    result
+}
+
+fn run_hooked(folder: &Path, args: &[&str], said: &Path) -> Result<(), String> {
+    let cannot = |_| "Could not start Git.".to_string();
+    let out = File::create(said).map_err(cannot)?;
+    let mut command = Command::new("git");
+    command
+        .args(["--literal-pathspecs", "-c", "core.quotepath=false"])
+        .args(READ_ONLY_SAFE)
+        .args(args)
+        .current_dir(folder)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .stdin(Stdio::null())
+        .stdout(out.try_clone().map_err(cannot)?)
+        .stderr(out);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    let mut child = command.spawn().map_err(cannot)?;
+    let started = Instant::now();
+    let tail = || {
+        let text = std::fs::read(said).unwrap_or_default();
+        let text = String::from_utf8_lossy(&text);
+        let skip = text.chars().count().saturating_sub(OUTPUT_TAIL);
+        text.chars()
+            .skip(skip)
+            .collect::<String>()
+            .trim()
+            .to_string()
+    };
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(_)) => return Err(tail()),
+            Ok(None) if started.elapsed() < HOOKED => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                dawsha_missions::provider::kill_tree(&mut child);
+                return Err(format!(
+                    "Git did not finish in time and was stopped. {}",
+                    tail()
+                ));
+            }
+        }
+    }
 }
 
 fn usable(folder: &str) -> Result<&Path, String> {
@@ -75,7 +148,8 @@ pub fn branch_of(goal: &str) -> String {
 /// Where a run starts: a new branch at the commit the person's checkout stands on, under a name nothing holds.
 pub fn reserve(project: &str, wanted: &str) -> Result<(String, String), String> {
     let folder = usable(project)?;
-    let _lock = locked();
+    let lock = repository(project);
+    let _lock = held(&lock);
     let base = commit_of(folder, "HEAD").ok_or(NOT_REPO)?;
     let name = (1..100)
         .map(|n| match n {
@@ -123,10 +197,12 @@ pub struct TaskPlace {
 /// The task's worktree and branch: the ones it has, or new ones from the collecting branch's tip.
 pub fn task_worktree(place: &TaskPlace) -> Result<(String, String), String> {
     let project = usable(&place.project)?;
-    let _lock = locked();
+    let lock = repository(&place.project);
+    let _lock = held(&lock);
     collecting(project, &place.collect, &place.run_branch)?;
     if let Some((worktree, branch)) = &place.held {
-        if is_local(Path::new(worktree)) && Path::new(worktree).join(".git").exists() {
+        let path = Path::new(worktree);
+        if is_local(path) && stays_local(path) && path.join(".git").exists() {
             return Ok((worktree.clone(), branch.clone()));
         }
     }
@@ -183,10 +259,21 @@ fn marked(file: &Path) -> bool {
     })
 }
 
+/// The folder of the project inside its repository: empty at the top, else ending with a slash.
+pub fn prefix(project: &str) -> Result<String, String> {
+    git(usable(project)?, &["rev-parse", "--show-prefix"])
+}
+
 /// Commits what is not committed yet of the files the task changed. The repository's own hooks run.
-pub fn commit(worktree: &str, files: &[String], message: &str) -> Result<(), String> {
+pub fn commit(
+    project: &str,
+    worktree: &str,
+    files: &[String],
+    message: &str,
+) -> Result<(), String> {
     let folder = usable(worktree)?;
-    let _lock = locked();
+    let lock = repository(project);
+    let _lock = held(&lock);
     let dirty = names(
         folder,
         &["diff", "--name-only", "--no-renames", "-z", "HEAD"],
@@ -215,7 +302,7 @@ pub fn commit(worktree: &str, files: &[String], message: &str) -> Result<(), Str
     }
     let staged = run_git(folder, &["diff", "--cached", "--quiet"], TIMEOUT).is_err();
     if staged || merging(folder) {
-        git(folder, &["commit", "-q", "-m", message])?;
+        hooked(folder, &["commit", "-q", "-m", message])?;
     }
     Ok(())
 }
@@ -231,16 +318,16 @@ pub enum Merged {
 pub fn merge(place: &TaskPlace, message: &str) -> Result<Merged, String> {
     let project = usable(&place.project)?;
     let (worktree, branch) = place.held.as_ref().ok_or("The task has no worktree.")?;
-    let _lock = locked();
+    let lock = repository(&place.project);
+    let _lock = held(&lock);
     collecting(project, &place.collect, &place.run_branch)?;
     let collect = place.collect.as_path();
     if merging(collect) {
         git(collect, &["merge", "--abort"])?;
     }
-    let Err(error) = run_git(
+    let Err(error) = hooked(
         collect,
         &["merge", "--no-ff", "--no-edit", "-m", message, branch],
-        TIMEOUT,
     ) else {
         return Ok(Merged::Yes);
     };
@@ -253,18 +340,15 @@ pub fn merge(place: &TaskPlace, message: &str) -> Result<Merged, String> {
     }
     let own = usable(worktree)?;
     // It stops at the conflicts, which is the point.
-    let _ = run_git(
-        own,
-        &["merge", "--no-ff", "--no-commit", &place.run_branch],
-        TIMEOUT,
-    );
+    let _ = hooked(own, &["merge", "--no-ff", "--no-commit", &place.run_branch]);
     Ok(Merged::Conflict(conflicts))
 }
 
 /// Takes the merge folder of a run off the disk; the branch stays.
 pub fn remove_collecting(project: &str, collect: &Path) -> Result<(), String> {
     let folder = usable(project)?;
-    let _lock = locked();
+    let lock = repository(project);
+    let _lock = held(&lock);
     if collect.join(".git").exists() {
         git(folder, &["worktree", "remove", &collect.to_string_lossy()])?;
     }

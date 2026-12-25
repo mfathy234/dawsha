@@ -44,6 +44,10 @@ pub(super) struct Engine {
     pub requests: u64,
     /// The sessions the person typed into while a start was under way.
     pub typed: BTreeSet<SessionId>,
+    /// Sessions whose first prompt was left to the person, by run and task, with the words still to say to them.
+    pub held: HashMap<(String, Option<String>), Vec<String>>,
+    /// Runs paused at a restart only because the Orchestrator's session was not there.
+    pub lost_planner: HashSet<String>,
     pub pasting: bool,
     /// What a phone's request started, for the next tick to run.
     pub later: Vec<iced::Task<crate::app::Msg>>,

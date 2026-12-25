@@ -54,6 +54,17 @@ pub(super) fn open_session(app: &App, run: &str, task: Option<&str>) -> Option<S
 /// Puts words in the queue of a session of the run; it gets them once it can take them. False when no such session
 /// is open.
 pub(super) fn tell(app: &mut App, run: &str, task: Option<&str>, words: &str) -> bool {
+    // Words typed into a session that is still starting would break its first prompt.
+    if let Some(launch) = app
+        .orchestrator
+        .engine
+        .launches
+        .iter_mut()
+        .find(|l| l.of(run, task))
+    {
+        launch.later.push(words.to_string());
+        return true;
+    }
     let Some(session) = open_session(app, run, task) else {
         return false;
     };
@@ -72,10 +83,11 @@ pub(super) fn tell(app: &mut App, run: &str, task: Option<&str>, words: &str) ->
 
 /// Ends the sessions of a task, or the Orchestrator's own.
 pub(super) fn end_session(app: &mut App, run: &str, task: Option<&str>) {
+    launch::cancel(app, run, task);
     app.orchestrator
         .engine
-        .launches
-        .retain(|launch| !launch.of(run, task));
+        .held
+        .remove(&(run.to_string(), task.map(str::to_string)));
     if let Some(session) = open_session(app, run, task) {
         app.chat
             .compose
@@ -104,7 +116,8 @@ pub(super) fn advance(app: &mut App, id: &str) -> Task<Msg> {
     for task in run.tasks.iter().filter(|t| t.state == TaskState::Checking) {
         let key = (run.id.clone(), task.id.clone());
         let engine = &app.orchestrator.engine;
-        if !engine.jobs.contains(&key) && !engine.reviews.contains_key(&key) {
+        let idle = !engine.jobs.contains(&key) && !engine.reviews.contains_key(&key);
+        if idle && !finish::waits_for_person(&run, &task.id) {
             tasks.push(finish::inspect(app, id, &task.id));
         }
     }

@@ -6,13 +6,14 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::pane_token::PaneToken;
 use dawsha_core::snapshot::{Cursor, Snapshot};
-use dawsha_desktop::app::orchestrator::finish::{look, Look};
+use dawsha_desktop::app::orchestrator::finish::{look, Inspected, Look};
 use dawsha_desktop::app::orchestrator::git::{self, Merged, TaskPlace};
-use dawsha_desktop::app::orchestrator::tick;
-use dawsha_desktop::app::{apply, App};
+use dawsha_desktop::app::orchestrator::{tick, OrchestratorMsg};
+use dawsha_desktop::app::{apply, update, App, Msg};
 use dawsha_desktop::cli::handle;
 use dawsha_desktop::settings::Settings;
 use dawsha_orchestrator::plan::Draft;
+use dawsha_orchestrator::questions::{self, Asked};
 use dawsha_orchestrator::store::Store;
 use dawsha_orchestrator::{flow, plan, Agent, Run, RunState, Setup, Size, TaskState, When};
 use serde_json::{json, Value};
@@ -94,6 +95,8 @@ fn work_outside_the_list_fails_and_a_conflict_goes_back_to_the_task() {
             checks: Vec::new(),
             saved: Vec::new(),
             message: place.task.clone(),
+            agreed: Vec::new(),
+            refused: Vec::new(),
         })
         .expect("looked at")
     };
@@ -285,4 +288,110 @@ fn after_a_restart_work_without_its_session_is_stopped_and_a_damaged_file_is_kep
         run.task("a").map(|t| t.state.clone()),
         Some(TaskState::Stopped)
     );
+}
+
+/// A run at work: the Orchestrator in pane 1, its task `a` in pane 2.
+fn at_work(name: &str, change: impl Fn(&Run) -> Run) -> App {
+    let approved = flow::approve(&a_run("r1", &["a"]), false, 2).expect("approved");
+    let working = flow::in_session(&flow::claim(&approved, "a", 3), "a", "2:7");
+    let run = Run {
+        session: Some("1:7".into()),
+        ..change(&working)
+    };
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.orchestrator.open(temp(name));
+    app.orchestrator.put(run.into());
+    open_pane(&mut app, 1);
+    open_pane(&mut app, 2);
+    app
+}
+
+fn state_of(app: &App) -> (TaskState, u32) {
+    let run = app.orchestrator.run("r1").expect("the run");
+    let task = run.task("a").expect("the task");
+    (task.state.clone(), task.attempts)
+}
+
+#[test]
+fn a_worker_that_rests_without_having_done_anything_is_not_done() {
+    let mut app = at_work("rests", Run::clone);
+    let start = Instant::now();
+    // Never seen working: reminded after a while, then taken as finished.
+    for seconds in [0, 20, 150, 250, 600] {
+        let _ = tick(&mut app, start + Duration::from_secs(seconds));
+    }
+    assert_eq!(state_of(&app), (TaskState::Checking, 1));
+
+    let looked = Inspected {
+        changed: Vec::new(),
+        checks: Vec::new(),
+        rewritten: None,
+    };
+    let message = OrchestratorMsg::Inspected("r1".into(), "a".into(), Ok(looked));
+    let _ = update(&mut app, Msg::Orchestrator(message));
+    assert_eq!(state_of(&app), (TaskState::Working, 2));
+}
+
+#[test]
+fn a_question_the_orchestrator_leaves_unanswered_goes_to_the_person() {
+    let mut app = at_work("unanswered", |run| {
+        let asked = Asked {
+            task: Some("a"),
+            text: "Which way?",
+            ..Asked::default()
+        };
+        questions::ask(run, &asked, 1).expect("asked").0
+    });
+    let start = Instant::now();
+    let _ = tick(&mut app, start);
+    let _ = tick(&mut app, start + Duration::from_secs(20));
+    let run = app.orchestrator.run("r1").expect("the run");
+    assert!(run.asks_person().is_some());
+}
+
+#[test]
+fn a_check_a_task_rewrote_does_not_run_by_itself() {
+    let root = temp("rewritten");
+    let repo = repository(&root);
+    let project = repo.to_string_lossy().into_owned();
+    let manifest = |script: &str| {
+        format!(r#"{{"packageManager":"npm@10.0.0","scripts":{{"test":"{script}"}}}}"#)
+    };
+    write(&project, "package.json", &manifest("echo ok"));
+    git_in(&repo, &["add", "-A"]);
+    git_in(&repo, &["commit", "-q", "-m", "a check"]);
+    let (branch, _) = git::reserve(&project, "dawsha/check").expect("a branch");
+    let place = TaskPlace {
+        project: project.clone(),
+        collect: root.join("collect"),
+        run_branch: branch.clone(),
+        task: "a".into(),
+        held: None,
+    };
+    let (worktree, own) = git::task_worktree(&place).expect("a worktree");
+    write(&worktree, "package.json", &manifest("node steal.js"));
+    let mut input = Look {
+        project,
+        worktree: worktree.clone(),
+        branch: own,
+        run_branch: branch,
+        may_change: vec!["package.json".into()],
+        checks: vec!["npm run test".into()],
+        saved: Vec::new(),
+        message: "a".into(),
+        agreed: Vec::new(),
+        refused: Vec::new(),
+    };
+    let looked = look(&input).expect("looked at");
+    assert!(!looked.passed());
+    let rewritten = looked.rewritten.expect("the person is asked");
+    assert_eq!(rewritten.files, ["package.json"]);
+    assert!(looked.checks[0].output.contains("was not run"));
+
+    input.refused = vec![rewritten.digest];
+    let refused = look(&input).expect("looked at");
+    assert!(!refused.passed());
+    assert!(refused.rewritten.is_none());
+    let dirty = git_in(Path::new(&worktree), &["status", "--porcelain"]);
+    assert!(dirty.contains("package.json"), "nothing was committed");
 }
