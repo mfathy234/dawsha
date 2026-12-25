@@ -171,7 +171,7 @@ pub use bubble::bubble;
 pub use button::{
     block_row, btn, content_button, detail_select, icon_btn, icon_btn_above, icon_btn_badged,
     icon_btn_counted, icon_toggle, run_button, run_config_picker, split, split_with_icon, tip_on,
-    Btn, IconSize, Kind, Size,
+    wide_button, Btn, IconSize, Kind, Size,
 };
 pub use card::{
     anchor, card, card_button, card_headed, card_raised, card_rows, filled, floating_card, region,

@@ -150,6 +150,9 @@ pub(super) fn pane_header<'a>(
         if let Some((words, chip)) = pr_watch::header_chip(app, pane, &look) {
             add(chip, chip_width(&words) + CHIP_ICON, &mut used);
         }
+        if let Some(button) = pr_watch::go_button(app, pane, &look) {
+            add(button, ui::tokens::H_SM, &mut used);
+        }
     }
     if let Some((_, slot)) = crate::app::compare::side_of(app, pane.snapshot.session) {
         let words = crate::app::compare::slot_label(slot);

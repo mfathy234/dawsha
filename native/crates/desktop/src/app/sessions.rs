@@ -47,6 +47,8 @@ pub struct SessionsState {
     pub resize: Option<(f32, f32)>,
     /// The session in Calm focus's large spot.
     pub large: Option<u64>,
+    /// The Sessions layout that was last on screen; the way back from another page goes there.
+    pub stood: Option<Layout>,
     /// Keeps one click from opening a link twice.
     pub once: crate::web_links::Once,
     /// Opens a web address. Only the real window sets it, so a test never starts a browser.
@@ -344,6 +346,15 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
             let layout = match app.settings.sessions.layout {
                 saved if is_sessions(saved) => saved,
                 _ => Layout::Grid,
+            };
+            // An enlarged pane is still enlarged after a visit to another page; pressed on the sessions themselves,
+            // the button goes to the grid.
+            let away = !is_sessions(app.layout) || app.show_settings;
+            let enlarged = app.sessions.stood == Some(Layout::Focus) && !app.panes.is_empty();
+            let layout = if away && enlarged {
+                Layout::Focus
+            } else {
+                layout
             };
             return super::update(app, Msg::SetLayout(layout));
         }

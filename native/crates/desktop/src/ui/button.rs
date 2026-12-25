@@ -258,6 +258,22 @@ pub fn content_button<'a, M: Clone + 'a>(
         .into()
 }
 
+/// A button as wide as its place, for words that need more than one line.
+pub fn wide_button<'a, M: Clone + 'a>(
+    look: &Look,
+    kind: Kind,
+    content: impl Into<iced::Element<'a, M>>,
+    on_press: M,
+) -> iced::Element<'a, M> {
+    let look = *look;
+    super::press::press(content)
+        .on_press(on_press)
+        .padding(0)
+        .width(Length::Fill)
+        .style(move |_, status| style(paint(&look, kind, status), 14.0.into()))
+        .into()
+}
+
 impl<'a, M: Clone + 'a> Btn<'a, M> {
     /// Sets the height.
     pub fn size(mut self, size: Size) -> Self {

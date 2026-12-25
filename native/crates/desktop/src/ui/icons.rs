@@ -276,6 +276,12 @@ pub const TERM: Icon = Icon {
     body: r#"<path d="M3.6 4.8l4.8 4.8-4.8 4.8M9.6 14.4h6"/>"#,
     stroke: 1.8,
 };
+/// `external-link` in the icon set.
+pub const OPEN_OUT: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M15 3h6v6 M10 14 21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#,
+    stroke: 1.75,
+};
 /// `prOpen` in the icon set.
 pub const PR_OPEN: Icon = Icon {
     size: 14,
@@ -728,6 +734,7 @@ pub const ALL: &[(&str, Icon)] = &[
     ("prOpen", PR_OPEN),
     ("prMerged", PR_MERGED),
     ("prClosed", PR_CLOSED),
+    ("openOut", OPEN_OUT),
     ("circleCheck", CIRCLE_CHECK),
     ("circleAlert", CIRCLE_ALERT),
     ("branch", BRANCH),

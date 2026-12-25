@@ -218,8 +218,8 @@ fn entry(label: &str, detail: Option<String>, checked: bool, press: Option<PrWat
 pub fn menu_rows(key: &str, state: &WatchState, menu: &MenuState) -> Vec<MenuRow> {
     let owned = || key.to_string();
     let open = entry(
-        &format!("Open PR #{}", state.number),
-        None,
+        &format!("Go to PR #{}", state.number),
+        Some("Opens in your browser".to_string()),
         false,
         Some(PrWatchMsg::OpenInBrowser(owned())),
     );

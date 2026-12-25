@@ -181,6 +181,9 @@ pub(super) fn settle(app: &mut App, routed: Routed, task: Task<Msg>) -> Task<Msg
         return task;
     }
     let keyboard = keyboard_follows(app, routed.focused);
+    if super::sessions::is_sessions(app.layout) {
+        app.sessions.stood = Some(app.layout);
+    }
     let places = places_kept(app);
     app.select_focused_chat();
     Task::batch([task, keyboard, revived, places])

@@ -388,20 +388,7 @@ fn terminal_asks<'a>(app: &'a App, look: &Look, run: &'a Run, session: u64) -> E
 fn long_answer<'a>(look: &Look, text: &str, on_press: Msg) -> Element<'a, Msg> {
     let words = ui::t(look, Role::Label, text.to_owned()).width(Length::Fill);
     let body = container(words).padding([SP2, SP3]).width(Length::Fill);
-    ui::press::press(body)
-        .on_press(on_press)
-        .padding(0)
-        .width(Length::Fill)
-        .style({
-            let look = *look;
-            move |_, status| {
-                ui::button::style(
-                    ui::button::paint(&look, Button::Default, status),
-                    14.0.into(),
-                )
-            }
-        })
-        .into()
+    ui::wide_button(look, Button::Default, body, on_press)
 }
 
 fn ask_card<'a>(

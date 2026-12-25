@@ -10,8 +10,8 @@ use iced::widget::{column, container, mouse_area, Space};
 use iced::{Element, Length, Padding};
 
 const MENU_WIDTH: f32 = 300.0;
-/// The full menu: six rows with a second line, two without, three separators and the padding.
-const MENU_HEIGHT: f32 = 360.0;
+/// The full menu: seven rows with a second line, one without, three separators and the padding.
+const MENU_HEIGHT: f32 = 376.0;
 
 fn act(message: PrWatchMsg) -> Msg {
     Msg::PrWatch(message)
@@ -49,13 +49,30 @@ pub(super) fn header_chip(
     Some((words, chip))
 }
 
+/// The button beside the chip that goes to the pull request in the browser.
+pub(super) fn go_button(app: &App, pane: &Pane, look: &Look) -> Option<Element<'static, Msg>> {
+    let key = pane.snapshot.session.0.to_string();
+    app.pr_watch.states.get(&key)?;
+    Some(ui::icon_btn(
+        look,
+        ui::icons::OPEN_OUT,
+        "Go to the pull request",
+        ui::IconSize::Sm,
+        false,
+        Some(act(PrWatchMsg::OpenInBrowser(key))),
+    ))
+}
+
 /// The actions of a pane's pull request, for its menu: what each says and sends.
 pub(super) fn actions(app: &App, pane: &Pane) -> Vec<(String, Option<Msg>)> {
     let key = pane.snapshot.session.0.to_string();
     let Some(state) = app.pr_watch.states.get(&key) else {
         return Vec::new();
     };
-    let mut items = Vec::new();
+    let mut items = vec![(
+        format!("Go to PR #{}", state.number),
+        Some(act(PrWatchMsg::OpenInBrowser(key.clone()))),
+    )];
     if pw::fix_failed(Some(state)).is_some() {
         let busy = app.pr_watch.fixing.contains(&key);
         let press = (!busy).then(|| act(PrWatchMsg::Fix(key.clone())));
