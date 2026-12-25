@@ -366,6 +366,12 @@ pub const HISTORY: Icon = Icon {
     body: r#"<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>"#,
     stroke: 1.75,
 };
+/// A clock face.
+pub const CLOCK: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="12" cy="12" r="8.25"/><path d="M12 7.5V12l3 2.25"/>"#,
+    stroke: 1.75,
+};
 /// `chevronRight` in the icon set.
 pub const CHEVRON_RIGHT: Icon = Icon {
     size: 14,
@@ -412,12 +418,6 @@ pub const COMPARE: Icon = Icon {
 pub const CIRCLE_HALF: Icon = Icon {
     size: 16,
     body: r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="white" stroke="none"/>"#,
-    stroke: 1.75,
-};
-/// A clock face: a session that has said nothing for a while.
-pub const CLOCK: Icon = Icon {
-    size: 14,
-    body: r#"<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>"#,
     stroke: 1.75,
 };
 /// A hollow ring: a step not started.
@@ -738,6 +738,7 @@ pub const ALL: &[(&str, Icon)] = &[
     ("grip", GRIP),
     ("plug", PLUG),
     ("more", MORE),
+    ("clock", CLOCK),
     ("history", HISTORY),
     ("chevronRight", CHEVRON_RIGHT),
     ("chevronLeft", CHEVRON_LEFT),

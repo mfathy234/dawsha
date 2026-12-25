@@ -1,33 +1,16 @@
-//! The Session tab's messages: reading the focused pane's session log and the files it wrote. The read runs off the window's
-//! thread, and a read that is still running is not started again.
+//! The reads behind the session panel: workers and the transcript inventory of the focused pane. They run off the
+//! window's thread, and a read that is still running is not started again.
 
 use super::{App, Msg};
 use crate::chat_files::{FileTree, InventoryRead};
 use crate::pane::{Kind, Pane};
 use crate::panel::PanelOf;
-use crate::session_outputs::SessionOutput;
-use crate::session_service::load_outputs;
 use crate::sessions_prefs::SideTab;
 use dawsha_agents::inventory::ChatInventory;
 use dawsha_agents::worker_logs::WorkerRow;
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
 use iced::Task;
 use std::time::Instant;
-
-/// Reads the focused pane's session log, unless a read is already running.
-pub(super) fn session_read(app: &mut App) -> Task<Msg> {
-    if app.panel.session.loading {
-        return Task::none();
-    }
-    app.panel.session.loading = true;
-    let homes = app.locations.sessions.clone();
-    let request = focused_request(app);
-    let of = shown_in_panel(app);
-    crate::work::perform(
-        async move { load_outputs(homes.as_ref(), request) },
-        move |result| Msg::SessionLoaded(of.clone(), result),
-    )
-}
 
 /// The pane and agent session the panel tells about: the focused one's.
 fn shown_in_panel(app: &App) -> Option<PanelOf> {
@@ -48,17 +31,12 @@ pub(super) fn follow_focus(app: &mut App) -> Task<Msg> {
     if first {
         return Task::none();
     }
-    state.outputs.clear();
-    state.loaded = false;
-    state.loading = false;
-    state.loaded_at = None;
-    state.error = None;
-    state.menu = None;
     state.workers.clear();
     state.workers_loaded_at = None;
     state.workers_error = None;
     state.open_worker = None;
     state.inventory = ChatInventory::default();
+    state.plan_file = None;
     state.file_tree = FileTree::default();
     state.inventory_loaded_at = None;
     state.inventory_error = None;
@@ -67,30 +45,8 @@ pub(super) fn follow_focus(app: &mut App) -> Task<Msg> {
     }
     super::panel::invalidate_hidden_reads(app);
     match app.side_tab_on_screen() {
-        Some(tab @ (SideTab::Session | SideTab::InChat)) => super::sessions::read_side(app, tab),
+        Some(tab @ (SideTab::InChat | SideTab::Plan)) => super::sessions::read_side(app, tab),
         _ => Task::none(),
-    }
-}
-
-/// The read finished: the files the session wrote, or why the log could not be read.
-pub(super) fn session_loaded(
-    app: &mut App,
-    of: Option<&PanelOf>,
-    result: Result<Vec<SessionOutput>, String>,
-) {
-    if of != shown_in_panel(app).as_ref() {
-        return;
-    }
-    let state = &mut app.panel.session;
-    state.loading = false;
-    state.loaded = true;
-    state.loaded_at = Some(Instant::now());
-    match result {
-        Ok(outputs) => {
-            state.outputs = outputs;
-            state.error = None;
-        }
-        Err(error) => state.error = Some(error),
     }
 }
 
@@ -188,9 +144,9 @@ pub(super) fn workers_loaded(
     }
 }
 
-/// Reads the focused transcript inventory while In this chat is visible.
+/// Reads the focused transcript inventory while In this chat or the Plan tab is visible.
 pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
-    if !app.panel.chat_shown() || app.panel.session.inventory_loading {
+    if !app.panel.inventory_shown() || app.panel.session.inventory_loading {
         return Task::none();
     }
     app.panel.session.inventory_loading = true;
@@ -204,6 +160,7 @@ pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
         app.panel.session.inventory_loading = false;
         app.panel.session.inventory_loaded_at = Some(Instant::now());
         app.panel.session.inventory = ChatInventory::default();
+        app.panel.session.plan_file = None;
         app.panel.session.file_tree = FileTree::default();
         app.panel.session.ui.forget();
         return Task::none();
@@ -253,7 +210,7 @@ pub(super) fn inventory_loaded(
     folder: &str,
     result: Result<InventoryRead, String>,
 ) {
-    let shown = app.panel.chat_shown();
+    let shown = app.panel.inventory_shown();
     let state = &mut app.panel.session;
     if generation != state.inventory_generation {
         return;
@@ -277,10 +234,12 @@ pub(super) fn inventory_loaded(
             let marks = state.ui.observe(read.marks);
             let inventory = std::mem::replace(&mut state.inventory, read.inventory);
             let tree = std::mem::replace(&mut state.file_tree, read.tree);
+            state.plan_file = read.plan;
             state.spent = Some(Box::new(InventoryRead {
                 inventory,
                 tree,
                 marks,
+                plan: None,
             }));
             state.inventory_error = None;
         }
@@ -288,13 +247,8 @@ pub(super) fn inventory_loaded(
     }
 }
 
-/// The log the focused pane's agent session is written to: the session the pane was matched to, in the folder it started in.
-/// A shell, or a pane not matched yet, has no log, so the tab lists nothing for it.
-fn focused_request(app: &App) -> Option<LogRequest> {
-    request_for(app.panes.get(app.focused)?)
-}
-
-/// The log request of one pane, as [`focused_request`] builds it; the Chat view reads the same logs.
+/// The log one pane's agent session is written to: the session the pane was matched to, in the folder it started in.
+/// A shell, or a pane not matched yet, has no log. The Chat view reads the same logs.
 pub(super) fn request_for(pane: &Pane) -> Option<LogRequest> {
     let agent = match pane.kind {
         Kind::Shell => return None,

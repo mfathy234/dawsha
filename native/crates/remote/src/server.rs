@@ -2,6 +2,7 @@
 
 use crate::api;
 use crate::api_control;
+use crate::runs;
 use crate::streams;
 use crate::{Device, RemoteAuth, RemoteState};
 use axum::extract::{DefaultBodyLimit, Request, State};
@@ -187,8 +188,8 @@ fn router(context: Context) -> Router {
         .route("/dawsha", get(redirect))
         .route("/dawsha/", get(page))
         .route("/dawsha/sw.js", get(service_worker))
-        .route("/dawsha/assets/remote-CHjJXrTl.js", get(remote_js))
-        .route("/dawsha/assets/remote-C5QVmHdM.css", get(remote_css))
+        .route("/dawsha/assets/remote-lu91AWtB.js", get(remote_js))
+        .route("/dawsha/assets/remote-CwUIQych.css", get(remote_css))
         .route("/dawsha/api/health", get(health))
         .route("/dawsha/api/pair", post(api::pair))
         .route("/dawsha/api/logout", post(api::logout))
@@ -201,6 +202,9 @@ fn router(context: Context) -> Router {
         .route("/dawsha/api/session/stop", post(api_control::stop))
         .route("/dawsha/api/approvals", get(api_control::approvals))
         .route("/dawsha/api/approvals/answer", post(api_control::answer))
+        .route("/dawsha/api/runs", get(runs::list))
+        .route("/dawsha/api/runs/answer", post(runs::answer))
+        .route("/dawsha/api/runs/pause", post(runs::pause))
         .route("/dawsha/api/terminal/output", get(streams::output))
         .route("/dawsha/api/approvals/stream", get(streams::approvals))
         .fallback(not_found)
@@ -304,12 +308,12 @@ async fn service_worker(State(context): State<Context>) -> Response {
 }
 
 async fn remote_js(State(context): State<Context>) -> Response {
-    let body = include_bytes!("../client/assets/remote-CHjJXrTl.js");
+    let body = include_bytes!("../client/assets/remote-lu91AWtB.js");
     asset(&context, body, SCRIPT, IMMUTABLE)
 }
 
 async fn remote_css(State(context): State<Context>) -> Response {
-    let body = include_bytes!("../client/assets/remote-C5QVmHdM.css");
+    let body = include_bytes!("../client/assets/remote-CwUIQych.css");
     asset(&context, body, "text/css; charset=utf-8", IMMUTABLE)
 }
 

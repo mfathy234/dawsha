@@ -107,6 +107,8 @@ mod notes_history;
 pub(crate) use self::notes_history::action as notice_action;
 mod notify;
 mod ops;
+mod orch_ui;
+pub mod orchestrator;
 pub mod pages;
 pub mod palette;
 pub mod pane_menu;
@@ -170,6 +172,7 @@ pub mod sidebar;
 mod sidebar_actions;
 pub(crate) mod sidebar_data;
 mod skills;
+pub mod slow;
 mod startup;
 mod status;
 pub mod taskbar;
@@ -276,9 +279,7 @@ pub use self::resume::checked_folder;
 pub use self::resume::ResumeEntry;
 use self::resume::{resume, resume_checked};
 use self::services_ui::{services_show, services_tick, services_update};
-use self::session::{
-    inventory_loaded, inventory_read, session_loaded, workers_loaded, workers_read,
-};
+use self::session::{inventory_loaded, inventory_read, workers_loaded, workers_read};
 use self::skills::{
     ask_remove, cancel_remove, cancel_replace, change_skill, confirm_remove, confirm_replace,
     copy_path, export_skill, export_skills, skill_changed, skills_exported, skills_loaded,
@@ -317,7 +318,6 @@ use crate::redraw::Cause;
 use crate::selection::Point;
 use crate::services::{open_accounts, system_clock, AccountOp, AccountsUpdate, Locations};
 use crate::services_ui::ServicesState;
-use crate::session_outputs::SessionOutput;
 use crate::settings::{Accent, Settings, Theme};
 use crate::skills_service::{SkillExport, SkillOp, SkillsUpdate};
 use crate::skills_view::{SkillFilter, SkillKind};
@@ -503,6 +503,8 @@ pub enum Layout {
     Projects,
     /// The sessions that wait for the user or finished unseen.
     Inbox,
+    /// What sessions waited for and what uses the processor.
+    Slow,
     /// The person's notes and tasks.
     Notes,
 }
@@ -531,6 +533,7 @@ impl Layout {
             "usage" => Some(Layout::Usage),
             "projects" => Some(Layout::Projects),
             "inbox" => Some(Layout::Inbox),
+            "slow" => Some(Layout::Slow),
             "notes" => Some(Layout::Notes),
             _ => None,
         }
@@ -800,6 +803,10 @@ pub struct App {
     pub layout: Layout,
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     pub keyboard: palette::CommandsState,
+    /// The index behind the search in every chat.
+    pub chat_search: crate::chat_search::ChatSearch,
+    /// The What is slow page.
+    pub slow: slow::SlowState,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
     pub pane_menu: pane_menu::PaneMenu,
@@ -918,6 +925,8 @@ pub struct App {
     pub mcp_entry: Option<crate::mcp_attach::McpEntry>,
     /// The Missions layout: the engine, the mission list and the New mission form.
     pub missions: MissionsState,
+    /// What the Orchestrator's screens remember.
+    pub orch: crate::orch::Screen,
     /// The Services layout: the folder's run commands, dev ports, resource history and packages.
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
@@ -943,6 +952,7 @@ pub struct App {
     pub http_agents: http::agents::HttpAgents,
     /// The plan and checks servers, and the plans agents set.
     pub session_tools: session_tools::SessionTools,
+    pub orchestrator: orchestrator::State,
     /// What is open on the Notes page and tab.
     pub notebook: notebook::Notebook,
     /// Run and debug services, created the first time the Files panel starts an app.
@@ -1248,6 +1258,8 @@ pub enum Msg {
     ImeCommit(String),
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     Commands(palette::CommandMsg),
+    /// The What is slow page.
+    Slow(slow::SlowMsg),
     Paste(Option<String>),
     /// The clipboard's image, saved for a paste into a terminal.
     PastedImage(SessionId, Result<Option<std::path::PathBuf>, String>),
@@ -1361,6 +1373,7 @@ pub enum Msg {
     /// The approval prompt of agent HTTP requests.
     HttpAgents(http::agents::HttpAgentMsg),
     SessionTools(session_tools::SessionToolMsg),
+    Orchestrator(orchestrator::OrchestratorMsg),
     Notebook(notebook::NotebookMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
@@ -1833,11 +1846,6 @@ pub enum Msg {
     SkillsExported(Result<Option<SkillExport>, String>),
     /// Copy a skill's folder path to the clipboard.
     CopySkillPath(String),
-    /// The focused session's log was read: the files it wrote, or why it could not be read.
-    SessionLoaded(
-        Option<crate::panel::PanelOf>,
-        Result<Vec<SessionOutput>, String>,
-    ),
     /// The focused session's linked worker transcripts.
     WorkersLoaded {
         generation: u64,
@@ -1965,6 +1973,8 @@ pub enum Msg {
     TaskbarUpdated(Result<(), String>),
     /// Notices were written to the history and shown, or why they were not.
     Notified(Result<(), String>),
+    /// A press on one of the Orchestrator's screens.
+    OrchUi(crate::orch::OrchUiMsg),
     /// To-do progress from the open agent logs.
     TodoFeedLoaded(
         Vec<(
@@ -2330,6 +2340,8 @@ impl App {
             show_theme_picker: false,
             quiet: Default::default(),
             keyboard: Default::default(),
+            chat_search: Default::default(),
+            slow: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             pane_menu: pane_menu::PaneMenu::default(),
             sessions: sessions::SessionsState::default(),
@@ -2413,6 +2425,7 @@ impl App {
             control: Control::default(),
             mcp_entry: None,
             missions: MissionsState::default(),
+            orch: crate::orch::Screen::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
             work: crate::work_ui::WorkState::default(),
@@ -2428,6 +2441,7 @@ impl App {
             http: http::HttpState::default(),
             http_agents: Default::default(),
             session_tools: Default::default(),
+            orchestrator: Default::default(),
             notebook: Default::default(),
             debug_runtime: None,
             worktree_launch: false,
@@ -2708,6 +2722,7 @@ impl App {
             | Layout::Usage
             | Layout::Projects
             | Layout::Inbox
+            | Layout::Slow
             | Layout::Notes => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus if self.side_pane().is_some() => self.with_side_pane(),
@@ -2767,6 +2782,7 @@ impl App {
         if let Some((session, bytes)) = typed {
             crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
             self.automation.note_input(session, bytes);
+            orchestrator::note_input(self, session, bytes);
             carry_on::person_typed(self, session, bytes);
         }
         if let Some(link) = self.link.as_ref() {
@@ -2947,6 +2963,7 @@ fn routine(msg: &Msg) -> bool {
             | Msg::LiveStatusRead(..)
             | Msg::CarryOn(carry_on::CarryOnMsg::Read(..))
             | Msg::MemoryRead(..)
+            | Msg::Slow(slow::SlowMsg::Looked(..))
             | Msg::OpsRead { .. }
             | Msg::PaneGitStatusBatchDone(..)
             | Msg::PaneSessions(..)
@@ -3061,6 +3078,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
         Msg::SessionTools(message) => return session_tools::update(app, message),
+        Msg::Orchestrator(message) => return orchestrator::update(app, message),
         Msg::Notebook(message) => return notebook::update(app, message),
         Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
@@ -3258,6 +3276,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             carry_on::keep_awake(app, std::time::Instant::now());
             windows::track_away_work(app, std::time::Instant::now());
             let alerts = needs_scan(app);
+            cli_tasks.push(orch_ui::notice_questions(app));
             let clicks = notify_clicks();
             let todos = todo_feed_tick(app, std::time::Instant::now());
             companion_tick(app);
@@ -3308,11 +3327,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let prompts = prompt_tick(app, now);
             let clock = chrono::Utc::now().timestamp_millis();
             cli_tasks.push(automation::tick(app, clock, now));
+            cli_tasks.push(orchestrator::tick(app, now));
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
-            cli_tasks.push(sessions::tick(app, now));
+            sessions::tick(app);
             cli_tasks.push(session_timeline::tick(app, now));
             cli_tasks.push(pages::tick(app));
+            cli_tasks.push(palette::chats::tick(app, now));
+            cli_tasks.push(slow::tick(app, now));
             let mut refreshes = Vec::new();
             if app.panel.workers_due(now) {
                 refreshes.push(workers_read(app));
@@ -4001,7 +4023,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SkillOpened(result) => self::skills::skill_opened(app, result),
         Msg::SkillsExported(result) => skills_exported(app, result),
         Msg::CopySkillPath(path) => return copy_path(app, path),
-        Msg::SessionLoaded(of, result) => session_loaded(app, of.as_ref(), result),
         Msg::WorkersLoaded {
             generation,
             agent,
@@ -4339,6 +4360,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AskDeleteAllRecordings => recordings::ask_delete_all(app),
         Msg::CancelDeleteAllRecordings => recordings::cancel_delete_all(app),
         Msg::ConfirmDeleteAllRecordings => recordings::confirm_delete_all(app),
+        Msg::OrchUi(message) => return orch_ui::update(app, message),
         Msg::MissionsRead => return missions_read(app),
         Msg::MissionsLoaded(result) => missions_loaded(app, result),
         Msg::SelectMission(id) => select_mission(app, id),
@@ -4399,14 +4421,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
             care::finish_rename(app, true);
-            let before = app.focused;
             app.focused = i;
             app.gutters.focused = None;
             care::wake(app, app.panes[i].snapshot.session.0);
-            return sessions::focused(app, before);
+            return sessions::focused(app);
         }
         Msg::Focus(_) => {}
         Msg::Commands(message) => return palette::update(app, message),
+        Msg::Slow(message) => return slow::update(app, message),
         Msg::Key(event) => {
             app.modifiers = match &event {
                 keyboard::Event::KeyPressed { modifiers, .. }
@@ -4655,6 +4677,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetLayout(Layout::Chat) => return chat::open(app),
         Msg::FromPane(..) | Msg::PaneChat(..) => {}
         Msg::SetLayout(layout) => {
+            orch_ui::leave(app);
             http::tree_ops::remember_return(app, layout);
             if app.show_settings {
                 background::close_settings(app);
@@ -4690,6 +4713,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::Home {
                 return home_show(app);
+            }
+            if layout == Layout::Slow {
+                return slow::show(app);
             }
             if layout == Layout::Missions {
                 return missions_show(app);

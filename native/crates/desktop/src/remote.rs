@@ -107,6 +107,12 @@ pub enum RemoteRequest {
     ApprovalPermission { id: String },
     /// Answers a pending approval.
     AnswerApproval { request: Value },
+    /// Lists the Orchestrator's runs.
+    ListRuns,
+    /// Answers a question a run waits on.
+    AnswerQuestion { request: Value },
+    /// Pauses a run, or carries it on.
+    PauseRun { id: String, pause: bool },
 }
 
 /// A typed response from the window thread.
@@ -231,6 +237,18 @@ impl RemoteState for RemoteBridge {
     }
     fn answer_approval(&self, request: Value) -> Result<Value, String> {
         self.json(RemoteRequest::AnswerApproval { request })
+    }
+    fn list_runs(&self) -> Result<Value, String> {
+        self.json(RemoteRequest::ListRuns)
+    }
+    fn answer_question(&self, request: Value) -> Result<Value, String> {
+        self.json(RemoteRequest::AnswerQuestion { request })
+    }
+    fn pause_run(&self, id: &str, pause: bool) -> Result<Value, String> {
+        self.json(RemoteRequest::PauseRun {
+            id: id.to_owned(),
+            pause,
+        })
     }
     fn record(&self, activity: Activity, device: &str, session: Option<&str>) {
         // Nothing waits for the answer, so a slow window never slows the phone down.

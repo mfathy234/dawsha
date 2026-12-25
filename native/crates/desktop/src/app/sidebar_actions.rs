@@ -61,6 +61,7 @@ fn open(app: &mut App, session: u64) -> Task<Msg> {
         return Task::none();
     };
     super::recordings::leave_replay(app);
+    super::orch_ui::leave(app);
     let shown = matches!(
         app.layout,
         Layout::Grid | Layout::Focus | Layout::Chat | Layout::Panel
@@ -274,10 +275,6 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             return on_pane(app, session, Msg::SetLayout(Layout::Focus))
         }
         SidebarMsg::Restore => return super::update(app, Msg::SetLayout(Layout::Grid)),
-        SidebarMsg::PaneInfo(session) => {
-            let next = Msg::Sessions(super::sessions::SessionsMsg::Tab(SideTab::Session));
-            return on_pane(app, session, next);
-        }
         SidebarMsg::PaneInventory(session) => {
             let next = Msg::Sessions(super::sessions::SessionsMsg::Tab(SideTab::InChat));
             return on_pane(app, session, next);

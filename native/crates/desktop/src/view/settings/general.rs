@@ -2,6 +2,7 @@
 
 use super::behaviour;
 use super::{action, choice, line, subhead, toggle, Block, Item, Keys};
+use crate::app::palette::chats::SearchMsg;
 use crate::app::palette::CommandMsg;
 use crate::app::saved_prompts::SavedMsg;
 use crate::app::settings_screen::SettingsMsg;
@@ -223,6 +224,18 @@ fn recordings<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let [keep, size] = behaviour::limits(app, look);
     vec![
         subhead(look, "Recordings", None),
+        toggle(
+            look,
+            "Search your chats",
+            Some(
+                "Keeps an index of your messages and the agents' answers on this PC. Turning it off deletes it."
+                    .to_string(),
+            ),
+            app.settings.chat_search,
+            Some(Msg::Commands(CommandMsg::Chats(SearchMsg::Enable(
+                !app.settings.chat_search,
+            )))),
+        ),
         toggle(
             look,
             "Record sessions",
