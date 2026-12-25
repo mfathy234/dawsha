@@ -10,19 +10,23 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Questions between agents:** agents ask the Orchestrator, and it answers from your rules or asks you. Your answer can become a rule.
 - **Tonight:** a run can work from 23:00 to 07:00, carry on after a usage limit, and leave a report for the morning. Follow it, answer or pause it from your phone.
 - **Notes and tasks:** write your own, for one project or for everything, and link them to a session. They are on the **Notes** page and beside each chat. Agents can read and add to them, never delete them, and never see the ones you hide.
+- **Database beside your terminals:** open a table or write a query next to your sessions, select rows and put them in a terminal. Open it from the arrow beside **New session**.
 - **Databases for agents:** ask an agent to show you data or write a query, and it appears in the database pane beside your terminals. You are asked before a session first reads a connection. Agents run reads only: a query that could change data waits for you to press Run.
 - **Search in every chat:** find what you or an agent said, in any session, and open it there. The index stays on this PC and leaves out passwords and keys it recognises. Turn it off in Settings, General.
 - **What is slow:** a page that shows what your agents wait for and what uses the processor, with a fix beside it where there is one.
 - **MCP servers:** Dawsha's own servers show their tools on the MCP page, with a switch for each.
 - **Six themes that are easy on the eyes:** Fog, Stone, Rain and Linden for light, Slate Paper and Carbon for dark.
 - **Plan:** a session with a plan shows a link that opens it.
+- **Go to PR:** the pull request label has a button that opens it in your browser.
 
 ### Changed
 
 - **Weekly limits** are back in the top bar, beside the five-hour ones, each with its name.
 - **In this chat:** the **Session** tab is gone. **Compact** and **Clear the conversation** are in the session's **⋯** menu.
+- **In this chat** can be made wider or narrower by dragging its edge.
 - **Checks** says what it does and offers the commands it finds in the project.
 - **A quiet session** is marked when a working agent has written nothing for 10 minutes.
+- **Changing data by hand:** Dawsha checks each query by the rules of the database you are connected to, and asks before anything that could change data.
 
 ### Fixed
 
@@ -30,6 +34,8 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **A new session** keeps the view you chose, for example In this chat, instead of switching to the grid.
 - **File links** with spaces in the name can be clicked.
 - **To-do lists** no longer show a step as running when the agent has stopped.
+- **Going back to Sessions** from Files or a review keeps your layout, also with one pane enlarged.
+- **The companion** shows the normal arrow when you point at it.
 
 ## [2.0.2] - 2026-12-25
 
