@@ -54,7 +54,7 @@ fn waiting(more: usize) -> Option<String> {
     (more > 0).then(|| format!("{more} more waiting"))
 }
 
-fn button(
+fn answer_button(
     look: &Look,
     kind: Kind,
     label: impl Into<String>,
@@ -93,7 +93,7 @@ fn question_view(
             .map(|part| ui::fit_text(&part, 30))
             .collect::<Vec<_>>()
             .join(" · ");
-            let mut buttons = row![button(
+            let mut buttons = row![answer_button(
                 look,
                 Kind::Default,
                 "Don't allow",
@@ -101,7 +101,7 @@ fn question_view(
                 answer(AgentMsg::Deny)
             )];
             if project.is_some() {
-                buttons = buttons.push(button(
+                buttons = buttons.push(answer_button(
                     look,
                     Kind::Default,
                     "Always in this project",
@@ -109,7 +109,7 @@ fn question_view(
                     answer(AgentMsg::Always),
                 ));
             }
-            buttons = buttons.push(button(
+            buttons = buttons.push(answer_button(
                 look,
                 Kind::Primary,
                 "Allow",
@@ -134,12 +134,12 @@ fn question_view(
             let title = ui::fit_text(title, 30);
             let verb = if *changes { "changes" } else { "may change" };
             let first = if floating {
-                button(look, Kind::Primary, "Show it", *id, answer(AgentMsg::Show))
+                answer_button(look, Kind::Primary, "Show it", *id, answer(AgentMsg::Show))
             } else {
-                button(look, Kind::Primary, "Run", *id, answer(AgentMsg::Run))
+                answer_button(look, Kind::Primary, "Run", *id, answer(AgentMsg::Run))
             };
             let buttons = row![
-                button(
+                answer_button(
                     look,
                     Kind::Default,
                     format!("Remove {title}"),

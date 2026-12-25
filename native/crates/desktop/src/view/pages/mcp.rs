@@ -246,26 +246,26 @@ fn permission(app: &App, look: &Look, grant: &DbGrant) -> Element<'static, Msg> 
     } else {
         format!("{name} is always read by agents in {folder}.")
     };
-    let button = |kind, label: String, message| {
+    let permission_button = |kind, label: String, message| {
         ui::btn(look, kind, label)
             .size(Size::Sm)
             .on_press(Msg::SessionTools(message))
     };
     let buttons = if asking {
         row![
-            button(
+            permission_button(
                 Kind::Default,
                 "Keep".into(),
                 SessionToolMsg::DbForgetAsk(None)
             ),
-            button(
+            permission_button(
                 Kind::Danger,
                 format!("Remove {name} access"),
                 SessionToolMsg::DbForget(grant.clone())
             ),
         ]
     } else {
-        row![button(
+        row![permission_button(
             Kind::Ghost,
             format!("Remove {name}"),
             SessionToolMsg::DbForgetAsk(Some(grant.clone()))
