@@ -89,7 +89,7 @@ fn preview<'a>(app: &App, look: &Look) -> Item<'a> {
             .width(Length::Fill)
             .padding([2.0, ui::tokens::SP2]);
         let tint = color.map(|c| c.tint());
-        ui::highlighted(words.into(), tint, light, Length::Fill)
+        ui::highlighted(words.into(), tint, light, Length::Fill, ui::tokens::SP2)
     });
     let face = container(iced::widget::Column::with_children(rows))
         .padding([ui::tokens::SP2, ui::tokens::SP4]);

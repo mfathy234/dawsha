@@ -408,6 +408,18 @@ pub const COMPARE: Icon = Icon {
     body: r#"<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/>"#,
     stroke: 1.75,
 };
+/// A half-filled ring: a step held while nothing works on it.
+pub const CIRCLE_HALF: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="white" stroke="none"/>"#,
+    stroke: 1.75,
+};
+/// A clock face: a session that has said nothing for a while.
+pub const CLOCK: Icon = Icon {
+    size: 14,
+    body: r#"<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>"#,
+    stroke: 1.75,
+};
 /// A hollow ring: a step not started.
 pub const CIRCLE: Icon = Icon {
     size: 16,
@@ -665,6 +677,8 @@ pub const TOOL_QUESTION: Icon = Icon {
 /// Every icon with its name, for the gallery and tests.
 pub const ALL: &[(&str, Icon)] = &[
     ("circle", CIRCLE),
+    ("circleHalf", CIRCLE_HALF),
+    ("clock", CLOCK),
     ("code", CODE),
     ("solution", SOLUTION),
     ("terminal", TERMINAL),

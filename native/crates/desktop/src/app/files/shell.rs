@@ -121,7 +121,7 @@ pub(super) fn update(app: &mut App, message: ShellMsg) -> Task<Msg> {
         }
         ShellMsg::BackToSession(pane) => {
             return Task::batch([
-                Task::done(Msg::SetLayout(crate::app::Layout::Grid)),
+                Task::done(Msg::Sessions(crate::app::sessions::SessionsMsg::Show)),
                 Task::done(Msg::Focus(pane)),
             ]);
         }

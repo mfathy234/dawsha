@@ -72,7 +72,13 @@ fn stat(app: &App, kind: ChatCard, running: usize, short: bool) -> Stat {
         value,
         label,
         empty: count == 0,
-        pill: (kind == ChatCard::Todo && active > 0).then(|| format!("{active} in progress")),
+        pill: (kind == ChatCard::Todo && active > 0).then(|| {
+            let state = app
+                .panes
+                .get(app.focused)
+                .map(crate::app::sidebar::pane_state);
+            crate::todo_truth::active_words(active, state)
+        }),
         animate: app.panel.session.ui.moving(),
     }
 }

@@ -221,22 +221,28 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
         ]
         .spacing(ui::tokens::SP1);
         let folded = crate::panel::folded_steps(plan.iter().map(|step| step.status.as_str()));
+        let state = crate::app::todo_feed::state_of_session(app, session);
         for step in plan
             .iter()
             .filter(|step| folded == 0 || step.status != "completed")
         {
-            let (mark, ink, label) = match step.status.as_str() {
-                "completed" => (
+            let (mark, ink, label) = match crate::todo_truth::mark(&step.status, state) {
+                crate::todo_truth::Mark::Done => (
                     ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_MD, Ink::Accent),
                     Ink::Text3,
                     step.label.clone(),
                 ),
-                "in_progress" => (
+                crate::todo_truth::Mark::Turning => (
                     ui::spinner::spinner(look),
                     Ink::Text,
                     step.active.clone().unwrap_or_else(|| step.label.clone()),
                 ),
-                _ => (
+                crate::todo_truth::Mark::Paused => (
+                    ui::icon_ink(look, icons::CIRCLE_HALF, ui::tokens::ICON_MD, Ink::Text2),
+                    Ink::Text,
+                    step.label.clone(),
+                ),
+                crate::todo_truth::Mark::Open => (
                     ui::icon_ink(look, icons::CIRCLE, ui::tokens::ICON_MD, Ink::Text3),
                     Ink::Text2,
                     step.label.clone(),

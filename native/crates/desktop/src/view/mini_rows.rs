@@ -1,7 +1,9 @@
 //! The second line of a Mini row: where the pull request stands, the to-do progress and the plan.
 
 use crate::app::App;
+use crate::frame::model::State;
 use crate::mini::{Pill, Row};
+use crate::todo_truth::Mark;
 
 /// An idle session says where its pull request stands, above its plan.
 pub(super) fn with_pull(
@@ -24,9 +26,12 @@ pub(super) fn with_pull(
 pub(super) fn row_details(
     todo: Option<&dawsha_chat::todo::Progress>,
     plan: Option<&[crate::chat_log::PlanLine]>,
+    state: Option<State>,
 ) -> Option<String> {
-    let progress = todo.map(crate::app::todo_feed::progress_line);
-    let plan = plan.filter(|plan| !plan.is_empty()).map(plan_lines);
+    let progress = todo.map(|todo| crate::todo_truth::line(todo, plan, state));
+    let plan = plan
+        .filter(|plan| !plan.is_empty())
+        .map(|plan| plan_lines(plan, state));
     match (progress, plan) {
         (Some(progress), Some(plan)) => Some(format!("{progress}\n{plan}")),
         (Some(progress), None) => Some(progress),
@@ -35,13 +40,14 @@ pub(super) fn row_details(
     }
 }
 
-fn plan_lines(plan: &[crate::chat_log::PlanLine]) -> String {
+fn plan_lines(plan: &[crate::chat_log::PlanLine], state: Option<State>) -> String {
     plan.iter()
         .map(|step| {
-            let marker = match step.status.as_str() {
-                "completed" => "✓",
-                "in_progress" => "•",
-                _ => "○",
+            let marker = match crate::todo_truth::mark(&step.status, state) {
+                Mark::Done => "✓",
+                Mark::Turning => "•",
+                Mark::Paused => "◐",
+                Mark::Open => "○",
             };
             let label = if step.status == "in_progress" {
                 step.active.as_deref().unwrap_or(&step.label)

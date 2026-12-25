@@ -135,6 +135,8 @@ pub struct Pane {
     pub images: Vec<dawsha_core::snapshot::LinkRun>,
     /// The saved folder that cannot be opened; set on a restored pane that has no program.
     pub missing: Option<String>,
+    /// When the program last printed something.
+    pub output_at: std::time::Instant,
 }
 
 impl Pane {
@@ -142,6 +144,7 @@ impl Pane {
     pub fn new(snapshot: Snapshot, kind: Kind) -> Self {
         let rank = snapshot.session;
         Self {
+            output_at: std::time::Instant::now(),
             rank,
             snapshot,
             kind,
