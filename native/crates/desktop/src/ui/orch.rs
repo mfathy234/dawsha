@@ -50,6 +50,21 @@ pub fn bubble<'a, M: 'a>(
         .into()
 }
 
+/// A worker's question on one line: who asked, quiet, then the words.
+pub fn question<'a, M: 'a>(look: &Look, who: String, words: String) -> Element<'a, M> {
+    let (size, line, font) = super::Role::Secondary.metrics();
+    let quiet = iced::widget::span(who).color(look.p.text2);
+    let said = iced::widget::span(words.clone())
+        .color(look.p.text)
+        .font(super::typo::font_for(&words, font));
+    iced::widget::rich_text::<(), M, _, _>([quiet, said])
+        .size(size)
+        .line_height(iced::widget::text::LineHeight::Absolute(line.into()))
+        .font(font)
+        .width(Length::Fill)
+        .into()
+}
+
 /// The card the message box and its Send button sit in.
 pub fn composer<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     let ring = look.field_ring;
@@ -70,10 +85,23 @@ pub fn worker_colour(look: &Look, theme: crate::settings::Theme, kind: &str) -> 
     let charted = match kind {
         "codex" => Agent::Codex,
         "agy" => Agent::Agy,
-        "local" => return look.p.working,
+        "local" => return crate::theme::maker_mark(dawsha_models::Maker::Local, theme).1,
         _ => Agent::Claude,
     };
     super::agent_color(look, theme, charted)
+}
+
+/// The small square a colour has in the legend under the bars.
+pub fn swatch<'a, M: 'a>(colour: Color) -> Element<'a, M> {
+    container(Space::new())
+        .width(Length::Fixed(10.0))
+        .height(Length::Fixed(10.0))
+        .style(move |_| container::Style {
+            background: Some(colour.into()),
+            border: iced::border::rounded(R_SHARE),
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// A part of an hour's bar, `weight` of a hundred wide.

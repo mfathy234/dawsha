@@ -59,10 +59,12 @@ pub(super) fn agent_name(app: &App, agent: &Agent) -> String {
     });
     match found {
         Some(model) => short_name(model),
-        None => agent
+        // A local model's id is its name; the other agents' ids say nothing to a person.
+        None if maker == Maker::Local => agent
             .model
             .clone()
             .unwrap_or_else(|| agent_word(agent).to_owned()),
+        None => agent_word(agent).to_owned(),
     }
 }
 
@@ -123,7 +125,7 @@ pub(super) fn says<'a>(
         .spacing(SP1)
         .width(Length::Fill);
     if let Some(under) = under {
-        body = body.push(under);
+        body = body.push(Space::new().height(SP2)).push(under);
     }
     row![
         container(mark(app, look, &run.planner)).padding(iced::Padding::ZERO.top(2)),

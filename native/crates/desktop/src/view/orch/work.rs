@@ -7,7 +7,7 @@ use crate::orch::{Confirm, OrchUiMsg};
 use crate::ui::tokens::{SP1, SP2, SP3};
 use crate::ui::{self, icons, BarSize, Ink, Kind, Level, Look, Role};
 use dawsha_orchestrator::{Run, TaskState};
-use iced::widget::{column, container, row, Column, Space};
+use iced::widget::{column, container, row, Column};
 use iced::{Alignment, Element, Length};
 
 const RULE_ID: &str = "orchestrator-rule";
@@ -48,7 +48,7 @@ fn all_work<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
     let head = row![
         ui::tc(
             look,
-            Role::SectionTitle,
+            Role::DialogTitle,
             Ink::Text,
             format!("{done} of {all} done")
         )
@@ -88,9 +88,7 @@ fn all_work<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
         if tasks.is_empty() {
             continue;
         }
-        body =
-            body.push(Space::new().height(SP1))
-                .push(ui::tc(look, Role::Label, Ink::Text, title));
+        body = body.push(ui::tc(look, Role::Label, Ink::Text, title));
         for at in tasks {
             body = body.push(task_row(app, look, run, at, now));
         }
@@ -122,7 +120,7 @@ fn all_work<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
     body = body.push(ui::seam(look)).push(rules(app, look, run));
     if run.is_open() {
         body = body.push(
-            ui::btn(look, Kind::Danger, "End the run")
+            ui::btn(look, Kind::DangerQuiet, "End the run")
                 .size(ui::Size::Sm)
                 .on_press(send(OrchUiMsg::Ask(Confirm::End {
                     run: run.id.clone(),

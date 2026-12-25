@@ -134,12 +134,14 @@ pub(super) fn run_row<'a>(app: &'a App, look: &Look, id: &str) -> Element<'a, Ms
         second.into(),
     );
     let pane = app.orch_session(&run.id, None);
-    let selected = app.orch.open.as_deref() == Some(id)
-        || pane.is_some_and(|session| {
-            app.panes
-                .get(app.focused)
-                .is_some_and(|p| p.snapshot.session.0 == session)
-        });
+    let open = app.orch.open.as_deref() == Some(id);
+    let task = app.orch.task.as_ref().is_some_and(|(of, _)| of == id);
+    let focused = pane.is_some_and(|session| {
+        app.panes
+            .get(app.focused)
+            .is_some_and(|p| p.snapshot.session.0 == session)
+    });
+    let selected = (open || focused) && !task;
     let press = match pane {
         Some(session) => Msg::OrchUi(OrchUiMsg::OpenSession(session)),
         None => Msg::OrchUi(OrchUiMsg::Open(run.id.clone())),
@@ -162,11 +164,13 @@ pub(super) fn task_row<'a>(app: &'a App, look: &Look, run: &str, task: &str) -> 
     let title = words::cut(&task.title, NAME_SHOWN);
     let face = face(app, look, &task.agent, title, time, second);
     let pane = app.orch_session(&run.id, Some(&task.id));
-    let selected = pane.is_some_and(|session| {
+    let focused = pane.is_some_and(|session| {
         app.panes
             .get(app.focused)
             .is_some_and(|p| p.snapshot.session.0 == session)
-    }) || app.orch.task.as_ref().is_some_and(|(_, id)| *id == task.id);
+    });
+    let selected = (focused && app.orch.open.is_none())
+        || app.orch.task.as_ref().is_some_and(|(_, id)| *id == task.id);
     let press = match pane {
         Some(session) => send(SidebarMsg::Open(session)),
         None => Msg::OrchUi(OrchUiMsg::OpenTask(run.id.clone(), task.id.clone())),

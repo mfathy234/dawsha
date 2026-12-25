@@ -175,7 +175,8 @@ pub(super) fn session<'a>(
             },
             height: data.rows[at].height(),
             indent,
-            selected: session.pane == app.focused
+            selected: app.orch.open.is_none()
+                && session.pane == app.focused
                 && matches!(listing, Listing::Own | Listing::Pinned),
             on_press: send(SidebarMsg::Open(session.id)),
             on_enter: send(SidebarMsg::Enter(hover.clone())),

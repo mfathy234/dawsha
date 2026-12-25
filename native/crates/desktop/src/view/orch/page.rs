@@ -37,10 +37,12 @@ pub(super) fn body<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, M
         head(look, run),
         ui::seam(look),
         container(ui::scroll(look, talk)).height(Length::Fill),
+    ]
+    .push(run.is_open().then(|| {
         container(container(composer(app, look, run)).max_width(COLUMN))
             .center_x(Length::Fill)
-            .padding([SP2, SP4]),
-    ]
+            .padding([SP2, SP4])
+    }))
     .height(Length::Fill)
     .into()
 }
@@ -186,10 +188,14 @@ fn history<'a>(
         .iter()
         .filter(|t| t.state == TaskState::Done)
         .collect();
-    for task in done.iter().rev().take(LISTED).rev() {
-        let summary = task.summary.as_deref().unwrap_or("The checks pass.");
-        let text = format!("{} is done. {summary}", words::cut(&task.title, NAME_SHOWN));
-        talk = talk.push(says(app, look, run, said(look, text), None));
+    if !done.is_empty() {
+        let mut lines = Column::new().spacing(SP1);
+        for task in done.iter().rev().take(LISTED).rev() {
+            let summary = task.summary.as_deref().unwrap_or("The checks pass.");
+            let title = words::cut(&task.title, NAME_SHOWN);
+            lines = lines.push(said(look, format!("“{title}” is done. {summary}")));
+        }
+        talk = talk.push(says(app, look, run, lines, None));
     }
     for task in run.tasks.iter().take(MAX_LISTED) {
         match task.state {
@@ -229,13 +235,10 @@ fn asked<'a>(app: &App, look: &Look, run: &Run, question: &Question) -> Element<
         .and_then(|id| run.task(id))
         .map_or_else(|| run.planner.clone(), |t| t.agent.clone());
     let who = format!("{} asked: ", agent_name(app, &agent));
-    let text = format!("{who}{}", words::cut(&question.text, GOAL_SHOWN));
-    let mut top = row![cut_text(
+    let mut top = row![ui::orch::question(
         look,
-        Role::Secondary,
-        Ink::Text,
-        &text,
-        GOAL_SHOWN * 2
+        who,
+        words::cut(&question.text, GOAL_SHOWN)
     )]
     .spacing(SP2)
     .align_y(Alignment::Center);
@@ -517,7 +520,7 @@ fn limited<'a>(app: &App, look: &Look, run: &Run, task: &Task) -> Element<'a, Ms
         _ => String::new(),
     };
     let text = format!(
-        "{} carries on{until}. The other tasks keep running.",
+        "“{}” carries on{until}. The other tasks keep running.",
         words::cut(&task.title, NAME_SHOWN)
     );
     let top = row![
@@ -617,15 +620,10 @@ fn finished<'a>(app: &App, look: &Look, run: &Run) -> Element<'a, Msg> {
     .align_y(Alignment::Center);
     let review = ui::btn(look, Button::Primary, "Review the changes")
         .on_press(send(OrchUiMsg::Review(run.id.clone())));
-    let dismiss = ui::btn(look, Button::Ghost, "Remove from the list").on_press(send(
-        OrchUiMsg::Ask(Confirm::Dismiss {
-            run: run.id.clone(),
-        }),
-    ));
     let card = column![
         top,
         ui::tc(look, Role::Secondary, Ink::Text2, text),
-        row![review, pull_request(app, look, run), dismiss]
+        row![review, pull_request(app, look, run)]
             .spacing(SP2)
             .wrap(),
         pr_problem(app, look, run)
@@ -645,7 +643,7 @@ fn composer<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
         app.orch.draft.clone(),
     )
     .id(iced::widget::Id::new(crate::orch::COMPOSER_ID))
-    .bare();
+    .seamless();
     if open {
         field = field
             .on_input(|text| send(OrchUiMsg::Draft(text)))

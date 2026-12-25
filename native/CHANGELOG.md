@@ -25,6 +25,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Fixed
 
+- Minimising the window no longer shrinks every terminal. Agents kept redrawing themselves each time, and the Mini window showed working sessions as Idle.
 - **A new session** keeps the view you chose, for example In this chat, instead of switching to the grid.
 - **File links** with spaces in the name can be clicked.
 - **To-do lists** no longer show a step as running when the agent has stopped.

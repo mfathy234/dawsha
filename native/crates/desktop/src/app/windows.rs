@@ -262,6 +262,11 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         }
         window::Event::Resized(size) => {
             app.main_minimized = size.width < 1.0 || size.height < 1.0;
+            // A minimised window has no size. Its terminals keep theirs, or every agent would draw itself
+            // again in the smallest one and lose the line that says it works.
+            if app.main_minimized {
+                return Task::none();
+            }
             app.window = size;
             resize_all(app);
             Task::none()

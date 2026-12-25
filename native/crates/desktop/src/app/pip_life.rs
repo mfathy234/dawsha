@@ -496,6 +496,7 @@ fn orchestrator_asks(app: &App) -> Option<(String, String)> {
         || !prefs.reacts
         || !crate::view::pip_walks(app.layout)
         || app.orch.open.is_some()
+        || app.orch.morning.is_some()
     {
         return None;
     }

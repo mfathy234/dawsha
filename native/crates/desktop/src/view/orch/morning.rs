@@ -5,7 +5,7 @@ use crate::app::{App, Msg};
 use crate::orch::words::{self, GOAL_SHOWN, MAX_LISTED, NAME_SHOWN};
 use crate::orch::{night, OrchUiMsg};
 use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP7};
-use crate::ui::{self, Ink, Kind, Look, Role, Tone};
+use crate::ui::{self, Ink, Kind, Look, Role};
 use dawsha_orchestrator::{Agent, Question, Run, TaskState};
 use iced::widget::{column, container, row, Column, Row, Space};
 use iced::{Alignment, Element, Length};
@@ -16,7 +16,9 @@ const BAR: f32 = 22.0;
 pub(super) fn page<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
     let mut report = column![heading(look, run)].spacing(SP2);
     if let Some(question) = run.asks_person().filter(|_| run.is_open()) {
-        report = report.push(waiting(look, run, question));
+        report = report
+            .push(Space::new().height(SP2))
+            .push(waiting(look, run, question));
     }
     let hours = night::hours(run);
     if !hours.is_empty() {
@@ -79,7 +81,7 @@ fn heading<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
     }
     line.push_str(". Nothing is merged.");
     column![
-        ui::tc(look, Role::SectionTitle, Ink::Text, title(run)),
+        ui::tc(look, Role::PageTitle, Ink::Text, title(run)),
         cut_text(look, Role::Body, Ink::Text2, &line, GOAL_SHOWN),
     ]
     .spacing(SP2)
@@ -161,7 +163,7 @@ fn timeline<'a>(app: &App, look: &Look, run: &Run, hours: &[night::Hour]) -> Ele
             .width(Length::Fill),
         );
     }
-    let mut legend = Row::new().spacing(SP3);
+    let mut legend = Row::new().spacing(SP4);
     for agent in night::agents(run) {
         let name = agent_name(
             app,
@@ -175,9 +177,12 @@ fn timeline<'a>(app: &App, look: &Look, run: &Run, hours: &[night::Hour]) -> Ele
                 }),
         );
         legend = legend.push(
-            ui::chip::<Msg>(look, Tone::Muted, name)
-                .size(ui::ChipSize::Sm)
-                .dot_of(ui::orch::worker_colour(look, app.settings.theme, &agent)),
+            row![
+                ui::orch::swatch(ui::orch::worker_colour(look, app.settings.theme, &agent)),
+                ui::tc(look, Role::Caption, Ink::Text2, name)
+            ]
+            .spacing(SP2)
+            .align_y(Alignment::Center),
         );
     }
     column![bars, legend.wrap()].spacing(SP2).into()

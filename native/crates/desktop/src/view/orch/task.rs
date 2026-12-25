@@ -81,9 +81,9 @@ pub(super) fn body<'a>(
             .push(field(look, "Works in", place.into()));
     }
     if !task.steps.is_empty() {
-        body = body.push(steps(look, task));
+        body = body.push(group(steps(look, task)));
     }
-    body = body.push(checks(look, run, task));
+    body = body.push(group(checks(look, run, task)));
     let mut actions: Vec<Element<'a, Msg>> = Vec::new();
     if let Some(session) = task.session.as_ref().and_then(|s| s.parse::<u64>().ok()) {
         actions.push(
@@ -101,7 +101,7 @@ pub(super) fn body<'a>(
         {
             let label = format!("Stop {}", ui::shorten(&task.title, 28));
             actions.push(
-                ui::btn(look, Kind::Danger, label)
+                ui::btn(look, Kind::DangerQuiet, label)
                     .on_press(send(OrchUiMsg::Ask(Confirm::StopTask {
                         run: run.id.clone(),
                         task: task.id.clone(),
@@ -122,9 +122,17 @@ pub(super) fn body<'a>(
         _ => {}
     }
     if !actions.is_empty() {
-        body = body.push(Row::from_vec(actions).spacing(SP2).wrap());
+        body = body.push(group(Row::from_vec(actions).spacing(SP2).wrap()));
     }
     body.width(Length::Fill).into()
+}
+
+/// A part of the panel with a little more air above it than its rows have.
+fn group<'a>(part: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
+    container(part)
+        .padding(iced::Padding::ZERO.top(SP2))
+        .width(Length::Fill)
+        .into()
 }
 
 fn field<'a>(look: &Look, label: &'static str, value: Element<'a, Msg>) -> Element<'a, Msg> {
@@ -254,7 +262,8 @@ fn checks<'a>(look: &Look, run: &Run, task: &Task) -> Element<'a, Msg> {
                 "runs when it finishes"
             }
         ),
-    ];
+    ]
+    .align_y(Alignment::Center);
     let mut list = column![head].spacing(SP2);
     if !ran {
         let chips: Vec<Element<'a, Msg>> = run

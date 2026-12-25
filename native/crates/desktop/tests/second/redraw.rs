@@ -94,6 +94,23 @@ fn output_repaints_only_the_window_that_draws_it() {
 }
 
 #[test]
+fn minimising_leaves_the_terminals_at_their_size() {
+    let mut app = app_at_rest(Instant::now());
+    let main = app.main_window.expect("the main window");
+    let size = iced::Size::new(1600.0, 900.0);
+    let resized = |size| Msg::Window(main, window::Event::Resized(size));
+    let _ = update(&mut app, resized(size));
+
+    // Windows says a minimised window is nothing wide and nothing high.
+    let _ = update(&mut app, resized(iced::Size::ZERO));
+    assert!(app.main_minimized);
+    assert_eq!(app.window, size);
+
+    let _ = update(&mut app, resized(size));
+    assert!(!app.main_minimized);
+}
+
+#[test]
 fn an_idle_tick_repaints_nothing_and_a_changed_state_repaints_both() {
     let start = Instant::now();
     let mut app = app_at_rest(start);
