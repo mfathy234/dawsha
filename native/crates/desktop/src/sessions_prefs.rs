@@ -46,6 +46,8 @@ pub enum SideTab {
     Plan,
     /// The checks of its last reply.
     Checks,
+    /// The notes and tasks of the session, its project and everywhere.
+    Notes,
     /// What it planned, used and started.
     InChat,
     /// The HTTP calls it made.
@@ -55,13 +57,14 @@ pub enum SideTab {
 }
 
 impl SideTab {
-    /// Every tab, in Dawsha 1's order.
-    pub const ALL: [Self; 6] = [
+    /// Every tab, in the order shown.
+    pub const ALL: [Self; 7] = [
         Self::Session,
         Self::Changes,
         Self::Plan,
-        Self::Checks,
+        Self::Notes,
         Self::InChat,
+        Self::Checks,
         Self::Http,
     ];
 
@@ -73,6 +76,7 @@ impl SideTab {
             Self::Plan => "plan",
             Self::Checks => "checks",
             Self::InChat => "inventory",
+            Self::Notes => "notes",
             Self::Http => "http",
             Self::Work => "work",
         }
@@ -94,6 +98,7 @@ impl SideTab {
             Self::Plan => "Plan",
             Self::Checks => "Checks",
             Self::InChat => "In this chat",
+            Self::Notes => "Notes",
             Self::Http => "HTTP",
             Self::Work => "Work",
         }

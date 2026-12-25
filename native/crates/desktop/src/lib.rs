@@ -114,6 +114,7 @@ pub mod mini;
 pub mod missions_ui;
 pub mod model_list;
 pub mod model_search;
+pub mod notebook;
 pub mod notify;
 pub mod notify_history;
 pub mod notify_toast;

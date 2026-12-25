@@ -130,6 +130,7 @@ mod missions_tabs;
 mod missions_wizard;
 mod missions_wizard_plan;
 mod missions_wizard_review;
+mod notebook;
 mod notify_history;
 mod orch;
 mod pages;
@@ -325,6 +326,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(pip_dialog::home_dialog(app, p));
     slots.push(app.show_view_menu.then(|| top_bar::view_menu(app, p)));
     slots.push(group(pages::dialogs(app, p)));
+    slots.push(notebook::dialog(app, p));
     slots.push(group(chat_thread::overlays(app, p)));
     slots.push(group(sessions::overlays(app, p)));
     slots.push(app.show_folders.then(|| folder_menu(app, p)));

@@ -1,0 +1,303 @@
+//! One task or note in a list: closed as a line with its links, or open for editing; and the chips and lists both use.
+
+use super::{folders, project_name, send, send_target};
+use crate::app::notebook::{Editing, Menu, NotebookMsg};
+use crate::app::{notebook_links as links, App, Msg};
+use crate::home_todos::HomeTodo;
+use crate::notebook::Linked;
+use crate::theme::mark;
+use crate::ui::tokens::{SP1, SP2, SP3, SP_H};
+use crate::ui::{self, icons, Ink, Kind, Look, Role, Size};
+use iced::alignment::Vertical;
+use iced::widget::{column, container, row, Column, Space};
+use iced::{Color, Element, Length, Padding};
+
+const MENU_WIDTH: f32 = 250.0;
+const PROJECT_MENU: f32 = 170.0;
+
+fn agent_mark(app: &App, kind: Option<crate::pane::Kind>) -> (&'static str, Color, Color) {
+    mark(kind.unwrap_or(crate::pane::Kind::Shell), app.settings.theme)
+}
+
+/// A link: it opens what it names, and while the item is open it can be taken off.
+fn link_chip(
+    app: &App,
+    look: &Look,
+    item: &HomeTodo,
+    link: &Linked,
+    removable: bool,
+) -> Element<'static, Msg> {
+    let target = links::resolve(app, link);
+    let gone = target.open.is_none();
+    // A link to something that is gone can always be taken off.
+    let remove =
+        (removable || gone).then(|| send(NotebookMsg::Unlink(item.id.clone(), link.to.clone())));
+    ui::link_chip(
+        look,
+        agent_mark(app, target.kind),
+        ui::fit_text(&target.link.name, 34),
+        gone,
+        target.open,
+        remove,
+    )
+}
+
+fn link_menu(app: &App, look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
+    let mut rows: Vec<Element<'static, Msg>> = links::targets(app)
+        .into_iter()
+        .filter(|target| !item.links.iter().any(|held| held.to == target.link.to))
+        .map(|target| {
+            let hint = match target.link.to {
+                crate::notebook::Link::Session { .. } => "Session",
+                crate::notebook::Link::Task { .. } => "Task",
+            };
+            ui::note_menu_row(
+                look,
+                Some(agent_mark(app, target.kind)),
+                target.link.name.clone(),
+                hint,
+                send(NotebookMsg::Link(item.id.clone(), target.link)),
+            )
+        })
+        .collect();
+    if rows.is_empty() {
+        rows.push(ui::empty_line(look, "No other session is open."));
+    }
+    ui::dropdown_panel(look, MENU_WIDTH, rows)
+}
+
+/// The list of projects, "General" last.
+pub(super) fn project_menu(
+    app: &App,
+    look: &Look,
+    pick: impl Fn(Option<String>) -> Msg,
+) -> Element<'static, Msg> {
+    let rows = folders(app)
+        .into_iter()
+        .map(Some)
+        .chain([None])
+        .map(|folder| {
+            let name = project_name(app, folder.as_deref());
+            ui::note_menu_row(look, None, name, "", pick(folder))
+        })
+        .collect();
+    ui::dropdown_panel(look, PROJECT_MENU, rows)
+}
+
+/// The link chips, and with `open` the "Link" and project pills and their lists.
+pub(super) fn link_line(
+    app: &App,
+    look: &Look,
+    item: &HomeTodo,
+    open: bool,
+) -> Element<'static, Msg> {
+    let mut line = row![].spacing(SP1 + SP_H).align_y(Vertical::Center);
+    for link in &item.links {
+        line = line.push(link_chip(app, look, item, link, open));
+    }
+    if open {
+        let links_menu = Menu::Links(item.id.clone());
+        let shown = app.notebook.menu.as_ref() == Some(&links_menu);
+        let anchor = ui::note_pill(
+            look,
+            icons::LINK,
+            "Link".into(),
+            send(NotebookMsg::Menu((!shown).then_some(links_menu))),
+        );
+        line = line.push(ui::dropdown(
+            anchor,
+            shown.then(|| link_menu(app, look, item)),
+            send(NotebookMsg::Menu(None)),
+        ));
+        let projects = Menu::Project(item.id.clone());
+        let shown = app.notebook.menu.as_ref() == Some(&projects);
+        let anchor = ui::note_pill(
+            look,
+            icons::FOLDER,
+            project_name(app, item.project.as_deref()),
+            send(NotebookMsg::Menu((!shown).then_some(projects))),
+        );
+        let id = item.id.clone();
+        line = line.push(ui::dropdown(
+            anchor,
+            shown.then(|| {
+                project_menu(app, look, |folder| {
+                    send(NotebookMsg::Project(id.clone(), folder))
+                })
+            }),
+            send(NotebookMsg::Menu(None)),
+        ));
+    }
+    line.wrap().into()
+}
+
+fn editors<'a>(look: &Look, item: &HomeTodo, editing: &'a Editing) -> Column<'a, Msg> {
+    let title = ui::title_box(look, &editing.title, !item.note, |action| {
+        send(NotebookMsg::Title(action))
+    });
+    let mut fields = column![title].spacing(SP1 + SP_H);
+    if item.note {
+        fields = fields.push(ui::body_box(look, &editing.body, |action| {
+            send(NotebookMsg::Body(action))
+        }));
+    }
+    fields
+}
+
+pub(super) fn may_read(look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
+    let id = item.id.clone();
+    ui::check(look, "Agents may read it", !item.hidden, move |on| {
+        send(NotebookMsg::Hide(id.clone(), !on))
+    })
+}
+
+pub(super) fn send_button(app: &App, look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
+    let target = send_target(app, item);
+    let words = target.as_ref().map_or_else(
+        || "Send to a session".to_string(),
+        |(_, name)| format!("Send to {}", ui::fit_text(name, 28)),
+    );
+    ui::btn(look, Kind::Default, words)
+        .size(Size::Sm)
+        .on_press_maybe(target.map(|(index, _)| send(NotebookMsg::Send(item.id.clone(), index))))
+        .into()
+}
+
+pub(super) fn delete_button(look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
+    ui::btn(look, Kind::DangerQuiet, "Delete")
+        .size(Size::Sm)
+        .on_press(send(NotebookMsg::Ask(item.id.clone())))
+        .into()
+}
+
+/// What a closed row says besides the chips.
+fn words_after(
+    app: &App,
+    look: &Look,
+    item: &HomeTodo,
+    with_project: bool,
+) -> Vec<Element<'static, Msg>> {
+    let mut words = Vec::new();
+    let quiet = |text: String| -> Element<'static, Msg> {
+        ui::line(look, Role::Secondary, Ink::Text3, text).into()
+    };
+    if with_project {
+        words.push(quiet(project_name(app, item.project.as_deref())));
+    }
+    if let Some(author) = &item.author {
+        words.push(quiet(format!("Added by {author}")));
+    }
+    if item.hidden {
+        words.push(
+            row![
+                ui::icon_sized(icons::LOCK, 12.0, look.p.text3),
+                quiet("Only you".into())
+            ]
+            .spacing(SP1)
+            .align_y(Vertical::Center)
+            .into(),
+        );
+    }
+    words
+}
+
+fn title_words(look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
+    if item.done {
+        ui::struck(look, item.text.clone())
+    } else {
+        ui::tc(look, Role::Body, Ink::Text, item.text.clone())
+            .width(Length::Fill)
+            .into()
+    }
+}
+
+/// One row. `page` rows name their project; the tab's rows show the start of a note instead.
+pub(super) fn item_row<'a>(
+    app: &'a App,
+    look: &Look,
+    item: &'a HomeTodo,
+    page: bool,
+) -> Element<'a, Msg> {
+    let look = *look;
+    let editing = app
+        .notebook
+        .editing
+        .as_ref()
+        .filter(|editing| editing.id == item.id);
+    let lead: Element<'a, Msg> = if item.note {
+        container(ui::icon_sized(icons::NAV_NOTES, 16.0, look.p.text2))
+            .center_x(ui::NOTE_LEAD)
+            .into()
+    } else {
+        ui::round_check(&look, item.done, send(NotebookMsg::Check(item.id.clone())))
+    };
+    let mut body = Column::new().spacing(SP1 + SP_H).width(Length::Fill);
+    match editing {
+        Some(editing) => {
+            body = body
+                .push(editors(&look, item, editing))
+                .push(link_line(app, &look, item, true))
+                .push(may_read(&look, item))
+                .push(
+                    row![
+                        send_button(app, &look, item),
+                        ui::btn(&look, Kind::Ghost, "Close")
+                            .size(Size::Sm)
+                            .on_press(send(NotebookMsg::Close)),
+                        Space::new().width(Length::Fill),
+                        delete_button(&look, item),
+                    ]
+                    .spacing(SP1 + SP_H)
+                    .align_y(Vertical::Center),
+                );
+        }
+        None => {
+            let mut words = Column::new().spacing(SP_H).push(title_words(&look, item));
+            if !page && !item.body.is_empty() {
+                let preview: String = item.body.lines().take(2).collect::<Vec<_>>().join("\n");
+                words = words.push(ui::tc(
+                    &look,
+                    Role::Secondary,
+                    Ink::Text3,
+                    ui::fit_text(&preview, 110),
+                ));
+            }
+            body = body.push(ui::opens(words, send(NotebookMsg::Open(item.id.clone()))));
+            let after = words_after(app, &look, item, page);
+            if !item.links.is_empty() || !after.is_empty() {
+                let mut line = row![].spacing(SP2).align_y(Vertical::Center);
+                if !item.links.is_empty() {
+                    line = line.push(link_line(app, &look, item, false));
+                }
+                for word in after {
+                    line = line.push(word);
+                }
+                body = body.push(line.wrap());
+            }
+        }
+    }
+    ui::note_item(&look, editing.is_some(), row![lead, body].spacing(10))
+}
+
+/// The rows of `items` in a column.
+pub(super) fn rows<'a>(
+    app: &'a App,
+    look: &Look,
+    items: impl Iterator<Item = &'a HomeTodo>,
+    page: bool,
+) -> Column<'a, Msg> {
+    items.fold(Column::new().spacing(SP_H), |list, item| {
+        list.push(item_row(app, look, item, page))
+    })
+}
+
+/// A heading over a group of rows.
+pub(super) fn heading(look: &Look, words: String) -> Element<'static, Msg> {
+    container(ui::tc(look, Role::SectionTitle, Ink::Text, words))
+        .padding(Padding {
+            top: SP3,
+            bottom: SP1,
+            ..Padding::ZERO
+        })
+        .into()
+}

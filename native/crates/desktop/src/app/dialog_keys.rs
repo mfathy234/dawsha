@@ -180,6 +180,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.saved_dialog.is_some() {
         return Some(Msg::Saved(super::saved_prompts::SavedMsg::Cancel));
     }
+    if app.notebook.asking.is_some() {
+        return Some(Msg::Notebook(super::notebook::NotebookMsg::KeepIt));
+    }
     if app.layout == super::Layout::Usage && app.pages.usage.asking {
         return Some(Msg::Page(super::pages::PageMsg::Usage(
             super::pages::UsageMsg::CancelExport,

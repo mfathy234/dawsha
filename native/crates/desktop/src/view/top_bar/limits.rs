@@ -7,10 +7,36 @@ use crate::ui::account_pill::AVATAR;
 use crate::ui::rings::{Stage, RING};
 use crate::ui::tokens::{ICON_LG, SP2, SP3, SP_H};
 
-const PART_GAP: f32 = SP2 - SP_H;
-use crate::ui::{self, Look, Role};
-use iced::widget::row;
+use crate::ui::{self, Ink, Look, Role};
+use iced::widget::{container, row};
 use iced::{Alignment, Padding};
+
+const PART_GAP: f32 = SP2 - SP_H;
+/// The extra room between the two windows of one agent.
+const WINDOW_GAP: f32 = SP_H * 2.0;
+
+/// What stands beside each agent's mark. A narrow bar drops the emptier window first, then the words.
+#[derive(Clone, Copy)]
+pub(super) struct Parts {
+    /// The window's short name and the used share stand beside its ring.
+    pub words: bool,
+    /// Both windows show, not only the fullest.
+    pub both: bool,
+}
+
+/// The short name beside a ring.
+fn short(name: &str) -> &'static str {
+    let name = name.to_lowercase();
+    if name.contains("week") || name == "w" {
+        "W"
+    } else if ["5h", "5-h", "5 h"].iter().any(|five| name.contains(five)) {
+        "5h"
+    } else if name.contains("day") {
+        "Day"
+    } else {
+        ""
+    }
+}
 
 /// One limit window: its name and the used share.
 pub(in crate::view) struct Window {
@@ -36,9 +62,14 @@ pub(in crate::view) struct Usage {
 }
 
 impl Usage {
-    /// The window drawn: the one closest to its end. The menu under it has them all.
-    fn shown(&self) -> Option<&Window> {
-        self.windows.iter().max_by_key(|w| w.percent)
+    /// The windows drawn: both, or on a narrow bar the one closest to its end.
+    fn shown(&self, parts: Parts) -> Vec<&Window> {
+        if parts.both {
+            self.windows.iter().collect()
+        } else {
+            let fullest = self.windows.iter().max_by_key(|w| w.percent);
+            fullest.into_iter().collect()
+        }
     }
 }
 
@@ -90,45 +121,57 @@ pub(in crate::view) fn usage(app: &App) -> Vec<Usage> {
     all
 }
 
-/// The width the marks, rings and numbers take; `percent` adds the numbers.
-pub(super) fn width(all: &[Usage], percent: bool) -> f32 {
+/// The width the marks, rings, names and numbers take.
+pub(super) fn width(all: &[Usage], parts: Parts) -> f32 {
+    let one = |window: &Window| {
+        let mut sum = PART_GAP + RING;
+        if parts.words {
+            let name = short(&window.name);
+            if !name.is_empty() {
+                sum += PART_GAP + ui::text_width(name, Role::Label, None);
+            }
+            let share = format!("{}%", window.percent);
+            sum += PART_GAP + ui::text_width(&share, Role::Label, None);
+        }
+        sum
+    };
     let groups: f32 = all
         .iter()
-        .filter_map(Usage::shown)
-        .map(|window| {
-            let words = format!("{}%", window.percent);
-            let number = if percent {
-                PART_GAP + ui::text_width(&words, Role::Label, None)
-            } else {
-                0.0
-            };
-            ICON_LG + PART_GAP + RING + number
+        .map(|usage| {
+            let shown = usage.shown(parts);
+            let between = WINDOW_GAP * shown.len().saturating_sub(1) as f32;
+            ICON_LG + shown.into_iter().map(one).sum::<f32>() + between
         })
         .sum();
     groups + SP3 * all.len().saturating_sub(1) as f32
 }
 
-/// One pressable group per agent: its mark, then its fullest limit; pressing opens "Limits by agent".
+/// One pressable group per agent: its mark, then its limits; pressing opens "Limits by agent".
 pub(super) fn rings<'a>(
     app: &'a App,
     look: &Look,
     all: Vec<Usage>,
-    percent: bool,
+    parts: Parts,
 ) -> iced::Element<'a, Msg> {
     let mut strip = row![].spacing(SP3);
     for usage in all {
-        let Some(window) = usage.shown() else {
-            continue;
-        };
         let (letter, bg, fg) = mark(usage.agent, app.settings.theme);
-        let mut group = row![
-            ui::mark(look, letter, bg, fg, ICON_LG),
-            ui::rings::ring(look, window.percent, window.stage)
-        ]
-        .spacing(PART_GAP)
-        .align_y(Alignment::Center);
-        if percent {
-            group = group.push(ui::rings::ring_percent(look, window.percent, window.stage));
+        let mut group = row![ui::mark(look, letter, bg, fg, ICON_LG)]
+            .spacing(PART_GAP)
+            .align_y(Alignment::Center);
+        for (at, window) in usage.shown(parts).into_iter().enumerate() {
+            let mut one = row![ui::rings::ring(look, window.percent, window.stage)]
+                .spacing(PART_GAP)
+                .align_y(Alignment::Center);
+            if parts.words {
+                let name = short(&window.name);
+                if !name.is_empty() {
+                    one = one.push(ui::line(look, Role::Secondary, Ink::Text2, name));
+                }
+                one = one.push(ui::rings::ring_percent(look, window.percent, window.stage));
+            }
+            let left = if at == 0 { 0.0 } else { WINDOW_GAP };
+            group = group.push(container(one).padding(Padding::ZERO.left(left)));
         }
         let mut tip = usage.agent.label().to_string();
         for window in &usage.windows {
