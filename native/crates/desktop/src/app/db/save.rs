@@ -6,6 +6,26 @@ use super::{DbOp, DocKind};
 use crate::app::{App, Msg};
 use iced::Task;
 
+/// Asks before the pending changes of the shown document are written; a refused value or row is said first.
+pub(super) fn ask_save(app: &mut App) {
+    let Some(doc) = app.db.active_doc_mut() else {
+        return;
+    };
+    if !commit(doc) || doc.saving || doc.running.is_some() || doc.pending() == 0 {
+        return;
+    }
+    let id = doc.id;
+    let rows = doc.result.clone();
+    let (Some(edits), Some(rows)) = (doc.edits.as_mut(), rows) else {
+        return;
+    };
+    if let Some(problem) = edits.problem(&rows.rows) {
+        doc.save_error = Some(problem);
+        return;
+    }
+    app.db.confirm = Some(super::Confirm::Save { doc: id });
+}
+
 pub(super) fn save(app: &mut App) -> Task<Msg> {
     let Some(doc) = app.db.active_doc_mut() else {
         return Task::none();

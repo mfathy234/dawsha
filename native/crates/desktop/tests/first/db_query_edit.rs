@@ -40,6 +40,7 @@ fn a_plain_query_on_one_table_is_edited_and_saved() {
         .ends_with("Editing on, CustomerId identifies each row"));
     paste(&mut app, 0, 1, "Hannah B.");
     grid(&mut app, GridMsg::Save);
+    send(&mut app, DbMsg::Answer(true));
     assert_eq!(
         read(&file, "SELECT FullName FROM Customers WHERE CustomerId=1")[0][0],
         json!("Hannah B.")

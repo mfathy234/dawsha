@@ -223,6 +223,8 @@ fn keep_running(app: &mut App, session: SessionId, place: usize, saved: &SavedPa
         return;
     };
     let pane = &mut app.panes[i];
+    // What was found on disk just now gives way to the project the pane was launched in.
+    pane.place = saved.place.clone().or_else(|| pane.place.take());
     // An agent that says nothing for a while cannot be matched to its log again, so what was known is kept.
     if pane.agent_session.is_none() {
         pane.agent_session.clone_from(&saved.conversation);
@@ -344,10 +346,13 @@ fn spawn(app: &mut App, place: usize, pane: SavedPane, folder: String, args: Vec
         app.restore.held.push((place, pane));
         return;
     }
+    app.knowledge.restoring = pane.place.clone();
     let started = LAUNCHERS
         .iter()
         .position(|(kind, _, _)| *kind == pane.kind)
         .and_then(|index| spawn_request(app, index, args, folder, Some(request)));
+    // A launch that never reached its arguments must not leave the project to the next one.
+    app.knowledge.restoring = None;
     match started {
         Some(_) => {
             app.restore.asked.insert(request, (place, pane));
@@ -410,6 +415,7 @@ fn reopen_chat(app: &mut App, session: SessionId, kind: Option<crate::pane::Kind
 fn give(pane: &mut Pane, saved: SavedPane) {
     pane.folder = Some(saved.folder);
     pane.agent_session = saved.conversation;
+    pane.place = saved.place.or_else(|| pane.place.take());
     pane.mine.name = saved.name;
     pane.mine.tag = saved.tag.as_deref().and_then(crate::care::Tag::from_id);
     pane.mine.starred = saved.starred;
@@ -613,6 +619,7 @@ fn relocate(app: &mut App, old: String, folder: String) {
                 tab: None,
                 chat: app.chat.shown(pane.snapshot.session),
                 rank: u32::try_from(pane.rank.0).ok(),
+                place: None,
             };
             (pane.snapshot.session, place, saved)
         })

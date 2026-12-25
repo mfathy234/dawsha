@@ -164,6 +164,11 @@ fn prune_session_baselines(
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
 pub fn apply(app: &mut App, message: Message) -> bool {
+    match &message {
+        Message::Delta(delta) => app.printed_by(delta.session),
+        Message::Links { session, .. } => app.printed_by(*session),
+        _ => app.redraw.all = true,
+    }
     if super::drawer::take(app, &message) {
         return false;
     }
@@ -204,6 +209,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     }))
                     .and_then(dawsha_git::sanitize_baseline);
                 let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
+                super::knowledge_agents::pin(app, &mut pane);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
                 super::quiet::appeared(app, kind);
@@ -216,6 +222,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 if !super::account_resume::adopt(app, focused) {
                     super::agent_open::pane_appeared(app, session, focused);
                 }
+                super::orchestrator::launch::appeared(app, session, focused);
                 super::restore::appeared(app, session);
                 super::resume_picker::take_place(app, session);
                 super::start_chat::appeared(app, session);
@@ -225,6 +232,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         Message::Delta(delta) => {
             super::ask::output(app, delta.session);
             if let Some(i) = position(app, delta.session) {
+                app.panes[i].output_at = std::time::Instant::now();
                 let known = &mut app.panes[i].snapshot;
                 // A supervisor from an older build resizes without saying so.
                 let lowest = delta.rows.iter().map(|(row, _)| *row).max();
@@ -283,6 +291,9 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     let kind = app.panes[i].kind;
                     crate::remote::session_started(app, session, kind, &launch.cwd);
                     app.panes[i].launch = Some(launch);
+                    let mut pane = app.panes.remove(i);
+                    super::knowledge_agents::pin(app, &mut pane);
+                    app.panes.insert(i, pane);
                     app.panes[i].baseline = app
                         .settings
                         .session_baselines
@@ -301,6 +312,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 super::ask::spawned(app, request, session);
                 super::tabs::spawned(app, request, session);
                 super::automation::spawned(app, request, session);
+                super::orchestrator::spawned(app, request, session);
             }
         }
         Message::MouseMode { session, mode } => {

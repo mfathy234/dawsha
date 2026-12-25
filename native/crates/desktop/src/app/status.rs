@@ -39,6 +39,7 @@ pub fn scan_status(app: &mut App) {
         app.last_status_scan = std::time::Instant::now().checked_sub(STATUS_SCAN_EVERY - DOUBT);
     }
     super::highlights::scan(app);
+    super::db::agents::mark_waiting(app);
     super::taskbar::note_waiting(app);
     let waiting = crate::pane::waiting_count(&app.panes);
     if waiting != app.waiting {

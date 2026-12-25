@@ -121,6 +121,16 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
     let there = !data.missing.contains(id);
     let ready = |msg: SidebarMsg| there.then(|| Msg::Sidebar(msg));
     let mut items = start_items(app, look, data, project);
+    let orchestrate = (there && app.settings.orchestrator.enabled && !project.folder.is_empty())
+        .then(|| Msg::OrchUi(crate::orch::OrchUiMsg::SetupOpen(project.folder.clone())));
+    items.push(ui::menu_item(
+        look,
+        Lead::Element(super::super::home_marks::icon_mark(look, icons::RELAY)),
+        "Start an Orchestrator",
+        None,
+        false,
+        orchestrate,
+    ));
     items.push(ui::menu_separator(look));
     items.extend(resume_items(app, look, data, project));
     items.push(ui::menu_separator(look));

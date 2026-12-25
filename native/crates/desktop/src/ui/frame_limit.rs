@@ -22,6 +22,77 @@ struct Limit<'a, M> {
     content: Element<'a, M>,
 }
 
+/// Stands in for [`frame_limit`]'s content while its window is minimised, and keeps what that content remembers, such
+/// as scrolling and typed text. `wake` is sent when the window is about to be drawn again, before the first picture.
+pub fn asleep<'a, M: Clone + 'a>(wake: M) -> Element<'a, M> {
+    Element::new(Asleep { wake })
+}
+
+struct Asleep<M> {
+    wake: M,
+}
+
+impl<M: Clone> Widget<M, Theme, Renderer> for Asleep<M> {
+    // The same tag as `Limit`, so the tree under it stays.
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Pace>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Pace::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::empty()]
+    }
+
+    fn diff(&self, _tree: &mut Tree) {}
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::Node::new(limits.max())
+    }
+
+    fn update(
+        &mut self,
+        _tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        _viewport: &Rectangle,
+    ) {
+        // A minimised window has no size.
+        let bounds = layout.bounds();
+        let drawn = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+        if drawn && bounds.width >= 1.0 && bounds.height >= 1.0 {
+            shell.publish(self.wake.clone());
+        }
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        _renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        _layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Pace {
     drawn: Option<Instant>,

@@ -95,11 +95,22 @@ const SERVER: Server = Server {
     request_args,
 };
 
-pub(crate) fn serve<R, W, F>(
+pub(crate) fn serve<R, W, F>(input: R, output: W, send: F, server: &Server) -> io::Result<()>
+where
+    R: BufRead,
+    W: Write,
+    F: FnMut(Vec<String>) -> Result<crate::Reply, String>,
+{
+    serve_told(input, output, send, server, || None)
+}
+
+/// [`serve`] for a server with words for the whole session, asked when it starts.
+pub(crate) fn serve_told<R, W, F>(
     mut input: R,
     mut output: W,
     mut send: F,
     server: &Server,
+    mut instructions: impl FnMut() -> Option<String>,
 ) -> io::Result<()>
 where
     R: BufRead,
@@ -119,7 +130,7 @@ where
         let response = if bytes.len() > super::MAX_REQUEST_BYTES {
             Some(error(Value::Null, -32602, "Request too large."))
         } else {
-            process_line(&bytes, &mut send, server)
+            process_line(&bytes, &mut send, server, &mut instructions)
         };
         if let Some(response) = response {
             serde_json::to_writer(&mut output, &response).map_err(io::Error::other)?;
@@ -129,7 +140,12 @@ where
     }
 }
 
-fn process_line<F>(line: &[u8], send: &mut F, server: &Server) -> Option<Value>
+fn process_line<F>(
+    line: &[u8],
+    send: &mut F,
+    server: &Server,
+    instructions: &mut dyn FnMut() -> Option<String>,
+) -> Option<Value>
 where
     F: FnMut(Vec<String>) -> Result<crate::Reply, String>,
 {
@@ -145,11 +161,17 @@ where
         .unwrap_or_default();
     let params = request.get("params");
     let result = match method {
-        "initialize" => Ok(json!({
-            "protocolVersion": params.and_then(|p| p.get("protocolVersion")).and_then(Value::as_str).unwrap_or("2024-11-05"),
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": server.name, "version": "1.0.0" }
-        })),
+        "initialize" => {
+            let mut hello = json!({
+                "protocolVersion": params.and_then(|p| p.get("protocolVersion")).and_then(Value::as_str).unwrap_or("2024-11-05"),
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": server.name, "version": "1.0.0" }
+            });
+            if let Some(text) = instructions() {
+                hello["instructions"] = text.into();
+            }
+            Ok(hello)
+        }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": (server.tools)() })),
         "tools/call" => {

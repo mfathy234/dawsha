@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/terminal", "crates/supervisor", "crates/desktop", "crates/accounts", "crates/agents", "crates/browser", "crates/chat", "crates/cli", "crates/db", "crates/debug", "crates/devops", "crates/devtools", "crates/editor", "crates/files", "crates/git", "crates/http", "crates/lsp", "crates/mcp", "crates/migrate", "crates/missions", "crates/models", "crates/profiler", "crates/recap", "crates/recordings", "crates/remote", "crates/services", "crates/sessions", "crates/skills", "crates/status", "crates/store", "crates/system", "crates/testing", "crates/timeline", "crates/turns", "crates/usage", "crates/winsafe", "crates/workspace"]
+members = ["crates/core", "crates/terminal", "crates/supervisor", "crates/desktop", "crates/accounts", "crates/agents", "crates/browser", "crates/chat", "crates/cli", "crates/db", "crates/debug", "crates/devops", "crates/devtools", "crates/editor", "crates/files", "crates/git", "crates/http", "crates/knowledge", "crates/lsp", "crates/mcp", "crates/migrate", "crates/missions", "crates/orchestrator", "crates/models", "crates/profiler", "crates/recap", "crates/recordings", "crates/remote", "crates/services", "crates/sessions", "crates/skills", "crates/status", "crates/store", "crates/system", "crates/testing", "crates/timeline", "crates/turns", "crates/usage", "crates/winsafe", "crates/workspace"]
 
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "2.0.2"
+version = "2.0.3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -28,3 +28,5 @@ debug = 0
 # (vendor/cryoglyph/src/shader.wgsl, coverage_exponent).
 [patch.crates-io]
 cryoglyph = { path = "vendor/cryoglyph" }
+# The window loop with one change: it repaints only the windows a message changed (see set_redraw_filter).
+iced_winit = { path = "vendor/iced_winit" }

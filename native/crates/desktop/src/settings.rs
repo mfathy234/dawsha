@@ -105,6 +105,12 @@ pub enum Theme {
     Midnight,
     Graphite,
     Paper,
+    SlatePaper,
+    Carbon,
+    Linden,
+    Fog,
+    Stone,
+    Rain,
     Nord,
     CatppuccinMocha,
     GithubLight,
@@ -112,7 +118,7 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 17] = [
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -121,6 +127,12 @@ impl Theme {
         Self::Midnight,
         Self::Graphite,
         Self::Paper,
+        Self::SlatePaper,
+        Self::Carbon,
+        Self::Linden,
+        Self::Fog,
+        Self::Stone,
+        Self::Rain,
         Self::Nord,
         Self::CatppuccinMocha,
         Self::GithubLight,
@@ -137,6 +149,12 @@ impl Theme {
             Self::Midnight => "midnight",
             Self::Graphite => "graphite",
             Self::Paper => "paper",
+            Self::SlatePaper => "slate-paper",
+            Self::Carbon => "carbon",
+            Self::Linden => "linden",
+            Self::Fog => "fog",
+            Self::Stone => "stone",
+            Self::Rain => "rain",
             Self::Nord => "nord",
             Self::CatppuccinMocha => "catppuccin-mocha",
             Self::GithubLight => "github-light",
@@ -154,6 +172,12 @@ impl Theme {
             Self::Midnight => "Midnight",
             Self::Graphite => "Graphite",
             Self::Paper => "Paper",
+            Self::SlatePaper => "Slate Paper",
+            Self::Carbon => "Carbon",
+            Self::Linden => "Linden",
+            Self::Fog => "Fog",
+            Self::Stone => "Stone",
+            Self::Rain => "Rain",
             Self::Nord => "Nord",
             Self::CatppuccinMocha => "Catppuccin Mocha",
             Self::GithubLight => "GitHub Light",
@@ -164,7 +188,14 @@ impl Theme {
     pub const fn is_light(self) -> bool {
         matches!(
             self,
-            Self::DawshaDaylight | Self::DawshaDaylightDark | Self::Paper | Self::GithubLight
+            Self::DawshaDaylight
+                | Self::DawshaDaylightDark
+                | Self::Paper
+                | Self::GithubLight
+                | Self::Linden
+                | Self::Fog
+                | Self::Stone
+                | Self::Rain
         )
     }
 
@@ -179,6 +210,12 @@ impl Theme {
             "midnight" => Self::Midnight,
             "graphite" => Self::Graphite,
             "paper" => Self::Paper,
+            "slate-paper" => Self::SlatePaper,
+            "carbon" => Self::Carbon,
+            "linden" => Self::Linden,
+            "fog" => Self::Fog,
+            "stone" => Self::Stone,
+            "rain" => Self::Rain,
             "nord" => Self::Nord,
             "catppuccin-mocha" => Self::CatppuccinMocha,
             "github-light" => Self::GithubLight,
@@ -231,6 +268,177 @@ pub struct SessionToolAccess {
     pub plan: bool,
     /// The project's checks.
     pub checks: bool,
+    /// The tools of `dawsha-notes` turned off, one bit each in the order of `notes_mcp::TOOLS`.
+    pub notes_off: u8,
+    /// The tools of `dawsha-db` turned off, one bit each in the order of `db_mcp::TOOLS`.
+    pub db_off: u8,
+    /// The tools of `dawsha-knowledge` turned off, one bit each in the order of `knowledge_mcp::TOOLS`.
+    pub knowledge_off: u8,
+}
+
+/// The tools of `dawsha-knowledge`, one bit each.
+const KNOWLEDGE_BITS: u8 = (1 << dawsha_cli::knowledge_mcp::TOOLS.len()) - 1;
+
+/// The tools of `dawsha-db`, one bit each.
+const DB_BITS: u8 = (1 << dawsha_cli::db_mcp::TOOLS.len()) - 1;
+
+/// A connection an agent of a project may always read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DbGrant {
+    pub connection: String,
+    /// The connection's name when it was allowed, for the MCP page.
+    pub name: String,
+    pub project: String,
+}
+
+fn db_grants(value: &serde_json::Value) -> Vec<DbGrant> {
+    let text = |entry: &serde_json::Value, key: &str| {
+        entry[key]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            Some(DbGrant {
+                connection: text(entry, "connection")?,
+                name: text(entry, "name").unwrap_or_default(),
+                project: text(entry, "project")?,
+            })
+        })
+        .collect()
+}
+
+/// The tools of `dawsha-notes`, one bit each.
+const NOTE_BITS: u8 = (1 << dawsha_cli::notes_mcp::TOOLS.len()) - 1;
+
+impl SessionToolAccess {
+    /// Whether the notes tool at `tool` is on.
+    pub fn note_tool(self, tool: usize) -> bool {
+        tool < dawsha_cli::notes_mcp::TOOLS.len() && self.notes_off & (1 << tool) == 0
+    }
+
+    pub fn any_notes(self) -> bool {
+        self.notes_off & NOTE_BITS != NOTE_BITS
+    }
+
+    pub fn with_note_tool(self, tool: usize, on: bool) -> Self {
+        let bit = 1u8.checked_shl(tool as u32).unwrap_or(0) & NOTE_BITS;
+        Self {
+            notes_off: if on {
+                self.notes_off & !bit
+            } else {
+                self.notes_off | bit
+            },
+            ..self
+        }
+    }
+
+    /// Whether the database tool at `tool` is on.
+    pub fn db_tool(self, tool: usize) -> bool {
+        tool < dawsha_cli::db_mcp::TOOLS.len() && self.db_off & (1 << tool) == 0
+    }
+
+    pub fn any_db(self) -> bool {
+        self.db_off & DB_BITS != DB_BITS
+    }
+
+    pub fn with_db_tool(self, tool: usize, on: bool) -> Self {
+        let bit = 1u8.checked_shl(tool as u32).unwrap_or(0) & DB_BITS;
+        Self {
+            db_off: if on {
+                self.db_off & !bit
+            } else {
+                self.db_off | bit
+            },
+            ..self
+        }
+    }
+
+    /// Whether the facts tool at `tool` is on.
+    pub fn knowledge_tool(self, tool: usize) -> bool {
+        tool < dawsha_cli::knowledge_mcp::TOOLS.len() && self.knowledge_off & (1 << tool) == 0
+    }
+
+    pub fn any_knowledge(self) -> bool {
+        self.knowledge_off & KNOWLEDGE_BITS != KNOWLEDGE_BITS
+    }
+
+    pub fn with_knowledge_tool(self, tool: usize, on: bool) -> Self {
+        let bit = 1u8.checked_shl(tool as u32).unwrap_or(0) & KNOWLEDGE_BITS;
+        Self {
+            knowledge_off: if on {
+                self.knowledge_off & !bit
+            } else {
+                self.knowledge_off | bit
+            },
+            ..self
+        }
+    }
+
+    fn knowledge_off_names(self) -> Vec<&'static str> {
+        (0..dawsha_cli::knowledge_mcp::TOOLS.len())
+            .filter(|tool| !self.knowledge_tool(*tool))
+            .map(|tool| dawsha_cli::knowledge_mcp::TOOLS[tool])
+            .collect()
+    }
+
+    fn db_off_names(self) -> Vec<&'static str> {
+        (0..dawsha_cli::db_mcp::TOOLS.len())
+            .filter(|tool| !self.db_tool(*tool))
+            .map(|tool| dawsha_cli::db_mcp::TOOLS[tool])
+            .collect()
+    }
+
+    fn notes_off_names(self) -> Vec<&'static str> {
+        (0..dawsha_cli::notes_mcp::TOOLS.len())
+            .filter(|tool| !self.note_tool(*tool))
+            .map(|tool| dawsha_cli::notes_mcp::TOOLS[tool])
+            .collect()
+    }
+
+    fn parse(value: &serde_json::Value) -> Self {
+        // Anything but a plain "true" in a damaged entry reads as off.
+        let plan = value["plan"].as_bool() == Some(true);
+        let notes_off = match value.get("notesOff") {
+            // A file from before the notes server: someone who keeps agents off their to-dos keeps them off.
+            None if plan => 0,
+            Some(serde_json::Value::Array(off)) => dawsha_cli::notes_mcp::TOOLS
+                .iter()
+                .enumerate()
+                .filter(|(_, tool)| off.iter().any(|name| name.as_str() == Some(**tool)))
+                .fold(0, |bits, (at, _)| bits | (1 << at)),
+            _ => NOTE_BITS,
+        };
+        let db_off = match value.get("dbOff") {
+            None if plan => 0,
+            Some(serde_json::Value::Array(off)) => dawsha_cli::db_mcp::TOOLS
+                .iter()
+                .enumerate()
+                .filter(|(_, tool)| off.iter().any(|name| name.as_str() == Some(**tool)))
+                .fold(0, |bits, (at, _)| bits | (1 << at)),
+            _ => DB_BITS,
+        };
+        let knowledge_off = match value.get("knowledgeOff") {
+            None if plan => 0,
+            Some(serde_json::Value::Array(off)) => dawsha_cli::knowledge_mcp::TOOLS
+                .iter()
+                .enumerate()
+                .filter(|(_, tool)| off.iter().any(|name| name.as_str() == Some(**tool)))
+                .fold(0, |bits, (at, _)| bits | (1 << at)),
+            _ => KNOWLEDGE_BITS,
+        };
+        Self {
+            plan,
+            checks: value["checks"].as_bool() == Some(true),
+            notes_off,
+            db_off,
+            knowledge_off,
+        }
+    }
 }
 
 impl Default for SessionToolAccess {
@@ -238,6 +446,9 @@ impl Default for SessionToolAccess {
         Self {
             plan: true,
             checks: true,
+            notes_off: 0,
+            db_off: 0,
+            knowledge_off: 0,
         }
     }
 }
@@ -301,6 +512,8 @@ pub struct Settings {
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
     pub record_sessions: bool,
+    /// Whether a local index of the chats' messages is kept, so they can be searched.
+    pub chat_search: bool,
     /// Whether the remote tunnel retries after an unexpected disconnect.
     pub remote_auto_reconnect: bool,
     /// Phone permissions and alerts.
@@ -401,6 +614,12 @@ pub struct Settings {
     pub mission_agent_access: bool,
     /// Whether agents may use the plan and checks tools of their own session.
     pub session_tools: SessionToolAccess,
+    /// The connections the person let a project's agents always read.
+    pub db_grants: Vec<DbGrant>,
+    /// Which projects share facts with their sessions, and with whom.
+    pub knowledge: crate::knowledge_settings::KnowledgeSettings,
+    /// The Orchestrator's switches.
+    pub orchestrator: crate::orchestrator_settings::OrchestratorSettings,
     /// Dawsha 1's `http`: what agents may do with the HTTP workspace.
     pub http: dawsha_http::agent::AgentSettings,
     /// Review comments on changed lines (Dawsha 1's `reviewDrafts`).
@@ -503,6 +722,7 @@ impl Default for Settings {
             color_sessions_by_tag: true,
             clipboard_history: true,
             record_sessions: false,
+            chat_search: true,
             remote_auto_reconnect: true,
             remote: Default::default(),
             remote_pin_email: String::new(),
@@ -554,6 +774,9 @@ impl Default for Settings {
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             session_tools: SessionToolAccess::default(),
+            knowledge: Default::default(),
+            db_grants: Vec::new(),
+            orchestrator: Default::default(),
             http: Default::default(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
@@ -805,6 +1028,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("chatSearch") {
+        match v.as_bool() {
+            Some(b) => settings.chat_search = b,
+            None => warnings.push("chatSearch must be a boolean".into()),
+        }
+    }
     if let Some(v) = obj.get("recordSessions") {
         match v.as_bool() {
             Some(b) => settings.record_sessions = b,
@@ -1116,11 +1345,16 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
     if let Some(v) = obj.get("sessionAgentTools") {
-        // Anything but a plain "true" in a damaged entry reads as off.
-        settings.session_tools = SessionToolAccess {
-            plan: v["plan"].as_bool() == Some(true),
-            checks: v["checks"].as_bool() == Some(true),
-        };
+        settings.session_tools = SessionToolAccess::parse(v);
+    }
+    if let Some(v) = obj.get("dbAgentAllowed") {
+        settings.db_grants = db_grants(v);
+    }
+    if let Some(v) = obj.get("knowledge") {
+        settings.knowledge = crate::knowledge_settings::KnowledgeSettings::parse(v);
+    }
+    if let Some(v) = obj.get("orchestrator") {
+        settings.orchestrator = crate::orchestrator_settings::OrchestratorSettings::from_json(v);
     }
     if let Some(v) = obj.get("missionAgentAccess") {
         match v.as_bool() {
@@ -1361,6 +1595,7 @@ pub fn to_json(settings: &Settings) -> String {
         "colorSessionsByTag": settings.color_sessions_by_tag,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
+        "chatSearch": settings.chat_search,
         "remoteAccessAutoReconnect": settings.remote_auto_reconnect,
         "remoteAccess": remote_access_json(settings),
         "companionEnabled": settings.companion,
@@ -1391,8 +1626,19 @@ pub fn to_json(settings: &Settings) -> String {
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands),
         "agentStatus": status_json(&settings.agent_status),
+        "orchestrator": settings.orchestrator.to_json(),
         "missionAgentAccess": settings.mission_agent_access,
-        "sessionAgentTools": { "plan": settings.session_tools.plan, "checks": settings.session_tools.checks },
+        "sessionAgentTools": {
+            "plan": settings.session_tools.plan,
+            "checks": settings.session_tools.checks,
+            "notesOff": settings.session_tools.notes_off_names(),
+            "dbOff": settings.session_tools.db_off_names(),
+            "knowledgeOff": settings.session_tools.knowledge_off_names()
+        },
+        "knowledge": settings.knowledge.to_json(),
+        "dbAgentAllowed": settings.db_grants.iter().map(|grant| serde_json::json!({
+            "connection": grant.connection, "name": grant.name, "project": grant.project
+        })).collect::<Vec<_>>(),
         "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
         "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),

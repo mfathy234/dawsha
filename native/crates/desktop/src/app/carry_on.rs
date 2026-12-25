@@ -50,7 +50,9 @@ fn working(pane: &Pane) -> bool {
 }
 
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
-    if !app.settings.more.carry_on_after_limit {
+    // A run set for tonight carries its own sessions on, whatever the setting says for the others.
+    let every = app.settings.more.carry_on_after_limit;
+    if !every && !app.orchestrator.tonight_open() {
         app.carry_on.limits.clear();
         return Task::none();
     }
@@ -62,7 +64,8 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         let Some(pane) = pane_of(app, session) else {
             continue;
         };
-        if pane.ended() || pane.agent_session.as_ref() != Some(&agent) {
+        let left_out = !every && !app.orchestrator.carries(session);
+        if left_out || pane.ended() || pane.agent_session.as_ref() != Some(&agent) {
             app.carry_on.limits.forget(session);
         } else if working(pane) {
             app.carry_on.limits.cancel(session);
@@ -154,10 +157,11 @@ pub(super) fn update(app: &mut App, message: CarryOnMsg) -> Task<Msg> {
 pub(super) fn take_in(app: &mut App, read: Stops, now_ms: i64) {
     app.carry_on.reading = false;
     app.carry_on.seen = read.seen;
-    if !app.settings.more.carry_on_after_limit {
-        return;
-    }
+    let every = app.settings.more.carry_on_after_limit;
     for (session, agent, stop) in read.sessions {
+        if !every && !app.orchestrator.carries(session) {
+            continue;
+        }
         let Some(pane) = pane_of(app, session) else {
             continue;
         };
@@ -222,7 +226,7 @@ fn facts(app: &App, session: SessionId, agent: &str) -> Facts {
     }
 }
 
-fn drafted(app: &App, session: SessionId) -> bool {
+pub(super) fn drafted(app: &App, session: SessionId) -> bool {
     app.pr_watch.typed.contains(&session)
         || app
             .chat
@@ -327,7 +331,8 @@ pub(super) fn keep_awake(app: &mut App, now: Instant) {
         || app
             .carry_on
             .limits
-            .soon(chrono::Utc::now().timestamp_millis());
+            .soon(chrono::Utc::now().timestamp_millis())
+        || app.orchestrator.busy();
     app.awake.tick(app.settings.more.keep_awake, busy, now);
 }
 

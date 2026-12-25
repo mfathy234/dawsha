@@ -25,6 +25,8 @@ pub enum SelectMsg {
     Outside,
     Menu(Point),
     Copy,
+    /// Open the form for a fact, filled with the selection.
+    Keep,
 }
 
 #[derive(Debug, Default)]

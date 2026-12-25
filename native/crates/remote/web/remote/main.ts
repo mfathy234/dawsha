@@ -8,12 +8,13 @@ import { DEFAULT_THEME_ID, findTheme } from '../shared/themes'
 import type { AgentKind } from '../shared/types'
 import { TERMINAL_FONT } from './terminalFont'
 import { initChat, refreshChat, setChatVisible } from './chat'
+import { initOrchestrator, refreshOrchestrator } from './orchestrator'
 import { initApprovals, reconnectApprovals, refresh as refreshApprovals, setApprovalsEnabled, setApprovalsVisible } from './approvals'
 import './remote.css'
 
 interface RemoteSession { id: string; title: string; modifiedAt: number; agent: AgentKind }
 interface RemoteProject { id: string; name: string; defaultAgent: AgentKind; sessions: RemoteSession[] }
-interface RemoteTerminal { id: string; projectId: string | null; agent: AgentKind | null; startedAt: number; cols?: number; rows?: number; remoteManaged?: boolean }
+interface RemoteTerminal { id: string; projectId: string | null; agent: AgentKind | null; startedAt: number; cols?: number; rows?: number; remoteManaged?: boolean; steps?: { done: number; total: number; paused: number } | null }
 interface RemoteState {
   device: { id: string; name: string } | null
   projects: RemoteProject[]
@@ -560,7 +561,11 @@ function renderSessionOverview(): void {
     const live = document.createElement('span')
     live.className = 'live-pill'
     live.textContent = 'Live'
-    row.append(cardMeta(item.agent ?? 'codex', project?.name ?? 'Workspace', `${agentName} · started ${relativeTime(item.startedAt)}`), live, chevron())
+    const steps = item.steps
+    const detail = steps
+      ? `${steps.done} of ${steps.total} steps${steps.paused ? ` · ${steps.paused} paused` : ''}`
+      : `${agentName} · started ${relativeTime(item.startedAt)}`
+    row.append(cardMeta(item.agent ?? 'codex', project?.name ?? 'Workspace', detail), live, chevron())
     return row
   }))
 
@@ -905,6 +910,7 @@ async function loadState(initial: boolean): Promise<void> {
     if (!activeTerminalId && activeProjectId) activeTerminalId = projectTerminals(activeProjectId)[0]?.id ?? null
     setNotice('')
     render()
+    if (initial) refreshOrchestrator()
   } catch (error) {
     if (error instanceof RemoteRequestError && error.status === 401) {
       if (state) showPair('This browser is not paired or its access was revoked.')
@@ -962,6 +968,10 @@ initChat({
     refreshState: () => { void loadState(false) },
     onUnpaired: () => showPair('This browser pairing has expired or was revoked.')
   }
+})
+initOrchestrator(sessionsView, {
+  request: apiRequest,
+  onUnpaired: () => showPair('This browser pairing has expired or was revoked.')
 })
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { reconnectApprovals(); void refreshApprovals(); refreshChat() } })
 document.querySelector<HTMLButtonElement>('#remote-new-session')!.addEventListener('click', () => showSessionDialog(activeProjectId ?? undefined))

@@ -69,7 +69,7 @@ fn tab<'a>(app: &'a App, i: usize, active: bool, room: f32, look: &Look) -> Elem
     } else {
         Ink::Text3
     };
-    let name = ui::fit_width(&pane.name, room, Role::Label, None);
+    let name = ui::fit_width(&app.shown_name(pane), room, Role::Label, None);
     let mut face = row![
         super::pane_head::mark_box(look, app, pane.kind),
         ui::line(look, Role::Label, ink, name),

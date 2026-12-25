@@ -33,6 +33,7 @@ mod companion;
 mod compare;
 pub mod connected_accounts;
 mod db;
+mod db_beside;
 pub mod delivery;
 mod delivery_pr_tool;
 mod delivery_review;
@@ -130,7 +131,9 @@ mod missions_tabs;
 mod missions_wizard;
 mod missions_wizard_plan;
 mod missions_wizard_review;
+mod notebook;
 mod notify_history;
+mod orch;
 mod pages;
 pub(crate) mod palette;
 mod pane_drawer;
@@ -145,6 +148,7 @@ mod pip_dialog;
 mod pip_follow;
 mod pip_note;
 mod pip_over;
+mod plan_dialog;
 mod pr_watch;
 pub(crate) mod presets;
 mod release_notes;
@@ -167,9 +171,9 @@ mod services_ports;
 mod services_runs;
 mod services_table;
 mod services_toolbar;
-mod session;
 mod session_timeline;
 mod sessions;
+mod slow;
 mod start_chat;
 mod start_guide;
 mod start_new;
@@ -221,6 +225,25 @@ use self::settings::settings_page;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
+
+/// The limit numbers of the top bar, to tell when they changed.
+pub(crate) fn limit_numbers(app: &App) -> Vec<(crate::pane::Kind, String, u8)> {
+    top_bar::limits::usage(app)
+        .into_iter()
+        .flat_map(|usage| {
+            let agent = usage.agent;
+            usage
+                .windows
+                .into_iter()
+                .map(move |window| (agent, window.name, window.percent))
+        })
+        .collect()
+}
+
+/// The end of a terminal as Mini's detail reads it, to tell when that window has something new to show.
+pub(crate) fn mini_screen(pane: &Pane) -> String {
+    mini_detail::screen_tail(pane, crate::pane::STATUS_TAIL_ROWS)
+}
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
 pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
@@ -296,7 +319,13 @@ fn notice<'a>(app: &App, toast: Element<'a, Msg>) -> Option<Element<'a, Msg>> {
     // An error stays until it is closed, so it must not stand on the page's own buttons.
     let raised =
         container(toast).padding(iced::Padding::ZERO.bottom(crate::app::pip_life::foot_room(app)));
-    (!menu).then(|| crate::ui::notice_mark(&app.notice_reach, raised))
+    // The notice keeps to the terminals' corner while the database pane stands at the window's right.
+    let beside = iced::Padding::ZERO.right(app.db_pane_right());
+    (!menu).then(|| {
+        container(crate::ui::notice_mark(&app.notice_reach, raised))
+            .padding(beside)
+            .into()
+    })
 }
 
 /// Whether Pip may put a card over the page.
@@ -324,8 +353,11 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(pip_dialog::home_dialog(app, p));
     slots.push(app.show_view_menu.then(|| top_bar::view_menu(app, p)));
     slots.push(group(pages::dialogs(app, p)));
+    slots.push(notebook::dialog(app, p));
+    slots.push(notebook::fact_dialog(app, p));
     slots.push(group(chat_thread::overlays(app, p)));
     slots.push(group(sessions::overlays(app, p)));
+    slots.push(db::beside::dialog(app, p));
     slots.push(app.show_folders.then(|| folder_menu(app, p)));
     slots.push(app.show_resume.then(|| resume::picker(app, p)));
     slots.push(app.shell_history.open.then(|| shell_history_menu(app, p)));
@@ -384,6 +416,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(pr_watch::tidy_confirm(app, p));
     slots.push(pr_watch::command_dialog(app, p));
     slots.push(branch_picker::branch_picker(app, p));
+    slots.push(group(orch::layers(app, p)));
     slots.push(missions::ask_layer(app, p));
     slots.push(app.agent_update.ask.as_ref().map(|plan| {
         let look = crate::ui::Look::new(p);
@@ -576,8 +609,15 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(shortcut_sheet::sheet_layer(app, p));
     slots.push(palette::palette_layer(app, p));
     slots.push(files_finder::layer(app, p));
-    // Above everything, so a waiting request can always be answered.
-    slots.push(http_approval::layer(app, p));
+    // Above everything, so a waiting request can always be answered. One question at a time.
+    let request = http_approval::layer(app, p);
+    slots.push(
+        request
+            .is_none()
+            .then(|| db::agent_strip::layer(app, p))
+            .flatten(),
+    );
+    slots.push(request);
     slots
 }
 
@@ -979,8 +1019,14 @@ fn companion_effects(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if let Some(page) = orch::page(app, p) {
+        return page;
+    }
     if let Some(page) = pages::page_view(app, p) {
         return page;
+    }
+    if app.layout == Layout::Slow {
+        return slow::page(app, p);
     }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
@@ -1054,26 +1100,58 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         });
         layer = layer.push(placed);
     }
-    if app.panes.is_empty() {
-        layer = layer.push(container(empty_state(app, p)).width(app.grid_area().w.max(1.0)));
+    // Left of the terminals the database pane moves everything here to its right.
+    let shift = Padding::ZERO.left(app.grid_area().x);
+    if app.db_pane_fills() {
+        // The database pane has the terminals' room.
+    } else if app.panes.is_empty() {
+        let empty = container(empty_state(app, p)).width(app.grid_area().w.max(1.0));
+        layer = layer.push(container(empty).padding(shift));
     } else if app.panes.iter().all(|pane| pane.mine.snooze.is_some()) {
-        layer = layer.push(container(all_snoozed(app, p)).width(app.grid_area().w.max(1.0)));
+        let snoozed = container(all_snoozed(app, p)).width(app.grid_area().w.max(1.0));
+        layer = layer.push(container(snoozed).padding(shift));
     } else if crate::app::sessions::single(app.layout) {
         let room = app.grid_area().w;
         let room = sessions::strip::room(app, room);
         let tabs = sessions::strip::strip(app, p, room);
-        layer = layer.push(container(tabs).width(room));
+        layer = layer.push(container(container(tabs).width(room)).padding(shift));
     }
-    if app.layout == Layout::Panel {
+    for part in db_beside::layers(app, p) {
+        layer = layer.push(part);
+    }
+    let columns = app.columns();
+    let behind = columns.side && columns.shared && columns.db_front;
+    if app.layout == Layout::Panel && !behind {
         let area = app.grid_area();
         let beside = app.beside_width(app.sessions_room());
-        let start = if app.side_shown(app.sessions_room()) {
-            area.w
+        let pane = if app.db_pane_left() {
+            0.0
         } else {
-            area.w + GAP
+            app.db_pane_span()
         };
+        let start = pane
+            + area.x
+            + if app.side_shown(app.sessions_room()) {
+                area.w
+            } else {
+                area.w + GAP
+            };
         let side = sessions::panel::panel(app, p, beside - GAP);
-        layer = layer.push(container(side).padding(Padding::ZERO.left(start)));
+        // In a column shared with the database pane the switch stands above the panel.
+        let top = if columns.side && columns.shared {
+            crate::app::db::SWITCH
+        } else {
+            0.0
+        };
+        layer = layer.push(container(side).padding(Padding {
+            top,
+            left: start,
+            ..Padding::ZERO
+        }));
+        if top > 0.0 {
+            let switch = db::beside::switch(app, p, beside - GAP);
+            layer = layer.push(container(switch).padding(Padding::ZERO.left(start + GAP)));
+        }
     }
     for strip in gutter_layers(app, p) {
         layer = layer.push(strip);
@@ -1252,12 +1330,15 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
         return restore::missing_folder(pane.snapshot.session, i, folder, p);
     }
     let session = pane.snapshot.session;
+    if let Some(page) = orch::session_page(app, session.0) {
+        return page;
+    }
     app.chat.select(Some(session));
     if app.chat.shown {
         let shown = chat::pane_chat(app, p);
         return shown.map(move |message| Msg::FromPane(session, Box::new(message)));
     }
-    let focused = i == app.focused;
+    let focused = i == app.focused && !crate::app::db::beside::has_keys(app);
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)
@@ -1298,7 +1379,7 @@ fn pane_view<'a>(
     rect: iced::Rectangle,
     p: Palette,
 ) -> Element<'a, Msg> {
-    let focused = i == app.focused;
+    let focused = i == app.focused && !crate::app::db::beside::has_keys(app);
     let header = pane_head::pane_header(app, pane, i, rect, p);
     let look = crate::ui::Look::new(p);
     let mut body = pane_body(app, pane, i, p);

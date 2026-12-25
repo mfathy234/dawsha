@@ -1579,7 +1579,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "dawsha-accounts"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "aes-gcm",
  "dawsha-winsafe",
@@ -1591,7 +1591,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-agents"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "chrono",
  "dawsha-accounts",
@@ -1602,7 +1602,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-browser"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "base64 0.22.1",
  "dawsha-winsafe",
@@ -1615,7 +1615,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-chat"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "base64 0.22.1",
  "dawsha-timeline",
@@ -1624,7 +1624,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-cli"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-core",
  "dawsha-winsafe",
@@ -1635,11 +1635,11 @@ dependencies = [
 
 [[package]]
 name = "dawsha-core"
-version = "2.0.2"
+version = "2.0.3"
 
 [[package]]
 name = "dawsha-db"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "chrono",
  "fallible-iterator 0.2.0",
@@ -1658,7 +1658,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-debug"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-services",
  "flate2",
@@ -1672,7 +1672,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-desktop"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "arboard",
  "bytes",
@@ -1691,11 +1691,13 @@ dependencies = [
  "dawsha-files",
  "dawsha-git",
  "dawsha-http",
+ "dawsha-knowledge",
  "dawsha-lsp",
  "dawsha-mcp",
  "dawsha-migrate",
  "dawsha-missions",
  "dawsha-models",
+ "dawsha-orchestrator",
  "dawsha-profiler",
  "dawsha-recap",
  "dawsha-recordings",
@@ -1718,6 +1720,7 @@ dependencies = [
  "fontdb",
  "iced",
  "iced_runtime",
+ "iced_winit",
  "image",
  "interprocess",
  "mermaid-svg",
@@ -1727,6 +1730,7 @@ dependencies = [
  "regex",
  "resvg",
  "rfd",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tauri-winrt-notification",
@@ -1742,7 +1746,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-devops"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "base64 0.22.1",
  "dawsha-accounts",
@@ -1753,7 +1757,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-devtools"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -1781,7 +1785,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-editor"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-files",
  "fancy-regex 0.21.0",
@@ -1793,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-files"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-git",
  "dawsha-workspace",
@@ -1809,7 +1813,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-git"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-core",
  "serde_json",
@@ -1817,7 +1821,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-http"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-core",
  "flate2",
@@ -1837,8 +1841,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-knowledge"
+version = "2.0.3"
+dependencies = [
+ "dawsha-core",
+ "dawsha-sessions",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "dawsha-lsp"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-git",
  "dawsha-workspace",
@@ -1848,7 +1865,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-mcp"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "serde_json",
  "toml_edit 0.22.27",
@@ -1856,7 +1873,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-migrate"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-core",
  "dawsha-missions",
@@ -1867,7 +1884,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-missions"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-git",
  "regex",
@@ -1879,15 +1896,28 @@ dependencies = [
 
 [[package]]
 name = "dawsha-models"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "serde_json",
  "ureq",
 ]
 
 [[package]]
+name = "dawsha-orchestrator"
+version = "2.0.3"
+dependencies = [
+ "chrono",
+ "dawsha-core",
+ "dawsha-git",
+ "dawsha-missions",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "dawsha-profiler"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "regex",
  "serde",
@@ -1896,7 +1926,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-recap"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "chrono",
  "dawsha-agents",
@@ -1910,7 +1940,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-recordings"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-core",
  "serde_json",
@@ -1919,7 +1949,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-remote"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "axum",
  "dawsha-devtools",
@@ -1933,7 +1963,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-services"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "chrono",
  "dawsha-winsafe",
@@ -1944,25 +1974,27 @@ dependencies = [
 
 [[package]]
 name = "dawsha-sessions"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-agents",
+ "dawsha-chat",
  "dawsha-recap",
  "dawsha-timeline",
  "regex",
+ "rusqlite",
  "serde_json",
 ]
 
 [[package]]
 name = "dawsha-skills"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "sha2 0.10.9",
 ]
 
 [[package]]
 name = "dawsha-status"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "fancy-regex 0.21.0",
  "regex",
@@ -1972,14 +2004,14 @@ dependencies = [
 
 [[package]]
 name = "dawsha-store"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "dawsha-supervisor"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-core",
  "dawsha-recordings",
@@ -1993,7 +2025,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-system"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "chrono",
  "serde_json",
@@ -2002,7 +2034,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-terminal"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "alacritty_terminal",
  "base64 0.22.1",
@@ -2015,7 +2047,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-testing"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "regex",
  "serde_json",
@@ -2024,7 +2056,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-timeline"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "chrono",
  "regex",
@@ -2033,7 +2065,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-turns"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-agents",
  "dawsha-git",
@@ -2045,7 +2077,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-usage"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "chrono",
  "serde_json",
@@ -2053,7 +2085,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-winsafe"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "webview2-com",
  "windows 0.61.3",
@@ -2062,7 +2094,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-workspace"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "dawsha-git",
  "serde_json",
@@ -3773,8 +3805,6 @@ dependencies = [
 [[package]]
 name = "iced_winit"
 version = "0.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7589888c8e951899cc688247a69933bb7a0511f0b4b2e122ac3fcd5dacb37f72"
 dependencies = [
  "iced_debug",
  "iced_program",

@@ -161,6 +161,8 @@ pub struct CellState {
     pub picked: bool,
     /// Under the pointer.
     pub hover: bool,
+    /// Belongs to a row selected by its number.
+    pub selected: bool,
 }
 
 fn tint(look: &Look, state: CellState) -> Color {
@@ -168,7 +170,7 @@ fn tint(look: &Look, state: CellState) -> Color {
         look.danger_soft
     } else if state.changed {
         look.needs_soft
-    } else if state.fresh {
+    } else if state.fresh || state.selected {
         look.accent_soft
     } else if state.hover {
         look.hover
@@ -250,6 +252,9 @@ pub fn cell<'a, M: Clone + 'a>(
     } else {
         Color::TRANSPARENT
     };
+    // The colour of a whole row runs on without gaps; one marked cell keeps its round corners.
+    let marked = state.bad || state.picked;
+    let whole_row = !marked && !state.changed;
     mouse_area(
         container(content)
             .width(Length::Fixed(width))
@@ -261,8 +266,8 @@ pub fn cell<'a, M: Clone + 'a>(
             .style(move |_| container::Style {
                 border: Border {
                     color: edge,
-                    width: 1.0,
-                    radius: R_BADGE.into(),
+                    width: if marked { 1.0 } else { 0.0 },
+                    radius: if whole_row { 0.0 } else { R_BADGE }.into(),
                 },
                 ..fill(bg)
             }),

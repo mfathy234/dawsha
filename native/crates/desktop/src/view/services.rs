@@ -261,6 +261,12 @@ fn database_tools(app: &App, look: Look) -> (f32, Element<'_, Msg>) {
         tools =
             tools.push(tool("New query", icons::PLUS).on_press(Msg::Databases(DbMsg::NewQuery)));
     }
+    if !app.db.connections.is_empty() {
+        width += button_width("Open beside the terminals") + ui::tokens::SP2;
+        tools = tools.push(tool("Open beside the terminals", icons::LAYOUT).on_press(
+            Msg::Databases(DbMsg::Beside(crate::app::db::BesideMsg::Open)),
+        ));
+    }
     width += button_width("New connection");
     tools = tools.push(
         tool("New connection", icons::PLUS).on_press_maybe(

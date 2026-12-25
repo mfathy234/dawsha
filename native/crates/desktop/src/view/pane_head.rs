@@ -67,6 +67,22 @@ fn short_name(kind: Agent) -> &'static str {
     }
 }
 
+/// The clock and "Silent for 12 min" of a session that works and says nothing.
+pub(super) fn silent_mark<'a>(look: &Look, minutes: u64) -> Element<'a, Msg> {
+    iced::widget::row![
+        ui::icon_ink(look, icons::CLOCK, ui::tokens::ICON_SM, Ink::Needs),
+        ui::line(
+            look,
+            Role::Caption,
+            Ink::Needs,
+            crate::silence::words(minutes)
+        ),
+    ]
+    .spacing(ui::tokens::SP1)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
 /// What the session does, as the sidebar says it.
 pub(super) fn state_of(app: &App, pane: &Pane) -> State {
     app.sidebar
@@ -134,6 +150,9 @@ pub(super) fn pane_header<'a>(
         if let Some((words, chip)) = pr_watch::header_chip(app, pane, &look) {
             add(chip, chip_width(&words) + CHIP_ICON, &mut used);
         }
+        if let Some(button) = pr_watch::go_button(app, pane, &look) {
+            add(button, ui::tokens::H_SM, &mut used);
+        }
     }
     if let Some((_, slot)) = crate::app::compare::side_of(app, pane.snapshot.session) {
         let words = crate::app::compare::slot_label(slot);
@@ -152,6 +171,12 @@ pub(super) fn pane_header<'a>(
         add(ui::chip(&look, Tone::Needs, words).into(), width, &mut used);
     }
 
+    if let Some(minutes) = crate::app::silence::silent_minutes(app, pane) {
+        let width = ui::text_width(&crate::silence::words(minutes), Role::Caption, None)
+            + ui::tokens::ICON_SM
+            + ui::tokens::SP1;
+        add(silent_mark(&look, minutes), width, &mut used);
+    }
     let state = state_of(app, pane);
     let word = fit.state_word.then(|| state.label());
     let width = 8.0
@@ -230,7 +255,14 @@ pub(super) fn pane_header<'a>(
     let open = !app.pane_menu.picker
         && matches!(app.sidebar.menu, Some(Menu::Pane(id, ..)) if id == session);
     add(
-        icon_button(&look, icons::MORE, "Pane actions", open, menu),
+        ui::icon_btn_menu(
+            &look,
+            icons::MORE,
+            "Pane actions",
+            IconSize::Md,
+            open,
+            Some(menu),
+        ),
         BUTTON,
         &mut used,
     );
@@ -264,9 +296,13 @@ pub(super) fn pane_header<'a>(
         return carried(app, i, session, ui::pane_header(quiet, lead, trailing));
     }
     let title = if quiet {
-        pane.name.clone()
+        app.shown_name(pane).into_owned()
     } else {
-        format!("{} · {}", crate::app::tabs::number(app, i), pane.name)
+        format!(
+            "{} · {}",
+            crate::app::tabs::number(app, i),
+            app.shown_name(pane)
+        )
     };
     let room = (rect.width - used).max(0.0);
     let shown = ui::fit_width(&title, room, Role::CardTitle, None);

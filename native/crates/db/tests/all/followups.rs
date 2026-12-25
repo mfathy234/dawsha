@@ -51,11 +51,14 @@ fn exports_keep_arabic_and_quote_values_for_each_format() {
 #[test]
 fn write_kind_ignores_comments_and_finds_changes_inside_ctes() {
     assert_eq!(
-        sql_policy::change_kind("-- note\nINSERT INTO people VALUES (1)"),
+        sql_policy::change_kind(Engine::Postgres, "-- note\nINSERT INTO people VALUES (1)"),
         "Insert"
     );
     assert_eq!(
-        sql_policy::change_kind("WITH rows AS (SELECT 1) UPDATE people SET id = 2"),
+        sql_policy::change_kind(
+            Engine::Postgres,
+            "WITH rows AS (SELECT 1) UPDATE people SET id = 2"
+        ),
         "Update"
     );
 }

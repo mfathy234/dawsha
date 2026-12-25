@@ -717,7 +717,7 @@ pub(super) fn update(app: &mut App, message: TabsMsg) -> iced::Task<Msg> {
                     resumed: Some(id),
                     ..Join::default()
                 };
-                let shown = super::update(app, Msg::SetLayout(super::Layout::Grid));
+                let shown = super::update(app, Msg::Sessions(super::sessions::SessionsMsg::Show));
                 let open = resume(app, &kept, &folder, join);
                 if let Some(i) = open {
                     return iced::Task::batch([shown, super::update(app, Msg::Focus(i))]);

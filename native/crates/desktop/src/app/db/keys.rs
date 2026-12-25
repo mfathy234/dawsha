@@ -6,10 +6,15 @@ use crate::services_ui::Page;
 use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::Task;
 
-/// Whether the workspace is what the person is looking at.
-pub(crate) fn visible(app: &App) -> bool {
+/// Whether the Databases page is what the person is looking at.
+fn page(app: &App) -> bool {
     app.layout == Layout::Databases
         || (app.layout == Layout::Services && app.services.page == Page::Databases)
+}
+
+/// Whether the workspace has the keyboard: its page is shown, or its pane beside the terminals was last pressed.
+pub(crate) fn visible(app: &App) -> bool {
+    page(app) || super::beside::has_keys(app)
 }
 
 /// Handles a key the widgets did not take; `None` leaves it to the window's shortcuts.
@@ -43,13 +48,34 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         };
         return Some(super::update(app, message));
     }
-    let message = grid_key(app, key, *modifiers)?;
-    Some(super::update(app, message))
+    match grid_key(app, key, *modifiers) {
+        Some(message) => Some(super::update(app, message)),
+        // In the pane an arrow or Enter with no cell picked still must not reach the terminal's own keys.
+        None if !page(app) && !modifiers.control() && !modifiers.alt() => plain(key),
+        None => None,
+    }
+}
+
+/// Swallows the keys a grid would use, and leaves Tab and the window's shortcuts to their own handlers.
+fn plain(key: &Key) -> Option<Task<Msg>> {
+    matches!(
+        key,
+        Key::Named(
+            Named::ArrowDown
+                | Named::ArrowUp
+                | Named::ArrowLeft
+                | Named::ArrowRight
+                | Named::Enter
+                | Named::Delete
+                | Named::F2
+        )
+    )
+    .then(Task::none)
 }
 
 /// What Escape sends while a dialog of the workspace is open.
 pub(crate) fn dismiss(app: &App) -> Option<Msg> {
-    if !visible(app) {
+    if !page(app) && !super::beside::shown(app) {
         return None;
     }
     let db = &app.db;

@@ -9,6 +9,11 @@ fn main() {
         Some("--http-mcp" | "http-mcp") => Some(McpServer::Http),
         Some("--plan-mcp") => Some(McpServer::Plan),
         Some("--checks-mcp") => Some(McpServer::Checks),
+        Some("--orchestrator-mcp") => Some(McpServer::Orchestrator),
+        Some("--worker-mcp") => Some(McpServer::Worker),
+        Some("--notes-mcp") => Some(McpServer::Notes),
+        Some("--db-mcp") => Some(McpServer::Database),
+        Some("--knowledge-mcp") => Some(McpServer::Knowledge),
         _ => None,
     };
     if let Some(server) = server {
@@ -57,6 +62,13 @@ enum McpServer {
     Http,
     Plan,
     Checks,
+    /// The Orchestrator's tools.
+    Orchestrator,
+    /// The tools of one of its tasks.
+    Worker,
+    Notes,
+    Database,
+    Knowledge,
 }
 
 fn run_mcp(server: McpServer) {
@@ -82,9 +94,39 @@ fn run_mcp(server: McpServer) {
         McpServer::Http => dawsha_cli::http_mcp::serve_stdio(input, output, send),
         McpServer::Plan => dawsha_cli::session_mcp::serve_plan(input, output, send),
         McpServer::Checks => dawsha_cli::session_mcp::serve_checks(input, output, send),
+        McpServer::Orchestrator => {
+            dawsha_cli::orchestrator_mcp::serve_stdio(input, output, send, true)
+        }
+        McpServer::Worker => dawsha_cli::orchestrator_mcp::serve_stdio(input, output, send, false),
+        McpServer::Notes => dawsha_cli::notes_mcp::serve_notes(input, output, send),
+        McpServer::Database => dawsha_cli::db_mcp::serve_db(input, output, send),
+        McpServer::Knowledge => {
+            let ask = knowledge_start(cwd.clone(), pane.clone());
+            dawsha_cli::knowledge_mcp::serve_knowledge(input, output, send, ask)
+        }
     };
     if result.is_err() {
         std::process::exit(1);
+    }
+}
+
+/// Asks the window what a session starting the facts server should be told, without keeping it waiting.
+fn knowledge_start(
+    cwd: String,
+    pane: Option<dawsha_cli::PaneCredential>,
+) -> impl FnMut() -> Option<String> {
+    use dawsha_cli::knowledge_mcp::{quickly, start_args, told, QUICK};
+    move || {
+        let request = dawsha_cli::Request {
+            args: start_args(),
+            cwd: cwd.clone(),
+            tty: Some(false),
+            pane: pane.clone(),
+        };
+        Some(quickly(QUICK, move || {
+            let reply = dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request).ok()?;
+            told(&reply)
+        }))
     }
 }
 
@@ -99,7 +141,7 @@ fn connect_or_start(args: &[String], cwd: &str) -> dawsha_cli::Reply {
     match dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request) {
         Ok(reply) => reply,
         // An agent's command acts on the app that started its pane, so it never opens a new one.
-        Err(_) if matches!(args.first().map(String::as_str), Some("agent" | "missions" | "http" | "plan" | "checks")) => {
+        Err(_) if matches!(args.first().map(String::as_str), Some("agent" | "missions" | "http" | "plan" | "checks" | "db" | "knowledge" | "orch")) => {
             dawsha_cli::Reply {
                 ok: false,
                 exit: 1,

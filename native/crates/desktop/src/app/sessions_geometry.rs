@@ -6,29 +6,38 @@ use super::{App, Layout};
 use crate::layout::{grid_fit, Rect};
 use crate::panel::PanelTab;
 use crate::sessions_prefs::{GridStyle, SideTab, PANEL_MIN, SESSION_MIN};
-use crate::theme::{GAP, PANEL_WIDTH, PANE_PAD, RAIL};
+use crate::theme::{GAP, PANE_PAD};
 
 impl App {
-    /// Whether the docked panel stands at the right: beside the sessions only, and the timeline anywhere.
-    pub fn drawer_shown(&self) -> bool {
-        self.panel.open
-            && (self.panel.tab == PanelTab::Timeline
-                || matches!(self.layout, Layout::Grid | Layout::Focus | Layout::Chat))
+    /// The tab the panel shows: Work has nothing to show without the Orchestrator, so In this chat stands in for it.
+    pub(crate) fn side_tab(&self) -> SideTab {
+        match self.settings.sessions.panel_tab {
+            SideTab::Work
+                if self.orch_run_here().is_none() && !self.settings.orchestrator.enabled =>
+            {
+                SideTab::InChat
+            }
+            tab => tab,
+        }
     }
 
-    /// The docked session panel's width, narrowed so the sessions keep their least.
+    /// Whether the docked panel stands at the right: beside the sessions only, and the timeline anywhere. In a column
+    /// it shares with the database pane it is there only while it is the one in front.
+    pub fn drawer_shown(&self) -> bool {
+        self.drawer_open() && {
+            let columns = self.columns();
+            !columns.shared || !columns.db_front
+        }
+    }
+
+    /// The docked session panel's width, narrowed so the sessions and the database pane keep their least.
     pub fn drawer_width(&self) -> f32 {
-        let most = self.window.width - RAIL - SESSION_MIN - 3.0 * GAP;
-        self.settings.sessions.panel_width.min(most.max(PANEL_MIN))
+        self.columns().panel
     }
 
     /// The room the docked panel takes from the window.
     pub fn drawer_span(&self) -> f32 {
-        match (self.drawer_shown(), self.panel.tab) {
-            (false, _) => 0.0,
-            (true, PanelTab::Timeline) => PANEL_WIDTH,
-            (true, _) => self.drawer_width() + 2.0 * GAP,
-        }
+        self.columns().panel_span
     }
 
     /// The session tab a person can see now, in the Side panel layout or docked beside the sessions.
@@ -38,21 +47,42 @@ impl App {
         } else {
             self.drawer_shown() && self.panel.tab != PanelTab::Timeline
         };
-        shown.then_some(self.settings.sessions.panel_tab)
+        shown.then(|| self.side_tab())
     }
 
     /// Whether the Side panel is unfolded. It folds to its rail while the other panel leaves no room for both.
     pub fn side_shown(&self, room: f32) -> bool {
-        self.settings.sessions.panel_open
-            && !(self.drawer_shown() && room < SESSION_MIN + PANEL_MIN + GAP)
+        self.side_shown_in(room, self.columns())
+    }
+
+    /// [`App::side_shown`] for a way the right side is shared that is already worked out. Beside the database pane
+    /// the panel never folds to its rail: it stands beside it, or in one column behind or in front of it.
+    pub(crate) fn side_shown_in(&self, room: f32, columns: super::db::Columns) -> bool {
+        if columns.side {
+            return !(columns.shared && columns.db_front);
+        }
+        let shared = self.drawer_open() || super::db::beside::open_here(self);
+        self.settings.sessions.panel_open && !(shared && room < SESSION_MIN + PANEL_MIN + GAP)
     }
 
     /// How much width the Side panel takes beside the session, its gap included.
     pub fn beside_width(&self, room: f32) -> f32 {
+        self.beside_width_in(room, self.columns())
+    }
+
+    /// [`App::beside_width`] for a way the right side is shared that is already worked out.
+    pub(crate) fn beside_width_in(&self, room: f32, columns: super::db::Columns) -> f32 {
         if self.layout != Layout::Panel {
             return 0.0;
         }
-        if !self.side_shown(room) {
+        if columns.side {
+            return if columns.shared && columns.db_front {
+                0.0
+            } else {
+                columns.panel + GAP
+            };
+        }
+        if !self.side_shown_in(room, columns) {
             return PANEL_RAIL + GAP;
         }
         let most = (room - SESSION_MIN - GAP).max(PANEL_MIN);

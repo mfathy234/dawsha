@@ -11,9 +11,9 @@ use std::time::Duration;
 use tokio::sync::{watch, Notify};
 
 /// The shortest time between two reads of what arrives, however fast the window draws.
-const APART: Duration = Duration::from_millis(12);
+const APART: Duration = Duration::from_millis(16);
 /// The same while the person works in another program: still moving, for half the work.
-const APART_AWAY: Duration = Duration::from_millis(40);
+const APART_AWAY: Duration = Duration::from_millis(50);
 /// The longest wait for the window to draw, for when it has stopped drawing.
 const NO_FRAME: Duration = Duration::from_millis(100);
 /// Clocks, timers and checks while the window shows.
@@ -24,7 +24,7 @@ const RESTING: Duration = Duration::from_millis(500);
 const SETTLED: Duration = Duration::from_secs(2);
 /// The same while the window is hidden.
 const HIDDEN: Duration = Duration::from_millis(500);
-/// How often arriving work is read while the window is hidden.
+/// How often arriving work is read while the main window is out of sight.
 const HIDDEN_OUTPUT: Duration = Duration::from_millis(100);
 const NO_POINTER: u64 = u64::MAX;
 
@@ -118,7 +118,13 @@ pub fn pace(app: &App) -> Duration {
 
 /// Whether any window of Dawsha shows.
 pub fn seen(app: &App) -> bool {
-    app.window_visible || app.mini_window.is_some()
+    app.main_on_screen() || app.mini_window.is_some()
+}
+
+/// Whether what agents print is read once per frame. Mini alone repaints ten times a second at most, so with the main
+/// window out of sight a faster read would only rebuild a screen nobody sees.
+pub fn reads_every_frame(app: &App) -> bool {
+    app.main_on_screen()
 }
 
 /// Yields once for each batch of [`now`] arrivals, one per frame while the window is `shown`.

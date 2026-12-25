@@ -35,7 +35,11 @@ fn job(app: &mut App, op: DbOp, doc: Option<u64>) -> Job {
             app.db.form_request = request;
             app.db.busy = true;
         }
-        DbOp::Preview { .. } | DbOp::Query { .. } | DbOp::Explain { .. } | DbOp::Apply { .. } => {
+        DbOp::Preview { .. }
+        | DbOp::Query { .. }
+        | DbOp::AgentRead { .. }
+        | DbOp::Explain { .. }
+        | DbOp::Apply { .. } => {
             if let Some(doc) = doc.and_then(|id| app.db.doc_mut(id)) {
                 doc.running = Some(request);
                 doc.note = None;

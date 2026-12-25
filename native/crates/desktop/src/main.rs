@@ -7,7 +7,7 @@ use dawsha_desktop::link::Link;
 use dawsha_desktop::single::{self, Ask, Claim};
 use dawsha_desktop::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_desktop::view::view;
-use dawsha_desktop::wake;
+use dawsha_desktop::{redraw, wake};
 use iced::{keyboard, time, window, Size, Subscription, Task};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
@@ -133,6 +133,11 @@ fn boot() -> (App, Task<Msg>) {
         starts.push(Msg::SetLayout(layout));
     }
     starts.extend(demo_starts());
+    // DAWSHA_ORCH_EXAMPLE=<state> shows a made-up run of the Orchestrator, to photograph its screens (debug builds).
+    #[cfg(debug_assertions)]
+    if let Ok(kind) = std::env::var("DAWSHA_ORCH_EXAMPLE") {
+        starts.push(Msg::OrchUi(dawsha_desktop::orch::OrchUiMsg::Example(kind)));
+    }
     let greets = dawsha_desktop::old_app::take_greeting() && warnings.is_empty();
     if greets {
         starts.push(Msg::DataImport(Box::new(
@@ -196,6 +201,15 @@ fn boot() -> (App, Task<Msg>) {
         ),
     )));
     app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
+    app.chat_search.folder = Some(dawsha_supervisor::paths::data_dir().join("chat-search"));
+    app.knowledge.folder = Some(dawsha_supervisor::paths::data_dir().join("knowledge"));
+    app.knowledge.home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
+    app.slow.data = Some(dawsha_supervisor::paths::data_dir());
+    app.slow.claude_cache = std::env::var_os("LOCALAPPDATA").map(|local| {
+        std::path::PathBuf::from(local)
+            .join("claude-cli-nodejs")
+            .join("Cache")
+    });
     app.pending_autostart = pending;
     app.main_window = Some(main);
     app.sessions.opener = Some(dawsha_desktop::external::open_web_url);
@@ -224,6 +238,7 @@ fn boot() -> (App, Task<Msg>) {
     }
     tasks.push(dawsha_desktop::app::http::agents::prepare());
     tasks.push(dawsha_desktop::app::session_tools::prepare());
+    tasks.push(dawsha_desktop::app::orchestrator::prepare());
     tasks.push(dawsha_desktop::app::background::restore(&mut app));
     tasks.push(dawsha_desktop::app::missions_start(&mut app));
     // A chosen code font sets the terminal cell width, so its metrics are read at start, not only
@@ -245,7 +260,17 @@ fn boot() -> (App, Task<Msg>) {
     (app, Task::batch(tasks))
 }
 
+/// One message, and the windows it changed handed to the toolkit.
+fn step(app: &mut App, message: Msg) -> Task<Msg> {
+    let task = update(app, message);
+    redraw::publish(app);
+    task
+}
+
 fn framed(app: &App, window: window::Id) -> iced::Element<'_, Msg> {
+    if app.main_window == Some(window) && app.main_sleeps() {
+        return dawsha_desktop::ui::asleep(Msg::MainMinimized(false));
+    }
     dawsha_desktop::ui::frame_limit(view(app, window))
 }
 
@@ -255,7 +280,7 @@ fn subscription(app: &App) -> Subscription<Msg> {
     let mut parts = vec![
         time::every(wake::pace(app)).map(|_| Msg::Tick),
         Subscription::run_with(wake::seen(app), wake::arrivals).map(|()| Msg::Tick),
-        Subscription::run_with(wake::seen(app), wake::output).map(|()| Msg::Output),
+        Subscription::run_with(wake::reads_every_frame(app), wake::output).map(|()| Msg::Output),
         iced::event::listen_raw(|event, _status, _window| {
             if let iced::Event::Window(window::Event::RedrawRequested(_)) = event {
                 wake::drawn();
@@ -273,13 +298,7 @@ fn subscription(app: &App) -> Subscription<Msg> {
         away_subscription(),
         time::every(Duration::from_secs(5)).map(|_| Msg::TaskbarPoll),
     ];
-    // Run and debug events are read only once the runtime exists (after the first Run or Debug).
-    if app.has_debug_runtime() {
-        parts.push(
-            time::every(Duration::from_millis(80))
-                .map(|_| Msg::Files(dawsha_desktop::files_ui::FilesMsg::DebugPoll)),
-        );
-    }
+    parts.extend(app.debug_subscription());
     if app.layout == dawsha_desktop::app::Layout::Files {
         parts.push(iced::event::listen_with(
             |event, _status, _window| match event {
@@ -448,7 +467,8 @@ fn main() -> iced::Result {
         *held = Some(receiver);
     }
     // Waiting for the screen would hold up both windows, for as long as the slower of two screens takes.
-    let mut app = iced::daemon(boot, update, framed).settings(iced::Settings {
+    iced_winit::set_redraw_filter(redraw::take);
+    let mut app = iced::daemon(boot, step, framed).settings(iced::Settings {
         vsync: false,
         ..iced::Settings::default()
     });

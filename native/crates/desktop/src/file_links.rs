@@ -166,14 +166,25 @@ pub fn existing_file_segments(root: &Path, text: &str) -> Vec<Segment> {
 pub fn existing_file_segments_for_rows(root: &Path, rows: &[String]) -> (Vec<Vec<Segment>>, usize) {
     let home = dawsha_system::home_dir();
     let mut resolved = std::collections::HashMap::new();
+    let mut found = |candidate: &str| {
+        if let Some(known) = resolved.get(candidate) {
+            return Option::is_some(known);
+        }
+        let result = existing_project_file(root, candidate)
+            .or_else(|| existing_outside_file(home.as_deref(), candidate));
+        let exists = result.is_some();
+        resolved.insert(candidate.to_string(), result);
+        exists
+    };
     for text in rows {
-        for (start, end) in tokens(text).into_iter().take(40) {
-            if let Some((candidate, _, _)) = split_location(&text[start..end]) {
-                if looks_like_file_path(candidate) && !resolved.contains_key(candidate) {
-                    let result = existing_project_file(root, candidate)
-                        .or_else(|| existing_outside_file(home.as_deref(), candidate));
-                    resolved.insert(candidate.to_string(), result);
-                }
+        let words: Vec<(usize, usize)> = tokens(text).into_iter().take(MAX_WORDS).collect();
+        for (at, (start, end)) in words.iter().enumerate() {
+            let Some((candidate, _, _)) = split_location(&text[*start..*end]) else {
+                continue;
+            };
+            if looks_like_file_path(candidate) && !found(candidate) {
+                // Stops at the first name that exists.
+                let _ = spaced(text, &words, at).any(|(_, _, longer)| found(longer));
             }
         }
     }
@@ -186,6 +197,32 @@ pub fn existing_file_segments_for_rows(root: &Path, rows: &[String]) -> (Vec<Vec
     )
 }
 
+/// The most words of one row that are looked at, and the most a name with spaces may add to a path.
+const MAX_WORDS: usize = 40;
+const MAX_NAME_WORDS: usize = 8;
+
+/// The longer paths a word may start when a name in it has spaces: `C:\\out\\Your` can be `C:\\out\\Your notes.png`.
+/// Only a word that already names a folder is continued, and only up to a word that ends like a file name.
+fn spaced<'a>(
+    text: &'a str,
+    words: &'a [(usize, usize)],
+    at: usize,
+) -> impl Iterator<Item = (usize, usize, &'a str)> {
+    let start = words[at].0;
+    let folder = text[start..words[at].1].contains(['/', '\\']);
+    let more = if folder { MAX_NAME_WORDS } else { 0 };
+    words
+        .iter()
+        .enumerate()
+        .skip(at + 1)
+        .take(more)
+        .filter_map(move |(last, (_, end))| {
+            let (path, _, _) = split_location(text.get(start..*end)?)?;
+            Path::new(path).extension()?;
+            Some((last, *end, path))
+        })
+}
+
 fn looks_like_file_path(candidate: &str) -> bool {
     has_path_candidate(candidate) || Path::new(candidate).extension().is_some()
 }
@@ -196,7 +233,17 @@ fn segments_from_lookup(
 ) -> Vec<Segment> {
     let mut segments = Vec::new();
     let mut cursor = 0;
-    for (start, end) in tokens(text).into_iter().take(40) {
+    let words: Vec<(usize, usize)> = tokens(text).into_iter().take(MAX_WORDS).collect();
+    let exists = |path: &str| resolved.get(path).is_some_and(Option::is_some);
+    let mut next = 0;
+    while let Some(&(start, short_end)) = words.get(next) {
+        let alone =
+            split_location(&text[start..short_end]).is_some_and(|(path, _, _)| exists(path));
+        let longer = (!alone)
+            .then(|| spaced(text, &words, next).find(|(_, _, path)| exists(path)))
+            .flatten();
+        let (last, end) = longer.map_or((next, short_end), |(last, end, _)| (last, end));
+        next = last + 1;
         if start > cursor {
             segments.push(Segment {
                 text: text[cursor..start].to_string(),

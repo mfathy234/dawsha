@@ -147,6 +147,22 @@ pub(super) fn with_sessions(projects: Vec<(String, Value)>) -> Value {
     Value::Array(filled.collect())
 }
 
+/// How far the session's to-do list is, and whether its step is held because the session is not at work.
+fn steps_json(app: &crate::app::App, pane: &crate::pane::Pane) -> Value {
+    let session = pane.snapshot.session;
+    let Some(progress) = app.todo_feed.get(&session) else {
+        return Value::Null;
+    };
+    let held = crate::todo_truth::active(app.todo_plans.get(&session).map(Vec::as_slice));
+    let state = Some(crate::app::sidebar::pane_state(pane));
+    let paused = !crate::todo_truth::turns(state) && held > 0;
+    json!({
+        "done": progress.done,
+        "total": progress.total,
+        "paused": if paused { held } else { 0 }
+    })
+}
+
 /// The public facts about one agent terminal.
 pub(super) fn terminal_json(app: &crate::app::App, pane: &crate::pane::Pane) -> Value {
     let folder = pane.launch.as_ref().map(|launch| launch.cwd.as_str());
@@ -162,7 +178,8 @@ pub(super) fn terminal_json(app: &crate::app::App, pane: &crate::pane::Pane) -> 
         "rows": pane.snapshot.rows,
         "projectId": project,
         "startedAt": pane.launch.as_ref().map(|launch| launch.started_at).unwrap_or(0),
-        "remoteManaged": app.remote_managed_sessions.contains(&pane.snapshot.session)
+        "remoteManaged": app.remote_managed_sessions.contains(&pane.snapshot.session),
+        "steps": steps_json(app, pane)
     })
 }
 

@@ -110,12 +110,13 @@ pub(super) fn session<'a>(
                 };
                 line = line.push(cut_line(look, Role::Caption, ink, pr_line(pull)));
             }
-            let progress = app
-                .todo_feed
-                .get(&pane.snapshot.session)
-                .map(crate::app::todo_feed::progress_line);
-            if let Some(words) = progress.or_else(|| ops_line(app, pane)) {
+            let progress = crate::app::todo_feed::progress_line(app, pane.snapshot.session);
+            if let Some(minutes) = crate::app::silence::silent_minutes(app, pane) {
+                line = line.push(crate::view::pane_head::silent_mark(look, minutes));
+            } else if let Some(words) = progress.or_else(|| ops_line(app, pane)) {
                 line = line.push(cut_line(look, Role::Caption, Ink::Accent, words));
+            } else if let Some(words) = started_line(app, pane) {
+                line = line.push(cut_line(look, Role::Caption, Ink::Text3, words));
             }
             line.into()
         }
@@ -176,7 +177,8 @@ pub(super) fn session<'a>(
             },
             height: data.rows[at].height(),
             indent,
-            selected: session.pane == app.focused
+            selected: app.orch.open.is_none()
+                && session.pane == app.focused
                 && matches!(listing, Listing::Own | Listing::Pinned),
             on_press: send(SidebarMsg::Open(session.id)),
             on_enter: send(SidebarMsg::Enter(hover.clone())),
@@ -194,6 +196,13 @@ pub(super) fn session<'a>(
             ..Padding::ZERO
         })
         .into()
+}
+
+/// "Started with 12 facts about shop", while the session is new and has nothing else to say.
+fn started_line(app: &App, pane: &Pane) -> Option<String> {
+    let session = pane.snapshot.session;
+    crate::app::knowledge_started::started(app, session).filter(|s| s.fresh())?;
+    crate::app::knowledge_started::line(app, session)
 }
 
 /// The session's operations snapshot, matched by its saved agent session.

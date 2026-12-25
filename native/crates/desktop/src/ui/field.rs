@@ -18,6 +18,7 @@ pub struct Field<'a, M> {
     on_submit: Option<M>,
     search: bool,
     bare: bool,
+    seamless: bool,
     mono: bool,
     compact: bool,
     secure: bool,
@@ -45,6 +46,7 @@ pub fn field<'a, M>(
         on_submit: None,
         search: false,
         bare: false,
+        seamless: false,
         mono: false,
         compact: false,
         secure: false,
@@ -82,6 +84,11 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
     /// A borderless well, for a field inside a card; the focus ring stays.
     pub fn bare(mut self) -> Self {
         self.bare = true;
+        self
+    }
+    /// No surface of its own, for the one field of a card that already looks like a field.
+    pub fn seamless(mut self) -> Self {
+        self.seamless = true;
         self
     }
     /// Mono text: paths, commands and patterns.
@@ -144,6 +151,7 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
         let height = f.height.unwrap_or(if f.compact { H_MD } else { H_XL });
         let on_pane = f.on_pane;
         let bare = f.bare;
+        let seamless = f.seamless;
         let (size, line_px, font) = if f.mono {
             Role::Mono.metrics()
         } else {
@@ -171,6 +179,10 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
                 if bare && !matches!(status, text_input::Status::Focused { .. }) {
                     style.border.width = 0.0;
                     style.border.radius = R_CONTROL.into();
+                }
+                if seamless {
+                    style.background = Background::Color(iced::Color::TRANSPARENT);
+                    style.border.width = 0.0;
                 }
                 style
             });

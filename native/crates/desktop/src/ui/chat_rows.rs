@@ -17,6 +17,8 @@ const COLUMN_WIDEST: f32 = 960.0;
 const COLUMN_SHARE: f32 = 0.62;
 const MARK_SIDE: f32 = 18.0;
 const MENU_WIDTH: f32 = 168.0;
+/// The icon, the gaps and the padding around the words of a menu entry.
+const MENU_EDGES: f32 = 64.0;
 
 /// What a tool row reads.
 pub struct ToolLine {
@@ -376,19 +378,43 @@ pub fn selection_menu<'a, M: Clone + 'a>(
     hint: Option<String>,
     on_press: M,
 ) -> Element<'a, M> {
-    let row = super::menu::menu_row(
+    selection_menu_of(
         look,
-        super::Lead::Icon(super::icons::COPY),
-        label,
-        hint,
-        false,
-        Some(on_press),
-    );
+        vec![(super::icons::COPY, label.to_owned(), hint, on_press)],
+    )
+}
+
+/// The selection's menu with several entries: icon, words, shortcut and what it sends.
+pub fn selection_menu_of<'a, M: Clone + 'a>(
+    look: &Look,
+    entries: Vec<(super::icons::Icon, String, Option<String>, M)>,
+) -> Element<'a, M> {
+    // Wide enough for the longest entry: its icon, its words and its shortcut.
+    let width = entries
+        .iter()
+        .map(|(_, label, hint, _)| {
+            let hint = hint.as_deref().map_or(0.0, |hint| {
+                super::text_width(hint, super::Role::Secondary, None) + super::tokens::SP4
+            });
+            super::text_width(label, super::Role::Label, None) + hint + MENU_EDGES
+        })
+        .fold(MENU_WIDTH, f32::max);
+    let rows = entries.into_iter().map(|(icon, label, hint, press)| {
+        super::menu::menu_row(
+            look,
+            super::Lead::Icon(icon),
+            label,
+            hint,
+            false,
+            Some(press),
+        )
+    });
+    let row = iced::widget::Column::with_children(rows);
     let style = super::card::card_style(look);
     let pop = look.p.pop;
     super::focus::layer(iced::widget::opaque(
         iced::widget::container(row)
-            .width(Length::Fixed(MENU_WIDTH))
+            .width(Length::Fixed(width))
             .padding(super::tokens::SP1)
             .style(move |_| iced::widget::container::Style {
                 background: Some(pop.into()),

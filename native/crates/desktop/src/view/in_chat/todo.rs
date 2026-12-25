@@ -4,6 +4,7 @@ use super::{card, empty};
 use crate::agent_settings::FeatureId;
 use crate::app::{App, Msg, SettingsSection};
 use crate::panel::{ChatCard, InChatMsg, RowAction};
+use crate::todo_truth::Mark;
 use crate::ui::{self, icons, Ink, Look, Role};
 use iced::widget::{container, row, Column};
 use iced::{Element, Length, Padding};
@@ -45,15 +46,24 @@ pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
         let shown = plan
             .iter()
             .filter(|step| folded == 0 || state.ui.done_steps || step.status != "completed");
+        let at = app
+            .panes
+            .get(app.focused)
+            .map(crate::app::sidebar::pane_state);
         for step in shown {
-            let running = step.status == "in_progress";
-            let (mark, ink) = match step.status.as_str() {
-                "completed" => (
+            let held = crate::todo_truth::mark(&step.status, at);
+            let running = held == Mark::Turning;
+            let (mark, ink) = match held {
+                Mark::Done => (
                     ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_MD, Ink::Accent),
                     Ink::Text3,
                 ),
-                "in_progress" => (ui::spinner::spinner(look), Ink::Text),
-                _ => (
+                Mark::Turning => (ui::spinner::spinner(look), Ink::Text),
+                Mark::Paused => (
+                    ui::icon_ink(look, icons::CIRCLE_HALF, ui::tokens::ICON_MD, Ink::Text2),
+                    Ink::Text,
+                ),
+                Mark::Open => (
                     ui::icon_ink(look, icons::CIRCLE, ui::tokens::ICON_MD, Ink::Text3),
                     Ink::Text,
                 ),

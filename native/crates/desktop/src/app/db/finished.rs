@@ -14,15 +14,30 @@ pub(super) fn finished(app: &mut App, result: DbResult) -> Task<Msg> {
         outcome,
         failed_change,
     } = result;
+    // What was allowed goes with the place it was allowed for.
+    match (&op, &outcome) {
+        (DbOp::Remove, _) => super::agents::forget_connection(app, &tag.connection),
+        (DbOp::Save(_), Ok(DbPayload::ConnectionSaved(_, saved, true))) => {
+            super::agents::forget_connection(app, saved);
+        }
+        _ => {}
+    }
     match op {
-        DbOp::Preview { .. } | DbOp::Query { .. } | DbOp::Explain { .. } | DbOp::Apply { .. } => {
+        DbOp::Preview { .. }
+        | DbOp::Query { .. }
+        | DbOp::AgentRead { .. }
+        | DbOp::Explain { .. }
+        | DbOp::Apply { .. } => {
             let waiting = app
                 .db
                 .docs
                 .iter()
                 .any(|d| Some(d.id) == tag.doc && d.running == Some(tag.request));
             match tag.doc.filter(|_| waiting) {
-                Some(id) => super::arrived::document(app, id, op, outcome, failed_change),
+                Some(id) => {
+                    super::agents::ran(app, id, &op, &outcome, failed_change.is_some());
+                    super::arrived::document(app, id, op, outcome, failed_change)
+                }
                 None => Task::none(),
             }
         }
@@ -115,7 +130,7 @@ fn saved(app: &mut App, op: &DbOp, outcome: Result<DbPayload, String>) {
 fn form(app: &mut App, request: u64, outcome: Result<DbPayload, String>) -> Task<Msg> {
     if request != app.db.form_request {
         // A save that finished after the dialog closed still has to show in the list.
-        if let Ok(DbPayload::ConnectionSaved(list, _)) = outcome {
+        if let Ok(DbPayload::ConnectionSaved(list, _, _)) = outcome {
             app.db.connections = list;
         }
         return Task::none();
@@ -124,7 +139,7 @@ fn form(app: &mut App, request: u64, outcome: Result<DbPayload, String>) -> Task
     match outcome {
         Ok(DbPayload::Status(status)) => app.db.status = status,
         Ok(DbPayload::Connection(value)) => fill_form(app, &value),
-        Ok(DbPayload::ConnectionSaved(list, saved)) => {
+        Ok(DbPayload::ConnectionSaved(list, saved, _)) => {
             app.db.connections = list;
             app.db.load_error = None;
             app.db.connection_dialog_open = false;

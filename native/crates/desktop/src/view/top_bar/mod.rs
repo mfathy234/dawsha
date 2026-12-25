@@ -26,9 +26,10 @@ pub fn is_sessions(layout: Layout) -> bool {
     crate::app::sessions::is_sessions(layout)
 }
 
-const VIEWS: [(&str, Layout, icons::Icon); 11] = [
+const VIEWS: [(&str, Layout, icons::Icon); 13] = [
     ("Home", Layout::Home, icons::NAV_HOME),
     ("Board", Layout::TeamBoard, icons::NAV_BRIEF),
+    ("Notes", Layout::Notes, icons::NAV_NOTES),
     ("Sessions", Layout::Grid, icons::TERMINAL),
     ("Missions", Layout::Missions, icons::NAV_MISSIONS),
     ("Files", Layout::Files, icons::FOLDER),
@@ -38,6 +39,7 @@ const VIEWS: [(&str, Layout, icons::Icon); 11] = [
     ("HTTP", Layout::Http, icons::NAV_HTTP),
     ("Tools", Layout::Tools, icons::NAV_TOOLS),
     ("Services", Layout::Services, icons::LAYOUT),
+    ("What is slow", Layout::Slow, icons::CLOCK),
 ];
 
 /// The Sessions layouts: word, layout, icon and tooltip.
@@ -99,6 +101,7 @@ fn context<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
                     other => app.layout == other,
                 },
                 on_press: Msg::SetLayout(layout),
+                count: 0,
             };
             (entry, tip)
         })
@@ -140,6 +143,11 @@ pub(in crate::view) fn entries(app: &App) -> Vec<NavEntry<Msg>> {
                 Msg::SetLayout(Layout::Grid)
             } else {
                 Msg::SetLayout(layout)
+            },
+            // Suggested facts wait on the Notes page.
+            count: match layout {
+                Layout::Notes => app.knowledge.waiting,
+                _ => 0,
             },
         })
         .collect()
@@ -199,7 +207,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         utilities.push(container(group).padding(Padding::ZERO.right(SP1)).into());
     }
     if plan.rings {
-        let rings = limits::rings(app, &look, limits::usage(app), plan.percent);
+        let rings = limits::rings(app, &look, limits::usage(app), plan.limits);
         utilities.push(container(rings).padding(Padding::ZERO.right(SP2)).into());
     }
     if let Some(face) = limits::face(app) {

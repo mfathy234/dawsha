@@ -146,7 +146,17 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
                 }
                 _ => None,
             });
+            let shown = app.files.debug.output_key.clone();
+            let mut changed = false;
             for event in events {
+                changed |= match event {
+                    DebugEvent::Apps(apps) => !apps
+                        .iter()
+                        .filter(|app| folder == Some(app.folder.as_str()))
+                        .eq(app.files.debug.apps.iter()),
+                    DebugEvent::Output { .. } => false,
+                    _ => true,
+                };
                 let relevant = match event {
                     DebugEvent::Apps(apps) => DebugEvent::Apps(
                         apps.iter()
@@ -166,6 +176,7 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
                 };
                 app.files.debug.apply_event(relevant);
             }
+            app.redraw.main |= changed || app.files.debug.output_key != shown;
             paused.map_or_else(
                 || Some(Task::none()),
                 |id| Some(inspect::load_stack(app, id)),

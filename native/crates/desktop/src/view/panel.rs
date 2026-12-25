@@ -11,6 +11,14 @@ use iced::{Element, Length, Padding};
 pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.panel.tab != PanelTab::Timeline {
         let side = super::sessions::panel::panel(app, p, app.drawer_width());
+        let side: Element<'_, Msg> = if app.columns().shared {
+            // The database pane is behind: the switch brings it forward.
+            let switch = container(super::db::beside::switch(app, p, app.drawer_width()))
+                .padding(Padding::ZERO.left(GAP));
+            iced::widget::column![switch, side].spacing(GAP).into()
+        } else {
+            side
+        };
         return container(side)
             .padding(Padding {
                 top: GAP,

@@ -3,6 +3,7 @@
 use super::care::CareMsg;
 use super::merge_back::{pane_worktree, MergeMsg};
 use super::sidebar::{Menu, SidebarMsg};
+use super::turns::TurnMsg;
 use super::{App, Layout, Msg, LAUNCHERS};
 use crate::pane::Kind;
 use crate::sessions_prefs::GridStyle;
@@ -166,8 +167,6 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
         );
         push(large);
     }
-    let details = Msg::Sidebar(SidebarMsg::PaneInfo(session));
-    push(item("Details", icons::INFO, details));
     let (starred, pinned) = (pane.mine.starred, super::tabs::pinned(app, i));
     let star = if starred { "Unpin" } else { "Pin to top" };
     push(item(
@@ -183,6 +182,11 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
     rows.push(Row::Heading("Session"));
     let mut push = |item: Item| rows.push(Row::Item(Box::new(item)));
     push(item("New terminal", icons::PLUS, sub(Sub::Terminal)));
+    push(item(
+        "Database beside",
+        icons::DATABASE,
+        run(Msg::Databases(super::DbMsg::Beside(super::BesideMsg::Open))),
+    ));
     let find = item("Find…", icons::SEARCH, act(PaneMenuMsg::Find(session)));
     push(keyed(app, find, "pane.find"));
     let replay = act(PaneMenuMsg::Replay(session));
@@ -210,6 +214,12 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
         off(clear, "Restart the background service to clear scrollback")
     });
     let id = dawsha_core::ids::SessionId(session);
+    if matches!(pane.kind, Kind::Claude | Kind::Codex) && !pane.ended() {
+        let compact = run(Msg::Turn(TurnMsg::Compact(id)));
+        push(item("Compact the conversation", icons::DOWNLOAD, compact));
+        let forget = run(Msg::Turn(TurnMsg::ClearAsk(id)));
+        push(item("Clear the conversation…", icons::ERASER, forget));
+    }
     let paused = app.recording_paused.get(&id).copied().unwrap_or(false);
     let label = if paused {
         "Resume recording"
@@ -257,6 +267,23 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
         let chat = Msg::Sidebar(SidebarMsg::PaneInventory(session));
         let chat = item("In this chat", icons::INVENTORY, chat);
         push(keyed(app, chat, "pane.inventory"));
+    }
+    if app.settings.knowledge.for_agent(pane.kind) {
+        let ask = super::knowledge::KnowledgeMsg::Learn(session);
+        let learn = item(
+            "What did this session learn?",
+            icons::READING,
+            run(Msg::Knowledge(ask)),
+        );
+        let on =
+            super::notebook_links::pane_project(app, pane.snapshot.session).is_some_and(|folder| {
+                let key = app.knowledge.key_of(&folder);
+                app.settings.knowledge.is_on(&key)
+            });
+        push(match on {
+            true => learn,
+            false => off(learn, "Knowledge is off for this project"),
+        });
     }
     // A repository's status is kept under the root Git reports for the folder.
     let repository = pane.launch.as_ref().is_some_and(|launch| {

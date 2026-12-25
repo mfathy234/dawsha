@@ -57,6 +57,14 @@ pub enum DbMenu {
     Export,
     /// The sessions "Ask agent" can add to.
     Agent,
+    /// The pane's table picker.
+    Tables,
+    /// The pane's own menu.
+    Pane,
+    /// Left or right of the terminals.
+    PaneMove,
+    /// The sessions "Put in terminal" can add to.
+    Put,
 }
 
 /// The dialog that names a saved query.
@@ -99,6 +107,25 @@ pub enum Confirm {
     Switch { id: String },
     /// Export INSERT statements of a clipped result.
     Clipped { save: bool },
+    /// Write the pending changes of a document.
+    Save { doc: u64 },
+    /// Show something else in the pane, dropping the pending changes of the shown document.
+    PaneSwitch { doc: u64, to: PaneTarget },
+    /// Close the pane, dropping every pending change.
+    ClosePane,
+}
+
+/// What the pane can show in place of the shown document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaneTarget {
+    /// A table of the connection.
+    Table(String),
+    /// An open document.
+    Doc(u64),
+    /// A query on the shown table.
+    Query,
+    /// An empty query.
+    NewQuery,
 }
 
 /// Actions on a grid and its document.
@@ -150,6 +177,12 @@ pub enum GridMsg {
     Discard,
     /// Save the pending changes.
     Save,
+    /// Select a row by its number; Shift selects from the last one picked.
+    SelectRow(usize),
+    /// Select no rows.
+    ClearRows,
+    /// The pointer left a row.
+    Unhover(usize),
 }
 
 /// User actions for the database workspace.
@@ -277,8 +310,12 @@ pub enum DbMsg {
     Answer(bool),
     /// Open a connection, and optionally `/table`, as a person's clicks would.
     Demo(String),
+    /// An agent's request, or the person's answer to one.
+    Agent(Box<super::AgentMsg>),
     /// A worker finished.
     Finished(Box<DbResult>),
+    /// The pane beside the terminals.
+    Beside(super::beside::BesideMsg),
 }
 
 /// Background database work.
@@ -304,6 +341,8 @@ pub enum DbOp {
     Preview { schema: String, table: String },
     /// Run a statement; `write` carries the person's confirmation.
     Query { sql: String, write: bool },
+    /// Run an agent's read, with the read-only option on whatever the connection's setting is.
+    AgentRead { sql: String },
     /// Plan a statement.
     Explain { sql: String },
     /// Stop the statement of a request.
@@ -350,7 +389,7 @@ pub enum DbPayload {
     /// The saved connections.
     Connections(Vec<Value>),
     /// The saved connections and the id just saved.
-    ConnectionSaved(Vec<Value>, String),
+    ConnectionSaved(Vec<Value>, String, bool),
     /// One connection with its secrets.
     Connection(Value),
     /// A message for the dialog.

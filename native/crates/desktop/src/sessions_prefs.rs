@@ -14,6 +14,37 @@ pub const PANEL_DEFAULT: f32 = 380.0;
 /// The session beside the Side panel never gets narrower than this.
 pub const SESSION_MIN: f32 = 480.0;
 
+/// The database pane's narrowest, widest and first width.
+pub const DB_PANE_MIN: f32 = 420.0;
+/// The widest.
+pub const DB_PANE_MAX: f32 = 900.0;
+/// The first width.
+pub const DB_PANE_DEFAULT: f32 = 640.0;
+
+/// The database pane beside the terminals, as it was left.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DbPanePrefs {
+    /// Whether it is open.
+    pub open: bool,
+    /// Its width.
+    pub width: f32,
+    /// Whether it stands left of the terminals.
+    pub left: bool,
+    /// The id of the connection last used.
+    pub connection: String,
+}
+
+impl Default for DbPanePrefs {
+    fn default() -> Self {
+        Self {
+            open: false,
+            width: DB_PANE_DEFAULT,
+            left: false,
+            connection: String::new(),
+        }
+    }
+}
+
 /// How the Grid layout arranges its sessions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GridStyle {
@@ -37,41 +68,44 @@ impl GridStyle {
 /// The tabs of the Side panel that have something to show in this app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SideTab {
-    /// The session's context and outputs.
-    #[default]
-    Session,
     /// The files changed in its folder.
     Changes,
     /// Its to-do list.
     Plan,
     /// The checks of its last reply.
     Checks,
+    /// The notes and tasks of the session, its project and everywhere.
+    Notes,
     /// What it planned, used and started.
+    #[default]
     InChat,
     /// The HTTP calls it made.
     Http,
+    /// The Orchestrator's work, only for its own sessions; never saved as the open tab of others.
+    Work,
 }
 
 impl SideTab {
-    /// Every tab, in Dawsha 1's order.
+    /// Every tab, in the order shown.
     pub const ALL: [Self; 6] = [
-        Self::Session,
         Self::Changes,
         Self::Plan,
-        Self::Checks,
+        Self::Notes,
         Self::InChat,
+        Self::Checks,
         Self::Http,
     ];
 
     /// The saved word.
     pub fn id(self) -> &'static str {
         match self {
-            Self::Session => "session",
             Self::Changes => "changes",
             Self::Plan => "plan",
             Self::Checks => "checks",
             Self::InChat => "inventory",
+            Self::Notes => "notes",
             Self::Http => "http",
+            Self::Work => "work",
         }
     }
 
@@ -86,12 +120,13 @@ impl SideTab {
     /// The shown word.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Session => "Session",
             Self::Changes => "Changes",
             Self::Plan => "Plan",
             Self::Checks => "Checks",
             Self::InChat => "In this chat",
+            Self::Notes => "Notes",
             Self::Http => "HTTP",
+            Self::Work => "Work",
         }
     }
 }
@@ -117,6 +152,8 @@ pub struct SessionsPrefs {
     pub chat_order: Vec<ChatCard>,
     /// The In this chat cards folded to their title.
     pub chat_folded: Vec<ChatCard>,
+    /// The database pane beside the terminals.
+    pub db_pane: DbPanePrefs,
 }
 
 impl Default for SessionsPrefs {
@@ -128,9 +165,10 @@ impl Default for SessionsPrefs {
             dim_others: false,
             panel_open: true,
             panel_width: PANEL_DEFAULT,
-            panel_tab: SideTab::Session,
+            panel_tab: SideTab::InChat,
             chat_order: ChatCard::ALL.to_vec(),
             chat_folded: Vec::new(),
+            db_pane: DbPanePrefs::default(),
         }
     }
 }
@@ -181,6 +219,31 @@ pub fn read(object: &Map<String, Value>) -> SessionsPrefs {
             .unwrap_or_default(),
         chat_order: order(panel.and_then(|p| p.get("inventoryOrder"))),
         chat_folded: folded(panel.and_then(|p| p.get("inventoryFolded"))),
+        db_pane: db_pane(object.get("databasePane").and_then(Value::as_object)),
+    }
+}
+
+/// The saved database pane; anything missing or out of range keeps its default.
+fn db_pane(saved: Option<&Map<String, Value>>) -> DbPanePrefs {
+    let start = DbPanePrefs::default();
+    let Some(saved) = saved else {
+        return start;
+    };
+    DbPanePrefs {
+        open: saved.get("open").and_then(Value::as_bool).unwrap_or(false),
+        width: saved
+            .get("width")
+            .and_then(Value::as_f64)
+            .filter(|width| width.is_finite())
+            .map_or(start.width, |width| {
+                (width.round() as f32).clamp(DB_PANE_MIN, DB_PANE_MAX)
+            }),
+        left: saved.get("side").and_then(Value::as_str) == Some("left"),
+        connection: saved
+            .get("connection")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
 
@@ -233,6 +296,15 @@ pub fn write(prefs: &SessionsPrefs, object: &mut Map<String, Value>) {
             "tab": prefs.panel_tab.id(),
             "inventoryOrder": prefs.chat_order.iter().map(|card| card.id()).collect::<Vec<_>>(),
             "inventoryFolded": prefs.chat_folded.iter().map(|card| card.id()).collect::<Vec<_>>(),
+        }),
+    );
+    put(
+        "databasePane",
+        json!({
+            "open": prefs.db_pane.open,
+            "width": prefs.db_pane.width,
+            "side": if prefs.db_pane.left { "left" } else { "right" },
+            "connection": prefs.db_pane.connection,
         }),
     );
 }

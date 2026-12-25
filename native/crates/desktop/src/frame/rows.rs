@@ -46,6 +46,10 @@ pub enum Row {
     SnoozedHead(usize),
     /// A snoozed session and Wake.
     Snoozed(usize),
+    /// A project's Orchestrator.
+    Run(String),
+    /// One of its tasks that runs or needs a look.
+    RunTask(String, String),
 }
 
 /// The space under each row.
@@ -57,6 +61,7 @@ impl Row {
         match self {
             Row::NeedsHead(_) | Row::PinnedHead(_) | Row::Head => 34.0,
             Row::Waiting(_) | Row::Pinned(_) | Row::Session { .. } => 52.0,
+            Row::Run(_) | Row::RunTask(..) => 52.0,
             Row::SnoozedHead(_) => 28.0,
             Row::Closed(_) => 24.0,
             Row::Snoozed(_) => 32.0,

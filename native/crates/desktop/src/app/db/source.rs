@@ -7,8 +7,10 @@ use dawsha_db::{
     sql_policy,
 };
 
-const NO_ORIGIN: &str = "This result is not the rows of one table, one for one: it joins tables, groups, repeats or computes rows, or it is not a plain SELECT. Open the table itself to edit it.";
-const NO_ORIGIN_SQLSERVER: &str = "SQL Server does not tell Dawsha which table a result column came from, so it cannot tell which row a line belongs to. Open the table itself to edit it.";
+const NO_ORIGIN: &str =
+    "These rows do not come one for one from a single table. Open the table to edit it.";
+const NO_ORIGIN_SQLSERVER: &str =
+    "SQL Server does not say which table these rows came from. Open the table to edit it.";
 
 /// The engine a connection record names, for the engines whose rows can be edited.
 pub(super) fn engine(name: &str) -> Option<Engine> {

@@ -190,3 +190,34 @@ fn a_new_width_loses_no_line_and_repeats_none() {
     assert_eq!(text.matches("line 4").count(), 1, "{text}");
     assert!(text.contains("line 3") && text.contains("line 5"));
 }
+
+#[test]
+fn rows_kept_by_revision_match_a_fresh_read_after_every_change() {
+    let mut screen = Screen::new(20, 4);
+    let mut kept = (screen.lines_and_styles(), screen.cursor());
+    let mut seen = screen.revision();
+    let changes: [fn(&mut Screen); 9] = [
+        |s| s.feed(b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix"),
+        |s| s.feed(b"\x1b[31m red\x1b[0m"),
+        |s| s.feed(b"\x1b[1;1H"),
+        |s| s.scroll(2),
+        |s| s.scroll_to_bottom(),
+        |s| s.resize(10, 3),
+        |s| s.feed(b"\x1b[2J"),
+        |s| s.fill_blank_rows(),
+        |s| s.clear_history(),
+    ];
+    for change in changes {
+        change(&mut screen);
+        if screen.revision() != seen {
+            seen = screen.revision();
+            kept = (screen.lines_and_styles(), screen.cursor());
+        }
+        assert_eq!(kept.0 .0, screen.lines());
+        assert_eq!(kept.0 .1, screen.styles());
+        assert_eq!(kept.1, screen.cursor());
+    }
+    let untouched = screen.revision();
+    let _ = (screen.lines_and_styles(), screen.history(), screen.tail(5));
+    assert_eq!(screen.revision(), untouched);
+}

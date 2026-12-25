@@ -59,6 +59,10 @@ pub(super) fn show(app: &mut App, layout: Layout) -> Option<Task<Msg>> {
     app.show_limits = false;
     match layout {
         Layout::Mcp => Some(super::mcp_show(app)),
+        Layout::Notes => {
+            super::notebook::settle(app);
+            Some(super::notebook::shown_again(app))
+        }
         Layout::Usage => Some(usage::read(app)),
         Layout::Inbox => Some(inbox::show(app)),
         Layout::Projects => {

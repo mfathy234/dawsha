@@ -3,7 +3,7 @@
 use super::discover::discover;
 use super::worker;
 use super::{DbOp, DbPayload, DbResult, Tag};
-use dawsha_db::{query_history::HistoryEntry, types::Engine};
+use dawsha_db::{connection::ResolvedConnection, query_history::HistoryEntry, types::Engine};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -59,8 +59,16 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
             .ok_or_else(|| "Choose a saved connection first.".to_owned()),
         DbOp::Save(form) => {
             worker::check_form(form, &roots)?;
-            let saved = store.save(&worker::saved_record(form))?;
-            Ok(DbPayload::ConnectionSaved(store.list()?, saved))
+            let record = worker::saved_record(form);
+            let old = record["id"].as_str().filter(|id| !id.is_empty());
+            let before = old.map(|id| store.get(id));
+            let saved = store.save(&record)?;
+            // A record that cannot be opened counts as moved.
+            let moved = before.is_some_and(|before| {
+                let after = store.get(&saved).ok().flatten().map(|r| place(&r));
+                before.ok().flatten().map(|r| place(&r)) != after
+            });
+            Ok(DbPayload::ConnectionSaved(store.list()?, saved, moved))
         }
         DbOp::Remove => {
             store.remove(id)?;
@@ -118,22 +126,13 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
         }
         DbOp::Query { sql, write } => {
             let connection = open()?;
-            match worker::run_query(&connection, sql, *write, request) {
-                Ok(result) => {
-                    record_history(
-                        &data,
-                        HistoryEntry::new(id, sql.as_str(), now_ms(), result.ms, result.row_count),
-                    )?;
-                    let info = worker::source_info(&connection, sql, &result);
-                    Ok(DbPayload::Query(result, info))
-                }
-                Err(error) => {
-                    let mut entry = HistoryEntry::new(id, sql.as_str(), now_ms(), 0, 0);
-                    entry.error = Some(error.chars().take(300).collect());
-                    record_history(&data, entry)?;
-                    Err(error)
-                }
-            }
+            statement(&data, job, &connection, &connection, sql, *write, failed)
+        }
+        DbOp::AgentRead { sql } => {
+            let connection = open()?;
+            let mut strict = connection.clone();
+            strict.read_only = true;
+            statement(&data, job, &strict, &connection, sql, false, failed)
         }
         DbOp::Apply {
             schema: _,
@@ -177,6 +176,36 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
     }
 }
 
+/// Runs one statement on `run_on` and records it; `saved` says whether its rows may be edited. `failed` is set when
+/// the database itself refused the statement.
+fn statement(
+    data: &Path,
+    job: &Job,
+    run_on: &ResolvedConnection,
+    saved: &ResolvedConnection,
+    sql: &str,
+    write: bool,
+    failed: &AtomicUsize,
+) -> Result<DbPayload, String> {
+    let (id, request) = (job.tag.connection.as_str(), job.tag.request);
+    match worker::run_query(run_on, sql, write, request, failed) {
+        Ok(result) => {
+            record_history(
+                data,
+                HistoryEntry::new(id, sql, now_ms(), result.ms, result.row_count),
+            )?;
+            let info = worker::source_info(saved, sql, &result);
+            Ok(DbPayload::Query(result, info))
+        }
+        Err(error) => {
+            let mut entry = HistoryEntry::new(id, sql, now_ms(), 0, 0);
+            entry.error = Some(error.chars().take(300).collect());
+            record_history(data, entry)?;
+            Err(error)
+        }
+    }
+}
+
 fn forget(data: &Path, id: &str) -> Result<(), String> {
     {
         let _one = HISTORY
@@ -187,6 +216,27 @@ fn forget(data: &Path, id: &str) -> Result<(), String> {
         history.flush()?;
     }
     worker::saved_queries(data).forget(id)
+}
+
+/// Where a saved connection leads and as whom.
+fn place(record: &serde_json::Value) -> Vec<String> {
+    [
+        "engine",
+        "host",
+        "port",
+        "database",
+        "file",
+        "user",
+        "authWindows",
+        "connectionString",
+    ]
+    .iter()
+    .map(|key| match &record[*key] {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    })
+    .collect()
 }
 
 fn now_ms() -> i64 {

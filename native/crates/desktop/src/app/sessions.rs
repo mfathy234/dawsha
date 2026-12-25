@@ -45,8 +45,12 @@ pub struct SessionsState {
     pub layouts_open: bool,
     /// The pointer's x and the panel's width when a resize began.
     pub resize: Option<(f32, f32)>,
+    /// The widths when the panel's edge was taken.
+    pub dock: Option<super::dock_resize::Held>,
     /// The session in Calm focus's large spot.
     pub large: Option<u64>,
+    /// The Sessions layout that was last on screen; the way back from another page goes there.
+    pub stood: Option<Layout>,
     /// Keeps one click from opening a link twice.
     pub once: crate::web_links::Once,
     /// Opens a web address. Only the real window sets it, so a test never starts a browser.
@@ -107,6 +111,8 @@ pub enum SessionsMsg {
     ResizeStart,
     /// The pointer let go of it.
     ResizeEnd,
+    /// The panel's edge, dragged.
+    Dock(super::dock_resize::DockMsg),
     /// Open or close the list of hidden tabs.
     MoreTabs,
     /// Show a session picked from that list.
@@ -162,7 +168,7 @@ pub(super) fn chosen(app: &mut App, layout: Layout) {
 }
 
 /// A pane took the focus: the large spot and the panel follow it.
-pub(super) fn focused(app: &mut App, before: usize) -> Task<Msg> {
+pub(super) fn focused(app: &mut App) -> Task<Msg> {
     if app.layout == Layout::Board && app.peeked() != Some(app.focused) {
         return super::update(app, Msg::SetLayout(Layout::Grid));
     }
@@ -170,21 +176,13 @@ pub(super) fn focused(app: &mut App, before: usize) -> Task<Msg> {
     if single(app.layout) || calm {
         resize_all(app);
     }
-    if app.side_tab_on_screen() == Some(SideTab::Session) && before != app.focused {
-        return read_session(app);
-    }
     Task::none()
 }
 
-fn read_session(app: &mut App) -> Task<Msg> {
-    app.panel.session.outputs.clear();
-    app.panel.session.loaded = false;
-    super::session::session_read(app)
-}
-
-/// Says whether a panel shows In this chat, which is read only while it is on screen.
+/// Says whether a panel shows In this chat or the Plan tab, whose reads run only while they are on screen.
 pub(super) fn sync_side(app: &mut App) {
     app.panel.side_chat = app.side_tab_on_screen() == Some(SideTab::InChat);
+    app.panel.side_plan = app.side_tab_on_screen() == Some(SideTab::Plan);
 }
 
 /// Shows a tab of the focused session's panel as Dawsha 1 does: docked beside the grid in the
@@ -215,6 +213,7 @@ pub(super) fn show_side(app: &mut App, tab: SideTab) -> Task<Msg> {
         p.panel_tab = tab;
         p.panel_open |= !docks;
     });
+    super::db::beside::panel_opened(app);
     resize_all(app);
     Task::batch([switch, read_side(app, tab)])
 }
@@ -223,7 +222,7 @@ pub(super) fn show_side(app: &mut App, tab: SideTab) -> Task<Msg> {
 pub(super) fn read_side(app: &mut App, tab: SideTab) -> Task<Msg> {
     sync_side(app);
     match tab {
-        SideTab::Session => read_session(app),
+        SideTab::Plan => super::session::inventory_read(app),
         SideTab::InChat => Task::batch([
             super::session::workers_read(app),
             super::session::inventory_read(app),
@@ -235,20 +234,9 @@ pub(super) fn read_side(app: &mut App, tab: SideTab) -> Task<Msg> {
     }
 }
 
-/// The Side panel's Session tab reads again when it is due, as the other panel does.
-pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+/// Follows which of the panel's tabs is on screen.
+pub(super) fn tick(app: &mut App) {
     sync_side(app);
-    let due =
-        app.side_tab_on_screen() == Some(SideTab::Session)
-            && !app.panel.session.loading
-            && app.panel.session.loaded_at.is_none_or(|at| {
-                now.saturating_duration_since(at) >= crate::panel::SESSION_REFRESH
-            });
-    if due {
-        super::session::session_read(app)
-    } else {
-        Task::none()
-    }
 }
 
 /// The pointer moved while the panel's edge is held.
@@ -347,8 +335,18 @@ fn peek(app: &mut App, session: u64) -> Task<Msg> {
     Task::none()
 }
 
-fn show(app: &mut App) -> Layout {
-    if app.settings.sessions.layout == Layout::Panel {
+/// Whether the way back from another page goes to an enlarged pane: it is still enlarged after the visit. On the
+/// sessions themselves the way out of it is the grid.
+fn comes_back_enlarged(app: &App) -> bool {
+    let away = !is_sessions(app.layout) || app.show_settings;
+    away && app.sessions.stood == Some(Layout::Focus) && !app.panes.is_empty()
+}
+
+/// The layout a session is shown in: the Side panel when the person uses it, otherwise the grid.
+pub(super) fn shown_layout(app: &App) -> Layout {
+    if comes_back_enlarged(app) {
+        Layout::Focus
+    } else if app.settings.sessions.layout == Layout::Panel {
         Layout::Panel
     } else {
         Layout::Grid
@@ -363,11 +361,22 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
                 saved if is_sessions(saved) => saved,
                 _ => Layout::Grid,
             };
+            let layout = if comes_back_enlarged(app) {
+                Layout::Focus
+            } else {
+                layout
+            };
             return super::update(app, Msg::SetLayout(layout));
         }
         SessionsMsg::Show => {
-            let layout = show(app);
-            return super::update(app, Msg::SetLayout(layout));
+            let chosen = app.settings.sessions.layout;
+            let layout = shown_layout(app);
+            let shown = super::update(app, Msg::SetLayout(layout));
+            // The board cannot show a session itself; it stays the person's choice all the same.
+            if chosen == Layout::Board {
+                prefs(app, |p| p.layout = chosen);
+            }
+            return shown;
         }
         SessionsMsg::Peek(session) => return peek(app, session),
         SessionsMsg::ClosePeek => app.sessions.peek = None,
@@ -419,9 +428,11 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
                 let _ = super::panel::toggle(app);
             }
             prefs(app, |p| p.panel_open = open);
+            super::db::beside::panel_opened(app);
             resize_all(app);
             sync_side(app);
         }
+        SessionsMsg::Dock(message) => super::dock_resize::update(app, message),
         SessionsMsg::ResizeStart => {
             app.sessions.resize = Some((-1.0, app.settings.sessions.panel_width));
         }

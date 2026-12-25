@@ -44,11 +44,26 @@ fn named(project: Project) -> Project {
     }
 }
 
+/// The folder a session is listed under: a task of the Orchestrator belongs to its run's project, not its worktree.
+fn home_of(app: &App, pane: &crate::pane::Pane) -> String {
+    if let Some(run) = app.orch_run_of(pane.snapshot.session.0) {
+        return run.project.clone();
+    }
+    let folder = folder_of(pane);
+    // A finished task's session is opened again after a restart under another number, but in the same worktree.
+    let slashed = folder.replace('\\', "/");
+    let of = app.orch_runs().iter().find(|run| {
+        let mut trees = run.tasks.iter().filter_map(|t| t.worktree.as_deref());
+        trees.any(|tree| tree.replace('\\', "/").eq_ignore_ascii_case(&slashed))
+    });
+    of.map_or(folder, |run| run.project.clone())
+}
+
 /// The saved projects, then one for the current folder and each session's folder none of them holds.
 pub fn projects(app: &App) -> Vec<Project> {
     let mut projects = app.settings.sidebar.projects.clone();
     let current = app.settings.folder.iter().cloned();
-    let open = app.panes.iter().map(folder_of);
+    let open = app.panes.iter().map(|pane| home_of(app, pane));
     for folder in current.chain(open) {
         if holder(&projects, &folder).is_none() {
             projects.push(named(Project::new(&folder)));
@@ -74,8 +89,8 @@ pub fn sessions(app: &App) -> Vec<Session> {
             Session {
                 pane: i,
                 id,
-                title: pane.name.clone(),
-                project: holder(&projects, &folder_of(pane))
+                title: app.shown_name(pane).into_owned(),
+                project: holder(&projects, &home_of(app, pane))
                     .map(|p| p.id.clone())
                     .unwrap_or_default(),
                 state: clock.map_or_else(|| pane_state(pane), |c| c.state),

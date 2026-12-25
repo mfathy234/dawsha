@@ -82,6 +82,18 @@ pub trait RemoteState: Send + Sync + 'static {
     fn answer_approval(&self, _request: Value) -> Result<Value, String> {
         Err("Remote approvals are unavailable.".to_owned())
     }
+    /// Lists the Orchestrator's runs and their open questions.
+    fn list_runs(&self) -> Result<Value, String> {
+        Err("The Orchestrator is unavailable.".to_owned())
+    }
+    /// Answers a question a run waits on.
+    fn answer_question(&self, _request: Value) -> Result<Value, String> {
+        Err("The Orchestrator is unavailable.".to_owned())
+    }
+    /// Pauses a run, or carries it on.
+    fn pause_run(&self, _id: &str, _pause: bool) -> Result<Value, String> {
+        Err("The Orchestrator is unavailable.".to_owned())
+    }
     /// Notes what a device did; `session` names the session it acted on.
     fn record(&self, _activity: Activity, _device: &str, _session: Option<&str>) {}
 }

@@ -96,6 +96,11 @@ pub fn recap(app: &App, session: SessionId) -> Option<&str> {
         .map(String::as_str)
 }
 
+/// Whether the pane says what its session started with, until a recap takes the line.
+fn started(app: &App, session: SessionId) -> bool {
+    super::knowledge_started::started(app, session).is_some()
+}
+
 /// The plan of a quiet pane while steps are left: done, total and the step now.
 pub fn plan(app: &App, session: SessionId) -> Option<(usize, usize, &str)> {
     let progress = app
@@ -127,7 +132,11 @@ pub fn chrome(app: &App, session: SessionId) -> Chrome {
         } else {
             crate::theme::PANE_HEADER
         },
-        recap: recap(app, session).map_or(0.0, |_| RECAP_HEIGHT),
+        // The line a session starts with stands where its recap comes later, so the pane keeps its rows.
+        recap: match recap(app, session).is_some() || started(app, session) {
+            true => RECAP_HEIGHT,
+            false => 0.0,
+        },
         plan: plan(app, session).map_or(0.0, |_| PLAN_HEIGHT),
         carry: carry(app, session).map_or(0.0, |_| CARRY_HEIGHT),
         reply: if quiet && agent { REPLY_HEIGHT } else { 0.0 },

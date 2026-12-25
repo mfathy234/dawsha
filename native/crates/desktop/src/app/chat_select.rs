@@ -26,6 +26,11 @@ pub(super) fn update(app: &mut App, message: SelectMsg) -> Task<Msg> {
             select.menu = None;
             return copy(app);
         }
+        SelectMsg::Keep => {
+            select.menu = None;
+            let keep = super::knowledge::KnowledgeMsg::AddFromChat;
+            return super::update(app, Msg::Knowledge(keep));
+        }
     }
     Task::none()
 }

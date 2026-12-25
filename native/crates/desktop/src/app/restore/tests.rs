@@ -21,6 +21,7 @@ fn text(folder: &std::path::Path) -> String {
 
 fn pane(kind: Kind, folder: &str, session: u64, tab: (usize, bool), rank: u32) -> SavedPane {
     SavedPane {
+        place: None,
         kind,
         folder: folder.to_string(),
         session: Some((session, 100 * session)),
@@ -337,4 +338,23 @@ fn dragged_sizes_are_written_when_let_go() {
             || written.contains(&format!("\"width\": {width}")),
         "{written}"
     );
+}
+
+#[test]
+fn a_session_found_again_keeps_the_project_it_was_launched_in() {
+    let mut saved = four();
+    let at = |name: &str| PathBuf::from(format!("C:/launched/{name}"));
+    let launched = dawsha_knowledge::place::Place {
+        key: "c:/launched/shop".into(),
+        root: at("shop"),
+        checkout: at("shop-wt"),
+    };
+    saved.panes[0].place = Some(launched.clone());
+    let folder = saved.panes[0].folder.clone();
+    let mut app = open(&saved, "launched");
+    app.knowledge.folder = Some(temp("launched-facts"));
+    announce(&mut app, 11, 1100, command(Kind::Claude), &folder);
+    assert_ne!(app.panes[0].place.as_ref(), Some(&launched));
+    let _ = answered(&mut app, true);
+    assert_eq!(app.panes[0].place.as_ref(), Some(&launched));
 }

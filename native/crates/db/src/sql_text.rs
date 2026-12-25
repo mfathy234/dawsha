@@ -85,3 +85,64 @@ pub fn preview_sql(engine: Engine, schema: &str, table: &str, limit: usize) -> S
         format!("SELECT *\nFROM {target}\nLIMIT {limit};\n")
     }
 }
+
+/// Two words that start a clause together come first.
+const CLAUSES: &[&str] = &[
+    "LEFT JOIN",
+    "LEFT OUTER JOIN",
+    "RIGHT JOIN",
+    "INNER JOIN",
+    "CROSS JOIN",
+    "UNION ALL",
+    "GROUP BY",
+    "ORDER BY",
+    "UNION",
+    "JOIN",
+    "FROM",
+    "WHERE",
+    "HAVING",
+    "LIMIT",
+];
+
+/// A long statement written on one line, with each of its outer clauses on a line of its own. Only spaces become line
+/// breaks. Text that is short, already in lines, or holds a comment or an unusual quote stays as it is.
+pub fn in_lines(sql: &str) -> String {
+    let odd = ["\n", "\\", "--", "/*", "#", "$"];
+    if sql.chars().count() < 60 || odd.iter().any(|mark| sql.contains(mark)) {
+        return sql.to_owned();
+    }
+    let mut out = String::with_capacity(sql.len());
+    let (mut depth, mut close, mut joined) = (0_i32, None, false);
+    for (at, c) in sql.char_indices() {
+        if let Some(end) = close {
+            if c == end {
+                close = None;
+            }
+            out.push(c);
+            continue;
+        }
+        match c {
+            '\'' | '"' | '`' => close = Some(c),
+            '[' => close = Some(']'),
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        let clause = (c == ' ' && depth == 0)
+            .then(|| CLAUSES.iter().find(|clause| starts(&sql[at + 1..], clause)))
+            .flatten();
+        // The JOIN of LEFT JOIN stays beside its LEFT.
+        let second = joined && matches!(clause, Some(&"JOIN"));
+        if c == ' ' {
+            joined = clause.map_or(joined, |clause| clause.ends_with(" JOIN"));
+        }
+        out.push(if clause.is_some() && !second { '\n' } else { c });
+    }
+    out
+}
+
+fn starts(text: &str, clause: &str) -> bool {
+    text.get(..clause.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(clause))
+        && text[clause.len()..].starts_with([' ', '('])
+}

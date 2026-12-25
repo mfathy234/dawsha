@@ -156,7 +156,7 @@ fn header(
     let face = app
         .settings
         .companion
-        .then(|| (pip_for(app, std::time::Instant::now()), motion(app)));
+        .then(|| (pip_for(app, std::time::Instant::now()), motion(app).calm()));
     let listing = !in_form && selected.is_none();
     if !listing {
         line = line.push(icon(
@@ -416,7 +416,8 @@ fn listed(app: &App, look: &Look, row: Row) -> Element<'static, Msg> {
         .map(Vec::as_slice);
     let prompt = pane.and_then(mini::permission_prompt);
     let session_id = pane.map(|pane| pane.snapshot.session.0);
-    let details = with_pull(app, &row, session_id, row_details(todo, plan));
+    let state = pane.map(crate::app::sidebar::pane_state);
+    let details = with_pull(app, &row, session_id, row_details(todo, plan, state));
     session_row(look, row, details, prompt, session_id, app.settings.theme)
 }
 

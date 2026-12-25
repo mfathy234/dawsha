@@ -5520,6 +5520,38 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+### iced_winit 0.14.1 (MIT)
+
+```
+MIT License
+
+Copyright (c) Héctor Ramón Jiménez and Iced contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
 ### 15 libraries
 
 icu_collections 2.4.0 (Unicode-3.0), icu_locale_core 2.4.0 (Unicode-3.0), icu_normalizer 2.4.0 (Unicode-3.0), icu_normalizer_data 2.4.0 (Unicode-3.0), icu_properties 2.4.0 (Unicode-3.0), icu_properties_data 2.4.0 (Unicode-3.0), icu_provider 2.4.0 (Unicode-3.0), litemap 0.8.3 (Unicode-3.0), potential_utf 0.1.6 (Unicode-3.0), tinystr 0.8.5 (Unicode-3.0), writeable 0.6.4 (Unicode-3.0), yoke 0.8.4 (Unicode-3.0), zerofrom 0.1.8 (Unicode-3.0), zerotrie 0.2.5 (Unicode-3.0), zerovec 0.11.9 (Unicode-3.0)
@@ -12004,7 +12036,6 @@ SOFTWARE.
 - iced_tiny_skia 0.14.1: MIT, copyright Héctor Ramón Jiménez. https://github.com/iced-rs/iced
 - iced_wgpu 0.14.0: MIT, copyright Héctor Ramón Jiménez. https://github.com/iced-rs/iced
 - iced_widget 0.14.2: MIT, copyright Héctor Ramón Jiménez. https://github.com/iced-rs/iced
-- iced_winit 0.14.1: MIT, copyright Héctor Ramón Jiménez. https://github.com/iced-rs/iced
 - lyon 1.0.19: MIT OR Apache-2.0, copyright Nicolas Silva. https://github.com/nical/lyon
 - lyon_algorithms 1.0.22: MIT OR Apache-2.0, copyright Nicolas Silva. https://github.com/nical/lyon
 - lyon_geom 1.0.20: MIT OR Apache-2.0, copyright Nicolas Silva. https://github.com/nical/lyon

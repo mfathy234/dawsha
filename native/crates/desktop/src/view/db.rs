@@ -1,6 +1,10 @@
 //! The Databases screen: the connection's tables on the left, document tabs and the shown table
 //! or query on the right. Built only from the design system (`crate::ui`).
 
+pub(crate) mod agent_strip;
+pub(super) mod beside;
+mod beside_doc;
+mod beside_menus;
 mod connection_form;
 mod context;
 mod dialogs;
@@ -86,14 +90,14 @@ fn at_top<'a>(content: Element<'a, Msg>) -> Element<'a, Msg> {
 
 fn workspace(app: &App, look: Look, area: iced::Size) -> Element<'_, Msg> {
     let side = side_width(area.width);
+    // Where the pane beside the terminals is, that one draws the question.
+    let question = agent_strip::strip(&look, app);
     let main = if app.db.docs.is_empty() {
-        column![document::shown(&look, app)]
+        column![].push(question).push(document::shown(&look, app))
     } else {
-        column![
-            document::tabs(&look, app),
-            ui::seam(&look),
-            document::shown(&look, app)
-        ]
+        column![document::tabs(&look, app), ui::seam(&look)]
+            .push(question)
+            .push(document::shown(&look, app))
     }
     .width(Length::Fill)
     .height(Length::Fill);
@@ -103,8 +107,8 @@ fn workspace(app: &App, look: Look, area: iced::Size) -> Element<'_, Msg> {
     let layered = context::layer(
         &look,
         app,
-        menus::layer(&look, app, body.into(), side),
-        side,
+        menus::layer(&look, app, body.into(), menus::page_place(app, side)),
+        context::Origin::page(side),
         area,
     );
     ui::context_area(layered, |point, _| db(DbMsg::ContextAt(point.x, point.y))).into()

@@ -7,6 +7,7 @@ mod auth;
 pub mod guard;
 mod mailbox;
 pub mod prompt_card;
+mod runs;
 mod server;
 mod state;
 mod streams;

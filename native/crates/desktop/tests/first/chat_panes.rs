@@ -112,3 +112,31 @@ fn a_damaged_chat_file_is_kept_aside() {
     assert_eq!(kept, 1);
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[test]
+fn an_enlarged_pane_is_still_enlarged_after_reviewing_its_files() {
+    use dawsha_desktop::app::sessions::SessionsMsg;
+    let mut app = two_chats();
+    let folder = std::env::temp_dir().to_string_lossy().into_owned();
+    app.panes[1].launch = Some(dawsha_supervisor::pane_env::Launch {
+        pid: 1,
+        started_at: 1,
+        cwd: folder,
+    });
+    let _ = update(&mut app, Msg::SetLayout(Layout::Focus));
+    let _ = update(&mut app, Msg::OpenPaneGit(1));
+    assert_eq!(app.layout, Layout::Files);
+    let _ = update(&mut app, Msg::Sessions(SessionsMsg::Open));
+    assert_eq!((app.layout, app.focused), (Layout::Focus, 1));
+    // The back button of Files goes there too.
+    let _ = update(&mut app, Msg::OpenPaneGit(1));
+    let _ = update(&mut app, Msg::Sessions(SessionsMsg::Show));
+    assert_eq!(app.layout, Layout::Focus);
+    // Pressed again, on the sessions themselves, it is the way back to the grid.
+    let _ = update(&mut app, Msg::Sessions(SessionsMsg::Open));
+    assert_eq!(app.layout, Layout::Grid);
+    // A visit from the grid comes back to the grid.
+    let _ = update(&mut app, Msg::OpenPaneGit(1));
+    let _ = update(&mut app, Msg::Sessions(SessionsMsg::Open));
+    assert_eq!(app.layout, Layout::Grid);
+}

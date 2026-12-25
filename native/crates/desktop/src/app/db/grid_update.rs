@@ -1,6 +1,6 @@
 //! Grid actions (sort, filter, pick, edit, save) and the answers to confirmations.
 
-use super::save::{reload, save};
+use super::save::{ask_save, reload};
 use super::{CellEdit, Confirm, Doc, GridMsg, Resize};
 use crate::app::{App, Msg};
 use dawsha_db::grid::cell_text;
@@ -161,7 +161,10 @@ fn next_cell(doc: &Doc, from: (usize, usize), backwards: bool) -> Option<(usize,
 /// Applies one grid action to the document on screen.
 pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
     match message {
-        GridMsg::Save => return save(app),
+        GridMsg::Save => {
+            ask_save(app);
+            return Task::none();
+        }
         GridMsg::ShowSql(on) => {
             app.db.show_sql = on;
             return Task::none();
@@ -322,11 +325,26 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
             }
         }
         GridMsg::Hover(row) => doc.grid.hover = Some(row),
+        GridMsg::Unhover(row) => {
+            if doc.grid.hover == Some(row) {
+                doc.grid.hover = None;
+            }
+        }
         GridMsg::Discard => {
             doc.grid.editing = None;
             if busy(doc).is_none() && doc.pending() > 0 {
                 app.db.confirm = Some(Confirm::Discard { doc: id });
             }
+        }
+        GridMsg::SelectRow(row) => {
+            let range = app.modifiers.shift();
+            if let Some(doc) = app.db.active_doc_mut() {
+                super::beside_rows::select(doc, row, range);
+            }
+        }
+        GridMsg::ClearRows => {
+            doc.grid.selected.clear();
+            doc.grid.anchor = None;
         }
         GridMsg::Save | GridMsg::ShowSql(_) => {}
     }

@@ -276,6 +276,12 @@ pub const TERM: Icon = Icon {
     body: r#"<path d="M3.6 4.8l4.8 4.8-4.8 4.8M9.6 14.4h6"/>"#,
     stroke: 1.8,
 };
+/// `external-link` in the icon set.
+pub const OPEN_OUT: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M15 3h6v6 M10 14 21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#,
+    stroke: 1.75,
+};
 /// `prOpen` in the icon set.
 pub const PR_OPEN: Icon = Icon {
     size: 14,
@@ -366,6 +372,12 @@ pub const HISTORY: Icon = Icon {
     body: r#"<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>"#,
     stroke: 1.75,
 };
+/// A clock face.
+pub const CLOCK: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="12" cy="12" r="8.25"/><path d="M12 7.5V12l3 2.25"/>"#,
+    stroke: 1.75,
+};
 /// `chevronRight` in the icon set.
 pub const CHEVRON_RIGHT: Icon = Icon {
     size: 14,
@@ -406,6 +418,12 @@ pub const RELAY: Icon = Icon {
 pub const COMPARE: Icon = Icon {
     size: 14,
     body: r#"<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/>"#,
+    stroke: 1.75,
+};
+/// A half-filled ring: a step held while nothing works on it.
+pub const CIRCLE_HALF: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="white" stroke="none"/>"#,
     stroke: 1.75,
 };
 /// A hollow ring: a step not started.
@@ -503,6 +521,18 @@ pub const SKIP_FORWARD: Icon = Icon {
 pub const SETTINGS: Icon = Icon {
     size: 16,
     body: r#"<path d="M10 2h4l.5 2.5 2 1 2.3-1.1 2 3.5-1.9 1.6v2.5l1.9 1.6-2 3.5-2.3-1.1-2 1L14 20h-4l-.5-2.5-2-1-2.3 1.1-2-3.5 1.9-1.6V10l-1.9-1.6 2-3.5 2.3 1.1 2-1L10 2Z"/><circle cx="12" cy="11" r="2.5"/>"#,
+    stroke: 1.75,
+};
+/// A note: a sheet with a turned corner.
+pub const NAV_NOTES: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M4.5 4.5h15V15L15 19.5H4.5z M15 19.5V15h4.5 M8.25 8.5h7.5 M8.25 12.5h4.5"/>"#,
+    stroke: 1.75,
+};
+/// Two links of a chain.
+pub const LINK: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M9.75 14.25l4.5-4.5 M10.5 7.5l2.25-2.25a3.75 3.75 0 0 1 6 5.25L16.5 12.75 M13.5 16.5l-2.25 2.25a3.75 3.75 0 0 1-6-5.25L7.5 11.25"/>"#,
     stroke: 1.75,
 };
 /// `linkOn` in the icon set.
@@ -665,6 +695,8 @@ pub const TOOL_QUESTION: Icon = Icon {
 /// Every icon with its name, for the gallery and tests.
 pub const ALL: &[(&str, Icon)] = &[
     ("circle", CIRCLE),
+    ("circleHalf", CIRCLE_HALF),
+    ("clock", CLOCK),
     ("code", CODE),
     ("solution", SOLUTION),
     ("terminal", TERMINAL),
@@ -702,6 +734,7 @@ pub const ALL: &[(&str, Icon)] = &[
     ("prOpen", PR_OPEN),
     ("prMerged", PR_MERGED),
     ("prClosed", PR_CLOSED),
+    ("openOut", OPEN_OUT),
     ("circleCheck", CIRCLE_CHECK),
     ("circleAlert", CIRCLE_ALERT),
     ("branch", BRANCH),
@@ -712,6 +745,7 @@ pub const ALL: &[(&str, Icon)] = &[
     ("grip", GRIP),
     ("plug", PLUG),
     ("more", MORE),
+    ("clock", CLOCK),
     ("history", HISTORY),
     ("chevronRight", CHEVRON_RIGHT),
     ("chevronLeft", CHEVRON_LEFT),
@@ -746,6 +780,8 @@ pub const ALL: &[(&str, Icon)] = &[
     ("timer", TIMER),
     ("calendar", CALENDAR),
     ("navHome", NAV_HOME),
+    ("navNotes", NAV_NOTES),
+    ("link", LINK),
     ("navBrief", NAV_BRIEF),
     ("navTools", NAV_TOOLS),
     ("navHttp", NAV_HTTP),

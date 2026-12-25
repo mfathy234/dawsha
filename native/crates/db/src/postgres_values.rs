@@ -14,7 +14,10 @@ pub(super) fn stream_query(
     started: Instant,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<QueryResult, String> {
-    let statement = client.prepare(sql).map_err(|e| e.to_string())?;
+    let statement = client.prepare(sql).map_err(|e| match e.code() {
+        Some(state) => format!("{e} (SQLSTATE {})", state.code()),
+        None => e.to_string(),
+    })?;
     let columns = statement
         .columns()
         .iter()
