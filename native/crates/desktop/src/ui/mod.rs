@@ -11,6 +11,7 @@ pub mod board;
 pub mod board_bar;
 pub mod board_meta;
 pub mod board_tabs;
+mod bubble;
 pub mod button;
 pub mod card;
 pub mod chart;
@@ -163,6 +164,7 @@ pub use board_bar::{
 };
 pub use board_meta::{MetaPart, WorkMark};
 pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
+pub use bubble::bubble;
 pub use button::{
     block_row, btn, content_button, detail_select, icon_btn, icon_btn_above, icon_btn_badged,
     icon_btn_counted, icon_toggle, run_button, run_config_picker, split, split_with_icon, tip_on,

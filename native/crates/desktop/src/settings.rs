@@ -301,6 +301,8 @@ pub struct Settings {
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
     pub record_sessions: bool,
+    /// Whether a local index of the chats' messages is kept, so they can be searched.
+    pub chat_search: bool,
     /// Whether the remote tunnel retries after an unexpected disconnect.
     pub remote_auto_reconnect: bool,
     /// Phone permissions and alerts.
@@ -503,6 +505,7 @@ impl Default for Settings {
             color_sessions_by_tag: true,
             clipboard_history: true,
             record_sessions: false,
+            chat_search: true,
             remote_auto_reconnect: true,
             remote: Default::default(),
             remote_pin_email: String::new(),
@@ -805,6 +808,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("chatSearch") {
+        match v.as_bool() {
+            Some(b) => settings.chat_search = b,
+            None => warnings.push("chatSearch must be a boolean".into()),
+        }
+    }
     if let Some(v) = obj.get("recordSessions") {
         match v.as_bool() {
             Some(b) => settings.record_sessions = b,
@@ -1361,6 +1370,7 @@ pub fn to_json(settings: &Settings) -> String {
         "colorSessionsByTag": settings.color_sessions_by_tag,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
+        "chatSearch": settings.chat_search,
         "remoteAccessAutoReconnect": settings.remote_auto_reconnect,
         "remoteAccess": remote_access_json(settings),
         "companionEnabled": settings.companion,

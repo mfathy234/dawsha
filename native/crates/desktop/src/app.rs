@@ -792,6 +792,8 @@ pub struct App {
     pub layout: Layout,
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     pub keyboard: palette::CommandsState,
+    /// The index behind the search in every chat.
+    pub chat_search: crate::chat_search::ChatSearch,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
     pub pane_menu: pane_menu::PaneMenu,
@@ -2309,6 +2311,7 @@ impl App {
             show_theme_picker: false,
             quiet: Default::default(),
             keyboard: Default::default(),
+            chat_search: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             pane_menu: pane_menu::PaneMenu::default(),
             sessions: sessions::SessionsState::default(),
@@ -3261,6 +3264,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(sessions::tick(app, now));
             cli_tasks.push(session_timeline::tick(app, now));
             cli_tasks.push(pages::tick(app));
+            cli_tasks.push(palette::chats::tick(app, now));
             let mut refreshes = Vec::new();
             if app.panel.workers_due(now) {
                 refreshes.push(workers_read(app));

@@ -1,6 +1,7 @@
 //! The command palette and the shortcut sheet: their state, their messages and the keys they take
 //! while open.
 
+pub mod chats;
 mod recordings;
 
 use super::shortcut_settings::{self, SettingsKeys};
@@ -24,6 +25,12 @@ pub const HEAD_HEIGHT: f32 = 52.0;
 pub const FOOT_HEIGHT: f32 = 36.0;
 /// The height of a result row.
 pub const ROW_HEIGHT: f32 = 34.0;
+/// The height of a chat's row: its name and the matching line.
+pub const CHAT_ROW_HEIGHT: f32 = 60.0;
+/// The height of the kinds and filters under the search row.
+pub const FILTERS_HEIGHT: f32 = 40.0;
+/// The list is at least this tall while searching, so it does not jump as results arrive.
+const LIST_LEAST: f32 = 386.0;
 /// The height of a group's label.
 pub const LABEL_HEIGHT: f32 = 36.0;
 /// The space under the last row.
@@ -52,6 +59,8 @@ pub struct Palette {
     editor_focus: bool,
     /// Lists the recordings to replay instead of the commands.
     pub recordings: bool,
+    /// The kinds, filters, matching chats and files.
+    pub search: chats::Search,
 }
 
 /// One line of the list, with where it stands.
@@ -63,17 +72,15 @@ pub enum Line<'a> {
     Row(usize, usize, &'a [usize]),
 }
 
-impl Line<'_> {
-    /// Its height.
-    pub fn height(&self) -> f32 {
-        match self {
-            Line::Label(_) => LABEL_HEIGHT,
-            Line::Row(..) => ROW_HEIGHT,
+impl Palette {
+    /// The height of the row of this item.
+    pub fn row_height(&self, index: usize) -> f32 {
+        match self.items.get(index) {
+            Some(command) if command.id.starts_with("chat:") => CHAT_ROW_HEIGHT,
+            _ => ROW_HEIGHT,
         }
     }
-}
 
-impl Palette {
     /// Every label and row, top to bottom, each with its offset.
     pub fn lines(&self) -> Vec<(f32, Line<'_>)> {
         let mut lines = Vec::new();
@@ -83,7 +90,7 @@ impl Palette {
             top += LABEL_HEIGHT;
             for row in &group.rows {
                 lines.push((top, Line::Row(number, row.index, &row.indexes)));
-                top += ROW_HEIGHT;
+                top += self.row_height(row.index);
                 number += 1;
             }
         }
@@ -108,18 +115,31 @@ impl Palette {
 
     /// The height of the list in a window of this height.
     pub fn view_height(&self, window: f32) -> f32 {
-        let content = self
-            .lines()
-            .last()
-            .map_or(EMPTY_HEIGHT, |(top, line)| top + line.height() + LIST_END);
+        let content = self.lines().last().map_or(EMPTY_HEIGHT, |(top, line)| {
+            top + self.line_height(line) + LIST_END
+        });
         // The panel adds one pixel of border above and below.
-        let room = window - 2.0 * TOP - HEAD_HEIGHT - FOOT_HEIGHT - 2.0;
-        content.min(room).max(ROW_HEIGHT)
+        let mut room = window - 2.0 * TOP - HEAD_HEIGHT - FOOT_HEIGHT - 2.0;
+        if self.recordings {
+            return content.min(room).max(ROW_HEIGHT);
+        }
+        room -= FILTERS_HEIGHT;
+        content.max(LIST_LEAST).min(room).max(ROW_HEIGHT)
+    }
+
+    /// The height of a label or row.
+    pub fn line_height(&self, line: &Line<'_>) -> f32 {
+        match line {
+            Line::Label(_) => LABEL_HEIGHT,
+            Line::Row(_, index, _) => self.row_height(*index),
+        }
     }
 
     fn row_at(&self, y: f32) -> Option<usize> {
         self.lines().into_iter().find_map(|(top, line)| match line {
-            Line::Row(number, ..) if y >= top && y < top + ROW_HEIGHT => Some(number),
+            Line::Row(number, index, _) if y >= top && y < top + self.row_height(index) => {
+                Some(number)
+            }
             _ => None,
         })
     }
@@ -127,8 +147,10 @@ impl Palette {
     /// Scrolls so the chosen row is in view; true when the offset changed.
     fn reveal(&mut self, window: f32) -> bool {
         let selected = self.selected;
-        let Some(top) = self.lines().into_iter().find_map(|(top, line)| match line {
-            Line::Row(number, ..) if number == selected => Some(top),
+        let Some((top, row)) = self.lines().into_iter().find_map(|(top, line)| match line {
+            Line::Row(number, index, _) if number == selected => {
+                Some((top, self.row_height(index)))
+            }
             _ => None,
         }) else {
             return false;
@@ -139,8 +161,8 @@ impl Palette {
             self.scroll = 0.0;
         } else if top < self.scroll {
             self.scroll = top;
-        } else if top + ROW_HEIGHT > self.scroll + height {
-            self.scroll = top + ROW_HEIGHT - height;
+        } else if top + row > self.scroll + height {
+            self.scroll = top + row - height;
         }
         (before - self.scroll).abs() > f32::EPSILON
     }
@@ -156,6 +178,8 @@ pub struct CommandsState {
     /// The Shortcuts section of Settings.
     pub settings: SettingsKeys,
     openings: u64,
+    /// The line to scroll to once an opened chat is read.
+    pub jump: Option<chats::Jump>,
 }
 
 impl CommandsState {
@@ -168,6 +192,10 @@ impl CommandsState {
 /// What the palette, the sheet and the Shortcuts settings can ask for.
 #[derive(Debug, Clone)]
 pub enum CommandMsg {
+    /// The kinds, filters and results of the search.
+    Chats(chats::SearchMsg),
+    /// The chat index was deleted, or could not be.
+    Forgotten(Option<String>),
     /// Open the palette.
     Open,
     /// Open it as the picker of a recording to replay.
@@ -249,6 +277,29 @@ pub(super) fn recordings_arrived(app: &mut App) {
     }
 }
 
+/// Lists the rows again from the commands as they are and what the search has found, keeping the choice in range.
+fn relist(app: &mut App) {
+    let Some((query, recordings, search)) = app
+        .keyboard
+        .palette
+        .as_ref()
+        .map(|p| (p.query.clone(), p.recordings, p.search.clone()))
+    else {
+        return;
+    };
+    let commands = list(app, &query, recordings);
+    let (items, groups) = if recordings {
+        commands
+    } else {
+        chats::arrange(&search, &query, commands)
+    };
+    if let Some(palette) = app.keyboard.palette.as_mut() {
+        palette.items = items;
+        palette.groups = groups;
+        palette.selected = palette.selected.min(palette.len().saturating_sub(1));
+    }
+}
+
 fn open(app: &mut App, recordings: bool) -> Task<Msg> {
     if app.keyboard.palette.is_some() {
         return Task::none();
@@ -270,13 +321,19 @@ fn open(app: &mut App, recordings: bool) -> Task<Msg> {
         groups,
         previous: None,
         recordings,
+        search: chats::Search::default(),
         editor_focus: std::mem::take(&mut app.files.editor_focus),
     });
+    let indexing = if recordings {
+        Task::none()
+    } else {
+        chats::reindex(app)
+    };
     let find = iced::advanced::widget::operate(
         iced::advanced::widget::operation::focusable::find_focused(),
     )
     .map(move |id| Msg::Commands(CommandMsg::Focused(opening, id)));
-    find.chain(operation::focus(INPUT_ID))
+    Task::batch([find.chain(operation::focus(INPUT_ID)), indexing])
 }
 
 fn close(app: &mut App) -> Task<Msg> {
@@ -303,16 +360,24 @@ fn select(app: &mut App, choose: impl FnOnce(&Palette) -> usize) -> Task<Msg> {
     let Some(palette) = app.keyboard.palette.as_mut() else {
         return Task::none();
     };
+    let before = palette.selected;
     palette.selected = choose(palette);
-    if palette.reveal(window) {
+    if palette.selected != before {
+        palette.search.full = false;
+    }
+    let moved = if palette.reveal(window) {
         scroll_task(app)
     } else {
         Task::none()
-    }
+    };
+    Task::batch([moved, chats::preview(app)])
 }
 
 /// Runs a row. The command is looked up again, so a session that has since gone does nothing.
 fn run(app: &mut App, number: usize) -> Task<Msg> {
+    if let Some(task) = chats::open_row(app, number) {
+        return task;
+    }
     let Some((command, recording)) = app.keyboard.palette.as_ref().and_then(|p| {
         p.command(number)
             .map(|command| (command.clone(), p.recordings))
@@ -344,6 +409,7 @@ fn palette_key(app: &mut App, press: &KeyPress) -> Task<Msg> {
             let forward = !press.shift;
             select(app, move |p| jump_group(&p.groups, p.selected, forward))
         }
+        "Enter" if press.ctrl => chats::update(app, chats::SearchMsg::Resume),
         "Enter" => {
             let selected = app.keyboard.palette.as_ref().map_or(0, |p| p.selected);
             run(app, selected)
@@ -379,6 +445,12 @@ pub(super) fn key_first(app: &mut App, event: &keyboard::Event) -> Option<Task<M
 /// Applies one message of the palette, the sheet and the Shortcuts settings.
 pub(super) fn update(app: &mut App, message: CommandMsg) -> Task<Msg> {
     match message {
+        CommandMsg::Chats(message) => return chats::update(app, message),
+        CommandMsg::Forgotten(error) => {
+            if let Some(error) = error {
+                app.status = error;
+            }
+        }
         CommandMsg::Open => return open(app, false),
         CommandMsg::OpenRecordings => return open(app, true),
         CommandMsg::Close => return close(app),
@@ -386,22 +458,31 @@ pub(super) fn update(app: &mut App, message: CommandMsg) -> Task<Msg> {
             let Some(recordings) = app.keyboard.palette.as_ref().map(|p| p.recordings) else {
                 return Task::none();
             };
-            let (items, groups) = list(app, &query, recordings);
             if let Some(palette) = app.keyboard.palette.as_mut() {
                 palette.query = query;
-                palette.items = items;
-                palette.groups = groups;
                 palette.selected = 0;
                 palette.scroll = 0.0;
+                palette.search.full = false;
+                palette.search.menu = None;
             }
-            return scroll_task(app);
+            relist(app);
+            let asked = if recordings {
+                Task::none()
+            } else {
+                chats::run(app)
+            };
+            return Task::batch([scroll_task(app), asked, chats::preview(app)]);
         }
         CommandMsg::Pointer(y) => {
             if let Some(palette) = app.keyboard.palette.as_mut() {
                 if let Some(number) = palette.row_at(y + palette.scroll) {
-                    palette.selected = number;
+                    if number != palette.selected {
+                        palette.selected = number;
+                        palette.search.full = false;
+                    }
                 }
             }
+            return chats::preview(app);
         }
         CommandMsg::Scrolled(y) => {
             if let Some(palette) = app.keyboard.palette.as_mut() {

@@ -117,7 +117,10 @@ fn passes_text(
     session.match_excerpt.is_some()
 }
 
-fn enrich(candidate: &Candidate, names: &HashMap<String, String>) -> Option<ResumeSession> {
+pub(crate) fn enrich(
+    candidate: &Candidate,
+    names: &HashMap<String, String>,
+) -> Option<ResumeSession> {
     let read = sample(&candidate.path, candidate.size).ok()?;
     match candidate.agent {
         Agent::Claude => enrich_claude(candidate, &read),
