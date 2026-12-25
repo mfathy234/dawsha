@@ -79,6 +79,8 @@ pub struct Totals {
     pub waiting: usize,
     /// The key of each added project's folder.
     pub keys: HashMap<String, String>,
+    /// How many facts a new session of each project starts with, by the project's key.
+    pub starts: HashMap<String, usize>,
 }
 
 /// The name a project is shown and asked for by.
@@ -96,15 +98,17 @@ pub fn refresh_start(
     root: &Path,
     settings: &KnowledgeSettings,
     now: i64,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     let file = start::file(folder, project);
-    let written = if settings.give_at_start && settings.is_on(project) {
+    let (given, written) = if settings.give_at_start && settings.is_on(project) {
         let given = store.start(project, root, now).map_err(said)?;
-        start::write(&file, &given.text)
+        (given.ids.len(), start::write(&file, &given.text))
     } else {
-        start::remove(&file)
+        (0, start::remove(&file))
     };
-    written.map_err(|error| format!("The facts for new sessions could not be written: {error}"))
+    written
+        .map(|()| given)
+        .map_err(|error| format!("The facts for new sessions could not be written: {error}"))
 }
 
 fn said(error: Error) -> String {
@@ -231,9 +235,10 @@ pub fn refresh_all(scope: &Scope) -> Result<Totals, String> {
     store.sweep(scope.now).map_err(said)?;
     start::write(&start::empty_file(&scope.folder), &start::empty().text)
         .map_err(|error| format!("The facts for new sessions could not be written: {error}"))?;
+    let mut starts = HashMap::new();
     for project in store.projects().map_err(said)? {
         let root = PathBuf::from(&project);
-        refresh_start(
+        let given = refresh_start(
             &store,
             &scope.folder,
             &project,
@@ -241,8 +246,10 @@ pub fn refresh_all(scope: &Scope) -> Result<Totals, String> {
             &scope.settings,
             scope.now,
         )?;
+        starts.insert(project, given);
     }
     Ok(Totals {
+        starts,
         waiting: store.waiting().map_err(said)?,
         keys: scope
             .projects

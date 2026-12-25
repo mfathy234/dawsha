@@ -126,6 +126,10 @@ pub struct Knowledge {
     /// Why the last change or read did not happen.
     pub error: Option<String>,
     keys: HashMap<String, String>,
+    /// How many facts a new session of each project starts with, once read.
+    pub starts: Option<HashMap<String, usize>>,
+    /// How many facts each session started with, by its id.
+    pub started: HashMap<u64, usize>,
     /// The newest job, so an older one that ends later is ignored.
     asked: u64,
     saving: Option<u64>,
@@ -277,6 +281,7 @@ pub(super) fn refresh(app: &mut App) -> Task<Msg> {
 }
 
 pub(super) fn tick(app: &mut App) -> Task<Msg> {
+    super::knowledge_started::record(app);
     let due = app
         .knowledge
         .refreshed
@@ -655,6 +660,7 @@ pub(super) fn update(app: &mut App, message: KnowledgeMsg) -> Task<Msg> {
         KnowledgeMsg::Refreshed(Ok(totals)) => {
             app.knowledge.waiting = totals.waiting;
             app.knowledge.keys = totals.keys;
+            app.knowledge.starts = Some(totals.starts);
         }
         KnowledgeMsg::Refreshed(Err(error)) => app.status = error,
         form => form_message(app, form),

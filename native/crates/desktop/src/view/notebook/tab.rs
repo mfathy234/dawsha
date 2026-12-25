@@ -14,18 +14,27 @@ use iced::Element;
 
 fn add_form(app: &App, look: &Look) -> Element<'static, Msg> {
     let note = app.notebook.tab_note;
+    let facts = app.notebook.tab_facts;
     let hint = if note { "Add a note" } else { "Add a task" };
     let kind = |label: &'static str, which: bool| {
-        ui::segment(label, note == which, send(NotebookMsg::TabNote(which)))
+        ui::segment(
+            label,
+            !facts && note == which,
+            send(NotebookMsg::TabNote(which)),
+        )
     };
+    let knowledge = ui::segment("Knowledge", facts, send(NotebookMsg::TabFacts(true)));
     let mut choices = row![ui::segmented(
         look,
         ui::SegStyle::Soft,
         false,
-        vec![kind("Task", false), kind("Note", true)],
+        vec![kind("Task", false), kind("Note", true), knowledge],
     )]
     .spacing(10)
     .align_y(Vertical::Center);
+    if facts {
+        return choices.into();
+    }
     if let Some(link) = links::session_link(app, app.focused) {
         choices = choices.push(ui::check(
             look,
@@ -74,6 +83,14 @@ pub(in crate::view) fn tab_body<'a>(app: &'a App, p: Palette) -> Element<'a, Msg
         (project_name(app, project.as_deref()), &in_project),
         ("General".into(), &general),
     ];
+    if app.notebook.tab_facts {
+        return column![
+            add_form(app, &look),
+            super::tab_facts::body(app, &look, project.as_deref())
+        ]
+        .spacing(SP3)
+        .into();
+    }
     let mut body = Column::new().spacing(SP2).push(add_form(app, &look));
     for (title, keep) in groups {
         // Open items first, the finished ones at the end of their group.

@@ -6,6 +6,7 @@ mod facts;
 mod item;
 mod page;
 mod tab;
+mod tab_facts;
 
 pub(super) use fact_form::dialog as fact_dialog;
 

@@ -121,6 +121,8 @@ pub enum NotebookMsg {
     KeepIt,
     Delete(String),
     AllNotes,
+    /// Open the page on the knowledge of this project.
+    AllFacts(String),
     Saved(Result<(), String>),
 }
 
@@ -524,6 +526,12 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
         NotebookMsg::KeepIt => ui.asking = None,
         NotebookMsg::Delete(id) => return delete(app, &id),
         NotebookMsg::AllNotes => return super::update(app, Msg::SetLayout(Layout::Notes)),
+        NotebookMsg::AllFacts(folder) => {
+            ui.shown = Shown::Knowledge;
+            ui.scope = Scope::Project(folder);
+            ui.editing = None;
+            return super::update(app, Msg::SetLayout(Layout::Notes));
+        }
         NotebookMsg::Saved(Ok(())) => {}
         NotebookMsg::Saved(Err(error)) => {
             // The next change and closing the window write the list again.

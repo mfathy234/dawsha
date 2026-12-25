@@ -38,6 +38,22 @@ fn changes(
     ui::tip_on(look, button, "Review and commit changes")
 }
 
+/// "12 facts": what the session was given of its project's knowledge when it started.
+fn started(app: &App, pane: &Pane, look: &Look) -> Option<Element<'static, Msg>> {
+    let session = pane.snapshot.session;
+    let count = crate::app::knowledge_started::started(app, session)?;
+    let facts = if count == 1 { "fact" } else { "facts" };
+    let about = crate::app::notebook_links::pane_project(app, session)
+        .map(|folder| format!(" about {}", crate::knowledge_work::name_of(&folder)))
+        .unwrap_or_default();
+    let short = words(look, Ink::Text3, format!("{count} {facts}"));
+    Some(ui::tip_on(
+        look,
+        short,
+        format!("Started with {count} {facts}{about}"),
+    ))
+}
+
 fn items(look: &Look, index: usize, foot: &Foot, fit: Fit) -> Vec<(u8, Element<'static, Msg>)> {
     let mut items = Vec::new();
     if let Some(model) = foot.model.clone().filter(|_| fit.model) {
@@ -95,6 +111,9 @@ pub(super) fn pane_foot(
         let ink = if failed { Ink::Danger } else { Ink::Text3 };
         let line = ui::fit_width(&line, width * 0.5, Role::MonoSm, None);
         left.push((0, words(look, ink, line)));
+    }
+    if let Some(facts) = started(app, pane, look) {
+        left.push((9, facts));
     }
     let left = ui::fit_row::fit_row(ui::tokens::SP2, left);
     let mut bar = row![container(left).width(Length::Fill)]
