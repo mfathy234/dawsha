@@ -73,24 +73,30 @@ pub(super) fn bar<'a>(
     if app.db.engine() != "mongodb" && app.db.connection().is_some() {
         let on = doc.is_some_and(|doc| matches!(doc.kind, DocKind::Query { .. }));
         line = line.push(if narrow {
-            ui::icon_btn(
+            ui::icon_toggle(
                 look,
                 icons::TERMINAL,
                 "Query",
-                IconSize::Md,
                 on,
                 Some(beside(BesideMsg::Query)),
             )
-        } else {
-            ui::btn(
+        } else if on {
+            // Shown, not the main action: the quiet chip of a chosen segment. Run is the one filled button.
+            ui::segmented(
                 look,
-                if on { Kind::Primary } else { Kind::Default },
-                "Query",
+                ui::SegStyle::Quiet,
+                true,
+                vec![ui::segmented::Segment {
+                    lead: Some(icons::TERMINAL),
+                    ..ui::segment("Query", true, beside(BesideMsg::Query))
+                }],
             )
-            .size(Size::Sm)
-            .icon(icons::TERMINAL)
-            .on_press(beside(BesideMsg::Query))
-            .into()
+        } else {
+            ui::btn(look, Kind::Default, "Query")
+                .size(Size::Sm)
+                .icon(icons::TERMINAL)
+                .on_press(beside(BesideMsg::Query))
+                .into()
         });
     }
     if let Some(doc) = table {
@@ -212,7 +218,9 @@ fn foot<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
     let selected = doc.selected_rows().len();
     let (given, total) = crate::app::db::put_rows(doc);
     let sessions = crate::app::db::ask_sessions(app).len();
-    let words = if selected == 1 {
+    let words = if sessions == 0 {
+        "Open a Claude or Codex session to send rows".to_owned()
+    } else if selected == 1 {
         "1 row selected".to_owned()
     } else if selected > 0 && given.len() < selected {
         format!("{selected} rows selected, the first {} go", given.len())

@@ -115,9 +115,14 @@ pub(crate) fn shown(app: &App) -> bool {
 
 /// The docked panel was opened: it is the one in front of a shared column.
 pub(crate) fn panel_opened(app: &mut App) {
-    if app.panel.open {
+    if panel_there(app) {
         app.db.pane.behind = true;
     }
+}
+
+/// Whether a panel is open that the pane may have to share its column with.
+fn panel_there(app: &App) -> bool {
+    app.drawer_open() || (app.layout == Layout::Panel && app.settings.sessions.panel_open)
 }
 
 /// Whether keys go to the pane and not to a terminal.
@@ -176,7 +181,7 @@ pub(crate) fn open(app: &mut App, focus: bool) -> Task<Msg> {
             large: false,
         });
         app.db.pane = PaneUi {
-            behind: !focus && app.drawer_open(),
+            behind: !focus && panel_there(app),
             ..PaneUi::default()
         };
         remember(app);
@@ -186,6 +191,7 @@ pub(crate) fn open(app: &mut App, focus: bool) -> Task<Msg> {
     }
     let mut tasks = Vec::new();
     if focus {
+        app.show_new = false;
         app.db.pane.behind = false;
         app.db.pane.dot = false;
         if !matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel) || app.show_settings
@@ -269,6 +275,7 @@ pub(super) fn takes_keys(message: &DbMsg) -> bool {
             | DbMsg::Agent(_)
             | DbMsg::Grid(
                 GridMsg::Hover(_)
+                    | GridMsg::Unhover(_)
                     | GridMsg::Scrolled(..)
                     | GridMsg::PointerMoved(_)
                     | GridMsg::PointerReleased

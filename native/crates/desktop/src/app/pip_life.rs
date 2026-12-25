@@ -309,7 +309,7 @@ pub(crate) fn corner(app: &App) -> (f32, f32) {
     }
     // A notice in the corner is never covered, and never covers Pip.
     let notice = app.pip_life.over_notice;
-    if notice > 0.0 && left + size > app.window.width - NOTICE_WIDTH {
+    if notice > 0.0 && left + size > app.window.width - app.db_pane_right() - NOTICE_WIDTH {
         top = top.min(app.window.height - notice - 8.0 - size);
     }
     super::pip_ui::inside(app, (left, top))

@@ -213,6 +213,7 @@ pub(super) fn show_side(app: &mut App, tab: SideTab) -> Task<Msg> {
         p.panel_tab = tab;
         p.panel_open |= !docks;
     });
+    super::db::beside::panel_opened(app);
     resize_all(app);
     Task::batch([switch, read_side(app, tab)])
 }
@@ -427,6 +428,7 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
                 let _ = super::panel::toggle(app);
             }
             prefs(app, |p| p.panel_open = open);
+            super::db::beside::panel_opened(app);
             resize_all(app);
             sync_side(app);
         }

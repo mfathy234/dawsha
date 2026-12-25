@@ -317,12 +317,15 @@ fn one_layer(layers: Vec<Element<'_, Msg>>) -> Element<'_, Msg> {
 fn notice<'a>(app: &App, toast: Element<'a, Msg>) -> Option<Element<'a, Msg>> {
     let menu = app.sidebar.menu.is_some() || app.show_view_menu || app.show_more || app.show_new;
     // An error stays until it is closed, so it must not stand on the page's own buttons.
-    let raised = container(toast).padding(iced::Padding {
-        bottom: crate::app::pip_life::foot_room(app),
-        right: app.db_pane_right(),
-        ..iced::Padding::ZERO
-    });
-    (!menu).then(|| crate::ui::notice_mark(&app.notice_reach, raised))
+    let raised =
+        container(toast).padding(iced::Padding::ZERO.bottom(crate::app::pip_life::foot_room(app)));
+    // The notice keeps to the terminals' corner while the database pane stands at the window's right.
+    let beside = iced::Padding::ZERO.right(app.db_pane_right());
+    (!menu).then(|| {
+        container(crate::ui::notice_mark(&app.notice_reach, raised))
+            .padding(beside)
+            .into()
+    })
 }
 
 /// Whether Pip may put a card over the page.
@@ -1115,17 +1118,34 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     for part in db_beside::layers(app, p) {
         layer = layer.push(part);
     }
-    if app.layout == Layout::Panel {
+    let columns = app.columns();
+    let behind = columns.side && columns.shared && columns.db_front;
+    if app.layout == Layout::Panel && !behind {
         let area = app.grid_area();
         let beside = app.beside_width(app.sessions_room());
-        let start = area.x
+        let start = app.db_pane_right()
+            + area.x
             + if app.side_shown(app.sessions_room()) {
                 area.w
             } else {
                 area.w + GAP
             };
         let side = sessions::panel::panel(app, p, beside - GAP);
-        layer = layer.push(container(side).padding(Padding::ZERO.left(start)));
+        // In a column shared with the database pane the switch stands above the panel.
+        let top = if columns.side && columns.shared {
+            crate::app::db::SWITCH
+        } else {
+            0.0
+        };
+        layer = layer.push(container(side).padding(Padding {
+            top,
+            left: start,
+            ..Padding::ZERO
+        }));
+        if top > 0.0 {
+            let switch = db::beside::switch(app, p, beside - GAP);
+            layer = layer.push(container(switch).padding(Padding::ZERO.left(start + GAP)));
+        }
     }
     for strip in gutter_layers(app, p) {
         layer = layer.push(strip);

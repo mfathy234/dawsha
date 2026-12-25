@@ -53,7 +53,19 @@ pub(super) fn document<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'
     .into()
 }
 
+/// Below this width Saved, History and Export show as icons, so nothing in the bar is cut off.
+const NARROW_BAR: f32 = 640.0;
+
 fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
+    let look = *look;
+    container(iced::widget::responsive(move |size| {
+        bar_at(&look, app, doc, size.width < NARROW_BAR)
+    }))
+    .height(Length::Fixed(super::BAR))
+    .into()
+}
+
+fn bar_at<'a>(look: &Look, app: &'a App, doc: &'a Doc, narrow: bool) -> Element<'a, Msg> {
     let ready = !doc.editor.text().trim().is_empty() && doc.running.is_none();
     let run = if doc.running.is_some() {
         ui::btn(look, Kind::Default, "Stop")
@@ -65,11 +77,17 @@ fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
             .icon(icons::PLAY)
             .on_press_maybe(ready.then_some(db(DbMsg::Run)))
     };
-    let menu = |label: &str, icon, menu: DbMenu| {
+    let menu = |label: &'static str, icon, menu: DbMenu| -> Element<'a, Msg> {
+        let open = db(DbMsg::Menu(Some(menu)));
+        if narrow {
+            let shown = app.db.menu == Some(menu);
+            return ui::icon_btn_menu(look, icon, label, ui::IconSize::Md, shown, Some(open));
+        }
         ui::btn(look, Kind::Default, label)
             .size(Size::Sm)
             .icon(icon)
-            .on_press(db(DbMsg::Menu(Some(menu))))
+            .on_press(open)
+            .into()
     };
     let note = if app.db.read_only() {
         "Read only: writes are refused"
@@ -96,7 +114,24 @@ fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
                 .on_press(db(DbMsg::Grid(GridMsg::AddRow))),
         );
     }
-    let line = line.push(table::export_button(look, doc));
+    let line = line.push(if narrow {
+        let export = doc
+            .result
+            .as_ref()
+            .filter(|result| !result.columns.is_empty())
+            .map(|_| db(DbMsg::Menu(Some(DbMenu::Export))));
+        let shown = app.db.menu == Some(DbMenu::Export);
+        ui::icon_btn_menu(
+            look,
+            icons::DOWNLOAD,
+            "Export…",
+            ui::IconSize::Md,
+            shown,
+            export,
+        )
+    } else {
+        table::export_button(look, doc)
+    });
     container(line)
         .height(Length::Fixed(super::BAR))
         .padding([0.0, ui::tokens::SP3])

@@ -181,6 +181,8 @@ pub enum GridMsg {
     SelectRow(usize),
     /// Select no rows.
     ClearRows,
+    /// The pointer left a row.
+    Unhover(usize),
 }
 
 /// User actions for the database workspace.

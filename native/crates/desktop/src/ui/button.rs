@@ -450,6 +450,29 @@ pub fn icon_btn<'a, M: Clone + 'a>(
     on: bool,
     on_press: Option<M>,
 ) -> Element<'a, M> {
+    icon_btn_tipped(look, icon, tip, size, (on, true), on_press)
+}
+
+/// An [`icon_btn`] that opens a menu: while the menu is `open` it shows no tooltip, which would lie over the menu.
+pub fn icon_btn_menu<'a, M: Clone + 'a>(
+    look: &Look,
+    icon: Icon,
+    tip: &'a str,
+    size: IconSize,
+    open: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    icon_btn_tipped(look, icon, tip, size, (open, !open), on_press)
+}
+
+fn icon_btn_tipped<'a, M: Clone + 'a>(
+    look: &Look,
+    icon: Icon,
+    tip: &'a str,
+    size: IconSize,
+    (on, tipped): (bool, bool),
+    on_press: Option<M>,
+) -> Element<'a, M> {
     let look = *look;
     let (side, glyph) = match size {
         IconSize::Sm => (H_SM, ICON_SM),
@@ -468,7 +491,11 @@ pub fn icon_btn<'a, M: Clone + 'a>(
         .padding(0)
         .on_press_maybe(on_press)
         .style(move |_, status| icon_style(&look, on, status));
-    tip_on(&look, button, tip)
+    if tipped {
+        tip_on(&look, button, tip)
+    } else {
+        button.into()
+    }
 }
 
 /// An [`icon_btn`] whose open state is a neutral chip, for a bar where the accent marks something else.

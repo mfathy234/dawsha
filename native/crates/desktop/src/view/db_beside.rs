@@ -45,11 +45,9 @@ pub(super) fn layers(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     } else {
         rect.x - GAP
     };
-    let gap = crate::ui::gutter::gutter(
+    let gap = crate::ui::gutter::grip(
         &Look::new(p),
         Vector::new(GAP, height),
-        true,
-        false,
         send(BesideMsg::DragStart),
         move |delta| send(BesideMsg::Drag(delta)),
         send(BesideMsg::DragEnd),

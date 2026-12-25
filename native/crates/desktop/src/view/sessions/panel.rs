@@ -123,11 +123,9 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
 pub(in crate::view) fn edge<'a>(look: &Look, height: f32) -> Element<'a, Msg> {
     use crate::app::dock_resize::DockMsg;
     let dock = |message| send(SessionsMsg::Dock(message));
-    container(ui::gutter::gutter(
+    container(ui::gutter::grip(
         look,
         iced::Vector::new(crate::theme::GAP, height.max(1.0)),
-        true,
-        false,
         dock(DockMsg::Start),
         move |delta| dock(DockMsg::Drag(delta)),
         dock(DockMsg::End),

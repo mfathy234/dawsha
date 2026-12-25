@@ -255,7 +255,14 @@ pub(super) fn pane_header<'a>(
     let open = !app.pane_menu.picker
         && matches!(app.sidebar.menu, Some(Menu::Pane(id, ..)) if id == session);
     add(
-        icon_button(&look, icons::MORE, "Pane actions", open, menu),
+        ui::icon_btn_menu(
+            &look,
+            icons::MORE,
+            "Pane actions",
+            IconSize::Md,
+            open,
+            Some(menu),
+        ),
         BUTTON,
         &mut used,
     );

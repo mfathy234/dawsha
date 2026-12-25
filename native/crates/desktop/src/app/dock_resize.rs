@@ -40,6 +40,8 @@ pub fn shown_width(app: &App) -> f32 {
     let wish = app.settings.sessions.panel_width;
     if page(app) {
         wish.min(app.window.width * PAGE_SHARE)
+    } else if app.layout == Layout::Panel && app.columns().side {
+        app.columns().panel
     } else if app.layout == Layout::Panel {
         let room = app.sessions_room();
         wish.min((room - SESSION_MIN - GAP).max(PANEL_MIN))
@@ -52,7 +54,7 @@ pub fn shown_width(app: &App) -> f32 {
 fn neighbours(app: &App) -> bool {
     let columns = app.columns();
     !page(app)
-        && app.layout != Layout::Panel
+        && (app.layout != Layout::Panel || columns.side)
         && super::db::beside::shown(app)
         && !columns.shared
         && !columns.fills
@@ -76,7 +78,7 @@ fn dragged(app: &mut App, held: Held, delta: f32) {
         return;
     }
     app.settings.sessions.panel_width = wanted.round();
-    if !page(app) && app.layout != Layout::Panel && app.columns().shared {
+    if !page(app) && app.columns().shared {
         if let Some(pane) = app.db_beside.as_mut() {
             pane.width = (held.panel - delta).clamp(DB_PANE_MIN, DB_PANE_MAX).round();
         }

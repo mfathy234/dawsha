@@ -325,6 +325,11 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
             }
         }
         GridMsg::Hover(row) => doc.grid.hover = Some(row),
+        GridMsg::Unhover(row) => {
+            if doc.grid.hover == Some(row) {
+                doc.grid.hover = None;
+            }
+        }
         GridMsg::Discard => {
             doc.grid.editing = None;
             if busy(doc).is_none() && doc.pending() > 0 {
