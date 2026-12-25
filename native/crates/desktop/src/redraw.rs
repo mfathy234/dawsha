@@ -81,7 +81,21 @@ impl Print {
     }
 }
 
-fn add_orchestrator(_print: &mut Print, _app: &App) {}
+fn add_orchestrator(print: &mut Print, app: &App) {
+    for run in &app.orchestrator.runs {
+        print.add((&run.id, run.state, &run.session, run.decisions.len()));
+        for task in &run.tasks {
+            let done = task.steps.iter().filter(|step| step.done).count();
+            let step = task.steps.iter().find(|step| !step.done);
+            print.add((&task.id, &task.state, &task.session, task.attempts));
+            print.add((done, step.map(|step| &step.text), task.steps.len()));
+            print.add((task.checks.len(), task.changed.len(), &task.summary));
+        }
+        for question in &run.questions {
+            print.add((&question.id, question.for_person, &question.answer));
+        }
+    }
+}
 
 fn main_print(app: &App) -> u64 {
     let mut print = Print::new();
@@ -91,6 +105,9 @@ fn main_print(app: &App) -> u64 {
         app.companion.needs,
         app.companion.asleep,
     ));
+    if app.layout == Layout::Slow {
+        print.add(&app.slow.uses);
+    }
     for pane in &app.panes {
         let session = pane.snapshot.session;
         print.add((
