@@ -16,7 +16,7 @@ use crate::model_list::{kind_of, short_name};
 use crate::orch::words::{self, agent_word, Badge};
 use crate::orch::OrchUiMsg;
 use crate::theme::{Palette, GAP};
-use crate::ui::tokens::{R_CARD, SP1, SP2};
+use crate::ui::tokens::{SP1, SP2};
 use crate::ui::{self, Ink, Look, Role, Tone};
 use dawsha_models::Maker;
 use dawsha_orchestrator::{Agent, Run};
@@ -105,25 +105,6 @@ pub(super) fn cut_text<'a>(
     } else {
         words.into()
     }
-}
-
-/// A block on the accent-free raised ground: the question, the result and the failure.
-pub(super) fn block<'a>(
-    look: &Look,
-    fill: iced::Color,
-    content: impl Into<Element<'a, Msg>>,
-) -> Element<'a, Msg> {
-    let ink = look.p.text;
-    container(content)
-        .width(Length::Fill)
-        .padding(16)
-        .style(move |_| container::Style {
-            text_color: Some(ink),
-            background: Some(fill.into()),
-            border: iced::border::rounded(R_CARD),
-            ..container::Style::default()
-        })
-        .into()
 }
 
 /// A speaker's line in the chat: the Orchestrator's mark, its name and what it says.

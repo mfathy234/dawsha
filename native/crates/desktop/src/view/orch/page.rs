@@ -1,6 +1,6 @@
 //! The Orchestrator's page: the goal, what it did, what it asks, and the message box.
 
-use super::{agent_name, block, chip, cut_text, mark, says, send};
+use super::{agent_name, chip, cut_text, mark, says, send};
 use crate::app::{App, Msg};
 use crate::orch::words::{self, GOAL_SHOWN, MAX_LISTED, NAME_SHOWN};
 use crate::orch::{Confirm, OrchUiMsg, Pick};
@@ -82,18 +82,8 @@ fn head<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
 }
 
 fn bubble<'a>(look: &Look, text: &str) -> Element<'a, Msg> {
-    let fill = look.fill_neutral;
-    let ink = look.p.text;
-    let words = container(cut_text(look, Role::Body, Ink::Text, text, GOAL_SHOWN * 4))
-        .padding([10.0, 14.0])
-        .max_width(COLUMN * 0.72)
-        .style(move |_| container::Style {
-            text_color: Some(ink),
-            background: Some(fill.into()),
-            border: iced::border::rounded(14.0),
-            ..container::Style::default()
-        });
-    container(words)
+    let words = cut_text(look, Role::Body, Ink::Text, text, GOAL_SHOWN * 4);
+    container(ui::orch::bubble(look, COLUMN * 0.72, words))
         .width(Length::Fill)
         .align_x(iced::alignment::Horizontal::Right)
         .into()
@@ -448,7 +438,7 @@ fn ask_card<'a>(
         app.orch.remember,
         |on| send(OrchUiMsg::Remember(on)),
     ));
-    container(block(look, look.needs_soft, card))
+    container(ui::orch::block(look, look.needs_soft, card))
         .padding(iced::Padding::ZERO.left(34))
         .into()
 }
@@ -510,7 +500,7 @@ fn failed<'a>(app: &App, look: &Look, run: &Run, task: &Task) -> Element<'a, Msg
         Some(task.id.clone()),
     )));
     card = card.push(row![give, again, open].spacing(SP2).wrap());
-    container(block(look, look.fill_neutral, card))
+    container(ui::orch::block(look, look.fill_neutral, card))
         .padding(iced::Padding::ZERO.left(34))
         .into()
 }
@@ -555,7 +545,7 @@ fn limited<'a>(app: &App, look: &Look, run: &Run, task: &Task) -> Element<'a, Ms
             })),
         );
     }
-    container(block(look, look.fill_neutral, card))
+    container(ui::orch::block(look, look.fill_neutral, card))
         .padding(iced::Padding::ZERO.left(34))
         .into()
 }
@@ -604,7 +594,7 @@ fn finished<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
         row![review, dismiss].spacing(SP2).wrap()
     ]
     .spacing(SP2);
-    container(block(look, look.fill_neutral, card))
+    container(ui::orch::block(look, look.fill_neutral, card))
         .padding(iced::Padding::ZERO.left(34))
         .into()
 }
@@ -643,17 +633,7 @@ fn composer<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
         row![model, Space::new().width(Length::Fill), send_button].align_y(Alignment::Center)
     ]
     .spacing(SP2);
-    let ring = look.field_ring;
-    let fill = look.p.surface;
-    container(card)
-        .padding([SP3, SP3])
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(fill.into()),
-            border: iced::border::rounded(16.0).color(ring).width(1.0),
-            ..container::Style::default()
-        })
-        .into()
+    ui::orch::composer(look, card)
 }
 
 /// What stands where a run would, before there is one.

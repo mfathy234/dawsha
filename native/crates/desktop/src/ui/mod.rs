@@ -74,6 +74,7 @@ mod moves;
 pub mod nav;
 pub mod note_list;
 pub mod notice;
+pub mod orch;
 pub mod overlay;
 pub mod palette;
 pub mod pane;

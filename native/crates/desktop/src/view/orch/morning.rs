@@ -1,6 +1,6 @@
 //! The morning report: what was done, what waits for the person and who worked in the night.
 
-use super::{agent_name, block, cut_text, mark, send};
+use super::{agent_name, cut_text, mark, send};
 use crate::app::{App, Msg};
 use crate::orch::words::{self, GOAL_SHOWN, MAX_LISTED, NAME_SHOWN};
 use crate::orch::{night, OrchUiMsg};
@@ -8,7 +8,7 @@ use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP7};
 use crate::ui::{self, Ink, Kind, Look, Role, Tone};
 use dawsha_orchestrator::{Agent, Question, Run, TaskState};
 use iced::widget::{column, container, row, Column, Row, Space};
-use iced::{Alignment, Color, Element, Length};
+use iced::{Alignment, Element, Length};
 
 const COLUMN: f32 = 860.0;
 const BAR: f32 = 22.0;
@@ -127,24 +127,13 @@ fn waiting<'a>(look: &Look, run: &Run, question: &Question) -> Element<'a, Msg> 
             ui::btn(look, Kind::Primary, "Answer").on_press(send(OrchUiMsg::Open(run.id.clone()))),
         );
     }
-    block(
+    ui::orch::block(
         look,
         look.needs_soft,
         row![words, buttons.wrap()]
             .spacing(SP3)
             .align_y(Alignment::Center),
     )
-}
-
-fn colour(app: &App, look: &Look, agent: &str) -> Color {
-    use dawsha_usage::agent::Agent as Charted;
-    let charted = match agent {
-        "codex" => Charted::Codex,
-        "agy" => Charted::Agy,
-        "local" => return look.p.working,
-        _ => Charted::Claude,
-    };
-    crate::ui::agent_color(look, app.settings.theme, charted)
 }
 
 fn timeline<'a>(app: &App, look: &Look, run: &Run, hours: &[night::Hour]) -> Element<'a, Msg> {
@@ -155,7 +144,10 @@ fn timeline<'a>(app: &App, look: &Look, run: &Run, hours: &[night::Hour]) -> Ele
         let mut used = 0.0;
         for share in &hour.shares {
             used += share.part;
-            bar = bar.push(segment(colour(app, look, &share.agent), share.part));
+            bar = bar.push(segment(
+                ui::orch::worker_colour(look, app.settings.theme, &share.agent),
+                share.part,
+            ));
         }
         if used < 0.999 {
             bar = bar.push(segment(empty, 1.0 - used));
@@ -185,23 +177,10 @@ fn timeline<'a>(app: &App, look: &Look, run: &Run, hours: &[night::Hour]) -> Ele
         legend = legend.push(
             ui::chip::<Msg>(look, Tone::Muted, name)
                 .size(ui::ChipSize::Sm)
-                .dot_of(colour(app, look, &agent)),
+                .dot_of(ui::orch::worker_colour(look, app.settings.theme, &agent)),
         );
     }
     column![bars, legend.wrap()].spacing(SP2).into()
-}
-
-fn segment<'a>(colour: Color, part: f32) -> Element<'a, Msg> {
-    let weight = (part * 100.0).round().clamp(1.0, 100.0) as u16;
-    container(Space::new())
-        .width(Length::FillPortion(weight))
-        .height(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(colour.into()),
-            border: iced::border::rounded(3.0),
-            ..container::Style::default()
-        })
-        .into()
 }
 
 fn done<'a>(app: &App, look: &Look, run: &Run) -> Element<'a, Msg> {
@@ -258,4 +237,9 @@ fn done<'a>(app: &App, look: &Look, run: &Run) -> Element<'a, Msg> {
         }
     }
     list.into()
+}
+
+fn segment<'a>(colour: iced::Color, part: f32) -> Element<'a, Msg> {
+    let weight = (part * 100.0).round().clamp(1.0, 100.0) as u16;
+    ui::orch::share(colour, weight)
 }

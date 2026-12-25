@@ -30,6 +30,9 @@ impl App {
 
     /// The run whose own session or task session this is.
     pub fn orch_run_of(&self, session: u64) -> Option<&Run> {
+        if self.orch_runs().is_empty() {
+            return None;
+        }
         if self.orch.example.is_empty() {
             if let Some(place) = self.orchestrator.run_of(SessionId(session)) {
                 return Some(place.run);
