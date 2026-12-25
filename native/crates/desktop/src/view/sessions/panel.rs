@@ -237,9 +237,14 @@ fn steps<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
         .get(&pane.snapshot.session)
         .filter(|steps| !steps.is_empty())
     else {
+        // A written plan is linked above: only the to-do list is missing then.
+        let title = match app.panel.session.plan_file {
+            Some(_) => "No to-do list yet.",
+            None => "No plan yet.",
+        };
         return nothing(
             look,
-            "No plan yet.",
+            title,
             "When the agent writes a to-do list, it shows up here.",
         );
     };
