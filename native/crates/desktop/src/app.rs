@@ -163,6 +163,7 @@ pub mod start_tour;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
+pub mod knowledge;
 mod leaving;
 pub mod notebook;
 pub mod notebook_agents;
@@ -957,6 +958,7 @@ pub struct App {
     pub http_agents: http::agents::HttpAgents,
     /// The plan and checks servers, and the plans agents set.
     pub session_tools: session_tools::SessionTools,
+    pub knowledge: knowledge::Knowledge,
     pub orchestrator: orchestrator::State,
     /// What is open on the Notes page and tab.
     pub notebook: notebook::Notebook,
@@ -1380,6 +1382,7 @@ pub enum Msg {
     SessionTools(session_tools::SessionToolMsg),
     Orchestrator(orchestrator::OrchestratorMsg),
     Notebook(notebook::NotebookMsg),
+    Knowledge(knowledge::KnowledgeMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
     /// The top bar's "In a new worktree" switch.
@@ -2448,6 +2451,7 @@ impl App {
             http: http::HttpState::default(),
             http_agents: Default::default(),
             session_tools: Default::default(),
+            knowledge: Default::default(),
             orchestrator: Default::default(),
             notebook: Default::default(),
             debug_runtime: None,
@@ -3100,6 +3104,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SessionTools(message) => return session_tools::update(app, message),
         Msg::Orchestrator(message) => return orchestrator::update(app, message),
         Msg::Notebook(message) => return notebook::update(app, message),
+        Msg::Knowledge(message) => return knowledge::update(app, message),
         Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
             return crate::cli::sessions_read(app, reply, resume, found);
@@ -3273,6 +3278,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 };
             cli_tasks.push(http::agents::tick(app));
             cli_tasks.push(db::agents::tick(app));
+            cli_tasks.push(knowledge::tick(app));
             cli_tasks.push(http::disk::tick(app));
             cli_tasks.push(db::beside::tick(app));
             let supervisor = drain(app);

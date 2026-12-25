@@ -1691,6 +1691,7 @@ dependencies = [
  "dawsha-files",
  "dawsha-git",
  "dawsha-http",
+ "dawsha-knowledge",
  "dawsha-lsp",
  "dawsha-mcp",
  "dawsha-migrate",

@@ -66,6 +66,7 @@ pub(crate) const KEYS: &[&str] = &[
     "sidebarHideEmpty",
     "sidebarCollapsed",
     "colorSessionsByTag",
+    "knowledge",
 ];
 
 /// What the preview and the import result say when a file has agent control on and it is off here.

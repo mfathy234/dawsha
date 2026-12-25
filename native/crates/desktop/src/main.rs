@@ -202,6 +202,7 @@ fn boot() -> (App, Task<Msg>) {
     )));
     app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
     app.chat_search.folder = Some(dawsha_supervisor::paths::data_dir().join("chat-search"));
+    app.knowledge.folder = Some(dawsha_supervisor::paths::data_dir().join("knowledge"));
     app.slow.data = Some(dawsha_supervisor::paths::data_dir());
     app.slow.claude_cache = std::env::var_os("LOCALAPPDATA").map(|local| {
         std::path::PathBuf::from(local)

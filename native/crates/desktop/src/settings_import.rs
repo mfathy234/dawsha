@@ -20,6 +20,7 @@ const REFUSED: &[(&str, &str)] = &[
         "plan, notes, checks and database access for agents",
     ),
     ("dbAgentAllowed", "database access for agents"),
+    ("knowledge", "what agents share as knowledge"),
     ("orchestrator", "the Orchestrator's switches"),
     ("remoteAccess", "remote access"),
     ("remoteAccessAutoReconnect", "remote access"),

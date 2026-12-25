@@ -1,0 +1,253 @@
+//! The person's side of Knowledge, off the window's thread: one change to a project's facts, then everything the
+//! screens show of that project, read again.
+
+use crate::knowledge_settings::KnowledgeSettings;
+use dawsha_knowledge::{doubt, place, start, Draft, Entry, Error, Fact, State, Store};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// What a job works on.
+#[derive(Debug, Clone)]
+pub struct Scope {
+    /// Where the facts are kept.
+    pub folder: PathBuf,
+    /// The folder of the project asked for.
+    pub project: String,
+    /// The added projects.
+    pub projects: Vec<String>,
+    pub settings: KnowledgeSettings,
+    /// The fact whose history is wanted.
+    pub selected: Option<i64>,
+    pub now: i64,
+}
+
+/// What the person asked to change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Read,
+    Add(Draft, bool),
+    Edit(i64, Draft),
+    Keep(i64),
+    Decline(i64),
+    StillTrue(i64),
+    Pin(i64, bool),
+    Remove(i64),
+    Restore(i64),
+    Undo(i64),
+    EmptyBin,
+    DeleteProject,
+}
+
+/// One fact as a screen shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub fact: Fact,
+    pub doubt: Option<String>,
+    /// Linked files that changed since the fact was confirmed.
+    pub changed: Vec<String>,
+    /// It is among the facts given to a session at its start.
+    pub at_start: bool,
+}
+
+/// Another added project, and whether it may read this one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Other {
+    pub key: String,
+    pub name: String,
+    pub allowed: bool,
+}
+
+/// Everything shown of one project.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct View {
+    pub key: String,
+    pub name: String,
+    pub root: PathBuf,
+    /// Waiting and kept facts, the newest first.
+    pub rows: Vec<Row>,
+    pub bin: Vec<Row>,
+    /// Characters of the text a session is given at its start.
+    pub start_letters: usize,
+    pub history: Vec<Entry>,
+    pub others: Vec<Other>,
+}
+
+/// What every refresh reports beside the views.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Totals {
+    /// Proposals waiting in all projects.
+    pub waiting: usize,
+    /// The key of each added project's folder.
+    pub keys: HashMap<String, String>,
+}
+
+/// The name a project is shown and asked for by.
+pub fn name_of(folder: &str) -> String {
+    let folder = folder.trim_end_matches(['\\', '/']);
+    let last = folder.rsplit(['\\', '/']).next().unwrap_or(folder);
+    last.to_owned()
+}
+
+/// Writes the text a project's next Claude session starts with, or takes it away.
+pub fn refresh_start(
+    store: &Store,
+    folder: &Path,
+    project: &str,
+    root: &Path,
+    settings: &KnowledgeSettings,
+    now: i64,
+) -> Result<(), String> {
+    let file = start::file(folder, project);
+    let written = if settings.give_at_start && settings.is_on(project) {
+        let given = store.start(project, root, now).map_err(said)?;
+        start::write(&file, &given.text)
+    } else {
+        start::remove(&file)
+    };
+    written.map_err(|error| format!("The facts for new sessions could not be written: {error}"))
+}
+
+fn said(error: Error) -> String {
+    error.to_string()
+}
+
+fn change(
+    store: &mut Store,
+    project: &str,
+    root: &Path,
+    action: &Action,
+    now: i64,
+) -> Result<(), Error> {
+    let mask = &crate::ask_mask::mask_secrets;
+    match action {
+        Action::Read => Ok(()),
+        Action::Add(draft, pinned) => {
+            let id = store.add(project, root, draft, mask, now)?;
+            match pinned {
+                true => store.pin(project, id, true, now),
+                false => Ok(()),
+            }
+        }
+        Action::Edit(id, draft) => store.edit(project, root, *id, draft, mask, now),
+        Action::Keep(id) => store.keep(project, *id, now),
+        Action::Decline(id) => store.decline(project, *id, now),
+        Action::StillTrue(id) => store.still_true(project, root, *id, now),
+        Action::Pin(id, pinned) => store.pin(project, *id, *pinned, now),
+        Action::Remove(id) => store.remove(project, *id, now),
+        Action::Restore(id) => store.restore(project, *id, now),
+        Action::Undo(entry) => store.undo(project, *entry, now),
+        Action::EmptyBin => store.empty_bin(project),
+        Action::DeleteProject => store.delete_project(project).map(|_| ()),
+    }
+}
+
+fn others(scope: &Scope, key: &str) -> Vec<Other> {
+    let mut seen = vec![key.to_owned()];
+    let mut others = Vec::new();
+    for folder in &scope.projects {
+        let other = place::place(folder).key;
+        if seen.contains(&other) {
+            continue;
+        }
+        others.push(Other {
+            name: name_of(folder),
+            allowed: scope.settings.may_read(&other, key),
+            key: other.clone(),
+        });
+        seen.push(other);
+    }
+    others
+}
+
+fn view(store: &Store, scope: &Scope, at: &place::Place) -> Result<View, String> {
+    let given = store.start(&at.key, &at.root, scope.now).map_err(said)?;
+    let row = |fact: Fact| {
+        let files = doubt::files(&fact.files, &at.root);
+        Row {
+            doubt: doubt::reason(&fact, &files, scope.now),
+            changed: files.changed,
+            at_start: given.ids.contains(&fact.id),
+            fact,
+        }
+    };
+    let (bin, rows) = store
+        .facts(&at.key)
+        .map_err(said)?
+        .into_iter()
+        .filter(|fact| fact.state != State::Replaced)
+        .map(row)
+        .partition(|row: &Row| row.fact.state == State::Removed);
+    let history = match scope.selected {
+        Some(id) => store.history(&at.key, id).map_err(said)?,
+        None => Vec::new(),
+    };
+    Ok(View {
+        name: name_of(&at.root.to_string_lossy()),
+        others: others(scope, &at.key),
+        key: at.key.clone(),
+        root: at.root.clone(),
+        rows,
+        bin,
+        start_letters: given.text.chars().count(),
+        history,
+    })
+}
+
+/// A view, and why the change was refused when it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Done {
+    pub view: View,
+    pub refused: Option<String>,
+    pub waiting: usize,
+}
+
+/// Makes the change and reads the project again. A refused change leaves everything as it was.
+pub fn run(scope: &Scope, action: &Action) -> Result<Done, String> {
+    let at = place::place(&scope.project);
+    let mut store = Store::open(&scope.folder).map_err(said)?;
+    let refused = change(&mut store, &at.key, &at.root, action, scope.now)
+        .err()
+        .map(said);
+    if *action != Action::Read && refused.is_none() {
+        refresh_start(
+            &store,
+            &scope.folder,
+            &at.key,
+            &at.root,
+            &scope.settings,
+            scope.now,
+        )?;
+    }
+    Ok(Done {
+        view: view(&store, scope, &at)?,
+        refused,
+        waiting: store.waiting().map_err(said)?,
+    })
+}
+
+/// Tidies the store and rewrites the start text of every project that has facts.
+pub fn refresh_all(scope: &Scope) -> Result<Totals, String> {
+    let mut store = Store::open(&scope.folder).map_err(said)?;
+    store.sweep(scope.now).map_err(said)?;
+    start::write(&start::empty_file(&scope.folder), &start::empty().text)
+        .map_err(|error| format!("The facts for new sessions could not be written: {error}"))?;
+    for project in store.projects().map_err(said)? {
+        let root = PathBuf::from(&project);
+        refresh_start(
+            &store,
+            &scope.folder,
+            &project,
+            &root,
+            &scope.settings,
+            scope.now,
+        )?;
+    }
+    Ok(Totals {
+        waiting: store.waiting().map_err(said)?,
+        keys: scope
+            .projects
+            .iter()
+            .map(|folder| (folder.clone(), place::place(folder).key))
+            .collect(),
+    })
+}
