@@ -148,7 +148,8 @@ fn state(doc: &Doc, row: usize, column: Option<usize>) -> CellState {
         gone: edits.is_some_and(|e| e.is_gone(row)),
         bad: edits.is_some_and(|e| e.is_failed(row)),
         picked: column.is_some_and(|c| doc.grid.picked == Some((row, c))),
-        hover: doc.grid.hover == Some(row) || doc.grid.selected.contains(&row),
+        hover: doc.grid.hover == Some(row),
+        selected: doc.grid.selected.contains(&row),
     }
 }
 
@@ -202,6 +203,7 @@ fn action<'a>(look: &Look, doc: &Doc, row: usize) -> Element<'a, Msg> {
     };
     mouse_area(grid::side_cell(look, content, state, GRID_ACTIONS))
         .on_enter(act(GridMsg::Hover(row)))
+        .on_exit(act(GridMsg::Unhover(row)))
         .into()
 }
 
@@ -260,6 +262,7 @@ fn line<'a>(look: &Look, doc: &'a Doc, row: usize) -> Element<'a, Msg> {
         });
     mouse_area(cells.height(Length::Fixed(GRID_ROW)))
         .on_enter(act(GridMsg::Hover(row)))
+        .on_exit(act(GridMsg::Unhover(row)))
         .into()
 }
 

@@ -52,16 +52,37 @@ impl App {
 
     /// Whether the Side panel is unfolded. It folds to its rail while the other panel leaves no room for both.
     pub fn side_shown(&self, room: f32) -> bool {
+        self.side_shown_in(room, self.columns())
+    }
+
+    /// [`App::side_shown`] for a way the right side is shared that is already worked out. Beside the database pane
+    /// the panel never folds to its rail: it stands beside it, or in one column behind or in front of it.
+    pub(crate) fn side_shown_in(&self, room: f32, columns: super::db::Columns) -> bool {
+        if columns.side {
+            return !(columns.shared && columns.db_front);
+        }
         let shared = self.drawer_open() || super::db::beside::open_here(self);
         self.settings.sessions.panel_open && !(shared && room < SESSION_MIN + PANEL_MIN + GAP)
     }
 
     /// How much width the Side panel takes beside the session, its gap included.
     pub fn beside_width(&self, room: f32) -> f32 {
+        self.beside_width_in(room, self.columns())
+    }
+
+    /// [`App::beside_width`] for a way the right side is shared that is already worked out.
+    pub(crate) fn beside_width_in(&self, room: f32, columns: super::db::Columns) -> f32 {
         if self.layout != Layout::Panel {
             return 0.0;
         }
-        if !self.side_shown(room) {
+        if columns.side {
+            return if columns.shared && columns.db_front {
+                0.0
+            } else {
+                columns.panel + GAP
+            };
+        }
+        if !self.side_shown_in(room, columns) {
             return PANEL_RAIL + GAP;
         }
         let most = (room - SESSION_MIN - GAP).max(PANEL_MIN);

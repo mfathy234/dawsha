@@ -170,8 +170,8 @@ pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
 pub use bubble::bubble;
 pub use button::{
     block_row, btn, content_button, detail_select, icon_btn, icon_btn_above, icon_btn_badged,
-    icon_btn_counted, icon_toggle, run_button, run_config_picker, split, split_with_icon, tip_on,
-    wide_button, Btn, IconSize, Kind, Size,
+    icon_btn_counted, icon_btn_menu, icon_toggle, run_button, run_config_picker, split,
+    split_with_icon, tip_on, wide_button, Btn, IconSize, Kind, Size,
 };
 pub use card::{
     anchor, card, card_button, card_headed, card_raised, card_rows, filled, floating_card, region,

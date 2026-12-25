@@ -2,7 +2,6 @@
 //! width, and one column with a switch at its top when they cannot.
 
 use super::beside::{fit_width, open_here};
-use crate::app::sessions::{single, STRIP};
 use crate::app::{App, Layout};
 use crate::layout::Rect;
 use crate::panel::PanelTab;
@@ -32,6 +31,8 @@ pub struct Columns {
     pub db_front: bool,
     /// Whether the database pane has the terminals' room as well.
     pub fills: bool,
+    /// Whether the panel is the Side panel layout's own, which stands inside the sessions' room.
+    pub side: bool,
 }
 
 impl App {
@@ -76,7 +77,11 @@ impl App {
         };
         let room = self.window.width - sidebar - 2.0 * GAP;
         let fills = pane.large || !(0..self.panes.len()).any(|i| self.awake(i));
-        if !drawer {
+        // The Side panel layout's own panel shares the right side by the same rules as the docked one.
+        let side = !drawer && self.layout == Layout::Panel && self.settings.sessions.panel_open;
+        // What the panel takes beyond its width: its gap, and as a docked panel its outer edge too.
+        let extra = if side { GAP } else { 2.0 * GAP };
+        if !drawer && !side {
             let db = if fills {
                 room.max(1.0)
             } else {
@@ -96,19 +101,21 @@ impl App {
             (PANEL_MIN, PANEL_MAX)
         };
         let wish = self.settings.sessions.panel_width.clamp(least, most);
+        let span_of = |panel: f32| if side { 0.0 } else { self.panel_span_of(panel) };
         if fills {
-            let panel = wish.min((room - 2.0 * GAP - DB_PANE_MIN).max(least));
-            let span = self.panel_span_of(panel);
+            let panel = wish.min((room - extra - DB_PANE_MIN).max(least));
+            let taken = if side { panel + GAP } else { span_of(panel) };
             return Columns {
-                db: (room - span).max(1.0),
+                db: (room - taken).max(1.0),
                 panel,
-                panel_span: span,
+                panel_span: span_of(panel),
                 fills,
                 db_front: true,
+                side,
                 ..Columns::default()
             };
         }
-        let free = room - SESSION_MIN - 3.0 * GAP;
+        let free = room - SESSION_MIN - GAP - extra;
         if free >= DB_PANE_MIN + least {
             let db = pane
                 .width
@@ -120,15 +127,16 @@ impl App {
                 db,
                 panel,
                 db_span: db + GAP,
-                panel_span: self.panel_span_of(panel),
+                panel_span: span_of(panel),
                 db_front: true,
+                side,
                 ..Columns::default()
             };
         }
         let column = pane
             .width
             .max(wish)
-            .min(room - SESSION_MIN - 2.0 * GAP)
+            .min(room - SESSION_MIN - extra)
             .max(PANEL_MIN);
         let front = !self.db.pane.behind;
         let panel = if most == least { TIMELINE } else { column };
@@ -136,14 +144,11 @@ impl App {
             db: column,
             panel,
             db_span: if front { column + GAP } else { 0.0 },
-            panel_span: if front {
-                0.0
-            } else {
-                self.panel_span_of(panel)
-            },
+            panel_span: if front { 0.0 } else { span_of(panel) },
             shared: true,
             db_front: front,
             fills: false,
+            side,
         }
     }
 
@@ -191,13 +196,16 @@ impl App {
             return None;
         }
         let columns = self.columns();
-        let room = self.window.width - self.sidebar_width() - columns.panel_span - 2.0 * GAP;
-        let strip = if single(self.layout) && !self.panes.is_empty() {
-            STRIP
+        // In the Side panel layout the panel stands at its right, inside the same room.
+        let panel = if columns.side && !(columns.shared && columns.db_front) {
+            columns.panel + GAP
         } else {
             0.0
         };
-        let top = strip + if columns.shared { SWITCH } else { 0.0 };
+        let room =
+            self.window.width - self.sidebar_width() - columns.panel_span - 2.0 * GAP - panel;
+        // The pane starts at the top edge the tab strip and the panel start at.
+        let top = if columns.shared { SWITCH } else { 0.0 };
         Some(Rect {
             x: if self.db_pane_left() || columns.fills {
                 0.0

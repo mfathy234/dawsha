@@ -205,3 +205,101 @@ fn each_gap_moves_only_its_two_neighbours() {
     beside(&mut small, BesideMsg::Front(false));
     assert_eq!(small.drawer_width(), shown);
 }
+
+fn side_layout(width: f32, left: bool) -> App {
+    let mut settings = Settings::default();
+    settings.sessions.panel_open = true;
+    settings.sessions.db_pane.left = left;
+    let mut app = App::new(None, String::new(), settings);
+    app.settings_file = None;
+    app.layout = Layout::Panel;
+    app.window = iced::Size::new(width, 760.0);
+    app.panes.push(terminal(1));
+    let _ = update(&mut app, Msg::Databases(DbMsg::Beside(BesideMsg::Open)));
+    assert_eq!(app.layout, Layout::Panel);
+    app
+}
+
+/// Where the Side panel layout's own panel stands in the sessions' area, when it is on screen.
+fn side_panel(app: &App) -> Option<(f32, f32)> {
+    let room = app.sessions_room();
+    if !app.side_shown(room) {
+        return None;
+    }
+    let area = app.grid_area();
+    let from = area.x + area.w + app.db_pane_right() + GAP;
+    Some((from, from + app.beside_width(room) - GAP))
+}
+
+#[test]
+fn the_side_panel_layout_keeps_the_same_order_and_never_folds_beside_the_database() {
+    use dawsha_desktop::app::sidebar::SidebarMsg;
+    for width in [1100.0, 1440.0, 1700.0, 2000.0] {
+        let mut app = side_layout(width, false);
+        let case = format!("side panel layout at {width}");
+        let room = app.window.width - app.sidebar_width() - 2.0 * GAP;
+        let columns = app.columns();
+        assert!(columns.side, "{case}");
+        let terminal = app.visible()[0].1;
+        assert!(
+            terminal.w >= SESSION_MIN - 0.5,
+            "{case}: terminal {terminal:?}"
+        );
+        if !columns.shared {
+            // terminal | database | In this chat, the panel outermost, all from the same top edge.
+            let pane = app.db_pane_rect().expect("database on screen");
+            let (from, to) = side_panel(&app).expect("the panel is unfolded, not a rail");
+            assert_eq!(
+                pane.y, 0.0,
+                "{case}: the database starts where the tab strip starts"
+            );
+            assert!(terminal.x + terminal.w + GAP <= pane.x + 0.5, "{case}");
+            assert!(
+                pane.x + pane.w + GAP <= from + 0.5,
+                "{case}: {pane:?} then {from}"
+            );
+            assert!(to <= room + 0.5, "{case}: the panel ends at {to} of {room}");
+            assert!(pane.w >= DB_PANE_MIN && to - from >= PANEL_MIN, "{case}");
+            continue;
+        }
+        // One column: the database in front, the panel open behind it and never a rail.
+        let pane = app.db_pane_rect().expect("database in front");
+        assert!(
+            side_panel(&app).is_none() && app.settings.sessions.panel_open,
+            "{case}"
+        );
+        assert!(pane.x + pane.w <= room + 0.5 && terminal.x + terminal.w + GAP <= pane.x + 0.5);
+        // In this chat brings the panel to the front; pressed again it closes the panel.
+        let _ = update(&mut app, Msg::Sidebar(SidebarMsg::ToggleInventory(1)));
+        let (from, to) = side_panel(&app).expect("the panel came to the front");
+        assert!(
+            app.db_pane_rect().is_none() && app.db_beside.is_some(),
+            "{case}"
+        );
+        assert!(to <= room + 0.5 && to - from >= PANEL_MIN, "{case}");
+        let _ = update(&mut app, Msg::Sidebar(SidebarMsg::ToggleInventory(1)));
+        assert!(
+            !app.settings.sessions.panel_open,
+            "{case}: pressed again, the panel closes"
+        );
+        assert!(
+            app.db_pane_rect().is_some(),
+            "{case}: the database is still there"
+        );
+    }
+    assert!(side_layout(1100.0, false).columns().shared);
+    assert!(!side_layout(2000.0, false).columns().shared);
+
+    // The gap between the database and the panel moves those two, and the terminal stays.
+    let dock = |app: &mut App, message| {
+        let _ = update(app, Msg::Sessions(SessionsMsg::Dock(message)));
+    };
+    let mut app = side_layout(2000.0, false);
+    let before = (app.columns(), app.visible());
+    dock(&mut app, DockMsg::Start);
+    dock(&mut app, DockMsg::Drag(-80.0));
+    dock(&mut app, DockMsg::End);
+    assert_eq!(app.columns().panel, before.0.panel + 80.0);
+    assert_eq!(app.columns().db, before.0.db - 80.0);
+    assert_eq!(app.visible(), before.1);
+}

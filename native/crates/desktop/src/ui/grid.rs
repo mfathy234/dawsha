@@ -161,6 +161,8 @@ pub struct CellState {
     pub picked: bool,
     /// Under the pointer.
     pub hover: bool,
+    /// Belongs to a row selected by its number.
+    pub selected: bool,
 }
 
 fn tint(look: &Look, state: CellState) -> Color {
@@ -168,7 +170,7 @@ fn tint(look: &Look, state: CellState) -> Color {
         look.danger_soft
     } else if state.changed {
         look.needs_soft
-    } else if state.fresh {
+    } else if state.fresh || state.selected {
         look.accent_soft
     } else if state.hover {
         look.hover

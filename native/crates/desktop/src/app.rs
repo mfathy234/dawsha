@@ -2655,7 +2655,7 @@ impl App {
         // Worked out for the unfolded list, and never through its own answer.
         let columns = self.columns_at(SIDEBAR);
         let room = self.window.width - SIDEBAR - columns.panel_span - columns.db_span - 2.0 * GAP;
-        room - self.beside_width(room) < TERMINAL_MIN
+        room - self.beside_width_in(room, columns) < TERMINAL_MIN
     }
 
     /// Folds or unfolds the projects list, as the person asks; their choice wins over the narrow fold.

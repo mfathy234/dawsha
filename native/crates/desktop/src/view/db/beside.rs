@@ -174,7 +174,7 @@ fn header<'a>(look: &Look, app: &'a App, width: f32) -> Element<'a, Msg> {
         ));
     }
     let open = matches!(app.db.menu, Some(DbMenu::Pane | DbMenu::PaneMove));
-    trailing.push(ui::icon_btn(
+    trailing.push(ui::icon_btn_menu(
         look,
         icons::MORE,
         "Pane actions",

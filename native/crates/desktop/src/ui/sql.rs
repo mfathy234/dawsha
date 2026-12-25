@@ -173,14 +173,14 @@ pub fn sql_editor<'a, M: Clone + 'a>(
         .style(move |_, _| text_editor::Style {
             background: Background::Color(iced::Color::TRANSPARENT),
             border: Border::default(),
-            placeholder: alpha(colours.foreground, 50.0),
-            value: colours.foreground,
+            placeholder: alpha(look.p.text, 50.0),
+            value: look.p.text,
             selection: colours.selection,
         })
         .highlight_with::<SqlHighlighter>(settings, sql_highlight::format);
     let gutter = container(
         tc(&look, Role::Mono, Ink::Text3, numbers)
-            .color(colours.gutter)
+            .color(look.p.text3)
             .align_x(iced::alignment::Horizontal::Right),
     )
     .width(Length::Fixed(40.0))
@@ -202,7 +202,8 @@ pub fn sql_editor<'a, M: Clone + 'a>(
     .width(Length::Fill)
     .padding(1)
     .style(move |_| container::Style {
-        background: Some(Background::Color(colours.background)),
+        // The theme's own well, as the grids and fields have, not a fixed editor colour.
+        background: Some(Background::Color(look.p.well)),
         border: Border {
             color: look.line_strong,
             width: 1.0,
