@@ -23,7 +23,7 @@ mod source;
 mod types;
 mod worker;
 
-pub use agents::{AgentMsg, DbAgents, Question, ARM_AFTER};
+pub use agents::{AgentMsg, DbAgents, Question, Refused, ARM_AFTER};
 pub(crate) use ask::{picked as ask_table, sessions as ask_sessions};
 pub use beside::Beside;
 pub(crate) use context::{entries as context_entries, Entry as ContextEntry};

@@ -235,6 +235,8 @@ impl Driver for MysqlClient {
             ))
             .map_err(|e| e.to_string())?;
             if options.read_only {
+                // The text protocol takes several statements at once; preparing refuses all but one.
+                live.prep(sql.as_str()).map_err(|e| e.to_string())?;
                 live.query_drop("START TRANSACTION READ ONLY")
                     .map_err(|e| e.to_string())?;
             }

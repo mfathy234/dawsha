@@ -354,7 +354,7 @@ pub enum DbPayload {
     /// The saved connections.
     Connections(Vec<Value>),
     /// The saved connections and the id just saved.
-    ConnectionSaved(Vec<Value>, String),
+    ConnectionSaved(Vec<Value>, String, bool),
     /// One connection with its secrets.
     Connection(Value),
     /// A message for the dialog.

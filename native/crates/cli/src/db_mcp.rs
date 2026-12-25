@@ -76,7 +76,7 @@ fn tools() -> Value {
         ),
         tool(
             "db_run_query",
-            "When the person says \"show me\" data: run one statement and show the rows in the database pane. A statement that may change data is only placed there and waits for the person.",
+            "When the person says \"show me\" data: run one statement and show the rows in the database pane. Only a plain SELECT (or WITH ... SELECT) runs by itself: write it with no comments, no backslashes, one statement, and only common functions such as count, sum, coalesce or lower. Anything else, including SHOW, EXPLAIN and PRAGMA, is only placed there and waits for the person.",
             query,
             &["connection", "sql"],
         ),

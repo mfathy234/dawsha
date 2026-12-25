@@ -1,7 +1,7 @@
 //! The question an agent waits on in the database pane: may it read a connection, and will the person run its query.
 //! It is the strip under the pane's bar, or the floating card of an HTTP request when no pane is on screen.
 
-use crate::app::db::{beside, AgentMsg, Question};
+use crate::app::db::{beside, AgentMsg, DbMsg, Question};
 use crate::app::{App, Layout, Msg};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Size};
@@ -23,8 +23,10 @@ fn on_screen(app: &App) -> bool {
 pub(crate) fn strip<'a>(look: &Look, app: &'a App) -> Option<Element<'a, Msg>> {
     let question = app.db.agents.question()?;
     let body = question_view(look, app, &question, false);
+    let well = ui::tile(look, ui::Tile::Well, body).width(Length::Fill);
+    let well = keyed(app, look, &question, well.into(), ui::tokens::R_CARD);
     Some(
-        container(ui::tile(look, ui::Tile::Well, body).width(Length::Fill))
+        container(well)
             .padding([ui::tokens::SP2, ui::tokens::SP3])
             .width(Length::Fill)
             .into(),
@@ -39,6 +41,7 @@ pub(crate) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     }
     let look = Look::new(p);
     let card = ui::floating_card(&look, question_view(&look, app, &question, true), WIDTH);
+    let card = keyed(app, &look, &question, card, ui::tokens::R_CARD);
     Some(
         container(ui::focus::layer(opaque(card)))
             .padding(ui::tokens::SP4)
@@ -47,6 +50,27 @@ pub(crate) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
             .align_x(Horizontal::Right)
             .align_y(Vertical::Bottom)
             .into(),
+    )
+}
+
+/// A question about reading takes the keyboard once it is pressed, so Escape can refuse it.
+fn keyed<'a>(
+    app: &App,
+    look: &Look,
+    question: &Question,
+    card: Element<'a, Msg>,
+    radius: f32,
+) -> Element<'a, Msg> {
+    let Question::Read { id, .. } = question else {
+        return card;
+    };
+    let keyboard = |on| Msg::Databases(DbMsg::Agent(Box::new(AgentMsg::Keyboard(*id, on))));
+    ui::key_card::key_card(
+        card,
+        app.db.agents.keys == Some(*id),
+        (look.p.accent, radius),
+        keyboard(true),
+        keyboard(false),
     )
 }
 
@@ -93,13 +117,14 @@ fn question_view(
             .map(|part| ui::fit_text(&part, 30))
             .collect::<Vec<_>>()
             .join(" · ");
-            let mut buttons = row![answer_button(
+            let refuse = answer_button(
                 look,
                 Kind::Default,
                 "Don't allow",
                 *id,
-                answer(AgentMsg::Deny)
-            )];
+                answer(AgentMsg::Deny),
+            );
+            let mut buttons = row![refuse.hint("Esc")];
             if project.is_some() {
                 buttons = buttons.push(answer_button(
                     look,

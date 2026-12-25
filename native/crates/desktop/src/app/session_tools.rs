@@ -54,6 +54,8 @@ pub enum SessionToolMsg {
     /// Ask before taking back an "Always" permission, or close that question.
     DbForgetAsk(Option<DbGrant>),
     DbForget(DbGrant),
+    /// Lets a refused session be asked about a connection again.
+    DbAskAgain(SessionId, String),
     Ready(Result<SessionEntries, String>),
     Planned(SessionId, Result<Vec<PlannedCheck>, String>, Sender<Reply>),
 }
@@ -107,9 +109,13 @@ pub(super) fn update(app: &mut App, message: SessionToolMsg) -> Task<Msg> {
         SessionToolMsg::DbAccess(tool, on) => change_settings(app, |s| {
             s.session_tools = s.session_tools.with_db_tool(tool, on);
         }),
+        SessionToolMsg::DbAskAgain(session, connection) => {
+            app.db.agents.ask_again(session, &connection);
+        }
         SessionToolMsg::DbForgetAsk(grant) => app.session_tools.forgetting = grant,
         SessionToolMsg::DbForget(grant) => {
             app.session_tools.forgetting = None;
+            app.db.agents.take_back(&grant.connection);
             change_settings(app, |s| s.db_grants.retain(|held| *held != grant));
         }
         SessionToolMsg::Ready(result) => {
@@ -184,7 +190,8 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
         return saved;
     }
     if let ["db", rest @ ..] = words.as_slice() {
-        return super::db::agents::request(app, rest, session, &folder, agent, reply);
+        let own = super::notebook_links::pane_folder(app, session).unwrap_or_default();
+        return super::db::agents::request(app, rest, session, &own, agent, reply);
     }
     let result = match words.as_slice() {
         ["plan", ..] if !access.plan => Err(OFF_PLAN.into()),

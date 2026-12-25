@@ -7,10 +7,12 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::pane_token::PaneToken;
 use dawsha_core::snapshot::{Cursor, Snapshot};
-use dawsha_desktop::app::{self, App, DbAgentMsg, DbConfirm, DbMsg, DbQuestion, DB_ARM_AFTER};
+use dawsha_desktop::app::{self, App, DbAgentMsg, DbConfirm, DbMsg, DbQuestion, Msg, DB_ARM_AFTER};
 use dawsha_desktop::cli::handle;
 use dawsha_desktop::settings::{DbGrant, Settings};
 use db_support::*;
+use iced::keyboard::{self, key::Named, Key, Location, Modifiers};
+use iced::widget::text_editor;
 use serde_json::{json, Value};
 use std::sync::mpsc::{self, Receiver};
 
@@ -118,6 +120,16 @@ fn nothing_is_read_before_the_person_allows_it() {
     let list = ask(&mut app, 2, &["db", "connections"]);
     let list = told(&list).to_string();
     assert!(!list.contains(".sqlite"), "{list}");
+
+    // A refused statement comes back with the database's words about its text only.
+    let wrong = ask(
+        &mut app,
+        1,
+        &["db", "run", "Sales", "SELECT nope FROM Customers", ""],
+    );
+    let wrong = told(&wrong)["result"]["error"].to_string();
+    assert!(wrong.contains("no such column"), "{wrong}");
+    assert!(!wrong.contains(".sqlite"), "{wrong}");
 }
 
 #[test]
@@ -169,6 +181,104 @@ fn a_session_the_person_refused_is_not_asked_again() {
     assert_eq!(told(&again)["ok"], json!(false));
     assert!(app.db.agents.question().is_none());
     assert!(app.db.docs.is_empty());
+
+    // The person takes it back; Escape on the card then refuses only that once, and Enter never allows.
+    let refused = app.db.agents.refused();
+    app.db
+        .agents
+        .ask_again(refused[0].session, &refused[0].connection);
+    for (key, answered) in [(Named::Enter, false), (Named::Escape, true)] {
+        let asked = ask(&mut app, 1, &["db", "describe", "Sales", "Customers"]);
+        let Some(DbQuestion::Read { id, .. }) = app.db.agents.question() else {
+            panic!("no question");
+        };
+        std::thread::sleep(DB_ARM_AFTER);
+        press(&mut app, DbAgentMsg::Keyboard(id, true));
+        let task = app::update(&mut app, key_press(key));
+        drive(&mut app, task);
+        assert_eq!(asked.try_recv().is_ok(), answered, "{key:?}");
+        assert!(app.db.docs.is_empty());
+    }
+    assert!(app.db.agents.refused().is_empty());
+}
+
+fn key_press(named: Named) -> Msg {
+    Msg::Key(keyboard::Event::KeyPressed {
+        key: Key::Named(named),
+        modified_key: Key::Named(named),
+        physical_key: keyboard::key::Physical::Unidentified(
+            keyboard::key::NativeCode::Unidentified,
+        ),
+        location: Location::Standard,
+        modifiers: Modifiers::default(),
+        text: None,
+        repeat: false,
+    })
+}
+
+#[test]
+fn what_the_person_changes_stays_theirs_and_the_tab_stays_the_agents() {
+    let _one = lock();
+    let (mut app, _file) = shop("agent-changed");
+    let first = ask(&mut app, 1, &["db", "write", "Sales", NAMES, ""]);
+    allow(&mut app);
+    assert_eq!(
+        told(&first)["result"]["state"],
+        json!("in the pane, not run")
+    );
+    app.db.docs[0].editor = text_editor::Content::with_text("SELECT Email FROM Customers");
+    send(&mut app, DbMsg::Run);
+    let after = ask(&mut app, 1, &["db", "result"]);
+    let after = told(&after)["result"].clone();
+    assert_eq!(after["state"], json!("run by the person after changes"));
+    assert!(after.get("rows").is_none(), "{after}");
+
+    // Twenty tabs at most: the oldest one the person did not touch goes first.
+    let kept = app.db.docs[0].id;
+    for _ in 0..25 {
+        let _ = ask(
+            &mut app,
+            1,
+            &["db", "write", "Sales", "PRAGMA incremental_vacuum", ""],
+        );
+    }
+    assert_eq!(app.db.docs.len(), 20);
+    assert!(app.db.docs.iter().any(|doc| doc.id == kept));
+
+    // The pane that wrote it is gone, and running it still asks.
+    let _ = app::apply(
+        &mut app,
+        Message::Exit {
+            session: SessionId(1),
+            code: Some(0),
+        },
+    );
+    send(&mut app, DbMsg::Run);
+    assert!(matches!(app.db.confirm, Some(DbConfirm::Write { .. })));
+}
+
+#[test]
+fn a_permission_does_not_follow_a_connection_to_another_place() {
+    let _one = lock();
+    let (mut app, _file) = shop("agent-moved");
+    let first = ask(&mut app, 1, &["db", "describe", "Sales", "Customers"]);
+    let Some(DbQuestion::Read { id, .. }) = app.db.agents.question() else {
+        panic!("no question");
+    };
+    std::thread::sleep(DB_ARM_AFTER);
+    press(&mut app, DbAgentMsg::Always(id));
+    assert_eq!(told(&first)["ok"], json!(true));
+    assert_eq!(app.settings.db_grants.len(), 1);
+
+    let connection = app.settings.db_grants[0].connection.clone();
+    let other = sqlite("agent-moved-other", SEED);
+    send(&mut app, DbMsg::EditConnection(connection));
+    send(&mut app, DbMsg::Field("file", other.display().to_string()));
+    send(&mut app, DbMsg::Save);
+    assert!(app.settings.db_grants.is_empty());
+    let again = ask(&mut app, 1, &["db", "describe", "Sales", "Customers"]);
+    assert!(again.try_recv().is_err(), "asked again");
+    assert!(app.db.agents.question().is_some());
 }
 
 #[test]

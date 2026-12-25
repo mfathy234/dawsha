@@ -1,7 +1,7 @@
 //! What an agent's call puts in the database pane, and what became of it.
 
-use super::{answer, answer as say, read, Call, Connection, DbAgents, Op, HELD};
-use crate::app::db::{beside, messages, run, DbOp, DbPayload, Doc, DocKind};
+use super::{read, reply_to_agent as answer, Call, Connection, DbAgents, Op, HELD};
+use crate::app::db::{beside, messages, run, DbOp, Doc, DocKind};
 use crate::app::{App, Msg};
 use dawsha_cli::Reply;
 use dawsha_core::ids::SessionId;
@@ -15,12 +15,15 @@ use std::time::{Duration, Instant};
 /// The person counts as typing in the pane for this long after a key.
 const TYPING: Duration = Duration::from_secs(15);
 const WATCHES_PER_PANE: usize = 20;
+/// The most tabs agents may hold open in the pane.
+const AGENT_TABS: usize = 20;
+const FULL: &str = "The database pane holds too many queries from agents that are still waiting or that the person changed. Ask them to close some.";
 const UNSAVED: &str = "The database pane shows another connection where the person has unsaved work or a query of their own, so it was not switched. Ask them to save or close those tabs, or to open the connection themselves.";
 const BUSY_TYPING: &str =
     "It is in a new tab. The person is typing, so it was not brought to the front.";
 
 #[derive(Debug, Clone, PartialEq)]
-enum State {
+pub(super) enum State {
     /// Put in the pane for the person to run.
     Written,
     /// Asked to run, and waits for the person.
@@ -32,6 +35,8 @@ enum State {
     Declined,
     Done(Value),
     Failed(String),
+    /// The person changed it before running it.
+    Changed,
 }
 
 #[derive(Debug)]
@@ -40,12 +45,12 @@ pub(super) struct Watch {
     session: SessionId,
     pub(super) agent: &'static str,
     pub(super) connection: Connection,
-    doc: u64,
+    pub(super) doc: u64,
     pub(super) title: String,
-    state: State,
+    pub(super) state: State,
     /// The statement as the agent wrote it.
-    wrote: String,
-    reply: Option<Sender<Reply>>,
+    pub(super) wrote: String,
+    pub(super) reply: Option<Sender<Reply>>,
     since: Instant,
 }
 
@@ -62,7 +67,7 @@ pub(super) fn sessions(state: &DbAgents) -> impl Iterator<Item = SessionId> + '_
     state.waiting().map(|(watch, _)| watch.session)
 }
 
-fn engine(name: &str) -> Engine {
+pub(super) fn engine(name: &str) -> Engine {
     match name {
         "postgres" => Engine::Postgres,
         "mysql" => Engine::Mysql,
@@ -74,9 +79,55 @@ fn engine(name: &str) -> Engine {
 
 /// Whether the statement of a tab an agent made is one the person should confirm, though the write policy reads it.
 pub(in crate::app::db) fn doubtful(app: &App, doc: u64, sql: &str) -> bool {
-    app.db.agents.watches.iter().any(|watch| watch.doc == doc)
-        && !app.db.read_only()
+    app.db
+        .docs
+        .iter()
+        .any(|held| held.id == doc && held.agent_wrote.is_some())
         && !agent_read::runs_without_asking(engine(app.db.engine()), sql)
+}
+
+/// Closes the oldest tabs of agents until one more fits: finished ones first, then ones never run, and never one the
+/// person typed in. False when none can go.
+fn make_room(app: &mut App) -> bool {
+    loop {
+        let held: Vec<&Doc> = app
+            .db
+            .docs
+            .iter()
+            .filter(|doc| doc.agent_wrote.is_some())
+            .collect();
+        if held.len() < AGENT_TABS {
+            return true;
+        }
+        let state_of = |id: u64| {
+            let watches = &app.db.agents.watches;
+            watches.iter().find(|w| w.doc == id).map(|w| &w.state)
+        };
+        let unedited = |doc: &&&Doc| {
+            doc.agent_wrote.as_deref() == Some(doc.editor.text().trim())
+                && doc.running.is_none()
+                && doc.unsaved() == 0
+                && doc.grid.editing.is_none()
+        };
+        let finished = |doc: &&&Doc| {
+            !matches!(
+                state_of(doc.id),
+                Some(State::Written | State::Waiting { .. } | State::Running)
+            )
+        };
+        let never_run = |doc: &&&Doc| matches!(state_of(doc.id), Some(State::Written));
+        let oldest = held
+            .iter()
+            .filter(unedited)
+            .find(finished)
+            .or_else(|| held.iter().filter(unedited).find(never_run))
+            .map(|doc| doc.id);
+        let Some(id) = oldest else {
+            return false;
+        };
+        app.db.agents.watches.retain(|watch| watch.doc != id);
+        app.db.close_doc(id);
+    }
 }
 
 /// Whether leaving the shown connection would lose something of the person's.
@@ -132,6 +183,7 @@ fn add_query(app: &mut App, sql: &str, title: &str, catalog: String) -> (u64, St
     if let Some(doc) = app.db.doc_mut(id) {
         doc.catalog = catalog;
         doc.label = Some(title.to_string()).filter(|title| !title.is_empty());
+        doc.agent_wrote = Some(sql.trim().to_string());
         shown = doc.title(&engine);
     }
     if typing {
@@ -157,6 +209,10 @@ pub(super) fn query(
         }
     };
     let opened = beside::open(app, false);
+    if !make_room(app) {
+        answer(app, call.reply.take(), Err(FULL.into()));
+        return Task::batch([switched, opened]);
+    }
     let catalog = read::catalog(app, &connection.id);
     let (doc, title, typing) = add_query(app, sql, title, catalog);
     let writes = sql_policy::is_write_statement(sql);
@@ -164,7 +220,7 @@ pub(super) fn query(
         State::Written
     } else if agent_read::runs_without_asking(engine(&connection.engine), sql) {
         State::Running
-    } else if writes && connection.read_only {
+    } else if connection.read_only {
         State::ReadOnly
     } else {
         State::Waiting { changes: writes }
@@ -197,7 +253,7 @@ pub(super) fn query(
         if typing {
             told["note"] = BUSY_TYPING.into();
         }
-        say(app, watch.reply.take(), Ok(told));
+        answer(app, watch.reply.take(), Ok(told));
     }
     keep(&mut app.db.agents, watch);
     super::mark_waiting(app);
@@ -265,7 +321,7 @@ pub(super) fn table(
 }
 
 /// What a session is told about one of its queries.
-fn describe(watch: &Watch) -> Value {
+pub(super) fn describe(watch: &Watch) -> Value {
     let (state, next) = match &watch.state {
         State::Written => (
             "in the pane, not run",
@@ -282,11 +338,12 @@ fn describe(watch: &Watch) -> Value {
         State::Running => ("running", "Read the outcome with db_result."),
         State::ReadOnly => (
             "not run",
-            "This connection is read only, so a statement that changes data is never run.",
+            "This connection is read only, and this is not certainly a plain read, so it was not run.",
         ),
         State::Declined => ("declined", "The person removed it from the pane."),
         State::Done(_) => ("done", ""),
         State::Failed(_) => ("failed", ""),
+        State::Changed => ("run by the person after changes", ""),
     };
     let mut told = json!({ "state": state, "title": watch.title });
     if !next.is_empty() {
@@ -302,48 +359,6 @@ fn describe(watch: &Watch) -> Value {
         _ => {}
     }
     told
-}
-
-/// Records what a statement an agent put in the pane came to. `said_by_database` is true when the error is about the
-/// statement, not about reaching the server.
-pub(in crate::app::db) fn ran(
-    app: &mut App,
-    doc: u64,
-    op: &DbOp,
-    outcome: &Result<DbPayload, String>,
-    said_by_database: bool,
-) {
-    let Some(at) = app.db.agents.watches.iter().position(|watch| {
-        watch.doc == doc
-            && matches!(
-                (op, &watch.state),
-                (DbOp::AgentRead { .. }, State::Running)
-                    | (DbOp::Query { .. }, State::Written | State::Waiting { .. })
-            )
-    }) else {
-        return;
-    };
-    let watch = &app.db.agents.watches[at];
-    let mut state = match outcome {
-        Ok(DbPayload::Query(result, _)) => State::Done(super::answer::rows(result)),
-        Err(error) if said_by_database => {
-            State::Failed(super::answer::scrub(error, &watch.connection.hidden))
-        }
-        _ => State::Failed(
-            "The statement did not run. The person sees why in the database pane.".into(),
-        ),
-    };
-    if let (DbOp::Query { sql, .. }, State::Done(value)) = (op, &mut state) {
-        if sql.trim() != watch.wrote {
-            value["changedByPerson"] = true.into();
-        }
-    }
-    let watch = &mut app.db.agents.watches[at];
-    watch.state = state;
-    let reply = watch.reply.take();
-    let told = describe(watch);
-    app.db.agents.revision += 1;
-    say(app, reply, Ok(told));
 }
 
 /// The rows the person selected in a document of the pane. A hook: the pane has no selection of whole rows yet.
@@ -387,7 +402,7 @@ pub(super) fn connections(app: &App, call: &Call) -> Value {
             .db
             .agents
             .denied
-            .contains(&(call.session, id.to_string()))
+            .contains_key(&(call.session, id.to_string()))
         {
             "denied"
         } else {

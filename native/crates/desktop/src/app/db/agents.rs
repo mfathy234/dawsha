@@ -3,6 +3,7 @@
 
 mod answer;
 mod ask;
+mod outcome;
 mod place;
 mod read;
 
@@ -14,12 +15,15 @@ use dawsha_core::ids::SessionId;
 use iced::Task;
 use place::Watch;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 pub use ask::Question;
-pub(super) use place::{doubtful, ran};
+pub use ask::Refused;
+pub(crate) use ask::{forget_connection, key};
+pub(super) use outcome::ran;
+pub(super) use place::doubtful;
 
 /// Allow is ignored this long after a question comes to the front, so a click meant for something else cannot answer it.
 pub const ARM_AFTER: Duration = Duration::from_millis(500);
@@ -54,7 +58,7 @@ enum Op {
 }
 
 /// One call of an authenticated pane, held until it is answered.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Call {
     session: SessionId,
     agent: &'static str,
@@ -66,14 +70,28 @@ pub struct Call {
     reply: Option<Sender<Reply>>,
 }
 
+/// Never shows the saved connections it holds.
+impl std::fmt::Debug for Call {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Call({}, {:?})", self.session.0, self.op)
+    }
+}
+
 /// A saved connection, without its secrets. `hidden` is what must be cut out of anything said about it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Connection {
     id: String,
     name: String,
     engine: String,
     read_only: bool,
     hidden: Vec<String>,
+}
+
+/// Never shows where the connection is.
+impl std::fmt::Debug for Connection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Connection({:?}, {})", self.name, self.engine)
+    }
 }
 
 impl Connection {
@@ -97,7 +115,10 @@ impl Connection {
 #[derive(Debug, Default)]
 pub struct DbAgents {
     granted: HashSet<(SessionId, String)>,
-    denied: HashSet<(SessionId, String)>,
+    /// What each session was refused, with the connection's name.
+    denied: HashMap<(SessionId, String), String>,
+    /// The question whose card has the keyboard.
+    pub keys: Option<u64>,
     asks: Vec<Ask>,
     watches: Vec<Watch>,
     front: Option<(u64, Instant)>,
@@ -120,7 +141,7 @@ impl DbAgents {
 }
 
 /// Answers to the agents' questions, and the work done for them off the window's thread.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum AgentMsg {
     Listed(Box<Call>, Result<Vec<Value>, String>),
     Read(SessionId, Sender<Reply>, Result<Value, String>),
@@ -134,13 +155,33 @@ pub enum AgentMsg {
     Remove(u64),
     /// Brings a waiting query to the front.
     Show(u64),
+    /// Gives a question's card the keyboard, or takes it back.
+    Keyboard(u64, bool),
+}
+
+/// Never shows the records or rows a message carries.
+impl std::fmt::Debug for AgentMsg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Listed(..) => "Listed",
+            Self::Read(..) => "Read",
+            Self::Found(..) => "Found",
+            Self::Allow(_) => "Allow",
+            Self::Always(_) => "Always",
+            Self::Deny(_) => "Deny",
+            Self::Run(_) => "Run",
+            Self::Remove(_) => "Remove",
+            Self::Show(_) => "Show",
+            Self::Keyboard(..) => "Keyboard",
+        })
+    }
 }
 
 pub(super) fn message(message: AgentMsg) -> Msg {
     Msg::Databases(super::DbMsg::Agent(Box::new(message)))
 }
 
-fn answer(app: &App, reply: Option<Sender<Reply>>, result: Result<Value, String>) {
+fn reply_to_agent(app: &App, reply: Option<Sender<Reply>>, result: Result<Value, String>) {
     if let Some(reply) = reply {
         reply_to(app, &reply, result);
     }
@@ -209,15 +250,15 @@ pub(crate) fn request(
         } else {
             Err(OFF.to_string())
         };
-        answer(app, Some(reply), result);
+        reply_to_agent(app, Some(reply), result);
         return Task::none();
     }
     let Some((wanted, op)) = parse(words) else {
-        answer(app, Some(reply), Err(HOW.into()));
+        reply_to_agent(app, Some(reply), Err(HOW.into()));
         return Task::none();
     };
     if !access.db_tool(tool(&op)) {
-        answer(app, Some(reply), Err(OFF.into()));
+        reply_to_agent(app, Some(reply), Err(OFF.into()));
         return Task::none();
     }
     let call = Box::new(Call {
@@ -259,35 +300,35 @@ fn listed(app: &mut App, mut call: Box<Call>, records: Result<Vec<Value>, String
     let records = match (refused, records) {
         (None, Ok(records)) => records,
         (Some(why), _) => {
-            answer(app, call.reply.take(), Err(why.into()));
+            reply_to_agent(app, call.reply.take(), Err(why.into()));
             return Task::none();
         }
         (None, Err(why)) => {
-            answer(app, call.reply.take(), Err(why));
+            reply_to_agent(app, call.reply.take(), Err(why));
             return Task::none();
         }
     };
     call.records = records;
     if call.op == Op::Connections {
         let result = place::connections(app, &call);
-        answer(app, call.reply.take(), Ok(result));
+        reply_to_agent(app, call.reply.take(), Ok(result));
         return Task::none();
     }
     let Some(connection) = find(&call.records, &call.wanted) else {
-        answer(app, call.reply.take(), Err(NO_CONNECTION.into()));
+        reply_to_agent(app, call.reply.take(), Err(NO_CONNECTION.into()));
         return Task::none();
     };
     if connection.engine == "mongodb" && matches!(call.op, Op::Query { .. }) {
-        answer(app, call.reply.take(), Err(NO_SQL.into()));
+        reply_to_agent(app, call.reply.take(), Err(NO_SQL.into()));
         return Task::none();
     }
     if app
         .db
         .agents
         .denied
-        .contains(&(call.session, connection.id.clone()))
+        .contains_key(&(call.session, connection.id.clone()))
     {
-        answer(app, call.reply.take(), Err(DENIED.into()));
+        reply_to_agent(app, call.reply.take(), Err(DENIED.into()));
         return Task::none();
     }
     if ask::allowed(app, call.session, &call.folder, &connection.id) {
@@ -301,7 +342,7 @@ fn listed(app: &mut App, mut call: Box<Call>, records: Result<Vec<Value>, String
 fn proceed(app: &mut App, mut call: Box<Call>, connection: Connection) -> Task<Msg> {
     // The switch may have been turned off while the person was asked.
     if !app.settings.session_tools.db_tool(tool(&call.op)) {
-        answer(app, call.reply.take(), Err(OFF.into()));
+        reply_to_agent(app, call.reply.take(), Err(OFF.into()));
         return Task::none();
     }
     app.db.agents.revision += 1;
@@ -340,14 +381,14 @@ pub(super) fn update(app: &mut App, message: AgentMsg) -> Task<Msg> {
             } else {
                 Err(GONE.into())
             };
-            answer(app, Some(reply), result);
+            reply_to_agent(app, Some(reply), result);
             Task::none()
         }
         AgentMsg::Found(mut call, connection, found) => match found {
             Ok(found) if alive(app, call.session) => place::table(app, call, *connection, found),
             found => {
                 let why = found.err().unwrap_or_else(|| GONE.into());
-                answer(app, call.reply.take(), Err(why));
+                reply_to_agent(app, call.reply.take(), Err(why));
                 Task::none()
             }
         },
@@ -357,6 +398,14 @@ pub(super) fn update(app: &mut App, message: AgentMsg) -> Task<Msg> {
         AgentMsg::Run(id) => place::run(app, id),
         AgentMsg::Remove(id) => place::remove(app, id),
         AgentMsg::Show(id) => place::show(app, id),
+        AgentMsg::Keyboard(id, on) => {
+            if on {
+                app.db.agents.keys = Some(id);
+            } else if app.db.agents.keys == Some(id) {
+                app.db.agents.keys = None;
+            }
+            Task::none()
+        }
     }
 }
 
@@ -371,7 +420,7 @@ pub(crate) fn pane_gone(app: &mut App, session: SessionId) {
     ask::pane_gone(app, session);
     place::pane_gone(app, session);
     app.db.agents.granted.retain(|(of, _)| *of != session);
-    app.db.agents.denied.retain(|(of, _)| *of != session);
+    app.db.agents.denied.retain(|(of, _), _| *of != session);
     app.db.agents.revision += 1;
 }
 

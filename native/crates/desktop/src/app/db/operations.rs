@@ -59,8 +59,16 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
             .ok_or_else(|| "Choose a saved connection first.".to_owned()),
         DbOp::Save(form) => {
             worker::check_form(form, &roots)?;
-            let saved = store.save(&worker::saved_record(form))?;
-            Ok(DbPayload::ConnectionSaved(store.list()?, saved))
+            let record = worker::saved_record(form);
+            let old = record["id"].as_str().filter(|id| !id.is_empty());
+            let before = old.map(|id| store.get(id));
+            let saved = store.save(&record)?;
+            // A record that cannot be opened counts as moved.
+            let moved = before.is_some_and(|before| {
+                let after = store.get(&saved).ok().flatten().map(|r| place(&r));
+                before.ok().flatten().map(|r| place(&r)) != after
+            });
+            Ok(DbPayload::ConnectionSaved(store.list()?, saved, moved))
         }
         DbOp::Remove => {
             store.remove(id)?;
@@ -208,6 +216,27 @@ fn forget(data: &Path, id: &str) -> Result<(), String> {
         history.flush()?;
     }
     worker::saved_queries(data).forget(id)
+}
+
+/// Where a saved connection leads and as whom.
+fn place(record: &serde_json::Value) -> Vec<String> {
+    [
+        "engine",
+        "host",
+        "port",
+        "database",
+        "file",
+        "user",
+        "authWindows",
+        "connectionString",
+    ]
+    .iter()
+    .map(|key| match &record[*key] {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    })
+    .collect()
 }
 
 fn now_ms() -> i64 {

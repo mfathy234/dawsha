@@ -1,182 +1,446 @@
-//! Whether an agent's statement may run without the person. Stricter than the write policy: whatever it cannot read for
-//! certain waits.
+//! Whether an agent's statement may run without the person. An allowlist: only text the small tokenizer below fully
+//! understands, made of words and function calls known to be harmless, runs. Everything else waits.
 use crate::{sql_policy::is_write_statement, types::Engine};
 
+/// Words that make a statement something other than one plain read.
 const DENIED: &[&str] = &[
+    "add",
+    "alter",
+    "analyze",
     "attach",
+    "backup",
     "begin",
-    "benchmark",
+    "bulk",
+    "call",
     "checkpoint",
+    "close",
+    "cluster",
+    "comment",
     "commit",
     "copy",
+    "create",
+    "dbcc",
+    "deallocate",
     "declare",
+    "delete",
+    "deny",
     "detach",
     "disable",
+    "discard",
+    "do",
+    "drop",
     "dumpfile",
-    "edit",
     "enable",
-    "fts3_tokenizer",
-    "get_lock",
+    "exec",
+    "execute",
+    "explain",
+    "for",
+    "goto",
+    "grant",
     "holdlock",
+    "if",
+    "import",
+    "insert",
+    "into",
+    "kill",
+    "listen",
     "load",
-    "load_extension",
-    "load_file",
     "lock",
-    "lo_export",
-    "lo_import",
-    "master_pos_wait",
-    "nextval",
+    "merge",
+    "move",
+    "nolock",
+    "notify",
+    "open",
     "opendatasource",
     "openquery",
     "openrowset",
     "openxml",
     "outfile",
     "paglock",
+    "pragma",
+    "prepare",
+    "print",
     "raiserror",
     "readcommittedlock",
-    "readfile",
+    "readtext",
+    "receive",
     "reconfigure",
-    "release_lock",
+    "refresh",
+    "reindex",
+    "release",
+    "rename",
     "repeatableread",
+    "reset",
+    "restore",
+    "return",
     "revert",
+    "revoke",
     "rollback",
     "rowlock",
+    "save",
     "savepoint",
+    "send",
     "serializable",
-    "set_config",
-    "setval",
+    "set",
+    "setuser",
     "shutdown",
-    "sleep",
+    "start",
     "tablock",
     "tablockx",
+    "throw",
+    "tran",
+    "transaction",
+    "truncate",
+    "unlisten",
+    "update",
     "updatetext",
     "updlock",
+    "use",
+    "vacuum",
     "waitfor",
-    "writefile",
+    "while",
     "writetext",
     "xlock",
 ];
-const DENIED_START: &[&str] = &[
-    "cursor_to_",
-    "dblink",
-    "pg_advisory",
-    "pg_cancel",
-    "pg_create",
-    "pg_drop",
-    "pg_logical",
-    "pg_ls_",
-    "pg_notify",
-    "pg_promote",
-    "pg_read_",
-    "pg_reload",
-    "pg_rotate",
-    "pg_sleep",
-    "pg_stat_file",
-    "pg_switch",
-    "pg_terminate",
-    "pg_try_advisory",
-    "query_to_",
-    "sp_",
-    "xp_",
+/// Words a bracket may follow that are not function calls, and type names after AS.
+const KEYWORDS: &[&str] = &[
+    "all",
+    "and",
+    "any",
+    "apply",
+    "as",
+    "between",
+    "by",
+    "case",
+    "cube",
+    "distinct",
+    "else",
+    "except",
+    "exists",
+    "filter",
+    "from",
+    "group",
+    "having",
+    "in",
+    "intersect",
+    "interval",
+    "is",
+    "join",
+    "lateral",
+    "like",
+    "materialized",
+    "not",
+    "on",
+    "or",
+    "over",
+    "partition",
+    "rollup",
+    "select",
+    "sets",
+    "some",
+    "then",
+    "top",
+    "union",
+    "using",
+    "values",
+    "when",
+    "where",
+    "within",
+];
+const TYPES: &[&str] = &[
+    "char",
+    "datetime2",
+    "decimal",
+    "float",
+    "nchar",
+    "numeric",
+    "nvarchar",
+    "varchar",
+];
+const FUNCTIONS: &[&str] = &[
+    "abs",
+    "avg",
+    "cast",
+    "ceil",
+    "ceiling",
+    "coalesce",
+    "concat",
+    "count",
+    "cume_dist",
+    "dense_rank",
+    "first_value",
+    "floor",
+    "lag",
+    "last_value",
+    "lead",
+    "length",
+    "lower",
+    "ltrim",
+    "max",
+    "min",
+    "mod",
+    "nth_value",
+    "ntile",
+    "nullif",
+    "percent_rank",
+    "power",
+    "rank",
+    "replace",
+    "round",
+    "row_number",
+    "rtrim",
+    "sign",
+    "sqrt",
+    "substr",
+    "substring",
+    "sum",
+    "trim",
+    "upper",
+];
+const SQL_SERVER: &[&str] = &[
+    "charindex",
+    "concat_ws",
+    "convert",
+    "dateadd",
+    "datediff",
+    "datename",
+    "datepart",
+    "day",
+    "eomonth",
+    "format",
+    "getdate",
+    "iif",
+    "isnull",
+    "json_query",
+    "json_value",
+    "left",
+    "len",
+    "month",
+    "right",
+    "string_agg",
+    "sysdatetime",
+    "try_cast",
+    "try_convert",
+    "year",
+];
+const SQLITE: &[&str] = &[
+    "date",
+    "datetime",
+    "group_concat",
+    "ifnull",
+    "iif",
+    "instr",
+    "json_array_length",
+    "json_extract",
+    "json_type",
+    "julianday",
+    "printf",
+    "strftime",
+    "time",
+    "total",
+    "typeof",
+];
+const POSTGRES: &[&str] = &[
+    "age",
+    "array_agg",
+    "concat_ws",
+    "date_part",
+    "date_trunc",
+    "extract",
+    "json_agg",
+    "json_array_length",
+    "json_extract_path_text",
+    "jsonb_agg",
+    "jsonb_array_length",
+    "jsonb_extract_path_text",
+    "left",
+    "now",
+    "position",
+    "right",
+    "split_part",
+    "string_agg",
+    "strpos",
+    "to_char",
+    "to_date",
+];
+const MYSQL: &[&str] = &[
+    "concat_ws",
+    "curdate",
+    "date_add",
+    "date_format",
+    "date_sub",
+    "datediff",
+    "day",
+    "group_concat",
+    "if",
+    "ifnull",
+    "instr",
+    "json_extract",
+    "json_unquote",
+    "left",
+    "month",
+    "now",
+    "right",
+    "str_to_date",
+    "year",
 ];
 
-/// The statement without its comments and quoted text, keeping quoted names. `None` when it cannot be told apart.
-fn bare(engine: Engine, sql: &str) -> Option<String> {
-    let mut out = String::with_capacity(sql.len());
-    let mut chars = sql.chars().peekable();
-    let brackets = matches!(engine, Engine::SqlServer | Engine::Sqlite);
-    while let Some(c) = chars.next() {
-        match c {
-            '\'' => {
-                while chars.next()? != '\'' {}
-                out.push(' ');
-            }
-            '-' if chars.peek() == Some(&'-') => {
-                // MySQL reads "--1" as two minus signs, not as a comment.
-                chars.next();
-                if engine == Engine::Mysql && !chars.peek().is_none_or(|next| next.is_whitespace())
-                {
-                    return None;
-                }
-                while chars.next().is_some_and(|next| next != '\n') {}
-                out.push(' ');
-            }
-            '/' if chars.peek() == Some(&'*') => {
-                chars.next();
-                let mut last = ' ';
-                loop {
-                    let next = chars.next()?;
-                    // Some engines nest comments and some do not.
-                    if last == '/' && next == '*' {
-                        return None;
-                    }
-                    if last == '*' && next == '/' {
-                        break;
-                    }
-                    last = next;
-                }
-                out.push(' ');
-            }
-            '#' if engine == Engine::Mysql => return None,
-            '"' | '`' | '[' if c != '[' || brackets => {
-                let close = if c == '[' { ']' } else { c };
-                out.push(' ');
-                loop {
-                    let next = chars.next()?;
-                    if next == close {
-                        break;
-                    }
-                    out.push(next);
-                }
-                out.push(' ');
-            }
-            '$' if engine == Engine::Postgres => return None,
-            other => out.push(other),
+#[derive(Debug, PartialEq, Eq)]
+enum Token {
+    /// A bare ASCII word, in lower case.
+    Word(String),
+    /// A quoted name.
+    Name,
+    /// A string literal or a number.
+    Value,
+    Mark(char),
+}
+
+type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+/// The rest of a string literal; `''` is the only escape.
+fn literal(chars: &mut Chars<'_>) -> Option<Token> {
+    loop {
+        if chars.next()? == '\'' && chars.next_if_eq(&'\'').is_none() {
+            return Some(Token::Value);
         }
+    }
+}
+
+/// The rest of a quoted name, which holds nothing but letters, digits, `_`, plain spaces and `-`.
+fn name(chars: &mut Chars<'_>, close: char) -> Option<Token> {
+    let mut held = String::new();
+    loop {
+        let next = chars.next()?;
+        if next == close {
+            break;
+        }
+        if !(next.is_alphabetic() || next.is_ascii_digit() || matches!(next, '_' | ' ' | '-')) {
+            return None;
+        }
+        held.push(next.to_ascii_lowercase());
+    }
+    let doubled = chars.peek() == Some(&close);
+    (!doubled && !held.is_empty() && !held.starts_with("pragma_")).then_some(Token::Name)
+}
+
+fn word(first: char, chars: &mut Chars<'_>) -> String {
+    let mut held = first.to_ascii_lowercase().to_string();
+    while let Some(next) = chars.next_if(|c| c.is_ascii_alphanumeric() || *c == '_') {
+        held.push(next.to_ascii_lowercase());
+    }
+    held
+}
+
+/// Digits, one fraction and one exponent. Anything stuck to them is not understood.
+fn number(first: char, chars: &mut Chars<'_>) -> Option<Token> {
+    let mut held = first.to_string();
+    while let Some(next) = chars.next_if(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_')) {
+        held.push(next.to_ascii_lowercase());
+    }
+    let (digits, power) = held
+        .split_once('e')
+        .map_or((held.as_str(), None), |(a, b)| (a, Some(b)));
+    let plain = |text: &str| text.chars().all(|c| c.is_ascii_digit() || c == '.');
+    let power = power.is_none_or(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    (plain(digits) && power).then_some(Token::Value)
+}
+
+fn tokens(engine: Engine, sql: &str) -> Option<Vec<Token>> {
+    let text = sql.replace("\r\n", "\n");
+    let odd = |c: char| c == '\\' || (c.is_control() && c != '\n' && c != '\t');
+    if text.chars().any(odd) {
+        return None;
+    }
+    let brackets = matches!(engine, Engine::SqlServer | Engine::Sqlite);
+    let mut chars = text.chars().peekable();
+    let mut out: Vec<Token> = Vec::new();
+    // Whether the last token ended right where the next character starts.
+    let mut glued = false;
+    while let Some(c) = chars.next() {
+        if matches!(c, ' ' | '\n' | '\t') {
+            glued = false;
+            continue;
+        }
+        let token = match c {
+            // A prefix glued to a quote changes what the string means; only N'' is plain.
+            '\'' if glued => match out.pop() {
+                Some(Token::Word(prefix)) if prefix == "n" => literal(&mut chars)?,
+                Some(Token::Mark(mark)) if mark != '&' => {
+                    out.push(Token::Mark(mark));
+                    literal(&mut chars)?
+                }
+                _ => return None,
+            },
+            '\'' => literal(&mut chars)?,
+            '"' | '`' => name(&mut chars, c)?,
+            '[' if brackets => name(&mut chars, ']')?,
+            '-' if chars.peek() == Some(&'-') => return None,
+            '/' if chars.peek() == Some(&'*') => return None,
+            ':' if engine == Engine::Postgres => {
+                chars.next_if_eq(&':')?;
+                Token::Mark(':')
+            }
+            '(' | ')' | ',' | '.' | '*' | '+' | '-' | '/' | '%' | '=' | '<' | '>' | '!' | '|' => {
+                Token::Mark(c)
+            }
+            c if c.is_ascii_digit() => number(c, &mut chars)?,
+            c if c.is_ascii_alphabetic() || c == '_' => Token::Word(word(c, &mut chars)),
+            _ => return None,
+        };
+        glued = true;
+        out.push(token);
     }
     Some(out)
 }
 
-fn denied(words: &[&str]) -> bool {
-    let locking = words.windows(2).any(|pair| {
-        matches!(
-            pair,
-            ["for", "share" | "key" | "no" | "update"] | ["next", "value"]
-        )
-    });
-    locking
-        || words.iter().any(|word| {
-            DENIED.contains(word) || DENIED_START.iter().any(|start| word.starts_with(start))
-        })
+fn call_is_known(engine: Engine, tokens: &[Token], at: usize) -> bool {
+    let before = at.checked_sub(1).and_then(|at| tokens.get(at));
+    match tokens.get(at) {
+        Some(Token::Name) => false,
+        Some(Token::Word(word)) => {
+            let word = word.as_str();
+            let own = match engine {
+                Engine::SqlServer => SQL_SERVER,
+                Engine::Sqlite => SQLITE,
+                Engine::Postgres => POSTGRES,
+                Engine::Mysql => MYSQL,
+                Engine::MongoDb => &[],
+            };
+            if before == Some(&Token::Mark('.')) {
+                return false;
+            }
+            KEYWORDS.contains(&word)
+                || FUNCTIONS.contains(&word)
+                || own.contains(&word)
+                || (TYPES.contains(&word) && before == Some(&Token::Word("as".into())))
+        }
+        _ => true,
+    }
 }
 
 /// Whether a statement is certainly one plain read.
 pub fn runs_without_asking(engine: Engine, sql: &str) -> bool {
-    let body = sql
-        .trim()
-        .trim_end_matches(|c: char| c == ';' || c.is_whitespace());
-    let lower = body.to_ascii_lowercase();
-    if engine == Engine::MongoDb || is_write_statement(body) || lower.contains("u&") {
+    let body = sql.trim();
+    let body = body.strip_suffix(';').unwrap_or(body);
+    if engine == Engine::MongoDb || is_write_statement(body) {
         return false;
     }
-    let Some(plain) = bare(engine, &lower) else {
+    let Some(tokens) = tokens(engine, body) else {
         return false;
     };
-    if plain.contains(';') {
-        return false;
-    }
-    let words: Vec<&str> = plain
-        .split(|c: char| !c.is_alphanumeric() && c != '_')
-        .filter(|word| !word.is_empty())
-        .collect();
-    let lead = words.first().copied().unwrap_or_default();
-    let reads = match engine {
-        Engine::SqlServer => matches!(lead, "select" | "with"),
-        Engine::Sqlite => matches!(lead, "select" | "with" | "values" | "explain" | "pragma"),
-        _ => matches!(
-            lead,
-            "select" | "with" | "values" | "table" | "show" | "describe" | "desc" | "explain"
-        ),
-    };
-    reads && !denied(&words)
+    let lead = matches!(tokens.first(), Some(Token::Word(w)) if w == "select" || w == "with");
+    lead && tokens.iter().enumerate().all(|(at, token)| {
+        let allowed = match token {
+            Token::Word(word) => {
+                let call = tokens.get(at + 1) == Some(&Token::Mark('('));
+                // `if(` is MySQL's function; a bare IF starts a SQL Server statement.
+                let function = call && word == "if" && engine == Engine::Mysql;
+                function || !(DENIED.contains(&word.as_str()) || word.starts_with("pragma_"))
+            }
+            _ => true,
+        };
+        allowed
+            && (tokens.get(at + 1) != Some(&Token::Mark('(')) || call_is_known(engine, &tokens, at))
+    })
 }

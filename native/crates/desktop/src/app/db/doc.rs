@@ -107,6 +107,8 @@ pub struct Doc {
     pub kind: DocKind,
     /// A name given to a query tab in place of its number.
     pub label: Option<String>,
+    /// The statement an agent put in this tab, as it wrote it.
+    pub agent_wrote: Option<String>,
     /// A preview tab is replaced by the next table until it is kept.
     pub keep: bool,
     /// How far down the SQL editor is scrolled.
@@ -154,6 +156,7 @@ impl Doc {
             keep: matches!(kind, DocKind::Query { .. }),
             kind,
             label: None,
+            agent_wrote: None,
             editor: text_editor::Content::with_text(sql),
             editor_scroll: 0.0,
             result: None,

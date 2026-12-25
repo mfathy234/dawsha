@@ -334,10 +334,17 @@ pub(super) fn start(app: &mut App, id: u64, sql: String) -> Task<Msg> {
         return send(app, DbOp::Query { sql, write: false }, Some(id));
     }
     if app.db.read_only() {
-        let message = format!(
-            "{} is read only, so this statement was not run. Turn off read only on the connection to change data.",
-            target(app)
-        );
+        let message = if sql_policy::is_write_statement(&sql) {
+            format!(
+                "{} is read only, so this statement was not run. Turn off read only on the connection to change data.",
+                target(app)
+            )
+        } else {
+            format!(
+                "{} is read only and this statement from an agent is not certainly a plain read, so it was not run.",
+                target(app)
+            )
+        };
         if let Some(doc) = app.db.doc_mut(id) {
             doc.fail("The statement did not run", message);
             doc.summary = "Not run".into();

@@ -3,11 +3,17 @@
 use super::{Call, Connection, Op};
 use crate::app::db::worker;
 use crate::app::App;
-use dawsha_db::{connection::ResolvedConnection, types::DbTable};
+use dawsha_db::{
+    connection::{parse_connection_string, ResolvedConnection},
+    types::DbTable,
+};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::time::Duration;
 
 const SCHEMAS: usize = 8;
+/// The longest a list, a description or a table lookup may take altogether.
+const DEADLINE: Duration = Duration::from_secs(30);
 const TABLES: usize = 300;
 const NO_TABLE: &str = "No such table. Read them with db_tables.";
 
@@ -134,18 +140,43 @@ pub(super) async fn connections() -> Result<Vec<Value>, String> {
         .unwrap_or_else(|_| Err("The database worker stopped.".into()))
 }
 
+/// Everything secret about a saved connection, to cut out of what is said about it.
+pub(super) fn secrets(id: &str) -> Vec<String> {
+    let Ok(Some(record)) = worker::store(&worker::paths().0).get(id) else {
+        return Vec::new();
+    };
+    let text = |key: &str| record[key].as_str().unwrap_or_default().to_owned();
+    let mut all: Vec<String> = ["host", "user", "password", "file", "connectionString"]
+        .iter()
+        .map(|key| text(key))
+        .collect();
+    let engine = super::place::engine(&text("engine"));
+    if let Ok(parsed) = parse_connection_string(engine, &text("connectionString")) {
+        all.extend([parsed.host, parsed.user, parsed.password, parsed.file]);
+    }
+    all.retain(|value| !value.is_empty());
+    all
+}
+
+/// Runs reading off the window's thread, and stops waiting for it at the deadline.
+async fn in_time<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    match tokio::time::timeout(DEADLINE, tokio::task::spawn_blocking(work)).await {
+        Ok(done) => done.unwrap_or_else(|_| Err("The database worker stopped.".into())),
+        Err(_) => Err("The database took too long to answer.".into()),
+    }
+}
+
 pub(super) async fn describe(from: From, op: Op) -> Result<Value, String> {
-    tokio::task::spawn_blocking(move || match op {
+    in_time(move || match op {
         Op::Tables { filter } => from.list(&filter),
         Op::Describe { table } => from.columns(&table),
         _ => Err(super::HOW.into()),
     })
     .await
-    .unwrap_or_else(|_| Err("The database worker stopped.".into()))
 }
 
 pub(super) async fn find(from: From, table: String) -> Result<Found, String> {
-    tokio::task::spawn_blocking(move || from.resolve(&table))
-        .await
-        .unwrap_or_else(|_| Err("The database worker stopped.".into()))
+    in_time(move || from.resolve(&table)).await
 }

@@ -4475,6 +4475,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                     return task;
                 }
             }
+            if let Some(task) = db::agents::key(app, &event) {
+                return task;
+            }
             if let Some(task) = http::agents::key(app, &event) {
                 return task;
             }

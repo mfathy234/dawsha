@@ -1,5 +1,6 @@
 //! The MCP page: the servers Dawsha gives the agents it starts, each with its switch and its tools, then the agents' own.
 
+use crate::app::db::Refused;
 use crate::app::session_tools::SessionToolMsg;
 use crate::app::settings_screen::{HttpSetting, SettingsMsg};
 use crate::app::AgentMsg;
@@ -220,6 +221,13 @@ fn db_card(app: &App, look: &Look) -> Element<'static, Msg> {
                 .iter()
                 .map(|grant| permission(app, look, grant)),
         )
+        .chain(
+            app.db
+                .agents
+                .refused()
+                .into_iter()
+                .map(|refused| refusal(app, look, refused)),
+        )
         .collect();
     let words = switches(
         look,
@@ -274,6 +282,38 @@ fn permission(app: &App, look: &Look, grant: &DbGrant) -> Element<'static, Msg> 
     row![
         ui::tc(look, Role::Body, Ink::Text2, line).width(Length::Fill),
         buttons.spacing(SP2),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center)
+    .into()
+}
+
+/// One session refused a connection with "Don't allow", with a way to let it ask again.
+fn refusal(app: &App, look: &Look, refused: Refused) -> Element<'static, Msg> {
+    let pane = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == refused.session);
+    let session = pane.map_or_else(
+        || "a session".to_string(),
+        |pane| ui::fit_text(&app.shown_name(pane), 30),
+    );
+    let name = ui::fit_text(&refused.name, 30);
+    let again = ui::btn(look, Kind::Ghost, format!("Let it ask for {name} again"))
+        .size(Size::Sm)
+        .on_press(Msg::SessionTools(SessionToolMsg::DbAskAgain(
+            refused.session,
+            refused.connection,
+        )));
+    row![
+        ui::tc(
+            look,
+            Role::Body,
+            Ink::Text2,
+            format!("{session} was not allowed to read {name}.")
+        )
+        .width(Length::Fill),
+        again,
     ]
     .spacing(SP2)
     .align_y(Vertical::Center)

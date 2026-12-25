@@ -174,32 +174,73 @@ fn only_a_certain_read_runs_for_an_agent_without_the_person() {
     for (engine, sql) in [
         (
             Engine::Sqlite,
-            "SELECT name FROM t WHERE note = 'copy; sleep' -- x",
+            "SELECT c.FullName, COUNT(o.OrderId) AS n FROM Customers c LEFT JOIN Orders o ON o.CustomerId = c.CustomerId WHERE c.FullName <> 'ليلى; it''s -- fine' GROUP BY c.FullName ORDER BY n DESC LIMIT 10;",
         ),
-        (Engine::Postgres, "WITH a AS (SELECT 1) SELECT * FROM a;"),
-        (Engine::SqlServer, "SELECT TOP 5 [Name] FROM dbo.Customers"),
-        (Engine::Mysql, "SHOW TABLES"),
+        (
+            Engine::Postgres,
+            "WITH a AS (SELECT id, total::numeric AS t FROM orders)\r\nSELECT id, ROW_NUMBER() OVER (PARTITION BY id ORDER BY t) AS r, CAST(t AS decimal(10,2)) FROM a",
+        ),
+        (
+            Engine::SqlServer,
+            "SELECT TOP 5 [Customer Name], ISNULL(City, N'القاهرة') FROM dbo.Customers",
+        ),
+        (
+            Engine::Mysql,
+            "SELECT `name`, IF(total > 1.5, 'a', 'b') FROM t WHERE id IN (1, 2)",
+        ),
     ] {
         assert!(runs_without_asking(engine, sql), "{sql}");
     }
-    for (engine, sql) in [
-        (Engine::Postgres, "SELECT \"pg_read_file\"('x')"),
-        (Engine::Postgres, "SELECT * FROM t FOR SHARE"),
-        (Engine::Postgres, "SELECT set_config('a','b',false)"),
-        (Engine::Postgres, "SELECT dblink_exec('c','delete from t')"),
-        (Engine::Mysql, "SELECT 1; COMMIT; DROP TABLE t"),
-        (Engine::Mysql, "SELECT 1 --1; SELECT 2"),
-        (Engine::Mysql, "SELECT LOAD_FILE('/etc/passwd')"),
-        (Engine::SqlServer, "SELECT * FROM OPENROWSET('a','b','c')"),
-        (
-            Engine::SqlServer,
-            "SELECT 1 /* /* */ ' */ WAITFOR DELAY '1' --'",
-        ),
-        (Engine::SqlServer, "SELECT * FROM t WITH (UPDLOCK)"),
-        (Engine::SqlServer, "xp_cmdshell 'dir'"),
-        (Engine::Sqlite, "SELECT load_extension('x')"),
-        (Engine::Sqlite, "ATTACH 'x.db' AS x"),
+    let engines = [
+        Engine::Sqlite,
+        Engine::Postgres,
+        Engine::Mysql,
+        Engine::SqlServer,
+    ];
+    for sql in [
+        "SELECT 1 AS [x]]'] DELETE FROM dbo.Customers COMMIT --'",
+        "SELECT 1 /*M! ; COMMIT; DROP TABLE t */",
+        "SELECT 1 FROM (SELECT 1 AS \u{a0}) q WHERE 1 --\u{a0}; COMMIT; DROP TABLE t",
+        "SELECT --\r pg_terminate_backend(pid) FROM pg_stat_activity",
+        "SELECT 1 --1; DROP TABLE t",
+        "SELECT 1 /* /* */ ' */ DELETE FROM t --'",
+        "SELECT pg_wal_replay_pause()",
+        "SELECT dblink_exec('x','y')",
+        "PRAGMA database_list",
+        "SELECT file FROM pragma_database_list",
+        "SELECT \"pg_read_file\"('x')",
+        "SELECT dbo.fn(1)",
+        "SELECT * FROM t FOR SHARE",
+        "SELECT * FROM t WITH (UPDLOCK)",
+        "SELECT load_extension('x')",
+        "SELECT 1 DROP TABLE t",
+        "SELECT E'a'",
+        "xp_cmdshell 'dir'",
     ] {
-        assert!(!runs_without_asking(engine, sql), "{sql}");
+        for engine in engines {
+            assert!(!runs_without_asking(engine, sql), "{engine:?} {sql}");
+        }
+    }
+}
+
+#[test]
+fn a_statement_read_two_ways_asks_the_person_and_a_plain_read_does_not() {
+    use dawsha_db::sql_policy::is_write_statement;
+    for sql in [
+        "SELECT 1 --1; DROP TABLE t",
+        "SELECT 1 /* /* */ ' */ DELETE FROM t --'",
+        "SELECT 1 /*M! ; DROP TABLE t */",
+        "SELECT 1 AS [x]]'] DELETE FROM dbo.Customers --'",
+        "SELECT 1 --\r DELETE FROM t",
+        "PRAGMA user_version = 3",
+    ] {
+        assert!(is_write_statement(sql), "{sql:?}");
+    }
+    for sql in [
+        "SELECT * FROM t -- the open ones\r\nWHERE a = 1",
+        "SELECT [Name] FROM #held /* note */",
+        "PRAGMA table_info(t)",
+    ] {
+        assert!(!is_write_statement(sql), "{sql:?}");
     }
 }
