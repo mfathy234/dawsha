@@ -4,6 +4,9 @@ use super::words::{self, NAME_SHOWN};
 use dawsha_orchestrator::{Run, RunState, Task, TaskState};
 use serde_json::{json, Value};
 
+/// The most runs a phone is sent, newest first.
+pub const MOST_RUNS: usize = 10;
+
 /// What a phone draws of one run, in the window's names and states.
 pub fn row(run: &Run) -> Value {
     let (done, all) = run.progress();

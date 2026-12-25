@@ -157,3 +157,37 @@ fn codex_args(program: &str, name: &str, flag: &str) -> Vec<String> {
     .flat_map(|value| ["-c".to_string(), value])
     .collect()
 }
+
+const ORCHESTRATOR_NAME: &str = "dawsha-orchestrator";
+const PLANNER_FLAG: &str = "--orchestrator-mcp";
+const WORKER_FLAG: &str = "--worker-mcp";
+
+/// [`prepare`] for the Orchestrator's server: the entry of its own session and the one of its tasks.
+pub fn prepare_orchestrator(
+    folder: &Path,
+    program: PathBuf,
+) -> Result<(McpEntry, McpEntry), String> {
+    let planner = write(
+        folder,
+        program.clone(),
+        ORCHESTRATOR_NAME,
+        PLANNER_FLAG,
+        "orchestrator-mcp",
+        "the Orchestrator",
+    )?;
+    let worker = write(
+        folder,
+        program,
+        ORCHESTRATOR_NAME,
+        WORKER_FLAG,
+        "worker-mcp",
+        "the Orchestrator",
+    )?;
+    Ok((planner, worker))
+}
+
+/// [`args`] for the Orchestrator's server.
+pub fn orchestrator_args(entry: &McpEntry, kind: Kind, planner: bool) -> Vec<String> {
+    let flag = if planner { PLANNER_FLAG } else { WORKER_FLAG };
+    start_args(entry, kind, ORCHESTRATOR_NAME, flag)
+}

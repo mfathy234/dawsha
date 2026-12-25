@@ -3,8 +3,8 @@
 /// Reusable JSON-RPC stdio transport for mission MCP tools.
 pub mod http_mcp;
 pub mod missions_mcp;
-pub mod orchestrator_mcp;
 pub mod notes_mcp;
+pub mod orchestrator_mcp;
 pub mod session_mcp;
 
 use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions, Stream};

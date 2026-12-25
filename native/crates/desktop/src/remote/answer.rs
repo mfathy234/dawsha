@@ -27,10 +27,17 @@ pub fn answer(app: &mut crate::app::App, envelope: RemoteEnvelope) {
         RemoteRequest::StartSession { .. }
             | RemoteRequest::StartSessionVerified { .. }
             | RemoteRequest::StopSession { .. }
+            | RemoteRequest::PauseRun { .. }
     );
     if starts && !allowed.sessions {
         let _ = reply.send(Err(
             "Remote session control is disabled in Dawsha settings.".to_owned(),
+        ));
+        return;
+    }
+    if matches!(request, RemoteRequest::AnswerQuestion { .. }) && !allowed.answers {
+        let _ = reply.send(Err(
+            "Answering questions is turned off for phones in Dawsha settings.".to_owned(),
         ));
         return;
     }
@@ -208,6 +215,15 @@ pub fn answer(app: &mut crate::app::App, envelope: RemoteEnvelope) {
         // Dawsha 1 accepts the phone's size and keeps the desktop's terminal as it is.
         RemoteRequest::ResizeTerminal { .. } => Ok(RemoteReply::Unit),
         RemoteRequest::ListApprovals => Ok(RemoteReply::Json(approvals_payload(app))),
+        RemoteRequest::ListRuns => Ok(RemoteReply::Json(crate::app::orchestrator::phone::runs(
+            app,
+        ))),
+        RemoteRequest::AnswerQuestion { request } => {
+            crate::app::orchestrator::phone::answer(app, &request).map(RemoteReply::Json)
+        }
+        RemoteRequest::PauseRun { id, pause } => {
+            crate::app::orchestrator::phone::pause(app, &id, pause).map(RemoteReply::Json)
+        }
         RemoteRequest::ApprovalPermission { id } => {
             approval_permission(app, &id).map(RemoteReply::Text)
         }

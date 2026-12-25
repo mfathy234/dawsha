@@ -58,6 +58,11 @@ pub(super) fn body<'a>(
     body = body
         .push(ui::seam(look))
         .push(field(look, "May change", files(look, &task.may_change)));
+    if !task.changed.is_empty() {
+        body = body
+            .push(ui::seam(look))
+            .push(field(look, "Changed", files(look, &task.changed)));
+    }
     if !task.reads.is_empty() {
         body = body
             .push(ui::seam(look))

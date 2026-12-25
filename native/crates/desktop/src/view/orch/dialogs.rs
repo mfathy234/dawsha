@@ -114,7 +114,7 @@ fn question<'a>(app: &App, look: &Look, confirm: &Confirm) -> Option<Element<'a,
                 Verb::Remove,
                 "run",
                 &words::cut(&run.goal, NAME_SHOWN),
-                "leaves the list. Its branches stay.",
+                "leaves the list, and its merge folder is removed. The task branches and worktrees stay.",
                 yes,
                 no,
             )

@@ -148,6 +148,11 @@ pub fn task_note(run: &Run, index: usize, now: i64) -> String {
         TaskState::Waiting if run.state == RunState::Scheduled => "Starts tonight".to_owned(),
         TaskState::Waiting => waits_for(run, task),
         TaskState::NeedsAnswer { .. } => "Waits for your answer".to_owned(),
+        TaskState::Checking
+            if !task.checks.is_empty() && task.checks.iter().all(|check| check.passed) =>
+        {
+            "Checks pass. The Orchestrator has to accept it".to_owned()
+        }
         TaskState::Working | TaskState::Checking => {
             let files = match task.may_change.first() {
                 Some(first) if task.may_change.len() == 1 => format!("Changes {}", leaf(first)),

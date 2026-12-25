@@ -2764,6 +2764,7 @@ impl App {
         if let Some((session, bytes)) = typed {
             crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
             self.automation.note_input(session, bytes);
+            orchestrator::note_input(self, session, bytes);
             carry_on::person_typed(self, session, bytes);
         }
         if let Some(link) = self.link.as_ref() {
@@ -3282,6 +3283,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let prompts = prompt_tick(app, now);
             let clock = chrono::Utc::now().timestamp_millis();
             cli_tasks.push(automation::tick(app, clock, now));
+            cli_tasks.push(orchestrator::tick(app, now));
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
             cli_tasks.push(sessions::tick(app, now));

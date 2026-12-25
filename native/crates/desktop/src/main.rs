@@ -229,6 +229,7 @@ fn boot() -> (App, Task<Msg>) {
     }
     tasks.push(dawsha_desktop::app::http::agents::prepare());
     tasks.push(dawsha_desktop::app::session_tools::prepare());
+    tasks.push(dawsha_desktop::app::orchestrator::prepare());
     tasks.push(dawsha_desktop::app::background::restore(&mut app));
     tasks.push(dawsha_desktop::app::missions_start(&mut app));
     // A chosen code font sets the terminal cell width, so its metrics are read at start, not only
