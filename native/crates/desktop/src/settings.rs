@@ -105,6 +105,12 @@ pub enum Theme {
     Midnight,
     Graphite,
     Paper,
+    SlatePaper,
+    Carbon,
+    Linden,
+    Fog,
+    Stone,
+    Rain,
     Nord,
     CatppuccinMocha,
     GithubLight,
@@ -112,7 +118,7 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 17] = [
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -121,6 +127,12 @@ impl Theme {
         Self::Midnight,
         Self::Graphite,
         Self::Paper,
+        Self::SlatePaper,
+        Self::Carbon,
+        Self::Linden,
+        Self::Fog,
+        Self::Stone,
+        Self::Rain,
         Self::Nord,
         Self::CatppuccinMocha,
         Self::GithubLight,
@@ -137,6 +149,12 @@ impl Theme {
             Self::Midnight => "midnight",
             Self::Graphite => "graphite",
             Self::Paper => "paper",
+            Self::SlatePaper => "slate-paper",
+            Self::Carbon => "carbon",
+            Self::Linden => "linden",
+            Self::Fog => "fog",
+            Self::Stone => "stone",
+            Self::Rain => "rain",
             Self::Nord => "nord",
             Self::CatppuccinMocha => "catppuccin-mocha",
             Self::GithubLight => "github-light",
@@ -154,6 +172,12 @@ impl Theme {
             Self::Midnight => "Midnight",
             Self::Graphite => "Graphite",
             Self::Paper => "Paper",
+            Self::SlatePaper => "Slate Paper",
+            Self::Carbon => "Carbon",
+            Self::Linden => "Linden",
+            Self::Fog => "Fog",
+            Self::Stone => "Stone",
+            Self::Rain => "Rain",
             Self::Nord => "Nord",
             Self::CatppuccinMocha => "Catppuccin Mocha",
             Self::GithubLight => "GitHub Light",
@@ -164,7 +188,14 @@ impl Theme {
     pub const fn is_light(self) -> bool {
         matches!(
             self,
-            Self::DawshaDaylight | Self::DawshaDaylightDark | Self::Paper | Self::GithubLight
+            Self::DawshaDaylight
+                | Self::DawshaDaylightDark
+                | Self::Paper
+                | Self::GithubLight
+                | Self::Linden
+                | Self::Fog
+                | Self::Stone
+                | Self::Rain
         )
     }
 
@@ -179,6 +210,12 @@ impl Theme {
             "midnight" => Self::Midnight,
             "graphite" => Self::Graphite,
             "paper" => Self::Paper,
+            "slate-paper" => Self::SlatePaper,
+            "carbon" => Self::Carbon,
+            "linden" => Self::Linden,
+            "fog" => Self::Fog,
+            "stone" => Self::Stone,
+            "rain" => Self::Rain,
             "nord" => Self::Nord,
             "catppuccin-mocha" => Self::CatppuccinMocha,
             "github-light" => Self::GithubLight,
