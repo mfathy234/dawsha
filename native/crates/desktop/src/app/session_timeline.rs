@@ -663,7 +663,7 @@ pub(super) fn update(app: &mut App, message: TimelineMsg) -> Task<Msg> {
             let shown = if super::sessions::is_sessions(app.layout) {
                 Task::none()
             } else {
-                super::update(app, Msg::SetLayout(super::Layout::Grid))
+                super::update(app, Msg::Sessions(super::sessions::SessionsMsg::Show))
             };
             let found = open_result(app, group, hit);
             return Task::batch([shown, found, update(app, TimelineMsg::Open)]);

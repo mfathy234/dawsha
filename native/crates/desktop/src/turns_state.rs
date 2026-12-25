@@ -224,6 +224,8 @@ pub struct Turns {
     /// The tool rows opened to their output.
     pub open_tools: HashSet<String>,
     pub picker: Option<Picker>,
+    /// The checks the Checks tab offers for a project with none picked.
+    pub offer: Option<crate::app::turns::Offer>,
     /// The card whose push waits for confirmation.
     pub push: Option<CardKey>,
     /// The card whose full check output is shown.

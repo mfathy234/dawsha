@@ -74,8 +74,10 @@ pub mod mission;
 pub mod motion;
 mod moves;
 pub mod nav;
+mod note_kit;
 pub mod note_list;
 pub mod notice;
+pub mod orch;
 pub mod overlay;
 pub mod palette;
 pub mod pane;
@@ -223,6 +225,11 @@ pub use menu::{
 };
 pub use meter::{meter, sheet};
 pub use moves::on_moves;
+pub use note_kit::{
+    body_box, card as note_card, check as round_check, chip as link_chip, item as note_item,
+    menu_row as note_menu_row, opens, pill as note_pill, rule, sheet as note_sheet, sheet_body,
+    sheet_title, struck, title as note_heading, title_box, CHECK as NOTE_LEAD,
+};
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use pane_split::split_grid;

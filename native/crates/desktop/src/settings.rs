@@ -105,6 +105,12 @@ pub enum Theme {
     Midnight,
     Graphite,
     Paper,
+    SlatePaper,
+    Carbon,
+    Linden,
+    Fog,
+    Stone,
+    Rain,
     Nord,
     CatppuccinMocha,
     GithubLight,
@@ -112,7 +118,7 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 17] = [
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -121,6 +127,12 @@ impl Theme {
         Self::Midnight,
         Self::Graphite,
         Self::Paper,
+        Self::SlatePaper,
+        Self::Carbon,
+        Self::Linden,
+        Self::Fog,
+        Self::Stone,
+        Self::Rain,
         Self::Nord,
         Self::CatppuccinMocha,
         Self::GithubLight,
@@ -137,6 +149,12 @@ impl Theme {
             Self::Midnight => "midnight",
             Self::Graphite => "graphite",
             Self::Paper => "paper",
+            Self::SlatePaper => "slate-paper",
+            Self::Carbon => "carbon",
+            Self::Linden => "linden",
+            Self::Fog => "fog",
+            Self::Stone => "stone",
+            Self::Rain => "rain",
             Self::Nord => "nord",
             Self::CatppuccinMocha => "catppuccin-mocha",
             Self::GithubLight => "github-light",
@@ -154,6 +172,12 @@ impl Theme {
             Self::Midnight => "Midnight",
             Self::Graphite => "Graphite",
             Self::Paper => "Paper",
+            Self::SlatePaper => "Slate Paper",
+            Self::Carbon => "Carbon",
+            Self::Linden => "Linden",
+            Self::Fog => "Fog",
+            Self::Stone => "Stone",
+            Self::Rain => "Rain",
             Self::Nord => "Nord",
             Self::CatppuccinMocha => "Catppuccin Mocha",
             Self::GithubLight => "GitHub Light",
@@ -164,7 +188,14 @@ impl Theme {
     pub const fn is_light(self) -> bool {
         matches!(
             self,
-            Self::DawshaDaylight | Self::DawshaDaylightDark | Self::Paper | Self::GithubLight
+            Self::DawshaDaylight
+                | Self::DawshaDaylightDark
+                | Self::Paper
+                | Self::GithubLight
+                | Self::Linden
+                | Self::Fog
+                | Self::Stone
+                | Self::Rain
         )
     }
 
@@ -179,6 +210,12 @@ impl Theme {
             "midnight" => Self::Midnight,
             "graphite" => Self::Graphite,
             "paper" => Self::Paper,
+            "slate-paper" => Self::SlatePaper,
+            "carbon" => Self::Carbon,
+            "linden" => Self::Linden,
+            "fog" => Self::Fog,
+            "stone" => Self::Stone,
+            "rain" => Self::Rain,
             "nord" => Self::Nord,
             "catppuccin-mocha" => Self::CatppuccinMocha,
             "github-light" => Self::GithubLight,
@@ -231,6 +268,61 @@ pub struct SessionToolAccess {
     pub plan: bool,
     /// The project's checks.
     pub checks: bool,
+    /// The tools of `dawsha-notes` turned off, one bit each in the order of `notes_mcp::TOOLS`.
+    pub notes_off: u8,
+}
+
+/// The tools of `dawsha-notes`, one bit each.
+const NOTE_BITS: u8 = (1 << dawsha_cli::notes_mcp::TOOLS.len()) - 1;
+
+impl SessionToolAccess {
+    /// Whether the notes tool at `tool` is on.
+    pub fn note_tool(self, tool: usize) -> bool {
+        tool < dawsha_cli::notes_mcp::TOOLS.len() && self.notes_off & (1 << tool) == 0
+    }
+
+    pub fn any_notes(self) -> bool {
+        self.notes_off & NOTE_BITS != NOTE_BITS
+    }
+
+    pub fn with_note_tool(self, tool: usize, on: bool) -> Self {
+        let bit = 1u8.checked_shl(tool as u32).unwrap_or(0) & NOTE_BITS;
+        Self {
+            notes_off: if on {
+                self.notes_off & !bit
+            } else {
+                self.notes_off | bit
+            },
+            ..self
+        }
+    }
+
+    fn notes_off_names(self) -> Vec<&'static str> {
+        (0..dawsha_cli::notes_mcp::TOOLS.len())
+            .filter(|tool| !self.note_tool(*tool))
+            .map(|tool| dawsha_cli::notes_mcp::TOOLS[tool])
+            .collect()
+    }
+
+    fn parse(value: &serde_json::Value) -> Self {
+        // Anything but a plain "true" in a damaged entry reads as off.
+        let plan = value["plan"].as_bool() == Some(true);
+        let notes_off = match value.get("notesOff") {
+            // A file from before the notes server: someone who keeps agents off their to-dos keeps them off.
+            None if plan => 0,
+            Some(serde_json::Value::Array(off)) => dawsha_cli::notes_mcp::TOOLS
+                .iter()
+                .enumerate()
+                .filter(|(_, tool)| off.iter().any(|name| name.as_str() == Some(**tool)))
+                .fold(0, |bits, (at, _)| bits | (1 << at)),
+            _ => NOTE_BITS,
+        };
+        Self {
+            plan,
+            checks: value["checks"].as_bool() == Some(true),
+            notes_off,
+        }
+    }
 }
 
 impl Default for SessionToolAccess {
@@ -238,6 +330,7 @@ impl Default for SessionToolAccess {
         Self {
             plan: true,
             checks: true,
+            notes_off: 0,
         }
     }
 }
@@ -403,6 +496,8 @@ pub struct Settings {
     pub mission_agent_access: bool,
     /// Whether agents may use the plan and checks tools of their own session.
     pub session_tools: SessionToolAccess,
+    /// The Orchestrator's switches.
+    pub orchestrator: crate::orchestrator_settings::OrchestratorSettings,
     /// Dawsha 1's `http`: what agents may do with the HTTP workspace.
     pub http: dawsha_http::agent::AgentSettings,
     /// Review comments on changed lines (Dawsha 1's `reviewDrafts`).
@@ -557,6 +652,7 @@ impl Default for Settings {
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             session_tools: SessionToolAccess::default(),
+            orchestrator: Default::default(),
             http: Default::default(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
@@ -1125,11 +1221,10 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
     if let Some(v) = obj.get("sessionAgentTools") {
-        // Anything but a plain "true" in a damaged entry reads as off.
-        settings.session_tools = SessionToolAccess {
-            plan: v["plan"].as_bool() == Some(true),
-            checks: v["checks"].as_bool() == Some(true),
-        };
+        settings.session_tools = SessionToolAccess::parse(v);
+    }
+    if let Some(v) = obj.get("orchestrator") {
+        settings.orchestrator = crate::orchestrator_settings::OrchestratorSettings::from_json(v);
     }
     if let Some(v) = obj.get("missionAgentAccess") {
         match v.as_bool() {
@@ -1401,8 +1496,13 @@ pub fn to_json(settings: &Settings) -> String {
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands),
         "agentStatus": status_json(&settings.agent_status),
+        "orchestrator": settings.orchestrator.to_json(),
         "missionAgentAccess": settings.mission_agent_access,
-        "sessionAgentTools": { "plan": settings.session_tools.plan, "checks": settings.session_tools.checks },
+        "sessionAgentTools": {
+            "plan": settings.session_tools.plan,
+            "checks": settings.session_tools.checks,
+            "notesOff": settings.session_tools.notes_off_names()
+        },
         "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
         "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),

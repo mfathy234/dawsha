@@ -527,3 +527,20 @@ fn a_phone_pairs_reads_types_answers_and_is_removed() {
     assert_eq!(close_code(&mut terminal), 1008);
     drop(harness.runtime);
 }
+
+#[test]
+fn an_orchestrator_is_not_answered_or_paused_without_the_permission() {
+    let harness = harness();
+    harness.open();
+    let cookie = harness.pair();
+    let refused = |path: &str, body: Value| {
+        let response = harness.request("POST", path, &cookie, &body.to_string());
+        assert!(response.starts_with("HTTP/1.1 403"), "{path}: {response}");
+    };
+    let answer = json!({"run":"r1","question":"q1","answer":"Yes"});
+    let pause = json!({"run":"r1","pause":true});
+
+    harness.permissions.set(may(true, false, true));
+    refused("/dawsha/api/runs/answer", answer);
+    refused("/dawsha/api/runs/pause", pause);
+}

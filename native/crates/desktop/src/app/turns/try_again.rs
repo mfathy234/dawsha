@@ -231,7 +231,7 @@ pub(super) fn made(app: &mut App, result: Result<TryMade, String>) {
         made.worktree.path,
         Some(made.prompt),
     );
-    app.layout = Layout::Grid;
+    app.layout = crate::app::sessions::shown_layout(app);
 }
 
 /// Names each tried session once its agent's pane is there.

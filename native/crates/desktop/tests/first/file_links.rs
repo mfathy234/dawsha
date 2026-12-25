@@ -24,6 +24,32 @@ fn quoted_paths_with_spaces_are_linked_only_when_they_resolve_inside_the_root() 
 }
 
 #[test]
+fn a_name_with_spaces_is_one_link_without_quotes() {
+    let root = temp_root();
+    std::fs::write(root.join("src").join("Your notes.png"), "x")
+        .expect("temp file should be writable");
+    let full = root.join("src").join("Your notes.png");
+    let row = format!("  \u{203a} [image] {} (115.8KB)", full.display());
+
+    let segments = existing_file_segments(Path::new(&root), &row);
+
+    let linked: Vec<&str> = segments
+        .iter()
+        .filter(|segment| segment.link.is_some())
+        .map(|segment| segment.text.as_str())
+        .collect();
+    assert_eq!(linked, [full.to_string_lossy().as_ref()]);
+    let shown: String = segments
+        .iter()
+        .map(|segment| segment.text.as_str())
+        .collect();
+    assert_eq!(shown, row);
+    // Words after a folder that name nothing stay plain text.
+    let plain = existing_file_segments(Path::new(&root), "see src/ and other words.png");
+    assert!(plain.iter().all(|segment| segment.link.is_none()));
+}
+
+#[test]
 fn a_file_named_from_home_or_in_full_is_found_outside_the_project() {
     let home = temp_root();
     let file = home.join("src").join("shot.png");

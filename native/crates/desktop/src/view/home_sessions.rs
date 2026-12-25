@@ -71,8 +71,7 @@ pub(super) fn sessions_body(app: &App, groups: &CardGroups, p: Palette) -> Eleme
             let todo = app
                 .panes
                 .get(card.pane)
-                .and_then(|pane| app.todo_feed.get(&pane.snapshot.session))
-                .map(crate::app::todo_feed::progress_line);
+                .and_then(|pane| crate::app::todo_feed::progress_line(app, pane.snapshot.session));
             let peek = peek_lines(app, card, state);
             let folder = app
                 .panes

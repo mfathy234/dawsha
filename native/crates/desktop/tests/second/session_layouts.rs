@@ -98,3 +98,32 @@ fn one_click_opens_once() {
     assert!(!once.allow(start));
     assert!(once.allow(start + REPEAT));
 }
+
+#[test]
+fn a_new_session_keeps_the_view_the_person_chose() {
+    use dawsha_desktop::app::sidebar::SidebarMsg;
+    use dawsha_desktop::frame::project::Project;
+    let folder = std::env::temp_dir().join(format!("dawsha-view-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("project folder");
+    for (chosen, shown) in [
+        (Layout::Panel, Layout::Panel),
+        (Layout::Grid, Layout::Grid),
+        // The board cannot show a session, but it stays the choice.
+        (Layout::Board, Layout::Grid),
+    ] {
+        for from in [chosen, Layout::Home] {
+            let mut app = app();
+            let project = Project::new(&folder.to_string_lossy());
+            let id = project.id.clone();
+            app.settings.sidebar.projects.push(project);
+            let _ = update(&mut app, Msg::SetLayout(chosen));
+            let _ = update(&mut app, Msg::SetLayout(from));
+
+            let _ = update(&mut app, Msg::Sidebar(SidebarMsg::Start(id, 0)));
+
+            assert_eq!(app.layout, shown, "{chosen:?} from {from:?}");
+            assert_eq!(app.settings.sessions.layout, chosen, "from {from:?}");
+        }
+    }
+    std::fs::remove_dir_all(&folder).expect("clean up");
+}

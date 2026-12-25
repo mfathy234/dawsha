@@ -95,6 +95,8 @@ pub enum PipAct {
     /// Answer the permission prompt this session showed.
     Allow(u64, String),
     Open(u64),
+    /// Go to the Orchestrator that asks; the question is the second part.
+    OpenRun(String, String),
     /// Continue the chat with Codex, in this session.
     Switch(u64),
     Dismiss,
@@ -188,6 +190,8 @@ pub struct PipLife {
     pub need_since: HashMap<u64, (Instant, String)>,
     /// The waiting session whose question was answered or opened from the note.
     pub answered: Option<u64>,
+    /// The Orchestrator question already opened from the note.
+    pub put_off: Option<(String, String)>,
     pub nudged: HashSet<u64>,
     pub away_since: Option<Instant>,
     pub walk: Option<Walk>,

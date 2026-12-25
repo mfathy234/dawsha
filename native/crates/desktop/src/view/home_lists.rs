@@ -76,11 +76,17 @@ pub(super) fn todo_body(app: &App, p: Palette) -> Element<'static, Msg> {
             )
         }));
     }
-    let todos = &app.settings.home_todos;
+    // Notes live on their own page; this card is the tasks of the one list.
+    let todos: Vec<_> = app
+        .settings
+        .home_todos
+        .iter()
+        .filter(|todo| !todo.note)
+        .collect();
     if todos.is_empty() {
         body = body.push(ui::empty_line(&look, "Nothing on your list."));
     }
-    for todo in todos {
+    for todo in &todos {
         let id = todo.id.clone();
         let mut line = row![
             ui::check(&look, "", todo.done, move |_| send(
@@ -149,6 +155,17 @@ fn plans(app: &App, look: &Look, mut body: Column<'static, Msg>) -> Column<'stat
             "Planning".to_string()
         } else {
             todo.current.clone()
+        };
+        let session = pane.snapshot.session;
+        let state = crate::app::todo_feed::state_of_session(app, session);
+        let held = crate::todo_truth::active(app.todo_plans.get(&session).map(Vec::as_slice));
+        let current = if held > 0 && !crate::todo_truth::turns(state) {
+            format!(
+                "{} · {current}",
+                crate::todo_truth::active_words(held, state)
+            )
+        } else {
+            current
         };
         let line = row![
             agent_mark(look, pane.kind, app.settings.theme),

@@ -1,0 +1,190 @@
+//! What the screens read of the Orchestrator, and what the engine holds between ticks.
+
+use super::launch::Launch;
+use super::saver::Saver;
+use super::tools::PendingAsk;
+use super::watch::Watch;
+use crate::mcp_attach::McpEntry;
+use dawsha_core::ids::SessionId;
+use dawsha_orchestrator::rules::Rules;
+use dawsha_orchestrator::store::{Loaded, Store};
+use dawsha_orchestrator::{Run, RunState, Task, TaskState};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+/// The run a session belongs to, and its task; no task for the Orchestrator's own session.
+#[derive(Debug, Clone, Copy)]
+pub struct Place<'a> {
+    pub run: &'a Arc<Run>,
+    pub task: Option<&'a Task>,
+}
+
+/// One run's task, as the engine keys what it holds about it.
+pub(super) type TaskKey = (String, String);
+
+#[derive(Default)]
+pub(super) struct Engine {
+    /// None until the saved runs were read; nothing starts before.
+    pub saver: Option<Saver>,
+    /// The server entries of the Orchestrator's session and of a task's.
+    pub entries: Option<(McpEntry, McpEntry)>,
+    /// Sessions that outlived the window have been looked for.
+    pub recovered: bool,
+    pub first_tick: Option<Instant>,
+    pub scanned: Option<Instant>,
+    pub launches: Vec<Launch>,
+    pub asks: Vec<PendingAsk>,
+    /// The tasks whose checks or merge run off the window's thread.
+    pub jobs: HashSet<TaskKey>,
+    /// Passed work that waits for the Orchestrator's word, and until when.
+    pub reviews: HashMap<TaskKey, Instant>,
+    pub watches: HashMap<TaskKey, Watch>,
+    pub requests: u64,
+    /// The sessions the person typed into while a start was under way.
+    pub typed: BTreeSet<SessionId>,
+    pub pasting: bool,
+    /// What a phone's request started, for the next tick to run.
+    pub later: Vec<iced::Task<crate::app::Msg>>,
+}
+
+#[derive(Default)]
+pub struct State {
+    /// Every run that is on the list, oldest first.
+    pub runs: Vec<Arc<Run>>,
+    pub(super) rules: Rules,
+    places: HashMap<SessionId, (String, Option<String>)>,
+    pub(super) engine: Engine,
+}
+
+impl std::fmt::Debug for State {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("State").field("runs", &self.runs).finish()
+    }
+}
+
+impl State {
+    /// The project's rules, the person's and the learnt ones.
+    pub fn rules(&self, project: &str) -> &[String] {
+        self.rules.of(project)
+    }
+
+    pub fn set_rules(&mut self, project: &str, rules: Vec<String>) {
+        self.rules
+            .projects
+            .insert(dawsha_orchestrator::rules::key(project), rules);
+    }
+
+    pub fn run(&self, id: &str) -> Option<&Arc<Run>> {
+        self.runs.iter().find(|run| run.id == id)
+    }
+
+    /// The newest run of a project that is still on the list.
+    pub fn run_for(&self, project: &str) -> Option<&Arc<Run>> {
+        let wanted = dawsha_orchestrator::rules::key(project);
+        self.runs
+            .iter()
+            .rev()
+            .find(|run| dawsha_orchestrator::rules::key(&run.project) == wanted)
+    }
+
+    pub fn run_of(&self, session: SessionId) -> Option<Place<'_>> {
+        let (run, task) = self.places.get(&session)?;
+        let run = self.run(run)?;
+        let task = match task {
+            Some(id) => Some(run.task(id)?),
+            None => None,
+        };
+        Some(Place { run, task })
+    }
+
+    /// The open session of a run's task, or of its Orchestrator when no task is named.
+    pub fn session_of(&self, run: &str, task: Option<&str>) -> Option<SessionId> {
+        self.places
+            .iter()
+            .filter(|(_, (of, held))| of == run && held.as_deref() == task)
+            .map(|(session, _)| *session)
+            .max_by_key(|session| session.0)
+    }
+
+    /// Says which run and task a session belongs to.
+    pub fn bind(&mut self, session: SessionId, run: &str, task: Option<&str>) {
+        self.places
+            .insert(session, (run.to_string(), task.map(str::to_string)));
+    }
+
+    /// Puts a run on the list, or replaces the one with its id.
+    pub fn put(&mut self, run: Arc<Run>) {
+        match self.runs.iter_mut().find(|held| held.id == run.id) {
+            Some(held) => *held = run,
+            None => self.runs.push(run),
+        }
+    }
+
+    /// Takes a run off the list.
+    pub fn take(&mut self, id: &str) {
+        self.runs.retain(|run| run.id != id);
+        self.places.retain(|_, (run, _)| run != id);
+    }
+
+    /// Forgets the sessions that are no longer open.
+    pub fn keep(&mut self, open: impl Fn(SessionId) -> bool) {
+        self.places.retain(|session, _| open(*session));
+    }
+
+    /// Takes in what was on disk. Runs made since the start stay.
+    pub(super) fn take_in(&mut self, loaded: Loaded, saver: Saver) {
+        let new: Vec<Arc<Run>> = self
+            .runs
+            .drain(..)
+            .filter(|run| !loaded.runs.iter().any(|saved| saved.id == run.id))
+            .collect();
+        self.runs = loaded.runs.into_iter().map(Arc::new).chain(new).collect();
+        self.rules = loaded.rules;
+        // With nothing saved there is no session to look for first.
+        self.engine.recovered |= self.runs.is_empty();
+        self.engine.saver = Some(saver);
+    }
+
+    /// Reads the saved runs from `folder` at once. The window does this off its own thread.
+    pub fn open(&mut self, folder: PathBuf) -> Vec<String> {
+        let store = Store::new(folder);
+        let loaded = store.load();
+        let problems = loaded.problems.clone();
+        self.take_in(loaded, Saver::new(store));
+        problems
+    }
+
+    /// Waits until every change is on disk.
+    pub fn flush(&self) {
+        if let Some(saver) = &self.engine.saver {
+            saver.flush();
+        }
+    }
+
+    /// Whether work is under way, or waits for tonight, so the PC should stay awake.
+    pub fn busy(&self) -> bool {
+        self.runs.iter().any(|run| match run.state {
+            RunState::Scheduled => true,
+            RunState::Working => run
+                .tasks
+                .iter()
+                .any(|task| matches!(task.state, TaskState::Working | TaskState::Checking)),
+            _ => false,
+        })
+    }
+
+    /// A run set for tonight carries on after a usage limit, whatever the setting for other sessions says.
+    pub fn tonight_open(&self) -> bool {
+        self.runs
+            .iter()
+            .any(|run| run.is_open() && run.when == dawsha_orchestrator::When::Tonight)
+    }
+
+    pub fn carries(&self, session: SessionId) -> bool {
+        self.run_of(session).is_some_and(|place| {
+            place.run.is_open() && place.run.when == dawsha_orchestrator::When::Tonight
+        })
+    }
+}

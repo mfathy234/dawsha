@@ -45,15 +45,18 @@ dawsha-db = { path = "../db" }
 dawsha-http = { path = "../http" }
 dawsha-browser = { path = "../browser" }
 dawsha-mcp = { path = "../mcp" }
+dawsha-orchestrator = { path = "../orchestrator" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iced = { version = "0.14", features = ["tokio", "canvas", "svg", "image", "advanced"] }
 iced_runtime = "0.14"
+iced_winit = { version = "0.14.1", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 fontdb = "0.23.0"
 ttf-parser = "0.25.1"
 png = "0.18"
 interprocess = "2.4"
 rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 sha2 = "0.10"

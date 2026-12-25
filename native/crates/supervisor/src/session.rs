@@ -83,6 +83,8 @@ pub struct Session {
     last_lines: Vec<String>,
     last_styles: Vec<Vec<dawsha_core::style::Run>>,
     last_cursor: Option<dawsha_core::snapshot::Cursor>,
+    /// The screen's revision when the rows above were read.
+    last_revision: u64,
     seq: u64,
     exit: Option<Option<i32>>,
     ended_at: Option<Instant>,
@@ -234,6 +236,7 @@ impl Session {
             last_lines: Vec::new(),
             last_styles: Vec::new(),
             last_cursor: None,
+            last_revision: 0,
             seq: 0,
             exit: None,
             ended_at: None,
@@ -412,8 +415,13 @@ impl Session {
     /// The changes since the last delta or snapshot: rows whose text or style changed, and the
     /// cursor. None when nothing changed.
     pub fn take_delta(&mut self, generation: u64) -> Option<Delta> {
-        let lines = self.screen.lines();
-        let styles = self.screen.styles();
+        // Reading every cell of every session on each tick costs, so an untouched screen is not read.
+        let revision = self.screen.revision();
+        if self.last_cursor.is_some() && revision == self.last_revision {
+            return None;
+        }
+        self.last_revision = revision;
+        let (lines, styles) = self.screen.lines_and_styles();
         let cursor = self.screen.cursor();
         let (rows, row_styles) =
             diff_styled((&self.last_lines, &self.last_styles), (&lines, &styles));
@@ -515,8 +523,8 @@ impl Session {
             .snapshot(self.id, generation, self.seq.wrapping_add(1));
         self.seq = snapshot.seq;
         self.last_links.clear();
-        self.last_lines = self.screen.lines();
-        self.last_styles = self.screen.styles();
+        (self.last_lines, self.last_styles) = self.screen.lines_and_styles();
+        self.last_revision = self.screen.revision();
         self.last_cursor = Some(snapshot.cursor);
         snapshot
     }

@@ -2,8 +2,11 @@
 
 use super::App;
 use crate::settings::{self, Settings};
+use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 const FILE_TRIES: u32 = 5;
@@ -102,10 +105,37 @@ fn with_retry<T>(tries: u32, action: impl Fn() -> std::io::Result<T>) -> std::io
     action()
 }
 
+/// The order in which settings texts were made, and the newest one written to each file.
+static MADE: AtomicU64 = AtomicU64::new(0);
+static WRITTEN: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
+
 /// Writes a temporary file and renames it, so a crash in between leaves the old settings whole.
 pub(super) fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    write_ordered(path, &settings::to_json(settings), made())
+}
+
+/// Takes the settings as they are now and returns the write, for another thread. A later save is never written over.
+pub(super) fn prepare_write(
+    path: PathBuf,
+    settings: &Settings,
+) -> impl FnOnce() -> Result<(), String> + Send + 'static {
     let text = settings::to_json(settings);
+    let number = made();
+    move || write_ordered(&path, &text, number).map_err(|error| error.to_string())
+}
+
+fn made() -> u64 {
+    MADE.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+fn write_ordered(path: &Path, text: &str, number: u64) -> std::io::Result<()> {
+    let mut written = WRITTEN.lock().unwrap_or_else(|held| held.into_inner());
+    if written.get(path).is_some_and(|newest| *newest > number) {
+        return Ok(());
+    }
     with_retry(FILE_TRIES, || {
-        dawsha_debug::store_file::write_atomic(path, &text)
-    })
+        dawsha_debug::store_file::write_atomic(path, text)
+    })?;
+    written.insert(path.to_path_buf(), number);
+    Ok(())
 }

@@ -1,0 +1,461 @@
+//! The Notes page and the Notes tab: what is open on them, the edits, and saving them away from the window's thread.
+
+use super::{notebook_links as links, prefs, App, Layout, Msg};
+use crate::home_todos::{self as todos, HomeTodo};
+use crate::notebook::{self, Link, Linked};
+use iced::widget::text_editor::{self, Action, Content};
+use iced::Task;
+use std::time::{Duration, Instant};
+
+/// Typing is saved once it pauses this long, and at the latest this long after it began.
+const QUIET: Duration = Duration::from_millis(700);
+const LATEST: Duration = Duration::from_secs(5);
+
+/// Which half of the page is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Shown {
+    #[default]
+    Tasks,
+    Notes,
+}
+
+/// The items the page is narrowed to.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Scope {
+    #[default]
+    Everything,
+    Project(String),
+    General,
+}
+
+impl Scope {
+    pub fn holds(&self, item: &HomeTodo) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::Project(folder) => item
+                .project
+                .as_deref()
+                .is_some_and(|project| crate::recent::same(project, folder)),
+            Self::General => item.project.is_none(),
+        }
+    }
+}
+
+/// The open list, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Menu {
+    DraftProject,
+    Links(String),
+    Project(String),
+}
+
+/// The item whose words are being edited.
+#[derive(Debug)]
+pub struct Editing {
+    pub id: String,
+    pub title: Content,
+    pub body: Content,
+}
+
+impl Editing {
+    fn of(item: &HomeTodo) -> Self {
+        Self {
+            id: item.id.clone(),
+            title: Content::with_text(&item.text),
+            body: Content::with_text(&item.body),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Notebook {
+    pub shown: Shown,
+    pub scope: Scope,
+    pub draft: String,
+    /// The project picked for the next item; None follows the scope and the session.
+    pub draft_project: Option<Option<String>>,
+    pub tab_draft: String,
+    pub tab_note: bool,
+    /// Whether the next item of the tab is left unlinked.
+    pub tab_unlinked: bool,
+    pub editing: Option<Editing>,
+    pub menu: Option<Menu>,
+    /// The item the delete question is about.
+    pub asking: Option<String>,
+    /// When the first and the last unsaved change were made.
+    unsaved: Option<(Instant, Instant)>,
+    /// Whether this run changed the list, so that quitting writes it once more.
+    touched: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum NotebookMsg {
+    Show(Shown),
+    Narrow(Scope),
+    Draft(String),
+    DraftProject(Option<String>),
+    Menu(Option<Menu>),
+    Add,
+    TabDraft(String),
+    TabNote(bool),
+    TabLink(bool),
+    TabAdd,
+    /// Open an item to edit it.
+    Open(String),
+    Close,
+    Check(String),
+    Title(Action),
+    Body(Action),
+    Project(String, Option<String>),
+    Link(String, Linked),
+    Unlink(String, Link),
+    Hide(String, bool),
+    /// Put the item into the prompt of the pane at this place.
+    Send(String, usize),
+    Ask(String),
+    KeepIt,
+    Delete(String),
+    AllNotes,
+    Saved(Result<(), String>),
+}
+
+fn now() -> i64 {
+    crate::services::now_millis()
+}
+
+pub(crate) fn find<'a>(app: &'a App, id: &str) -> Option<&'a HomeTodo> {
+    app.settings.home_todos.iter().find(|item| item.id == id)
+}
+
+/// The project a new item of the page goes to.
+pub(crate) fn draft_project(app: &App) -> Option<String> {
+    if let Some(picked) = &app.notebook.draft_project {
+        return picked.clone();
+    }
+    match &app.notebook.scope {
+        Scope::Project(folder) => Some(folder.clone()),
+        Scope::General => None,
+        Scope::Everything => app
+            .panes
+            .get(app.focused)
+            .and_then(|pane| links::pane_project(app, pane.snapshot.session)),
+    }
+}
+
+/// The note the page's editor shows: the open one, else the first of the scope.
+pub(crate) fn page_note(app: &App) -> Option<&HomeTodo> {
+    let shown = |item: &&HomeTodo| item.note && app.notebook.scope.holds(item);
+    app.notebook
+        .editing
+        .as_ref()
+        .and_then(|editing| find(app, &editing.id))
+        .filter(shown)
+        .or_else(|| app.settings.home_todos.iter().find(shown))
+}
+
+/// Keeps the editor on the note the page shows.
+pub(super) fn settle(app: &mut App) {
+    if app.notebook.shown != Shown::Notes {
+        return;
+    }
+    let shown = page_note(app).map(|item| item.id.clone());
+    if shown != app.notebook.editing.as_ref().map(|e| e.id.clone()) {
+        open(app, shown.as_deref());
+    }
+}
+
+fn open(app: &mut App, id: Option<&str>) {
+    app.notebook.editing = id.and_then(|id| find(app, id)).map(Editing::of);
+    app.notebook.menu = None;
+}
+
+/// Reads the open item again after something other than the editor changed it.
+pub(super) fn reread(app: &mut App, id: &str) {
+    if app.notebook.editing.as_ref().is_some_and(|e| e.id == id) {
+        open(app, Some(id));
+    }
+}
+
+fn mark(app: &mut App) {
+    let at = Instant::now();
+    let first = app.notebook.unsaved.map_or(at, |(first, _)| first);
+    app.notebook.unsaved = Some((first, at));
+    app.notebook.touched = true;
+}
+
+/// Takes `next` as the list and writes it, away from the window's thread.
+pub(super) fn commit(app: &mut App, next: Vec<HomeTodo>) -> Task<Msg> {
+    if next == app.settings.home_todos {
+        return Task::none();
+    }
+    app.settings.home_todos = next;
+    mark(app);
+    save(app)
+}
+
+/// Takes `next` as the list and leaves the writing to the tick, so that typing is not written per key.
+fn typed(app: &mut App, next: Vec<HomeTodo>) {
+    if next != app.settings.home_todos {
+        app.settings.home_todos = next;
+        mark(app);
+    }
+}
+
+fn save(app: &mut App) -> Task<Msg> {
+    app.notebook.unsaved = None;
+    let Some(path) = app.settings_file.clone() else {
+        return Task::none();
+    };
+    app.settings.home_todos = links::refreshed(app, &app.settings.home_todos);
+    let write = prefs::prepare_write(path, &app.settings);
+    crate::work::perform(async move { write() }, |result| {
+        Msg::Notebook(NotebookMsg::Saved(result))
+    })
+}
+
+/// Writes what typing left unsaved once it pauses. Idle costs nothing.
+pub(super) fn tick(app: &mut App, at: Instant) -> Task<Msg> {
+    match app.notebook.unsaved {
+        Some((first, last)) if at >= last + QUIET || at >= first + LATEST => save(app),
+        _ => Task::none(),
+    }
+}
+
+/// The window is closing: the list is written before it goes.
+pub(super) fn flush(app: &mut App) {
+    if app.notebook.touched {
+        app.notebook.unsaved = None;
+        app.settings.home_todos = links::refreshed(app, &app.settings.home_todos);
+        prefs::save_now(app);
+    }
+}
+
+fn change(app: &mut App, id: &str, how: impl Fn(&HomeTodo) -> HomeTodo) -> Task<Msg> {
+    let next = notebook::changed(&app.settings.home_todos, id, now(), how);
+    commit(app, next)
+}
+
+/// Adds an item and returns its id, or says why the list did not take it.
+fn add(app: &mut App, item: HomeTodo) -> Option<(String, Task<Msg>)> {
+    let next = todos::put(&app.settings.home_todos, item);
+    if next.len() <= app.settings.home_todos.len() {
+        app.status = "The list is full. Delete or clear some items first.".to_string();
+        return None;
+    }
+    let id = next[0].id.clone();
+    Some((id, commit(app, next)))
+}
+
+fn page_add(app: &mut App) -> Task<Msg> {
+    let note = app.notebook.shown == Shown::Notes;
+    let Some(text) = notebook::clean_title(&app.notebook.draft) else {
+        return Task::none();
+    };
+    let item = HomeTodo {
+        text,
+        note,
+        project: draft_project(app),
+        created_at: now(),
+        ..HomeTodo::default()
+    };
+    let Some((id, saved)) = add(app, item) else {
+        return Task::none();
+    };
+    app.notebook.draft.clear();
+    if note {
+        open(app, Some(&id));
+    }
+    saved
+}
+
+fn tab_add(app: &mut App) -> Task<Msg> {
+    let Some(text) = notebook::clean_title(&app.notebook.tab_draft) else {
+        return Task::none();
+    };
+    let session = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
+    let link = links::session_link(app, app.focused).filter(|_| !app.notebook.tab_unlinked);
+    let item = HomeTodo {
+        text,
+        note: app.notebook.tab_note,
+        project: session.and_then(|session| links::pane_project(app, session)),
+        links: link.into_iter().collect(),
+        created_at: now(),
+        ..HomeTodo::default()
+    };
+    let note = item.note;
+    let Some((id, saved)) = add(app, item) else {
+        return Task::none();
+    };
+    app.notebook.tab_draft.clear();
+    if note {
+        open(app, Some(&id));
+    }
+    saved
+}
+
+/// The words an item puts into a prompt.
+fn prompt_text(item: &HomeTodo) -> String {
+    if item.body.trim().is_empty() {
+        item.text.clone()
+    } else {
+        format!("{}\n\n{}", item.text, item.body.trim_end())
+    }
+}
+
+fn send(app: &mut App, id: &str, index: usize) -> Task<Msg> {
+    let Some(item) = find(app, id) else {
+        return Task::none();
+    };
+    let Some(link) = links::session_link(app, index) else {
+        app.status = "That session is not open any more.".to_string();
+        return Task::none();
+    };
+    let text = notebook::clean_body(&prompt_text(item));
+    match super::pr_watch::insert_into_pane(app, index, &text) {
+        Ok(name) => app.status = format!("Added to the prompt of {name}. It is not sent yet."),
+        Err(why) => {
+            app.status = why;
+            return Task::none();
+        }
+    }
+    let saved = change(app, id, |item| notebook::linked(item, link.clone()));
+    if app.layout == Layout::Notes {
+        return Task::batch([saved, super::update(app, Msg::HomeOpen(index))]);
+    }
+    saved
+}
+
+fn title(app: &mut App, action: Action) {
+    // The title is one line.
+    if matches!(action, Action::Edit(text_editor::Edit::Enter)) {
+        return;
+    }
+    let edits = action.is_edit();
+    let Some(editing) = app.notebook.editing.as_mut() else {
+        return;
+    };
+    editing.title.perform(action);
+    if !edits {
+        return;
+    }
+    let (id, text) = (editing.id.clone(), editing.title.text());
+    // A blank title is a title being retyped: the item keeps the last one.
+    let Some(title) = notebook::clean_title(&text) else {
+        return;
+    };
+    let next = notebook::changed(&app.settings.home_todos, &id, now(), |item| HomeTodo {
+        text: title.clone(),
+        ..item.clone()
+    });
+    typed(app, next);
+}
+
+fn body(app: &mut App, action: Action) {
+    let edits = action.is_edit();
+    let Some(editing) = app.notebook.editing.as_mut() else {
+        return;
+    };
+    editing.body.perform(action);
+    if !edits {
+        return;
+    }
+    let (id, text) = (editing.id.clone(), editing.body.text());
+    let text = text.trim_end_matches('\n');
+    if text.chars().count() > notebook::BODY_MAX {
+        app.status = "A note holds 20,000 characters; the rest is not saved.".to_string();
+    }
+    let body = notebook::clean_body(text);
+    let next = notebook::changed(&app.settings.home_todos, &id, now(), |item| HomeTodo {
+        body: body.clone(),
+        ..item.clone()
+    });
+    typed(app, next);
+}
+
+fn delete(app: &mut App, id: &str) -> Task<Msg> {
+    app.notebook.asking = None;
+    if app.notebook.editing.as_ref().is_some_and(|e| e.id == id) {
+        app.notebook.editing = None;
+    }
+    let next = todos::removed(&app.settings.home_todos, id);
+    commit(app, next)
+}
+
+pub(super) fn update(app: &mut App, message: NotebookMsg) -> Task<Msg> {
+    let task = apply(app, message);
+    settle(app);
+    task
+}
+
+fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
+    if !matches!(message, NotebookMsg::Menu(_) | NotebookMsg::Saved(_)) {
+        app.notebook.menu = None;
+    }
+    let ui = &mut app.notebook;
+    match message {
+        NotebookMsg::Show(shown) => {
+            ui.shown = shown;
+            ui.editing = None;
+        }
+        NotebookMsg::Narrow(scope) => {
+            ui.scope = scope;
+            ui.draft_project = None;
+            ui.editing = None;
+        }
+        NotebookMsg::Draft(text) => {
+            if text.chars().count() <= notebook::TITLE_MAX {
+                ui.draft = text;
+            }
+        }
+        NotebookMsg::DraftProject(project) => ui.draft_project = Some(project),
+        NotebookMsg::Menu(menu) => ui.menu = menu,
+        NotebookMsg::Add => return page_add(app),
+        NotebookMsg::TabDraft(text) => {
+            if text.chars().count() <= notebook::TITLE_MAX {
+                ui.tab_draft = text;
+            }
+        }
+        NotebookMsg::TabNote(note) => ui.tab_note = note,
+        NotebookMsg::TabLink(on) => ui.tab_unlinked = !on,
+        NotebookMsg::TabAdd => return tab_add(app),
+        NotebookMsg::Open(id) => open(app, Some(&id)),
+        NotebookMsg::Close => ui.editing = None,
+        NotebookMsg::Check(id) => {
+            return change(app, &id, |item| HomeTodo {
+                done: !item.note && !item.done,
+                ..item.clone()
+            });
+        }
+        NotebookMsg::Title(action) => title(app, action),
+        NotebookMsg::Body(action) => body(app, action),
+        NotebookMsg::Project(id, project) => {
+            return change(app, &id, |item| HomeTodo {
+                project: project.clone(),
+                ..item.clone()
+            });
+        }
+        NotebookMsg::Link(id, link) => {
+            return change(app, &id, |item| notebook::linked(item, link.clone()));
+        }
+        NotebookMsg::Unlink(id, link) => {
+            return change(app, &id, |item| notebook::unlinked(item, &link));
+        }
+        NotebookMsg::Hide(id, hidden) => {
+            return change(app, &id, |item| HomeTodo {
+                hidden,
+                ..item.clone()
+            });
+        }
+        NotebookMsg::Send(id, index) => return send(app, &id, index),
+        NotebookMsg::Ask(id) => ui.asking = Some(id),
+        NotebookMsg::KeepIt => ui.asking = None,
+        NotebookMsg::Delete(id) => return delete(app, &id),
+        NotebookMsg::AllNotes => return super::update(app, Msg::SetLayout(Layout::Notes)),
+        NotebookMsg::Saved(Ok(())) => {}
+        NotebookMsg::Saved(Err(error)) => {
+            // The next change and closing the window write the list again.
+            app.status = format!("Could not save your notes: {error}");
+        }
+    }
+    Task::none()
+}

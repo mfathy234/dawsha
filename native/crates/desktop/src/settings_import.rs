@@ -15,7 +15,11 @@ const REFUSED: &[(&str, &str)] = &[
     ("carryOnAfterLimit", "carrying on after a usage limit"),
     ("http", "HTTP agent access"),
     ("missionAgentAccess", "mission access for agents"),
-    ("sessionAgentTools", "plan and checks access for agents"),
+    (
+        "sessionAgentTools",
+        "plan, notes and checks access for agents",
+    ),
+    ("orchestrator", "the Orchestrator's switches"),
     ("remoteAccess", "remote access"),
     ("remoteAccessAutoReconnect", "remote access"),
     ("presets", "presets"),

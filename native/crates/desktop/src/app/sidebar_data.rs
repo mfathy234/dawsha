@@ -74,7 +74,7 @@ pub fn sessions(app: &App) -> Vec<Session> {
             Session {
                 pane: i,
                 id,
-                title: pane.name.clone(),
+                title: app.shown_name(pane).into_owned(),
                 project: holder(&projects, &folder_of(pane))
                     .map(|p| p.id.clone())
                     .unwrap_or_default(),

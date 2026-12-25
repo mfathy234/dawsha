@@ -82,6 +82,9 @@ impl App {
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     use super::start_flow::StartMsg;
+    if let Some(message) = app.orch.dismiss() {
+        return Some(Msg::OrchUi(message));
+    }
     if app.data_import.is_some() {
         let close = crate::data_import::ImportMsg::Close;
         return Some(Msg::DataImport(Box::new(close)));
@@ -97,6 +100,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.start.chat.is_some() {
         let cancel = super::start_chat::ChatMsg::Cancel;
         return Some(Msg::StartUi(StartMsg::Chat(cancel)));
+    }
+    if app.panel.session.ui.plan.is_some() {
+        return Some(Msg::InChat(crate::panel::InChatMsg::ClosePlan));
     }
     if app.pip_ui.menu.is_some() {
         return Some(Msg::Pip(super::PipMsg::CloseMenu));
@@ -176,6 +182,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     }
     if app.saved_dialog.is_some() {
         return Some(Msg::Saved(super::saved_prompts::SavedMsg::Cancel));
+    }
+    if app.notebook.asking.is_some() {
+        return Some(Msg::Notebook(super::notebook::NotebookMsg::KeepIt));
     }
     if app.layout == super::Layout::Usage && app.pages.usage.asking {
         return Some(Msg::Page(super::pages::PageMsg::Usage(

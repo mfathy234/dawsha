@@ -4,7 +4,7 @@
 use super::{prefs::change_settings, turns, App, Msg};
 use crate::chat_log::PlanLine;
 use crate::home_todos as todos;
-use crate::mcp_attach::{self, McpEntry};
+use crate::mcp_attach::{self, SessionEntries};
 use crate::pane::Kind;
 use dawsha_chat::todo::Progress;
 use dawsha_cli::session_mcp::{STATUSES, STEPS_MAX, TEXT_MAX};
@@ -19,7 +19,7 @@ use std::sync::mpsc::Sender;
 
 /// The most characters of one check's output an agent reads.
 const OUTPUT_MAX: usize = 4_000;
-const HOW: &str = "Use the tools of the dawsha-plan and dawsha-checks MCP servers.";
+const HOW: &str = "Use the tools of the dawsha-plan, dawsha-checks and dawsha-notes MCP servers.";
 
 /// A plan an agent set itself, and the to-do list its log held then. A newer list in the log takes over again.
 #[derive(Debug, Clone)]
@@ -31,8 +31,8 @@ struct AgentPlan {
 /// The servers new agent panes start with, and the plans agents set.
 #[derive(Debug, Default)]
 pub struct SessionTools {
-    /// The plan server and the checks server, once their files are written.
-    pub entries: Option<(McpEntry, McpEntry)>,
+    /// The plan, checks and notes servers, once their files are written.
+    pub entries: Option<SessionEntries>,
     /// Whether writing them has finished or failed.
     pub settled: bool,
     plans: HashMap<SessionId, AgentPlan>,
@@ -43,11 +43,13 @@ pub struct SessionTools {
 pub enum SessionToolMsg {
     PlanAccess(bool),
     ChecksAccess(bool),
-    Ready(Result<(McpEntry, McpEntry), String>),
+    /// Switch one tool of `dawsha-notes`, by its place in the list.
+    NotesAccess(usize, bool),
+    Ready(Result<SessionEntries, String>),
     Planned(SessionId, Result<Vec<PlannedCheck>, String>, Sender<Reply>),
 }
 
-/// Writes the entries of both servers.
+/// Writes the entries of the servers.
 pub fn prepare() -> Task<Msg> {
     crate::work::perform(
         async {
@@ -66,16 +68,19 @@ pub fn prepare() -> Task<Msg> {
 
 /// The extra start arguments of an agent pane.
 pub(super) fn start_args(app: &App, kind: Kind) -> Vec<String> {
-    let Some((plan, checks)) = &app.session_tools.entries else {
+    let Some(entries) = &app.session_tools.entries else {
         return Vec::new();
     };
     let access = app.settings.session_tools;
     let mut args = Vec::new();
     if access.plan {
-        args.extend(mcp_attach::plan_args(plan, kind));
+        args.extend(mcp_attach::plan_args(&entries.plan, kind));
     }
     if access.checks {
-        args.extend(mcp_attach::checks_args(checks, kind));
+        args.extend(mcp_attach::checks_args(&entries.checks, kind));
+    }
+    if access.any_notes() {
+        args.extend(mcp_attach::notes_args(&entries.notes, kind));
     }
     args
 }
@@ -84,6 +89,9 @@ pub(super) fn update(app: &mut App, message: SessionToolMsg) -> Task<Msg> {
     match message {
         SessionToolMsg::PlanAccess(on) => change_settings(app, |s| s.session_tools.plan = on),
         SessionToolMsg::ChecksAccess(on) => change_settings(app, |s| s.session_tools.checks = on),
+        SessionToolMsg::NotesAccess(tool, on) => change_settings(app, |s| {
+            s.session_tools = s.session_tools.with_note_tool(tool, on);
+        }),
         SessionToolMsg::Ready(result) => {
             app.session_tools.settled = true;
             match result {
@@ -137,9 +145,9 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
         host.panes
             .authenticate(&pane.id, &pane.token)
             .filter(|identity| identity.agent != "shell")
-            .map(|identity| (identity.session, identity.cwd))
+            .map(|identity| (identity.session, identity.agent))
     });
-    let Some((session, folder)) = caller else {
+    let Some((session, agent)) = caller else {
         answer(
             app,
             &reply,
@@ -149,6 +157,12 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
     };
     let words: Vec<&str> = request.args.iter().map(String::as_str).collect();
     let access = app.settings.session_tools;
+    let folder = super::notebook_links::pane_project(app, session).unwrap_or_default();
+    if let ["notes", rest @ ..] = words.as_slice() {
+        let (result, saved) = super::notebook_agents::request(app, rest, session, &folder, agent);
+        answer(app, &reply, result);
+        return saved;
+    }
     let result = match words.as_slice() {
         ["plan", ..] if !access.plan => Err(OFF_PLAN.into()),
         ["checks", ..] if !access.checks => Err(OFF_CHECKS.into()),
@@ -156,8 +170,16 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
         ["plan", "set", steps] => read_steps(steps).map(|steps| set_plan(app, session, steps)),
         ["plan", "step", number, status] => step(app, session, number, status),
         ["plan", "todos"] => Ok(todos_json(app, &folder)),
-        ["plan", "todo-add", text] => add_todo(app, text, &folder),
-        ["plan", "todo-check", id, done] => check_todo(app, id, *done == "true", &folder),
+        ["plan", "todo-add", text] => {
+            let (result, saved) = add_todo(app, text, agent, &folder);
+            answer(app, &reply, result);
+            return saved;
+        }
+        ["plan", "todo-check", id, done] => {
+            let (result, saved) = check_todo(app, id, *done == "true", &folder);
+            answer(app, &reply, result);
+            return saved;
+        }
         ["checks", "get", output] => Ok(checks_json(app, session, *output == "true")),
         ["checks", "run"] => match turns::agent_checks(app, session, &reply) {
             Ok(task) => return task,
@@ -285,11 +307,9 @@ pub(super) fn over_logs(app: &mut App, rows: Vec<FeedRow>) -> Vec<FeedRow> {
     kept.into_iter().chain(set).collect()
 }
 
-/// A pane sees the to-dos of its own project and the ones without a project.
+/// A pane sees the tasks of its own project and the ones without a project, never a hidden one.
 fn is_for(todo: &todos::HomeTodo, folder: &str) -> bool {
-    todo.project
-        .as_deref()
-        .is_none_or(|project| project.eq_ignore_ascii_case(folder))
+    !todo.note && crate::notebook::visible_to(todo, folder)
 }
 
 fn todos_json(app: &App, folder: &str) -> Value {
@@ -305,38 +325,44 @@ fn todos_json(app: &App, folder: &str) -> Value {
     json!({ "todos": items })
 }
 
-fn add_todo(app: &mut App, text: &str, folder: &str) -> Result<Value, String> {
-    let text = clean(text).ok_or(HOW)?;
-    let project = app
-        .settings
-        .recent_folders
-        .iter()
-        .find(|known| known.eq_ignore_ascii_case(folder))
-        .cloned();
-    let now = chrono::Utc::now().timestamp_millis();
-    let next = todos::added(&app.settings.home_todos, &text, project, now);
+type Changed = (Result<Value, String>, Task<Msg>);
+
+fn add_todo(app: &mut App, text: &str, agent: &str, folder: &str) -> Changed {
+    let Some(text) = clean(text) else {
+        return (Err(HOW.into()), Task::none());
+    };
+    let item = todos::HomeTodo {
+        text,
+        project: Some(folder.to_string()).filter(|folder| !folder.is_empty()),
+        author: Some(super::notebook_agents::author(agent).to_string()),
+        created_at: chrono::Utc::now().timestamp_millis(),
+        ..todos::HomeTodo::default()
+    };
+    let next = todos::put(&app.settings.home_todos, item);
     if next.len() <= app.settings.home_todos.len() {
-        return Err("The to-do list is full. The person can clear finished ones on Home.".into());
+        let full = "The to-do list is full. The person can clear finished ones on Home.";
+        return (Err(full.into()), Task::none());
     }
-    change_settings(app, |settings| settings.home_todos = next);
-    Ok(todos_json(app, folder))
+    let saved = super::notebook::commit(app, next);
+    (Ok(todos_json(app, folder)), saved)
 }
 
-fn check_todo(app: &mut App, id: &str, done: bool, folder: &str) -> Result<Value, String> {
+fn check_todo(app: &mut App, id: &str, done: bool, folder: &str) -> Changed {
     let held = app
         .settings
         .home_todos
         .iter()
         .find(|todo| todo.id == id && is_for(todo, folder));
-    let was = held
-        .map(|todo| todo.done)
-        .ok_or("No such to-do. Read them with todos_list.")?;
+    let Some(was) = held.map(|todo| todo.done) else {
+        let none = "No such to-do. Read them with todos_list.";
+        return (Err(none.into()), Task::none());
+    };
+    let mut saved = Task::none();
     if was != done {
-        change_settings(app, |settings| {
-            settings.home_todos = todos::toggled(&settings.home_todos, id);
-        });
+        let next = todos::toggled(&app.settings.home_todos, id);
+        saved = super::notebook::commit(app, next);
     }
-    Ok(todos_json(app, folder))
+    (Ok(todos_json(app, folder)), saved)
 }
 
 fn checks_json(app: &App, session: SessionId, output: bool) -> Value {

@@ -130,7 +130,9 @@ mod missions_tabs;
 mod missions_wizard;
 mod missions_wizard_plan;
 mod missions_wizard_review;
+mod notebook;
 mod notify_history;
+mod orch;
 mod pages;
 pub(crate) mod palette;
 mod pane_drawer;
@@ -145,6 +147,7 @@ mod pip_dialog;
 mod pip_follow;
 mod pip_note;
 mod pip_over;
+mod plan_dialog;
 mod pr_watch;
 pub(crate) mod presets;
 mod release_notes;
@@ -167,7 +170,6 @@ mod services_ports;
 mod services_runs;
 mod services_table;
 mod services_toolbar;
-mod session;
 mod session_timeline;
 mod sessions;
 mod slow;
@@ -222,6 +224,11 @@ use self::settings::settings_page;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
+
+/// The end of a terminal as Mini's detail reads it, to tell when that window has something new to show.
+pub(crate) fn mini_screen(pane: &Pane) -> String {
+    mini_detail::screen_tail(pane, crate::pane::STATUS_TAIL_ROWS)
+}
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
 pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
@@ -325,6 +332,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(pip_dialog::home_dialog(app, p));
     slots.push(app.show_view_menu.then(|| top_bar::view_menu(app, p)));
     slots.push(group(pages::dialogs(app, p)));
+    slots.push(notebook::dialog(app, p));
     slots.push(group(chat_thread::overlays(app, p)));
     slots.push(group(sessions::overlays(app, p)));
     slots.push(app.show_folders.then(|| folder_menu(app, p)));
@@ -385,6 +393,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(pr_watch::tidy_confirm(app, p));
     slots.push(pr_watch::command_dialog(app, p));
     slots.push(branch_picker::branch_picker(app, p));
+    slots.push(group(orch::layers(app, p)));
     slots.push(missions::ask_layer(app, p));
     slots.push(app.agent_update.ask.as_ref().map(|plan| {
         let look = crate::ui::Look::new(p);
@@ -980,6 +989,9 @@ fn companion_effects(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if let Some(page) = orch::page(app, p) {
+        return page;
+    }
     if let Some(page) = pages::page_view(app, p) {
         return page;
     }
@@ -1256,6 +1268,9 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
         return restore::missing_folder(pane.snapshot.session, i, folder, p);
     }
     let session = pane.snapshot.session;
+    if let Some(page) = orch::session_page(app, session.0) {
+        return page;
+    }
     app.chat.select(Some(session));
     if app.chat.shown {
         let shown = chat::pane_chat(app, p);

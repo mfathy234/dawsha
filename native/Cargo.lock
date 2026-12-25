@@ -1696,6 +1696,7 @@ dependencies = [
  "dawsha-migrate",
  "dawsha-missions",
  "dawsha-models",
+ "dawsha-orchestrator",
  "dawsha-profiler",
  "dawsha-recap",
  "dawsha-recordings",
@@ -1718,6 +1719,7 @@ dependencies = [
  "fontdb",
  "iced",
  "iced_runtime",
+ "iced_winit",
  "image",
  "interprocess",
  "mermaid-svg",
@@ -1727,6 +1729,7 @@ dependencies = [
  "regex",
  "resvg",
  "rfd",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tauri-winrt-notification",
@@ -1883,6 +1886,19 @@ version = "2.0.2"
 dependencies = [
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "dawsha-orchestrator"
+version = "2.0.2"
+dependencies = [
+ "chrono",
+ "dawsha-core",
+ "dawsha-git",
+ "dawsha-missions",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -3775,8 +3791,6 @@ dependencies = [
 [[package]]
 name = "iced_winit"
 version = "0.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7589888c8e951899cc688247a69933bb7a0511f0b4b2e122ac3fcd5dacb37f72"
 dependencies = [
  "iced_debug",
  "iced_program",

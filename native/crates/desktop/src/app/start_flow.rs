@@ -161,13 +161,13 @@ pub(super) fn launch(app: &mut App, launch: Launch, cwd: String, worktree: bool)
     }
 }
 
-/// The views a new pane appears in; from any other view the grid is opened.
+/// The views a new pane appears in; from any other view the one the person chose is opened.
 pub(super) fn show_sessions(app: &mut App) -> Task<Msg> {
     super::background::close_settings(app);
     if super::sessions::is_sessions(app.layout) {
         return Task::none();
     }
-    super::update(app, Msg::SetLayout(super::Layout::Grid))
+    super::update(app, Msg::Sessions(super::sessions::SessionsMsg::Show))
 }
 
 fn made(app: &mut App, launch_of: Launch, result: Result<SessionWorktree, String>) -> Task<Msg> {

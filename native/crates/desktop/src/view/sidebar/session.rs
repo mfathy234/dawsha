@@ -110,11 +110,10 @@ pub(super) fn session<'a>(
                 };
                 line = line.push(cut_line(look, Role::Caption, ink, pr_line(pull)));
             }
-            let progress = app
-                .todo_feed
-                .get(&pane.snapshot.session)
-                .map(crate::app::todo_feed::progress_line);
-            if let Some(words) = progress.or_else(|| ops_line(app, pane)) {
+            let progress = crate::app::todo_feed::progress_line(app, pane.snapshot.session);
+            if let Some(minutes) = crate::app::silence::silent_minutes(app, pane) {
+                line = line.push(crate::view::pane_head::silent_mark(look, minutes));
+            } else if let Some(words) = progress.or_else(|| ops_line(app, pane)) {
                 line = line.push(cut_line(look, Role::Caption, Ink::Accent, words));
             }
             line.into()
