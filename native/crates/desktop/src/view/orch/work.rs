@@ -50,23 +50,22 @@ fn all_work<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
             look,
             Role::DialogTitle,
             Ink::Text,
-            format!("{done} of {all} done")
+            if all == 0 {
+                "No plan yet".to_owned()
+            } else {
+                format!("{done} of {all} done")
+            }
         )
         .width(Length::Fill),
         ui::tc(look, Role::Secondary, Ink::Text3, when),
     ]
     .spacing(SP2)
     .align_y(Alignment::Center);
-    let part = if all == 0 {
-        0.0
-    } else {
-        done as f32 / all as f32
-    };
-    let mut body = column![
-        head,
-        ui::bar(look, Some(part), BarSize::Sm, Level::Normal, false)
-    ]
-    .spacing(SP2);
+    let mut body = column![head].spacing(SP2);
+    if all > 0 {
+        let part = done as f32 / all as f32;
+        body = body.push(ui::bar(look, Some(part), BarSize::Sm, Level::Normal, false));
+    }
 
     let listed: Vec<usize> = (0..run.tasks.len().min(MAX_LISTED)).collect();
     let group = |wanted: fn(&TaskState) -> bool| -> Vec<usize> {
