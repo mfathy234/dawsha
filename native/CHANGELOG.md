@@ -2,7 +2,7 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
-## [2.0.3] - 2026-12-25
+## [2.0.3] - 2026-12-26
 
 ### Added
 
@@ -10,6 +10,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Questions between agents:** agents ask the Orchestrator, and it answers from your rules or asks you. Your answer can become a rule.
 - **Tonight:** a run can work from 23:00 to 07:00, carry on after a usage limit, and leave a report for the morning. Follow it, answer or pause it from your phone.
 - **Notes and tasks:** write your own, for one project or for everything, and link them to a session. They are on the **Notes** page and beside each chat. Agents can read and add to them, never delete them, and never see the ones you hide.
+- **Knowledge for every session:** short facts about a project, given to each new Claude Code session and found by any session when it needs them. Add them on the **Notes** page or beside a chat, keep a sentence from a chat or a note, or ask a session what it learnt. Agents can suggest facts, and only you can keep, change or delete them. Turn it on or off for each project and agent on the **MCP** page, and choose which projects may read another's facts. Codex sessions get the same tools. Everything stays on this PC.
 - **Database beside your terminals:** open a table or write a query next to your sessions, select rows and put them in a terminal. Open it from the arrow beside **New session**.
 - **Databases for agents:** ask an agent to show you data or write a query, and it appears in the database pane beside your terminals. You are asked before a session first reads a connection. Agents run reads only: a query that could change data waits for you to press Run.
 - **Search in every chat:** find what you or an agent said, in any session, and open it there. The index stays on this PC and leaves out passwords and keys it recognises. Turn it off in Settings, General.
