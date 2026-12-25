@@ -40,7 +40,7 @@ pub(super) fn bar<'a>(
     let picker = container(ui::tree::picker(
         look,
         icon,
-        &ui::fit_text(&label, 18),
+        &ui::fit_text(&label, if narrow { 12 } else { 18 }),
         db(DbMsg::Menu((!open).then_some(DbMenu::Tables))),
     ))
     .width(Length::Fixed(if narrow { 150.0 } else { 190.0 }));

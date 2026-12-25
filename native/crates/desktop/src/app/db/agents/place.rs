@@ -201,6 +201,7 @@ pub(super) fn query(
     title: &str,
     run_it: bool,
 ) -> Task<Msg> {
+    let sql = &dawsha_db::sql_text::in_lines(sql);
     let switched = match bring(app, &call, &connection.id) {
         Ok(task) => task,
         Err(why) => {

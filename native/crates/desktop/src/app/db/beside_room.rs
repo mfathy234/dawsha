@@ -184,7 +184,7 @@ impl App {
     /// The same room when the pane stands at the window's right, for what keeps to that corner, with the Side panel
     /// layout's own panel beside it.
     pub fn db_pane_right(&self) -> f32 {
-        if self.db_pane_left() || !super::beside::shown(self) {
+        if self.db_pane_left() {
             0.0
         } else {
             self.db_pane_span() + self.panel_beside_db()

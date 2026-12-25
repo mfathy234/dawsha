@@ -267,3 +267,17 @@ fn each_engine_reads_a_hidden_write_its_own_way() {
         assert!(!is_write_statement(engine, sql), "{engine:?} {sql:?}");
     }
 }
+
+#[test]
+fn a_long_statement_is_broken_at_its_outer_clauses_only() {
+    use dawsha_db::sql_text::in_lines;
+    let one = "SELECT a, (SELECT max(x) FROM t WHERE y = 1) AS m, 'sent from here' AS s FROM orders o LEFT OUTER JOIN menu m ON m.id = o.id WHERE a = 1 GROUP BY a ORDER BY a";
+    let lines = in_lines(one);
+    assert_eq!(
+        lines,
+        "SELECT a, (SELECT max(x) FROM t WHERE y = 1) AS m, 'sent from here' AS s\nFROM orders o\nLEFT OUTER JOIN menu m ON m.id = o.id\nWHERE a = 1\nGROUP BY a\nORDER BY a"
+    );
+    assert_eq!(lines.replace('\n', " "), one, "only spaces changed");
+    let quoted = r"SELECT * FROM t WHERE a = 'it\'s from here' AND b = 'x' ORDER BY a, b, c, d";
+    assert_eq!(in_lines(quoted), quoted);
+}
