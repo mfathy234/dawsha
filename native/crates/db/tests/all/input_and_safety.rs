@@ -167,3 +167,39 @@ fn sqlite_query_timeout_interrupts_work_and_cancel_interrupts_running_query() {
     drop(db);
     fs::remove_dir_all(dir).expect("cleanup");
 }
+
+#[test]
+fn only_a_certain_read_runs_for_an_agent_without_the_person() {
+    use dawsha_db::{agent_read::runs_without_asking, types::Engine};
+    for (engine, sql) in [
+        (
+            Engine::Sqlite,
+            "SELECT name FROM t WHERE note = 'copy; sleep' -- x",
+        ),
+        (Engine::Postgres, "WITH a AS (SELECT 1) SELECT * FROM a;"),
+        (Engine::SqlServer, "SELECT TOP 5 [Name] FROM dbo.Customers"),
+        (Engine::Mysql, "SHOW TABLES"),
+    ] {
+        assert!(runs_without_asking(engine, sql), "{sql}");
+    }
+    for (engine, sql) in [
+        (Engine::Postgres, "SELECT \"pg_read_file\"('x')"),
+        (Engine::Postgres, "SELECT * FROM t FOR SHARE"),
+        (Engine::Postgres, "SELECT set_config('a','b',false)"),
+        (Engine::Postgres, "SELECT dblink_exec('c','delete from t')"),
+        (Engine::Mysql, "SELECT 1; COMMIT; DROP TABLE t"),
+        (Engine::Mysql, "SELECT 1 --1; SELECT 2"),
+        (Engine::Mysql, "SELECT LOAD_FILE('/etc/passwd')"),
+        (Engine::SqlServer, "SELECT * FROM OPENROWSET('a','b','c')"),
+        (
+            Engine::SqlServer,
+            "SELECT 1 /* /* */ ' */ WAITFOR DELAY '1' --'",
+        ),
+        (Engine::SqlServer, "SELECT * FROM t WITH (UPDLOCK)"),
+        (Engine::SqlServer, "xp_cmdshell 'dir'"),
+        (Engine::Sqlite, "SELECT load_extension('x')"),
+        (Engine::Sqlite, "ATTACH 'x.db' AS x"),
+    ] {
+        assert!(!runs_without_asking(engine, sql), "{sql}");
+    }
+}
