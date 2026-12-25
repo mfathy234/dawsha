@@ -162,7 +162,7 @@ pub(super) fn chosen(app: &mut App, layout: Layout) {
 }
 
 /// A pane took the focus: the large spot and the panel follow it.
-pub(super) fn focused(app: &mut App, before: usize) -> Task<Msg> {
+pub(super) fn focused(app: &mut App) -> Task<Msg> {
     if app.layout == Layout::Board && app.peeked() != Some(app.focused) {
         return super::update(app, Msg::SetLayout(Layout::Grid));
     }
@@ -170,21 +170,13 @@ pub(super) fn focused(app: &mut App, before: usize) -> Task<Msg> {
     if single(app.layout) || calm {
         resize_all(app);
     }
-    if app.side_tab_on_screen() == Some(SideTab::Session) && before != app.focused {
-        return read_session(app);
-    }
     Task::none()
 }
 
-fn read_session(app: &mut App) -> Task<Msg> {
-    app.panel.session.outputs.clear();
-    app.panel.session.loaded = false;
-    super::session::session_read(app)
-}
-
-/// Says whether a panel shows In this chat, which is read only while it is on screen.
+/// Says whether a panel shows In this chat or the Plan tab, whose reads run only while they are on screen.
 pub(super) fn sync_side(app: &mut App) {
     app.panel.side_chat = app.side_tab_on_screen() == Some(SideTab::InChat);
+    app.panel.side_plan = app.side_tab_on_screen() == Some(SideTab::Plan);
 }
 
 /// Shows a tab of the focused session's panel as Dawsha 1 does: docked beside the grid in the
@@ -223,7 +215,7 @@ pub(super) fn show_side(app: &mut App, tab: SideTab) -> Task<Msg> {
 pub(super) fn read_side(app: &mut App, tab: SideTab) -> Task<Msg> {
     sync_side(app);
     match tab {
-        SideTab::Session => read_session(app),
+        SideTab::Plan => super::session::inventory_read(app),
         SideTab::InChat => Task::batch([
             super::session::workers_read(app),
             super::session::inventory_read(app),
@@ -235,20 +227,9 @@ pub(super) fn read_side(app: &mut App, tab: SideTab) -> Task<Msg> {
     }
 }
 
-/// The Side panel's Session tab reads again when it is due, as the other panel does.
-pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+/// Follows which of the panel's tabs is on screen.
+pub(super) fn tick(app: &mut App) {
     sync_side(app);
-    let due =
-        app.side_tab_on_screen() == Some(SideTab::Session)
-            && !app.panel.session.loading
-            && app.panel.session.loaded_at.is_none_or(|at| {
-                now.saturating_duration_since(at) >= crate::panel::SESSION_REFRESH
-            });
-    if due {
-        super::session::session_read(app)
-    } else {
-        Task::none()
-    }
 }
 
 /// The pointer moved while the panel's edge is held.

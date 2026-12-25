@@ -63,6 +63,7 @@ mod pane_session;
 mod pane_tabs;
 mod panel;
 mod panel_tabs;
+mod plan_file;
 mod pr_notify_merge;
 mod pr_watch_ui;
 mod pr_watch_window;

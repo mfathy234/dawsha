@@ -5,6 +5,7 @@ use crate::app::notebook_links as links;
 use crate::app::sessions::SessionsMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus};
 use crate::pane::Pane;
+use crate::panel::InChatMsg;
 use crate::sessions_prefs::SideTab;
 use crate::theme::Palette;
 use crate::todo_truth::Mark;
@@ -14,7 +15,6 @@ use iced::{Alignment, Element, Length};
 
 fn icon_of(tab: SideTab) -> icons::Icon {
     match tab {
-        SideTab::Session => icons::INFO,
         SideTab::Changes => icons::DIFF,
         SideTab::Plan => icons::TAB_LIST,
         SideTab::Checks => icons::CIRCLE_CHECK,
@@ -92,7 +92,6 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
     );
     let body = match (app.panes.get(app.focused), tab) {
         (None, _) => ui::empty_line(&look, "No session is open."),
-        (Some(_), SideTab::Session) => crate::view::session::session_body(app, p),
         (Some(pane), SideTab::Changes) => super::changes::changes(app, pane, &look),
         (Some(pane), SideTab::Plan) => plan(app, pane, &look),
         (Some(pane), SideTab::Checks) => super::checks::checks(app, pane, &look),
@@ -177,7 +176,31 @@ pub(super) fn nothing<'a>(
     .into()
 }
 
+/// The link to the session's written plan, when it has one.
+fn plan_link<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
+    let plan = app.panel.session.plan_file.as_ref()?;
+    let open = Msg::InChat(InChatMsg::OpenPlan);
+    let button = ui::btn(look, Kind::Ghost, "Open plan")
+        .size(ui::Size::Sm)
+        .on_press(open.clone());
+    Some(
+        ui::list_row(look, plan.title.clone())
+            .lead(ui::Lead::Element(ui::file_mark(look, &plan.path)))
+            .trailing(button)
+            .on_press(open)
+            .into(),
+    )
+}
+
 fn plan<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
+    let steps = steps(app, pane, look);
+    match plan_link(app, look) {
+        Some(link) => column![link, steps].spacing(ui::tokens::SP3).into(),
+        None => steps,
+    }
+}
+
+fn steps<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
     let Some(steps) = app
         .todo_plans
         .get(&pane.snapshot.session)

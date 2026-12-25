@@ -107,7 +107,6 @@ pub const DEFS: &[Def] = &[
     def("git.fetch", "Fetch", "git prune remote ahead behind", &[]),
     def("pane.changes", "Show changes and commit", "git commit discard stage diff push", &["Ctrl+Shift+G"]),
     def("pane.inventory", "Show what this chat used", "inventory in this chat connectors mcp calls files read edited created skills todo to-do plan", &["Ctrl+Alt+I"]),
-    def("pane.details", "Show pane details", "context limits files", &[]),
     def("pane.close", "Close the pane", "stop session", &[]),
     def("session.when-done", "When this session is done…", "rule checks tests commit after turn", &[]),
     def("view.sidebar", "Toggle the sidebar", "", &[]),

@@ -274,10 +274,6 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             return on_pane(app, session, Msg::SetLayout(Layout::Focus))
         }
         SidebarMsg::Restore => return super::update(app, Msg::SetLayout(Layout::Grid)),
-        SidebarMsg::PaneInfo(session) => {
-            let next = Msg::Sessions(super::sessions::SessionsMsg::Tab(SideTab::Session));
-            return on_pane(app, session, next);
-        }
         SidebarMsg::PaneInventory(session) => {
             let next = Msg::Sessions(super::sessions::SessionsMsg::Tab(SideTab::InChat));
             return on_pane(app, session, next);

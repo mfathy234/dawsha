@@ -173,7 +173,16 @@ fn a_press_in_another_pane_takes_the_last_sessions_chat_off_the_panel() {
     assert!(app.panel.session.inventory.pulls.is_empty());
 
     // An answer that was still on its way for the pane left behind changes nothing.
-    let of = Some((dawsha_core::ids::SessionId(1), Some("one".to_string())));
-    let _ = update(&mut app, Msg::SessionLoaded(of, Err("late".into())));
-    assert_eq!(app.panel.session.error, None);
+    let generation = app.panel.session.inventory_generation;
+    let _ = update(
+        &mut app,
+        Msg::InventoryLoaded {
+            generation,
+            agent: "claude".into(),
+            session_id: "one".into(),
+            folder: "C:\\work".into(),
+            result: Err("late".into()),
+        },
+    );
+    assert_eq!(app.panel.session.inventory_error, None);
 }

@@ -2,7 +2,7 @@
 //! session".
 
 use super::{App, Msg, LAUNCHERS};
-use crate::panel::{ChatCard, InChatMsg, RowAction};
+use crate::panel::{ChatCard, InChatMsg, PlanView, RowAction};
 use iced::widget::text_editor;
 use iced::Task;
 
@@ -70,6 +70,51 @@ fn run(app: &mut App, action: RowAction) -> Task<Msg> {
         RowAction::Nothing | RowAction::Separator => {}
     }
     Task::none()
+}
+
+/// Reads the session's plan off the window's thread.
+fn open_plan(app: &App) -> Task<Msg> {
+    let Some(plan) = app.panel.session.plan_file.clone() else {
+        return Task::none();
+    };
+    crate::work::perform(
+        async move {
+            let text = crate::plan_file::read(&plan.path)?;
+            Ok(PlanView {
+                blocks: std::sync::Arc::new(dawsha_chat::markdown::parse(&text)),
+                path: plan.path,
+                title: plan.title,
+            })
+        },
+        |result| Msg::InChat(InChatMsg::PlanRead(result)),
+    )
+}
+
+/// A plan of the project opens in Files; one from outside it is shown here.
+fn plan_read(app: &mut App, result: Result<PlanView, String>) -> Task<Msg> {
+    let plan = match result {
+        Ok(plan) => plan,
+        Err(error) => {
+            app.status = error;
+            return Task::none();
+        }
+    };
+    let folder = app
+        .panes
+        .get(app.focused)
+        .and_then(|pane| pane.launch.as_ref())
+        .map(|launch| launch.cwd.clone());
+    let within = folder.and_then(|folder| {
+        let path = crate::plan_file::inside(&folder, &plan.path)?;
+        Some((folder, path))
+    });
+    match within {
+        Some((folder, path)) => run(app, RowAction::OpenInFiles(folder, path)),
+        None => {
+            app.panel.session.ui.plan = Some(plan);
+            Task::none()
+        }
+    }
 }
 
 fn open_files(app: &mut App, folder: String, then: crate::files_ui::FilesMsg) -> Task<Msg> {
@@ -256,6 +301,9 @@ pub(super) fn update(app: &mut App, message: InChatMsg) -> Task<Msg> {
         }
         InChatMsg::CloseMenu => {}
         InChatMsg::Do(action) => return run(app, action),
+        InChatMsg::OpenPlan => return open_plan(app),
+        InChatMsg::PlanRead(result) => return plan_read(app, result),
+        InChatMsg::ClosePlan => app.panel.session.ui.plan = None,
         InChatMsg::Fold(card) => {
             app.panel.session.ui.update(InChatMsg::Fold(card));
             save_folded(app);
