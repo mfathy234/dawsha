@@ -21,6 +21,7 @@ pub fn handle(app: &mut App, request: Request, reply: Sender<Reply>) -> Task<Msg
         Ok(CliCommand::Agent) => app::agent_request(app, request, reply),
         Ok(CliCommand::MissionsTool) => app::missions_request(app, request, reply),
         Ok(CliCommand::SessionTool) => app::session_tools::request(app, request, reply),
+        Ok(CliCommand::Orchestrator) => app::orchestrator::request(app, request, reply),
         Ok(CliCommand::Http) => app::http::agents::request(app, request, reply),
         Ok(command) => dispatch(app, &request.cwd, command, reply),
         Err(error) => send_reply(reply, failure_with_exit(2, format!("dawsha: {error}"))),

@@ -2,6 +2,7 @@
 
 use crate::api;
 use crate::api_control;
+use crate::runs;
 use crate::streams;
 use crate::{Device, RemoteAuth, RemoteState};
 use axum::extract::{DefaultBodyLimit, Request, State};
@@ -203,6 +204,9 @@ fn router(context: Context) -> Router {
         .route("/dawsha/api/session/stop", post(api_control::stop))
         .route("/dawsha/api/approvals", get(api_control::approvals))
         .route("/dawsha/api/approvals/answer", post(api_control::answer))
+        .route("/dawsha/api/runs", get(runs::list))
+        .route("/dawsha/api/runs/answer", post(runs::answer))
+        .route("/dawsha/api/runs/pause", post(runs::pause))
         .route("/dawsha/api/terminal/output", get(streams::output))
         .route("/dawsha/api/approvals/stream", get(streams::approvals))
         .fallback(not_found)

@@ -301,6 +301,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 super::ask::spawned(app, request, session);
                 super::tabs::spawned(app, request, session);
                 super::automation::spawned(app, request, session);
+                super::orchestrator::spawned(app, request, session);
             }
         }
         Message::MouseMode { session, mode } => {

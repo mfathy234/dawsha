@@ -19,7 +19,7 @@ fn forbidden(message: &str) -> Response {
 }
 
 /// The body and device of a request that holds `permission` and is within its limit.
-fn permitted(
+pub(crate) fn permitted(
     context: &Context,
     headers: &HeaderMap,
     (permission, off): (&str, &str),
