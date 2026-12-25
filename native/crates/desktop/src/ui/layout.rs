@@ -311,6 +311,17 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .into()
 }
 
+/// A scroll area for a talk: it opens at its newest line and stays there as lines arrive.
+pub fn scroll_talk<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .direction(thin())
+        .anchor_bottom()
+        .height(Length::Fill)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
 /// A vertical scroll area whose scrollbar is never drawn: the wheel moves it.
 pub fn scroll_bare<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     scrollable(content)

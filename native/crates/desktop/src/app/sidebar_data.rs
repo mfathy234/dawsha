@@ -46,10 +46,17 @@ fn named(project: Project) -> Project {
 
 /// The folder a session is listed under: a task of the Orchestrator belongs to its run's project, not its worktree.
 fn home_of(app: &App, pane: &crate::pane::Pane) -> String {
-    match app.orch_run_of(pane.snapshot.session.0) {
-        Some(run) => run.project.clone(),
-        None => folder_of(pane),
+    if let Some(run) = app.orch_run_of(pane.snapshot.session.0) {
+        return run.project.clone();
     }
+    let folder = folder_of(pane);
+    // A finished task's session is opened again after a restart under another number, but in the same worktree.
+    let slashed = folder.replace('\\', "/");
+    let of = app.orch_runs().iter().find(|run| {
+        let mut trees = run.tasks.iter().filter_map(|t| t.worktree.as_deref());
+        trees.any(|tree| tree.replace('\\', "/").eq_ignore_ascii_case(&slashed))
+    });
+    of.map_or(folder, |run| run.project.clone())
 }
 
 /// The saved projects, then one for the current folder and each session's folder none of them holds.

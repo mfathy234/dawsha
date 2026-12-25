@@ -23,6 +23,11 @@ pub(crate) fn pane_project(app: &App, session: SessionId) -> Option<String> {
         .as_ref()
         .map(|launch| launch.cwd.as_str())
         .or(pane.folder.as_deref())?;
+    // A worktree Dawsha made stands beside its project and does not last; what is written there is the project's.
+    let folder = match folder.rsplit_once("-preset-") {
+        Some((project, _)) if dawsha_workspace::is_preset_worktree(folder) => project,
+        _ => folder,
+    };
     crate::agent_control::rules::project_for_folder(&app.settings.recent_folders, folder)
         .map(str::to_string)
         .or_else(|| crate::recent::clean(folder))

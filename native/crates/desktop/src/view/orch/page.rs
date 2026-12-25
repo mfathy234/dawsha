@@ -33,7 +33,7 @@ pub(super) fn body<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, M
     column![
         head(look, run),
         ui::seam(look),
-        container(ui::scroll(look, talk)).height(Length::Fill),
+        container(ui::scroll_talk(look, talk)).height(Length::Fill),
     ]
     .push(run.is_open().then(|| {
         container(container(composer(app, look, run)).max_width(COLUMN))

@@ -421,6 +421,18 @@ pub(super) fn spawned(app: &mut App, request: u64, session: Option<SessionId>) {
     app.orchestrator.bind(session, &run, task.as_deref());
 }
 
+/// A task's pane opens beside the others; the person stays where they are.
+pub(in crate::app) fn appeared(app: &mut App, session: SessionId, focused: Option<SessionId>) {
+    let of_task = app
+        .orchestrator
+        .run_of(session)
+        .is_some_and(|place| place.task.is_some());
+    let before = focused.and_then(|held| app.panes.iter().position(|p| p.snapshot.session == held));
+    if let Some(index) = before.filter(|_| of_task) {
+        app.focused = index;
+    }
+}
+
 /// Gives the pane its name and writes its key into the run, once the supervisor has said when it started.
 fn name_pane(app: &mut App, run: &str, task: Option<&str>, session: SessionId) {
     let Some(key) = app

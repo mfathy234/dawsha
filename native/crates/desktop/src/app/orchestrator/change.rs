@@ -95,6 +95,11 @@ pub(super) fn end_session(app: &mut App, run: &str, task: Option<&str>) {
             chat.compose.pending.retain(|item| item.session != session);
         }
         app.send(Message::Kill { session });
+        // Dawsha ended it, so its pane goes too; the Orchestrator's own stays, with the run's page.
+        let at = app.panes.iter().position(|p| p.snapshot.session == session);
+        if let Some(at) = at.filter(|_| task.is_some()) {
+            crate::app::panes::remove_pane(app, at);
+        }
     }
 }
 

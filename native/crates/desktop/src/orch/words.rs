@@ -120,6 +120,9 @@ pub fn order(run: &Run, index: usize) -> String {
     let Some(task) = run.tasks.get(index) else {
         return String::new();
     };
+    if run.tasks.len() == 1 {
+        return String::new();
+    }
     if is_last(run, task) {
         return "last".to_owned();
     }
@@ -143,9 +146,10 @@ pub fn task_note(run: &Run, index: usize, now: i64) -> String {
         return String::new();
     };
     match &task.state {
-        TaskState::Waiting if run.state == RunState::NeedsApproval => {
-            format!("Runs {}", order(run, index))
-        }
+        TaskState::Waiting if run.state == RunState::NeedsApproval => match order(run, index) {
+            order if order.is_empty() => "Starts when you agree".to_owned(),
+            order => format!("Runs {order}"),
+        },
         TaskState::Waiting if run.state == RunState::Scheduled => "Starts tonight".to_owned(),
         TaskState::Waiting => waits_for(run, task),
         TaskState::NeedsAnswer { .. } => "Waits for your answer".to_owned(),

@@ -204,8 +204,8 @@ pub use layout::scroll_named;
 pub use layout::{
     hero_header, inline_views, logo, logo_button, named_scroll, named_scroll_fit, page, page_fixed,
     page_head, page_header, page_scroll, scroll, scroll_bare, scroll_fit, scroll_fit_named,
-    scroll_sized, scroll_watched, section, settings_scroll, side_panel, sidebar, top_bar,
-    view_switch, View, SIDE_SCROLL,
+    scroll_sized, scroll_talk, scroll_watched, section, settings_scroll, side_panel, sidebar,
+    top_bar, view_switch, View, SIDE_SCROLL,
 };
 pub use list::{
     data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, menu_tab,

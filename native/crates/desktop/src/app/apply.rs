@@ -221,6 +221,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 if !super::account_resume::adopt(app, focused) {
                     super::agent_open::pane_appeared(app, session, focused);
                 }
+                super::orchestrator::launch::appeared(app, session, focused);
                 super::restore::appeared(app, session);
                 super::resume_picker::take_place(app, session);
                 super::start_chat::appeared(app, session);

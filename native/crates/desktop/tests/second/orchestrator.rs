@@ -538,6 +538,7 @@ fn enter_key() -> Event {
 fn answering_the_agents_own_question_does_not_hold_back_its_task() {
     let paste = |m: &Message| matches!(m, Message::PasteText { .. });
     let (mut app, request) = starting("start-trust");
+    open_pane(&mut app, 1);
     prepared(&mut app, request);
     let session = Some(SessionId(2));
     let _ = apply(&mut app, Message::SpawnAskResult { request, session });
@@ -552,6 +553,8 @@ fn answering_the_agents_own_question_does_not_hold_back_its_task() {
         " enter to confirm \u{b7} esc to cancel",
     ];
     open_pane_showing(&mut app, 2, &question);
+    assert_eq!(app.focused, 0, "the task's pane took the person away");
+    let _ = update(&mut app, Msg::Focus(1));
     let _ = tick(&mut app, Instant::now());
     assert!(!sent(&app, paste), "pasted over the question");
     let enter = |m: &Message| matches!(m, Message::Input { bytes, .. } if bytes == b"\r");

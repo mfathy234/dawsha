@@ -157,6 +157,20 @@ fn a_hidden_item_and_another_project_never_come_through_a_tool() {
 }
 
 #[test]
+fn an_agent_in_a_worktree_shares_its_projects_list() {
+    let mut app = app();
+    let moved = Message::Started {
+        session: SessionId(1),
+        pid: 1,
+        cwd: format!("{SHOP}-preset-1a2b3c4d"),
+        started_at: 7,
+    };
+    let _ = apply(&mut app, moved);
+    let reply = ask(&mut app, &["notes", "list"]);
+    assert!(reply.contains("My task"), "{reply}");
+}
+
+#[test]
 fn an_agent_changes_only_the_words_it_wrote_but_may_check_the_persons_task() {
     let mut app = app();
     assert!(!ok(&ask(
