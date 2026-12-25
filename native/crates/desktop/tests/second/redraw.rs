@@ -1,8 +1,14 @@
 //! Which windows are repainted after a message.
+use dawsha_chat::Turn;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::{Cursor, Delta, Snapshot};
+use dawsha_debug::model::DebugEvent;
 use dawsha_desktop::app::{apply, update, App, Layout, Msg};
+use dawsha_desktop::chat_log::LogRead;
+use dawsha_desktop::files_ui::FilesMsg;
+use dawsha_desktop::home_todos::HomeTodo;
+use dawsha_desktop::pane::Kind;
 use dawsha_desktop::redraw::{settle, Cause};
 use dawsha_desktop::settings::Settings;
 use dawsha_status::rules::RuleState;
@@ -106,4 +112,63 @@ fn a_persons_message_repaints_both_windows_at_once() {
     let mut app = app_at_rest(start);
     settle(&mut app, Cause::Person, start);
     assert_eq!(taken(&mut app), (true, true));
+}
+
+#[test]
+fn a_chat_read_that_found_nothing_new_repaints_nothing() {
+    let mut app = app_at_rest(Instant::now());
+    let session = SessionId(1);
+    app.chat.ensure(session).start(session, Kind::Claude);
+    app.chat.select(Some(session));
+    let read = |text: &str| {
+        Msg::ChatRead(
+            session,
+            None,
+            Ok(LogRead {
+                turns: vec![Turn {
+                    role: "assistant".to_string(),
+                    text: text.to_string(),
+                    ..Turn::default()
+                }],
+                handovers: 0,
+                todo: None,
+                plan: Vec::new(),
+                ask: None,
+                background: Vec::new(),
+                images: Vec::new(),
+                image_start: 0,
+            }),
+        )
+    };
+
+    let _ = update(&mut app, read("first"));
+    assert!(taken(&mut app).0);
+
+    let _ = update(&mut app, read("first"));
+    assert!(!taken(&mut app).0);
+
+    let _ = update(&mut app, read("second"));
+    assert!(taken(&mut app).0);
+}
+
+#[test]
+fn a_debug_poll_that_found_nothing_new_repaints_nothing() {
+    let mut app = app_at_rest(Instant::now());
+    let poll = || Msg::Files(FilesMsg::DebugEvents(vec![DebugEvent::Apps(Vec::new())]));
+    let _ = update(&mut app, poll());
+    assert_eq!(taken(&mut app), (false, false));
+}
+
+#[test]
+fn a_note_an_agent_added_repaints_at_the_next_tick() {
+    let start = Instant::now();
+    let mut app = app_at_rest(start);
+    app.settings.home_todos.push(HomeTodo {
+        id: "1".to_string(),
+        text: "From the agent".to_string(),
+        note: true,
+        ..HomeTodo::default()
+    });
+    settle(&mut app, Cause::Clock, start + Duration::from_millis(600));
+    assert!(taken(&mut app).0);
 }

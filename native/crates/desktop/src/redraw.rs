@@ -31,6 +31,8 @@ pub enum Cause {
     Clock,
     /// A background read that runs by itself.
     Report,
+    /// Something that says itself, by marking [`Redraw`], whether it changed what a window shows.
+    Quiet,
 }
 
 #[derive(Debug, Default)]
@@ -79,6 +81,8 @@ impl Print {
     }
 }
 
+fn add_orchestrator(_print: &mut Print, _app: &App) {}
+
 fn main_print(app: &App) -> u64 {
     let mut print = Print::new();
     print.add((app.layout, app.focused, app.waiting, &app.status));
@@ -100,8 +104,18 @@ fn main_print(app: &App) -> u64 {
             pane.offset,
             &pane.agent_session,
             app.todo_feed.get(&session),
+            app.todo_plans.get(&session),
         ));
+        print.add(crate::app::silence::silent_minutes(app, pane));
+        print.add(app.carry_on.limits.waiting_until(session));
     }
+    for item in &app.settings.home_todos {
+        print.add((&item.id, item.done, item.hidden, item.changed_at));
+        print.add((item.text.len(), item.body.len(), item.links.len()));
+    }
+    print.add((&app.turns.offer, &app.limit_warning));
+    print.add(crate::view::limit_numbers(app));
+    add_orchestrator(&mut print, app);
     print.0.finish()
 }
 
@@ -119,6 +133,7 @@ fn mini_print(app: &App, now: Instant) -> u64 {
         print.add((app.todo_feed.get(&session), app.todo_plans.get(&session)));
         print.add(app.pr_watch.states.get(&session.0.to_string()));
         print.add(mini::permission_prompt(pane));
+        print.add(crate::app::silence::silent_minutes(app, pane));
         if selected == Some(session) {
             print.add(crate::view::mini_screen(pane));
         }
@@ -129,6 +144,7 @@ fn mini_print(app: &App, now: Instant) -> u64 {
             .sent
             .map(|(of, at)| (of, at.elapsed() < crate::app::SENT_FOR)),
     );
+    add_orchestrator(&mut print, app);
     print.0.finish()
 }
 

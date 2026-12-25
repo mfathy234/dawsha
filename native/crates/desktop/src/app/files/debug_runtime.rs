@@ -1,6 +1,7 @@
 //! Shared, lazily created run, session, trust and toolchain services.
 
-use super::super::App;
+use super::super::{App, Msg};
+use crate::files_ui::FilesMsg;
 use dawsha_debug::breakpoints::BreakpointStore;
 use dawsha_debug::dap::launcher::{AdapterOpener, ProcessOpener};
 use dawsha_debug::model::{DebugEvent, SourceBreakpoint};
@@ -12,6 +13,26 @@ use dawsha_debug::trust::TrustStore;
 use dawsha_services::dev_port_scan::StopTarget;
 use std::collections::HashMap;
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::time::Duration;
+use tokio::sync::Notify;
+
+/// The least time between two reads, so a chatty build costs no more than a dozen a second.
+const APART: Duration = Duration::from_millis(80);
+
+static EMITTED: Notify = Notify::const_new();
+
+/// One read for the shown `folder`, then one for each batch of events. Nothing runs while the services are silent.
+pub(crate) fn events(folder: Option<String>) -> iced::Subscription<Msg> {
+    iced::Subscription::run_with(folder, |_| {
+        iced::futures::stream::unfold(true, |first| async move {
+            if !first {
+                EMITTED.notified().await;
+                tokio::time::sleep(APART).await;
+            }
+            Some((Msg::Files(FilesMsg::DebugPoll), false))
+        })
+    })
+}
 
 /// Services shared by every run and debug action in the window.
 pub(crate) struct DebugRuntime {
@@ -63,6 +84,7 @@ impl DebugRuntime {
         let (sender, receiver) = mpsc::channel();
         let emit: Arc<dyn Fn(DebugEvent) + Send + Sync> = Arc::new(move |event| {
             let _ = sender.send(event);
+            EMITTED.notify_one();
         });
         let data = dawsha_supervisor::paths::data_dir();
         let store = Arc::new(BreakpointStore::new(data.join("debug-breakpoints.json")));

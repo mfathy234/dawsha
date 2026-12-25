@@ -159,7 +159,17 @@ pub(super) fn read_done(
         return read_active(app);
     }
     match result {
-        Ok(read) => {
+        Ok(mut read) => {
+            if app.chat.active_session() == Some(session) && app.chat.holds(&mut read) {
+                app.chat.loading = false;
+                app.chat.loaded_at = Some(std::time::Instant::now());
+                let waiting = app.chat.compose.sent.len();
+                super::chat_sent::settle(app, std::time::Instant::now());
+                app.redraw.main |= app.chat.compose.sent.len() != waiting;
+                return super::turns::read(app);
+            }
+            app.redraw.main = true;
+            app.chat.read_shown = true;
             if app.chat.active_session() == Some(session) {
                 app.chat.compose.background = read.background;
                 app.chat.compose.logged = read.ask.map(|ask| (session, ask));
@@ -181,7 +191,9 @@ pub(super) fn read_done(
         }
         Err(error) => {
             app.chat.loading = false;
-            if app.chat.active_session() == Some(session) {
+            if app.chat.active_session() == Some(session) && app.chat.error.as_ref() != Some(&error)
+            {
+                app.redraw.main = true;
                 app.chat.error = Some(error);
             }
         }
@@ -722,6 +734,9 @@ pub(super) fn refresh(app: &mut App, now: Instant) -> Task<Msg> {
     let mut tasks = Vec::new();
     for session in app.chat.sessions() {
         let on_screen = app.chat_on_screen(session);
+        if let Some(chat) = app.chat.of_mut(session).filter(|_| !on_screen) {
+            chat.read_shown = false;
+        }
         if !on_screen && !unfinished(app, session) {
             continue;
         }

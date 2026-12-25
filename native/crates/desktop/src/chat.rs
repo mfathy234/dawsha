@@ -181,6 +181,8 @@ pub struct ChatState {
     pub loading: bool,
     /// When the active agent's log was last read.
     pub loaded_at: Option<Instant>,
+    /// A read has arrived since this chat last came on screen.
+    pub read_shown: bool,
     /// Why the last read or switch failed, when it did.
     pub error: Option<String>,
     /// True while a switch is being prepared (reading the agent that is about to take over).
@@ -207,7 +209,57 @@ pub struct ChatState {
     pub view: crate::chat_view_state::ViewState,
 }
 
+/// The turn and image index of each prepared image.
+fn places(prepared: &[PreparedChatImage]) -> std::collections::HashSet<(usize, usize)> {
+    prepared
+        .iter()
+        .map(|(turn, image, _, _)| (*turn, *image))
+        .collect()
+}
+
+/// Forgets the bytes of every image that was not loaded.
+fn drop_unloaded(turns: &mut [Turn], loaded: &std::collections::HashSet<(usize, usize)>) {
+    for (turn_index, turn) in turns.iter_mut().enumerate() {
+        for image_index in 0..turn.image_data.len() {
+            if !loaded.contains(&(turn_index, image_index)) {
+                turn.image_data[image_index] = std::sync::Arc::from([]);
+            }
+        }
+    }
+}
+
 impl ChatState {
+    /// Whether `read` holds only what this chat already shows. Its images outside the window are dropped first.
+    pub(crate) fn holds(&self, read: &mut crate::chat_log::LogRead) -> bool {
+        let Some(session) = self.active_session() else {
+            return false;
+        };
+        let images: usize = read.turns.iter().map(|turn| turn.image_data.len()).sum();
+        let loaded = places(&read.images);
+        drop_unloaded(&mut read.turns, &loaded);
+        let held = self
+            .image_handles
+            .keys()
+            .filter(|(owner, _, _)| *owner == session)
+            .count();
+        self.read_shown
+            && self.error.is_none()
+            && self
+                .stretches
+                .last()
+                .is_some_and(|stretch| stretch.turns == read.turns)
+            && self.todo == read.todo
+            && self.image_count_total == images
+            && self.image_window_start == read.image_start
+            && held == loaded.len()
+            && loaded
+                .iter()
+                .all(|(turn, image)| self.image_handles.contains_key(&(session, *turn, *image)))
+            && self.compose.background == read.background
+            && self.compose.plan == read.plan
+            && self.compose.logged == read.ask.clone().map(|ask| (session, ask))
+    }
+
     /// The agent that takes the composer: the last stretch's session.
     pub fn active_session(&self) -> Option<SessionId> {
         self.stretches.last().map(|stretch| stretch.session)
@@ -377,18 +429,9 @@ impl ChatState {
             return;
         }
         let image_count = turns.iter().map(|turn| turn.image_data.len()).sum();
-        let loaded = prepared
-            .iter()
-            .map(|(turn, image, _, _)| (*turn, *image))
-            .collect::<std::collections::HashSet<_>>();
+        let loaded = places(&prepared);
         let mut turns = turns;
-        for (turn_index, turn) in turns.iter_mut().enumerate() {
-            for image_index in 0..turn.image_data.len() {
-                if !loaded.contains(&(turn_index, image_index)) {
-                    turn.image_data[image_index] = std::sync::Arc::from([]);
-                }
-            }
-        }
+        drop_unloaded(&mut turns, &loaded);
         if let Some(stretch) = self.stretches.last_mut() {
             self.image_count_total = image_count;
             self.image_window_start = image_start;

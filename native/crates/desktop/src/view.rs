@@ -223,6 +223,20 @@ use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
 
+/// The limit numbers of the top bar, to tell when they changed.
+pub(crate) fn limit_numbers(app: &App) -> Vec<(crate::pane::Kind, String, u8)> {
+    top_bar::limits::usage(app)
+        .into_iter()
+        .flat_map(|usage| {
+            let agent = usage.agent;
+            usage
+                .windows
+                .into_iter()
+                .map(move |window| (agent, window.name, window.percent))
+        })
+        .collect()
+}
+
 /// The end of a terminal as Mini's detail reads it, to tell when that window has something new to show.
 pub(crate) fn mini_screen(pane: &Pane) -> String {
     mini_detail::screen_tail(pane, crate::pane::STATUS_TAIL_ROWS)

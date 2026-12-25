@@ -280,13 +280,7 @@ fn subscription(app: &App) -> Subscription<Msg> {
         away_subscription(),
         time::every(Duration::from_secs(5)).map(|_| Msg::TaskbarPoll),
     ];
-    // Run and debug events are read only once the runtime exists (after the first Run or Debug).
-    if app.has_debug_runtime() {
-        parts.push(
-            time::every(Duration::from_millis(80))
-                .map(|_| Msg::Files(dawsha_desktop::files_ui::FilesMsg::DebugPoll)),
-        );
-    }
+    parts.extend(app.debug_subscription());
     if app.layout == dawsha_desktop::app::Layout::Files {
         parts.push(iced::event::listen_with(
             |event, _status, _window| match event {

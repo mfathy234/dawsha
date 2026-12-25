@@ -2175,6 +2175,12 @@ impl App {
         self.debug_runtime.is_some()
     }
 
+    /// Asks for the run and debug events when the services have some.
+    pub fn debug_subscription(&self) -> Option<iced::Subscription<Msg>> {
+        self.has_debug_runtime()
+            .then(|| files::debug_runtime::events(self.files.folder.clone()))
+    }
+
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
         crate::settings_more::share_agy_path(&settings.more.agy_path);
@@ -2958,6 +2964,11 @@ fn cause_of(msg: &Msg) -> Cause {
         // Links are underlined only under the pointer, so they can wait for the clock.
         Msg::FileLinksPaneLoaded(..) => Cause::Report,
         msg if routine(msg) => Cause::Report,
+        Msg::PaneChat(_, inner) => cause_of(inner),
+        Msg::ChatRead(..)
+        | Msg::Files(
+            crate::files_ui::FilesMsg::DebugPoll | crate::files_ui::FilesMsg::DebugEvents(..),
+        ) => Cause::Quiet,
         _ => Cause::Person,
     }
 }
