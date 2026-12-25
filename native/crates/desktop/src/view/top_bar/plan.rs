@@ -34,8 +34,8 @@ pub(super) struct Plan {
     pub icons: bool,
     pub title: bool,
     pub long_new: bool,
-    /// The used share stands beside each agent's ring.
-    pub percent: bool,
+    /// What stands beside each agent's mark.
+    pub limits: limits::Parts,
     pub view_button: bool,
     pub view_word: bool,
     pub rings: bool,
@@ -63,7 +63,7 @@ fn logo_width(title: bool) -> f32 {
 fn tools_width(app: &App, plan: &Plan) -> f32 {
     let mut sum = 4.0 * (H_LG + SP1);
     if plan.rings {
-        sum += limits::width(&limits::usage(app), plan.percent) + SP3;
+        sum += limits::width(&limits::usage(app), plan.limits) + SP3;
     }
     if limits::face(app).is_some() {
         sum += limits::FACE + SP1;
@@ -110,8 +110,8 @@ fn need(app: &App, plan: &Plan) -> f32 {
     sum
 }
 
-/// Decides what fits. In order: the views' words, the words of New session, the View word, the update's words and the
-/// usage numbers. The agents' marks and rings always stay.
+/// Decides what fits. In order: the views' words, the words of New session, the View word, the update's words, the
+/// emptier limit of each agent and the usage numbers. The agents' marks and one ring each always stay.
 pub(super) fn plan(app: &App, width: f32) -> Plan {
     let words: f32 = VIEWS.iter().map(|(label, ..)| view_width(label)).sum();
     let current = VIEWS
@@ -124,7 +124,10 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
         icons: width < ICONS_UNDER,
         title: width > 1720.0,
         long_new: width >= LONG_NEW_UNDER,
-        percent: true,
+        limits: limits::Parts {
+            words: true,
+            both: true,
+        },
         view_button: is_sessions(app.layout),
         view_word: width > BARE_UP_TO,
         rings: !limits::usage(app).is_empty(),
@@ -134,7 +137,7 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
     if plan.icons {
         plan.nav = as_icons;
     }
-    let steps: [fn(&mut Plan, f32); 6] = [
+    let steps: [fn(&mut Plan, f32); 7] = [
         |plan, as_icons| {
             plan.icons = true;
             plan.nav = as_icons;
@@ -143,7 +146,8 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
         |plan, _| plan.view_word = false,
         |plan, _| plan.update = Update::Short,
         |plan, _| plan.update = Update::Icon,
-        |plan, _| plan.percent = false,
+        |plan, _| plan.limits.both = false,
+        |plan, _| plan.limits.words = false,
     ];
     for step in steps {
         if need(app, &plan) <= width {

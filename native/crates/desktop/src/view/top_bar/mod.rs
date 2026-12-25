@@ -199,7 +199,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         utilities.push(container(group).padding(Padding::ZERO.right(SP1)).into());
     }
     if plan.rings {
-        let rings = limits::rings(app, &look, limits::usage(app), plan.percent);
+        let rings = limits::rings(app, &look, limits::usage(app), plan.limits);
         utilities.push(container(rings).padding(Padding::ZERO.right(SP2)).into());
     }
     if let Some(face) = limits::face(app) {
