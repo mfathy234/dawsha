@@ -347,7 +347,8 @@ fn peek(app: &mut App, session: u64) -> Task<Msg> {
     Task::none()
 }
 
-fn show(app: &mut App) -> Layout {
+/// The layout a session is shown in: the Side panel when the person uses it, otherwise the grid.
+pub(super) fn shown_layout(app: &App) -> Layout {
     if app.settings.sessions.layout == Layout::Panel {
         Layout::Panel
     } else {
@@ -366,8 +367,14 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
             return super::update(app, Msg::SetLayout(layout));
         }
         SessionsMsg::Show => {
-            let layout = show(app);
-            return super::update(app, Msg::SetLayout(layout));
+            let chosen = app.settings.sessions.layout;
+            let layout = shown_layout(app);
+            let shown = super::update(app, Msg::SetLayout(layout));
+            // The board cannot show a session itself; it stays the person's choice all the same.
+            if chosen == Layout::Board {
+                prefs(app, |p| p.layout = chosen);
+            }
+            return shown;
         }
         SessionsMsg::Peek(session) => return peek(app, session),
         SessionsMsg::ClosePeek => app.sessions.peek = None,

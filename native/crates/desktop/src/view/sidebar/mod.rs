@@ -319,11 +319,11 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
             "Manage"
         )
         .size(ui::Size::Sm)
-        .on_press(Msg::SetLayout(if manage {
-            crate::app::Layout::Grid
+        .on_press(if manage {
+            Msg::Sessions(crate::app::sessions::SessionsMsg::Open)
         } else {
-            crate::app::Layout::Projects
-        })),
+            Msg::SetLayout(crate::app::Layout::Projects)
+        }),
     ]
     .spacing(crate::ui::tokens::SP2);
     let mut content = column![];

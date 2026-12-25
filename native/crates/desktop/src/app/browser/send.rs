@@ -2,7 +2,7 @@
 //! every control character gone; a screenshot or the errors are never submitted.
 
 use super::super::pr_watch::{insert_into_pane, type_into_pane};
-use super::super::{App, Layout, Msg};
+use super::super::{App, Msg};
 use crate::browser_ui::{BrowserMenu, BrowserMsg};
 use crate::file_drop::{drop_paste_text_for_paths, ShellSyntax};
 use dawsha_core::ids::SessionId;
@@ -74,7 +74,7 @@ fn insert(app: &mut App, session: SessionId, text: &str) -> Task<Msg> {
         Ok(name) => {
             app.status = format!("Added to {name}. Press Enter there to send it.");
             app.focused = index;
-            super::super::update(app, Msg::SetLayout(Layout::Grid))
+            super::super::update(app, Msg::Sessions(crate::app::sessions::SessionsMsg::Show))
         }
         Err(refusal) => {
             app.status = refusal;

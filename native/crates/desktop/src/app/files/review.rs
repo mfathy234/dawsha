@@ -13,7 +13,7 @@ use dawsha_timeline::timeline::TimelineKind;
 use iced::Task;
 
 use super::{scm, scm_panel};
-use crate::app::{App, Layout, Msg};
+use crate::app::{App, Msg};
 use crate::files_ui::{
     letter_code, same_folder, FilesMode, FilesMsg, ReviewFile, ReviewGroup, ReviewSession, ScmMenu,
     ScmUi,
@@ -82,7 +82,7 @@ pub(super) fn update(app: &mut App, message: ScmUi) -> Task<Msg> {
                 .position(|pane| pane.snapshot.session == session)
             {
                 return Task::batch([
-                    Task::done(Msg::SetLayout(Layout::Grid)),
+                    Task::done(Msg::Sessions(crate::app::sessions::SessionsMsg::Show)),
                     Task::done(Msg::Focus(index)),
                 ]);
             }
