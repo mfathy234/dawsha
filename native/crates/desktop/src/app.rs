@@ -166,6 +166,7 @@ pub mod sidebar;
 mod sidebar_actions;
 pub(crate) mod sidebar_data;
 mod skills;
+pub mod slow;
 mod startup;
 mod status;
 pub mod taskbar;
@@ -498,6 +499,8 @@ pub enum Layout {
     Projects,
     /// The sessions that wait for the user or finished unseen.
     Inbox,
+    /// What sessions waited for and what uses the processor.
+    Slow,
 }
 
 impl Layout {
@@ -524,6 +527,7 @@ impl Layout {
             "usage" => Some(Layout::Usage),
             "projects" => Some(Layout::Projects),
             "inbox" => Some(Layout::Inbox),
+            "slow" => Some(Layout::Slow),
             _ => None,
         }
     }
@@ -794,6 +798,8 @@ pub struct App {
     pub keyboard: palette::CommandsState,
     /// The index behind the search in every chat.
     pub chat_search: crate::chat_search::ChatSearch,
+    /// The What is slow page.
+    pub slow: slow::SlowState,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
     pub pane_menu: pane_menu::PaneMenu,
@@ -1236,6 +1242,8 @@ pub enum Msg {
     ImeCommit(String),
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     Commands(palette::CommandMsg),
+    /// The What is slow page.
+    Slow(slow::SlowMsg),
     Paste(Option<String>),
     /// The clipboard's image, saved for a paste into a terminal.
     PastedImage(SessionId, Result<Option<std::path::PathBuf>, String>),
@@ -2312,6 +2320,7 @@ impl App {
             quiet: Default::default(),
             keyboard: Default::default(),
             chat_search: Default::default(),
+            slow: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             pane_menu: pane_menu::PaneMenu::default(),
             sessions: sessions::SessionsState::default(),
@@ -2686,7 +2695,8 @@ impl App {
             | Layout::Mcp
             | Layout::Usage
             | Layout::Projects
-            | Layout::Inbox => Vec::new(),
+            | Layout::Inbox
+            | Layout::Slow => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus if self.side_pane().is_some() => self.with_side_pane(),
             Layout::Focus | Layout::Panel => {
@@ -2925,6 +2935,7 @@ fn routine(msg: &Msg) -> bool {
             | Msg::LiveStatusRead(..)
             | Msg::CarryOn(carry_on::CarryOnMsg::Read(..))
             | Msg::MemoryRead(..)
+            | Msg::Slow(slow::SlowMsg::Looked(..))
             | Msg::OpsRead { .. }
             | Msg::PaneGitStatusBatchDone(..)
             | Msg::PaneSessions(..)
@@ -3265,6 +3276,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(session_timeline::tick(app, now));
             cli_tasks.push(pages::tick(app));
             cli_tasks.push(palette::chats::tick(app, now));
+            cli_tasks.push(slow::tick(app, now));
             let mut refreshes = Vec::new();
             if app.panel.workers_due(now) {
                 refreshes.push(workers_read(app));
@@ -4359,6 +4371,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Focus(_) => {}
         Msg::Commands(message) => return palette::update(app, message),
+        Msg::Slow(message) => return slow::update(app, message),
         Msg::Key(event) => {
             app.modifiers = match &event {
                 keyboard::Event::KeyPressed { modifiers, .. }
@@ -4642,6 +4655,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::Home {
                 return home_show(app);
+            }
+            if layout == Layout::Slow {
+                return slow::show(app);
             }
             if layout == Layout::Missions {
                 return missions_show(app);

@@ -171,6 +171,7 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
     };
     let updates: Vec<CheckRunUpdate> = held.updates.try_iter().collect();
     let mut tasks = Vec::new();
+    let mut timed = Vec::new();
     for update in updates {
         let found = app.turns.cards.iter_mut().find(|(_, card)| {
             card.checks
@@ -188,6 +189,7 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
         if !update.done || !finished(checks) {
             continue;
         }
+        timed.push((key.0, checks.results.clone()));
         let failed = checks
             .results
             .iter()
@@ -205,6 +207,9 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
             app.turns.streak += 1;
             tasks.push(send_failures(app, &key));
         }
+    }
+    for (session, results) in timed {
+        tasks.push(crate::app::slow::note_checks(app, session, &results));
     }
     Task::batch(tasks)
 }

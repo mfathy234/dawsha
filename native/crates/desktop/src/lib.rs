@@ -187,6 +187,7 @@ pub mod shortcuts;
 pub mod single;
 pub mod skills_service;
 pub mod skills_view;
+pub mod slow;
 pub mod splits;
 pub mod startup;
 pub mod team_board_rows;

@@ -197,6 +197,12 @@ fn boot() -> (App, Task<Msg>) {
     )));
     app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
     app.chat_search.folder = Some(dawsha_supervisor::paths::data_dir().join("chat-search"));
+    app.slow.data = Some(dawsha_supervisor::paths::data_dir());
+    app.slow.claude_cache = std::env::var_os("LOCALAPPDATA").map(|local| {
+        std::path::PathBuf::from(local)
+            .join("claude-cli-nodejs")
+            .join("Cache")
+    });
     app.pending_autostart = pending;
     app.main_window = Some(main);
     app.sessions.opener = Some(dawsha_desktop::external::open_web_url);

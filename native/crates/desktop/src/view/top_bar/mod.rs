@@ -26,7 +26,7 @@ pub fn is_sessions(layout: Layout) -> bool {
     crate::app::sessions::is_sessions(layout)
 }
 
-const VIEWS: [(&str, Layout, icons::Icon); 11] = [
+const VIEWS: [(&str, Layout, icons::Icon); 12] = [
     ("Home", Layout::Home, icons::NAV_HOME),
     ("Board", Layout::TeamBoard, icons::NAV_BRIEF),
     ("Sessions", Layout::Grid, icons::TERMINAL),
@@ -38,6 +38,7 @@ const VIEWS: [(&str, Layout, icons::Icon); 11] = [
     ("HTTP", Layout::Http, icons::NAV_HTTP),
     ("Tools", Layout::Tools, icons::NAV_TOOLS),
     ("Services", Layout::Services, icons::LAYOUT),
+    ("What is slow", Layout::Slow, icons::CLOCK),
 ];
 
 /// The Sessions layouts: word, layout, icon and tooltip.

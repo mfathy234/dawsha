@@ -92,6 +92,7 @@ mod settings_questions;
 mod settings_transfer;
 mod shortcuts;
 mod skills_tab;
+mod slow_page;
 mod startup;
 mod team_board_window;
 mod themes;

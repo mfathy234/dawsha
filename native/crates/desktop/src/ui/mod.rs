@@ -69,6 +69,7 @@ pub mod look;
 pub mod markdown;
 pub mod marks;
 pub mod menu;
+mod meter;
 pub mod mission;
 pub mod motion;
 mod moves;
@@ -220,6 +221,7 @@ pub use menu::{
     menu_row, menu_separator, popup_centered, popup_layer, press_row, press_row_calm,
     press_row_lit, toast, Anchor,
 };
+pub use meter::{meter, sheet};
 pub use moves::on_moves;
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};

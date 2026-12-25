@@ -102,7 +102,7 @@ fn msg(message: TurnMsg) -> Msg {
 }
 
 /// The folder a session works in, when it is on this computer.
-fn folder_of(app: &App, session: SessionId) -> Option<String> {
+pub(super) fn folder_of(app: &App, session: SessionId) -> Option<String> {
     app.panes
         .iter()
         .find(|pane| pane.snapshot.session == session)?

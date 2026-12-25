@@ -170,6 +170,7 @@ mod services_toolbar;
 mod session;
 mod session_timeline;
 mod sessions;
+mod slow;
 mod start_chat;
 mod start_guide;
 mod start_new;
@@ -981,6 +982,9 @@ fn companion_effects(app: &App) -> Element<'_, Msg> {
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if let Some(page) = pages::page_view(app, p) {
         return page;
+    }
+    if app.layout == Layout::Slow {
+        return slow::page(app, p);
     }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
