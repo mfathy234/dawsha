@@ -107,6 +107,8 @@ pub enum RemoteRequest {
     ApprovalPermission { id: String },
     /// Answers a pending approval.
     AnswerApproval { request: Value },
+    /// Reads the Orchestrator's runs, or does one thing to one of them.
+    Orchestrator { request: Value },
 }
 
 /// A typed response from the window thread.
@@ -231,6 +233,9 @@ impl RemoteState for RemoteBridge {
     }
     fn answer_approval(&self, request: Value) -> Result<Value, String> {
         self.json(RemoteRequest::AnswerApproval { request })
+    }
+    fn orchestrator(&self, request: Value) -> Result<Value, String> {
+        self.json(RemoteRequest::Orchestrator { request })
     }
     fn record(&self, activity: Activity, device: &str, session: Option<&str>) {
         // Nothing waits for the answer, so a slow window never slows the phone down.

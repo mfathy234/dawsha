@@ -113,7 +113,7 @@ fn content<'a>(app: &'a App, look: &Look, form: &'a SetupForm) -> Element<'a, Ms
             ),
         ],
     );
-    let ask = ui::switch(look, form.ask, |on| send(OrchUiMsg::SetupAsk(on)));
+    let ask = ui::switch::switch(look, form.ask, |on| send(OrchUiMsg::SetupAsk(on)));
     let mut rows = Column::new().spacing(SP3).push(goal);
     for (slot, name, hint) in [
         (
@@ -132,9 +132,9 @@ fn content<'a>(app: &'a App, look: &Look, form: &'a SetupForm) -> Element<'a, Ms
             "Used only when a task needs it.",
         ),
     ] {
-        rows = rows
-            .push(ui::seam(look))
-            .push(line(look, name, hint, picker(app, look, form, slot)));
+        rows =
+            rows.push(ui::seam(look))
+                .push(line(look, name, hint, picker(app, look, form, slot)));
         if app.orch.menu == Some(Pick::Setup(slot)) {
             rows = rows.push(models(app, look, form, slot));
         }

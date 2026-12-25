@@ -6,47 +6,77 @@ use crate::model_list::kind_of;
 use crate::orch::screen::{Confirm, Msg as Ui, Pick, SetupForm};
 use crate::orch::words;
 use crate::pane::Kind;
+use dawsha_core::ids::SessionId;
 use dawsha_orchestrator::{Action, Run};
 use iced::Task;
+use std::sync::Arc;
 
 impl App {
     /// The runs the screens read.
-    pub fn orch_runs(&self) -> &[Run] {
+    pub fn orch_runs(&self) -> &[Arc<Run>] {
         if self.orch.example.is_empty() {
-            &[]
+            &self.orchestrator.runs
         } else {
             &self.orch.example
         }
     }
 
     pub fn orch_run(&self, id: &str) -> Option<&Run> {
-        self.orch_runs().iter().find(|run| run.id == id)
+        self.orch_runs()
+            .iter()
+            .map(Arc::as_ref)
+            .find(|run| run.id == id)
     }
 
     /// The run whose own session or task session this is.
     pub fn orch_run_of(&self, session: u64) -> Option<&Run> {
+        if self.orch.example.is_empty() {
+            if let Some(place) = self.orchestrator.run_of(SessionId(session)) {
+                return Some(place.run);
+            }
+        }
         let id = session.to_string();
         let id = Some(id.as_str());
-        self.orch_runs().iter().find(|run| {
+        self.orch_runs().iter().map(Arc::as_ref).find(|run| {
             run.session.as_deref() == id || run.tasks.iter().any(|t| t.session.as_deref() == id)
         })
     }
 
+    /// The open pane's session of a task, or of the Orchestrator itself when no task is named.
+    pub fn orch_session(&self, run: &str, task: Option<&str>) -> Option<u64> {
+        let bound = self.orchestrator.session_of(run, task).map(|s| s.0);
+        let id = bound.or_else(|| {
+            let run = self.orch_run(run)?;
+            match task {
+                Some(task) => run.task(task)?.session.as_deref(),
+                None => run.session.as_deref(),
+            }?
+            .parse()
+            .ok()
+        })?;
+        self.panes
+            .iter()
+            .any(|p| p.snapshot.session.0 == id)
+            .then_some(id)
+    }
+
     pub fn orch_rules(&self, project: &str) -> Vec<String> {
-        let _ = project;
-        self.orch.example_rules.clone()
+        if self.orch.example.is_empty() {
+            self.orchestrator.rules(project).to_vec()
+        } else {
+            self.orch.example_rules.clone()
+        }
     }
 
     /// The name a session of the Orchestrator goes by on every screen; none for any other session.
     pub fn orch_name(&self, session: u64) -> Option<String> {
         let run = self.orch_run_of(session)?;
-        let id = session.to_string();
-        if run.session.as_deref() == Some(id.as_str()) {
+        if self.orch_session(&run.id, None) == Some(session) {
             return Some(words::run_tab(run));
         }
         run.tasks
             .iter()
-            .find(|t| t.session.as_deref() == Some(id.as_str()))
+            .find(|t| self.orch_session(&run.id, Some(&t.id)) == Some(session))
             .map(|t| words::cut(&t.title, words::NAME_SHOWN))
     }
 }
@@ -85,8 +115,7 @@ fn send(app: &mut App, action: Action) -> Task<Msg> {
     if !app.orch.example.is_empty() {
         return Task::none();
     }
-    let _ = action;
-    Task::none()
+    super::orchestrator::update(app, super::orchestrator::OrchestratorMsg::Do(action))
 }
 
 fn read_review(app: &App, id: &str) -> Task<Msg> {
@@ -216,6 +245,9 @@ pub(super) fn notice_questions(app: &mut App) -> Task<Msg> {
         .collect();
     cheer_finished(app);
     let mut tasks = Vec::new();
+    for action in std::mem::take(&mut app.orch.phone) {
+        tasks.push(send(app, action));
+    }
     for (id, line, session) in asked {
         if app.orch.newly_asked(&id) {
             tasks.push(super::notify::say(app, line, session));
@@ -243,10 +275,7 @@ fn open_session(app: &mut App, session: u64) -> Task<Msg> {
     let own = app
         .orch_run_of(session)
         .is_some_and(|run| run.session.as_deref() == Some(session.to_string().as_str()));
-    let shown = super::update(
-        app,
-        Msg::Sidebar(super::sidebar::SidebarMsg::Open(session)),
-    );
+    let shown = super::update(app, Msg::Sidebar(super::sidebar::SidebarMsg::Open(session)));
     if !own {
         return shown;
     }
@@ -272,6 +301,7 @@ fn example(app: &mut App, kind: &str) -> Task<Msg> {
     app.orch.example_rules = crate::orch::example::rules();
     app.orch.example = crate::orch::example::run(state, &project, now)
         .into_iter()
+        .map(Arc::new)
         .collect();
     let Some(run) = app.orch.example.first().map(|run| run.id.clone()) else {
         if kind == "setup" {

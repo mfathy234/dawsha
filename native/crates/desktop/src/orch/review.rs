@@ -19,11 +19,7 @@ fn plain_name(name: &str) -> bool {
 }
 
 /// What `branch` holds over `base`, or over where it left the current branch when the run kept no base.
-pub fn changes(
-    project: &str,
-    base: Option<&str>,
-    branch: &str,
-) -> Result<Vec<ReviewFile>, String> {
+pub fn changes(project: &str, base: Option<&str>, branch: &str) -> Result<Vec<ReviewFile>, String> {
     let folder = Path::new(project);
     check_local(folder)?;
     if !plain_name(branch) || !base.is_none_or(plain_name) {
@@ -41,7 +37,10 @@ pub fn changes(
         "--no-renames",
         &range,
     ];
-    let named = git(folder, &[&common[..], &["--name-status", "-z", "--"]].concat())?;
+    let named = git(
+        folder,
+        &[&common[..], &["--name-status", "-z", "--"]].concat(),
+    )?;
     let fields: Vec<&str> = named.split('\0').filter(|f| !f.is_empty()).collect();
     let mut files = Vec::new();
     for pair in fields.chunks(2).take(FILES) {

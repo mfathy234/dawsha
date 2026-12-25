@@ -14,15 +14,26 @@ const LABEL: f32 = 112.0;
 /// Files and steps listed at most.
 const LISTED: usize = 20;
 
-pub(super) fn body<'a>(app: &'a App, look: &Look, run: &'a Run, task: &'a Task) -> Element<'a, Msg> {
+pub(super) fn body<'a>(
+    app: &'a App,
+    look: &Look,
+    run: &'a Run,
+    task: &'a Task,
+) -> Element<'a, Msg> {
     let back = ui::btn(look, Kind::Ghost, "All work")
         .size(ui::Size::Sm)
         .icon(icons::CHEVRON_LEFT)
         .on_press(send(OrchUiMsg::ShowTask(run.id.clone(), None)));
     let title = row![
         mark(app, look, &task.agent),
-        container(cut_text(look, Role::CardTitle, Ink::Text, &task.title, NAME_SHOWN))
-            .width(Length::Fill),
+        container(cut_text(
+            look,
+            Role::CardTitle,
+            Ink::Text,
+            &task.title,
+            NAME_SHOWN
+        ))
+        .width(Length::Fill),
         chip(look, &words::task_badge(run, task)),
     ]
     .spacing(SP2)
@@ -30,7 +41,13 @@ pub(super) fn body<'a>(app: &'a App, look: &Look, run: &'a Run, task: &'a Task) 
     let mut body = column![
         back,
         title,
-        cut_text(look, Role::Secondary, Ink::Text2, &task.goal, GOAL_SHOWN * 2),
+        cut_text(
+            look,
+            Role::Secondary,
+            Ink::Text2,
+            &task.goal,
+            GOAL_SHOWN * 2
+        ),
         ui::seam(look),
         agent_row(app, look, run, task),
     ]
@@ -118,7 +135,12 @@ fn field<'a>(look: &Look, label: &'static str, value: Element<'a, Msg>) -> Eleme
 fn agent_row<'a>(app: &App, look: &Look, run: &Run, task: &Task) -> Element<'a, Msg> {
     let name = row![
         mark(app, look, &task.agent),
-        ui::tc(look, Role::Secondary, Ink::Text, agent_name(app, &task.agent))
+        ui::tc(
+            look,
+            Role::Secondary,
+            Ink::Text,
+            agent_name(app, &task.agent)
+        )
     ]
     .spacing(SP2)
     .align_y(Alignment::Center);
@@ -193,8 +215,14 @@ fn steps<'a>(look: &Look, task: &Task) -> Element<'a, Msg> {
         list = list.push(
             row![
                 ui::icon_ink(look, icon, 14.0, ink),
-                container(cut_text(look, Role::Secondary, Ink::Text, &step.text, GOAL_SHOWN))
-                    .width(Length::Fill),
+                container(cut_text(
+                    look,
+                    Role::Secondary,
+                    Ink::Text,
+                    &step.text,
+                    GOAL_SHOWN
+                ))
+                .width(Length::Fill),
                 ui::tc(look, Role::Secondary, Ink::Text3, time),
             ]
             .spacing(SP2)

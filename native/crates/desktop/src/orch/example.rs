@@ -61,6 +61,7 @@ fn task(id: &str, title: &str, agent: Agent, needs: &[&str], size: Size, state: 
         attempts: 0,
         checks: Vec::new(),
         summary: None,
+        changed: Vec::new(),
         started: None,
         ended: None,
     }
@@ -69,11 +70,46 @@ fn task(id: &str, title: &str, agent: Agent, needs: &[&str], size: Size, state: 
 fn tasks(now: i64) -> Vec<Task> {
     use TaskState::Waiting;
     let mut tasks = vec![
-        task("stamps", "Stamp rules", claude(), &[], Size::Normal, Waiting),
-        task("lock", "Lock the card", codex(), &["stamps"], Size::Hard, Waiting),
-        task("tests", "Write the card tests", local(), &["stamps"], Size::Small, Waiting),
-        task("words", "Translate the messages", local(), &["tests"], Size::Small, Waiting),
-        task("shop", "Show the card at checkout", claude(), &["stamps"], Size::Normal, Waiting),
+        task(
+            "stamps",
+            "Stamp rules",
+            claude(),
+            &[],
+            Size::Normal,
+            Waiting,
+        ),
+        task(
+            "lock",
+            "Lock the card",
+            codex(),
+            &["stamps"],
+            Size::Hard,
+            Waiting,
+        ),
+        task(
+            "tests",
+            "Write the card tests",
+            local(),
+            &["stamps"],
+            Size::Small,
+            Waiting,
+        ),
+        task(
+            "words",
+            "Translate the messages",
+            local(),
+            &["tests"],
+            Size::Small,
+            Waiting,
+        ),
+        task(
+            "shop",
+            "Show the card at checkout",
+            claude(),
+            &["stamps"],
+            Size::Normal,
+            Waiting,
+        ),
         task(
             "review",
             "Review everything",
@@ -95,7 +131,10 @@ fn tasks(now: i64) -> Vec<Task> {
         step("Lock the card while a stamp is added", false, None),
     ];
     tasks[2].started = Some(now - 2 * MINUTE);
-    tasks[2].steps = vec![step("Write the tests", true, Some(MINUTE)), step("Run them", false, None)];
+    tasks[2].steps = vec![
+        step("Write the tests", true, Some(MINUTE)),
+        step("Run them", false, None),
+    ];
     tasks
 }
 
@@ -140,7 +179,10 @@ fn answered(id: &str, task: &str, text: &str, why: &str, allowed: bool, now: i64
 fn done(task: &mut Task, summary: &str) {
     task.state = TaskState::Done;
     task.summary = Some(summary.to_owned());
-    task.checks = vec![check("Build", true, ""), check("Tests", true, "14 tests pass")];
+    task.checks = vec![
+        check("Build", true, ""),
+        check("Tests", true, "14 tests pass"),
+    ];
 }
 
 fn check(name: &str, passed: bool, output: &str) -> Check {
@@ -210,7 +252,11 @@ pub fn run(kind: &str, project: &str, now: i64) -> Option<Run> {
             tests.attempts = 2;
             tests.checks = vec![
                 check("Build", true, ""),
-                check("Tests", false, "2 of 9 tests fail: stamps_expire, card_full"),
+                check(
+                    "Tests",
+                    false,
+                    "2 of 9 tests fail: stamps_expire, card_full",
+                ),
             ];
         }
         "finished" => finished(&mut run, now),
@@ -251,7 +297,10 @@ pub fn run(kind: &str, project: &str, now: i64) -> Option<Run> {
 }
 
 fn working(run: &mut Run, _now: i64) {
-    done(&mut run.tasks[0], "Ten stamps make a free drink. Written as a project rule.");
+    done(
+        &mut run.tasks[0],
+        "Ten stamps make a free drink. Written as a project rule.",
+    );
     run.tasks[1].state = TaskState::Working;
     run.tasks[2].state = TaskState::Working;
 }
@@ -286,7 +335,12 @@ fn morning(run: &mut Run, now: i64) {
     run.questions = vec![Question {
         options: vec!["Keep them".to_owned(), "Start again".to_owned()],
         why: "Five tasks are done. The last review needs this answer.".to_owned(),
-        ..question("q-expired", "review", "Should an expired card keep its stamps?", now)
+        ..question(
+            "q-expired",
+            "review",
+            "Should an expired card keep its stamps?",
+            now,
+        )
     }];
     run.decisions = vec![Decision {
         task: Some("shop".to_owned()),
@@ -297,6 +351,7 @@ fn morning(run: &mut Run, now: i64) {
         agent: agent.to_owned(),
         from: now - (450 - from) * MINUTE,
         to: now - (450 - to) * MINUTE,
+        waited: false,
     };
     run.worked = vec![
         stretch("claude", 0, 15),
@@ -314,7 +369,9 @@ fn long(run: &mut Run) {
         .map(|at| {
             let mut task = task(
                 &format!("t{at}"),
-                &format!("{at}. تأكد من رسائل البطاقة and a very long name that goes on and on and on"),
+                &format!(
+                    "{at}. تأكد من رسائل البطاقة and a very long name that goes on and on and on"
+                ),
                 claude(),
                 &[],
                 Size::Normal,

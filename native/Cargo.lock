@@ -1696,6 +1696,7 @@ dependencies = [
  "dawsha-migrate",
  "dawsha-missions",
  "dawsha-models",
+ "dawsha-orchestrator",
  "dawsha-profiler",
  "dawsha-recap",
  "dawsha-recordings",

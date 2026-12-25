@@ -82,6 +82,10 @@ pub trait RemoteState: Send + Sync + 'static {
     fn answer_approval(&self, _request: Value) -> Result<Value, String> {
         Err("Remote approvals are unavailable.".to_owned())
     }
+    /// Reads the Orchestrator's runs, or does one thing to one of them.
+    fn orchestrator(&self, _request: Value) -> Result<Value, String> {
+        Err("The Orchestrator is unavailable.".to_owned())
+    }
     /// Notes what a device did; `session` names the session it acted on.
     fn record(&self, _activity: Activity, _device: &str, _session: Option<&str>) {}
 }

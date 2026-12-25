@@ -102,7 +102,13 @@ fn waiting<'a>(look: &Look, run: &Run, question: &Question) -> Element<'a, Msg> 
             Ink::Needs,
             format!("Waiting for you since {}", words::clock(question.asked))
         ),
-        cut_text(look, Role::CardTitle, Ink::Text, &question.text, GOAL_SHOWN * 2),
+        cut_text(
+            look,
+            Role::CardTitle,
+            Ink::Text,
+            &question.text,
+            GOAL_SHOWN * 2
+        ),
     ]
     .spacing(SP1)
     .width(Length::Fill);
@@ -113,9 +119,8 @@ fn waiting<'a>(look: &Look, run: &Run, question: &Question) -> Element<'a, Msg> 
         } else {
             Kind::Default
         };
-        buttons = buttons.push(
-            ui::btn(look, kind, words::cut(option, 32)).on_press(answer(option)),
-        );
+        buttons =
+            buttons.push(ui::btn(look, kind, words::cut(option, 32)).on_press(answer(option)));
     }
     if question.options.is_empty() {
         buttons = buttons.push(
@@ -229,7 +234,10 @@ fn done<'a>(app: &App, look: &Look, run: &Run) -> Element<'a, Msg> {
             line = line.push(
                 ui::btn(look, Kind::Ghost, "Change")
                     .size(ui::Size::Sm)
-                    .on_press(send(OrchUiMsg::Change(run.id.clone(), words::cut(&task.title, NAME_SHOWN)))),
+                    .on_press(send(OrchUiMsg::Change(
+                        run.id.clone(),
+                        words::cut(&task.title, NAME_SHOWN),
+                    ))),
             );
         }
         line = line.push(super::chip(look, &words::task_badge(run, task)));

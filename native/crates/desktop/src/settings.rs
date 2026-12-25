@@ -401,6 +401,8 @@ pub struct Settings {
     pub mission_agent_access: bool,
     /// Whether agents may use the plan and checks tools of their own session.
     pub session_tools: SessionToolAccess,
+    /// The Orchestrator's switches.
+    pub orchestrator: crate::orchestrator_settings::OrchestratorSettings,
     /// Dawsha 1's `http`: what agents may do with the HTTP workspace.
     pub http: dawsha_http::agent::AgentSettings,
     /// Review comments on changed lines (Dawsha 1's `reviewDrafts`).
@@ -554,6 +556,7 @@ impl Default for Settings {
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             session_tools: SessionToolAccess::default(),
+            orchestrator: Default::default(),
             http: Default::default(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
@@ -1122,6 +1125,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             checks: v["checks"].as_bool() == Some(true),
         };
     }
+    if let Some(v) = obj.get("orchestrator") {
+        settings.orchestrator = crate::orchestrator_settings::OrchestratorSettings::from_json(v);
+    }
     if let Some(v) = obj.get("missionAgentAccess") {
         match v.as_bool() {
             Some(b) => settings.mission_agent_access = b,
@@ -1391,6 +1397,7 @@ pub fn to_json(settings: &Settings) -> String {
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands),
         "agentStatus": status_json(&settings.agent_status),
+        "orchestrator": settings.orchestrator.to_json(),
         "missionAgentAccess": settings.mission_agent_access,
         "sessionAgentTools": { "plan": settings.session_tools.plan, "checks": settings.session_tools.checks },
         "http": crate::settings_http::to_json(&settings.http),

@@ -46,8 +46,13 @@ fn all_work<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
         _ => "Not started".to_owned(),
     };
     let head = row![
-        ui::tc(look, Role::SectionTitle, Ink::Text, format!("{done} of {all} done"))
-            .width(Length::Fill),
+        ui::tc(
+            look,
+            Role::SectionTitle,
+            Ink::Text,
+            format!("{done} of {all} done")
+        )
+        .width(Length::Fill),
         ui::tc(look, Role::Secondary, Ink::Text3, when),
     ]
     .spacing(SP2)
@@ -57,8 +62,11 @@ fn all_work<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
     } else {
         done as f32 / all as f32
     };
-    let mut body = column![head, ui::bar(look, Some(part), BarSize::Sm, Level::Normal, false)]
-        .spacing(SP2);
+    let mut body = column![
+        head,
+        ui::bar(look, Some(part), BarSize::Sm, Level::Normal, false)
+    ]
+    .spacing(SP2);
 
     let listed: Vec<usize> = (0..run.tasks.len().min(MAX_LISTED)).collect();
     let group = |wanted: fn(&TaskState) -> bool| -> Vec<usize> {
@@ -80,9 +88,9 @@ fn all_work<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
         if tasks.is_empty() {
             continue;
         }
-        body = body
-            .push(Space::new().height(SP1))
-            .push(ui::tc(look, Role::Label, Ink::Text, title));
+        body =
+            body.push(Space::new().height(SP1))
+                .push(ui::tc(look, Role::Label, Ink::Text, title));
         for at in tasks {
             body = body.push(task_row(app, look, run, at, now));
         }
@@ -92,14 +100,18 @@ fn all_work<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
         let open = app.orch.finished_open;
         let word = if open { "Hide" } else { "Show" };
         body = body.push(
-            ui::btn(look, Kind::Ghost, format!("{word} {} finished", finished.len()))
-                .size(ui::Size::Sm)
-                .icon(if open {
-                    icons::CHEVRON_DOWN
-                } else {
-                    icons::CHEVRON_RIGHT
-                })
-                .on_press(send(OrchUiMsg::ToggleFinished)),
+            ui::btn(
+                look,
+                Kind::Ghost,
+                format!("{word} {} finished", finished.len()),
+            )
+            .size(ui::Size::Sm)
+            .icon(if open {
+                icons::CHEVRON_DOWN
+            } else {
+                icons::CHEVRON_RIGHT
+            })
+            .on_press(send(OrchUiMsg::ToggleFinished)),
         );
         if open {
             for at in finished {
@@ -138,7 +150,12 @@ fn task_row<'a>(app: &App, look: &Look, run: &Run, at: usize, now: i64) -> Eleme
             Ink::Text,
             words::cut(&task.title, NAME_SHOWN)
         ),
-        ui::line(look, Role::Secondary, Ink::Text3, words::cut(&note, NAME_SHOWN)),
+        ui::line(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            words::cut(&note, NAME_SHOWN)
+        ),
     ]
     .width(Length::Fill)
     .spacing(2);
@@ -213,8 +230,14 @@ fn rules<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
         );
         list = list.push(
             row![
-                container(cut_text(look, Role::Secondary, Ink::Text, rule, GOAL_SHOWN * 2))
-                    .width(Length::Fill),
+                container(cut_text(
+                    look,
+                    Role::Secondary,
+                    Ink::Text,
+                    rule,
+                    GOAL_SHOWN * 2
+                ))
+                .width(Length::Fill),
                 remove
             ]
             .spacing(SP2)

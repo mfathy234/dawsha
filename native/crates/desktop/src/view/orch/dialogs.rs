@@ -25,7 +25,12 @@ pub(in crate::view) fn layers(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if let Some(review) = &app.orch.review {
         layers.push(ui::dialog_layer(&look, review_card(app, &look, review)));
     }
-    if let Some(ask) = app.orch.confirm.as_ref().and_then(|c| question(app, &look, c)) {
+    if let Some(ask) = app
+        .orch
+        .confirm
+        .as_ref()
+        .and_then(|c| question(app, &look, c))
+    {
         layers.push(ui::dialog_layer(&look, ask));
     }
     layers
@@ -47,9 +52,7 @@ fn question<'a>(app: &App, look: &Look, confirm: &Confirm) -> Option<Element<'a,
                 Verb::Stop,
                 "task",
                 &words::cut(&task.title, GOAL_SHOWN),
-                &format!(
-                    "stops now. Its changes stay in {place}, and the other tasks carry on."
-                ),
+                &format!("stops now. Its changes stay in {place}, and the other tasks carry on."),
                 yes,
                 no,
             )
@@ -121,11 +124,7 @@ fn review_card<'a>(app: &App, look: &Look, review: &'a Review) -> Element<'a, Ms
         row![Space::new().width(Length::Fill), close].spacing(SP2),
     ]
     .spacing(SP3);
-    ui::dialog_card(
-        look,
-        REVIEW_WIDTH.min(app.window.width - 48.0),
-        card,
-    )
+    ui::dialog_card(look, REVIEW_WIDTH.min(app.window.width - 48.0), card)
 }
 
 fn file_block<'a>(look: &Look, file: &'a ReviewFile) -> Element<'a, Msg> {

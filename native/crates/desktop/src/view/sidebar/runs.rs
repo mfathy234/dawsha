@@ -19,22 +19,10 @@ fn listed(state: &TaskState) -> bool {
     !matches!(state, TaskState::Waiting | TaskState::Done)
 }
 
-/// The session ids of the runs, which the ordinary session rows leave out.
-pub(super) fn sessions_of(runs: &[Run]) -> std::collections::HashSet<String> {
-    runs.iter()
-        .flat_map(|run| {
-            run.session
-                .iter()
-                .cloned()
-                .chain(run.tasks.iter().filter_map(|t| t.session.clone()))
-        })
-        .collect()
-}
-
 /// Puts each open project's runs right under its row, in place of "No sessions".
 pub(super) fn add(
     rows: &mut Vec<Row>,
-    runs: &[Run],
+    runs: &[std::sync::Arc<Run>],
     project_of: impl Fn(&Run) -> Option<String>,
     folded: &[String],
     filter: &str,
@@ -70,15 +58,6 @@ pub(super) fn add(
             .collect();
         rows.splice(at + 1..at + 1, new);
     }
-}
-
-/// The number of a session of a run, when its pane is open.
-fn open_session(app: &App, session: Option<&str>) -> Option<u64> {
-    let id: u64 = session?.parse().ok()?;
-    app.panes
-        .iter()
-        .any(|p| p.snapshot.session.0 == id)
-        .then_some(id)
 }
 
 fn face<'a>(
@@ -154,7 +133,7 @@ pub(super) fn run_row<'a>(app: &'a App, look: &Look, id: &str) -> Element<'a, Ms
         String::new(),
         second.into(),
     );
-    let pane = open_session(app, run.session.as_deref());
+    let pane = app.orch_session(&run.id, None);
     let selected = app.orch.open.as_deref() == Some(id)
         || pane.is_some_and(|session| {
             app.panes
@@ -182,7 +161,7 @@ pub(super) fn task_row<'a>(app: &'a App, look: &Look, run: &str, task: &str) -> 
     let second = super::super::orch::chip(look, &words::task_badge(run, task));
     let title = words::cut(&task.title, NAME_SHOWN);
     let face = face(app, look, &task.agent, title, time, second);
-    let pane = open_session(app, task.session.as_deref());
+    let pane = app.orch_session(&run.id, Some(&task.id));
     let selected = pane.is_some_and(|session| {
         app.panes
             .get(app.focused)
@@ -192,5 +171,11 @@ pub(super) fn task_row<'a>(app: &'a App, look: &Look, run: &str, task: &str) -> 
         Some(session) => send(SidebarMsg::Open(session)),
         None => Msg::OrchUi(OrchUiMsg::OpenTask(run.id.clone(), task.id.clone())),
     };
-    shell(look, face, ui::tokens::SP6 + ui::tokens::SP2, selected, press)
+    shell(
+        look,
+        face,
+        ui::tokens::SP6 + ui::tokens::SP2,
+        selected,
+        press,
+    )
 }

@@ -6,9 +6,7 @@ use crate::orch::words::{self, GOAL_SHOWN, MAX_LISTED, NAME_SHOWN};
 use crate::orch::{Confirm, OrchUiMsg, Pick};
 use crate::ui::tokens::{SP1, SP2, SP3, SP4};
 use crate::ui::{self, icons, Ink, Kind as Button, Look, Role, Tone};
-use dawsha_orchestrator::{
-    Agent, AnsweredBy, Question, Run, RunState, Task, TaskState,
-};
+use dawsha_orchestrator::{Agent, AnsweredBy, Question, Run, RunState, Task, TaskState};
 use iced::widget::{column, container, row, Column, Space};
 use iced::{Alignment, Element, Length};
 
@@ -47,8 +45,7 @@ pub(super) fn body<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, M
 fn head<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
     let project = crate::recent::label(&run.project);
     let mut head = row![
-        container(cut_text(look, Role::Body, Ink::Text2, &project, NAME_SHOWN))
-            .width(Length::Fill),
+        container(cut_text(look, Role::Body, Ink::Text2, &project, NAME_SHOWN)).width(Length::Fill),
         chip(look, &words::run_badge(run)),
     ]
     .spacing(SP3)
@@ -212,7 +209,13 @@ fn history<'a>(
         .questions
         .iter()
         .filter(|q| q.answered_by == Some(AnsweredBy::Person));
-    for question in mine.rev().take(LISTED).collect::<Vec<_>>().into_iter().rev() {
+    for question in mine
+        .rev()
+        .take(LISTED)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
         let answer = question.answer.as_deref().unwrap_or_default();
         talk = talk.push(bubble(look, answer)).push(says(
             app,
@@ -271,18 +274,17 @@ fn plan<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
     );
     let mut rows = Column::new();
     for (at, task) in run.tasks.iter().enumerate().take(MAX_LISTED) {
-        rows = rows.push(ui::seam(look)).push(plan_row(app, look, run, at, task));
+        rows = rows
+            .push(ui::seam(look))
+            .push(plan_row(app, look, run, at, task));
     }
     let start = ui::btn(look, Button::Primary, "Start the work")
         .on_press_maybe((count > 0).then(|| send(OrchUiMsg::Approve(run.id.clone()))));
-    let change = ui::btn(look, Button::Default, "Change the plan")
-        .on_press(send(OrchUiMsg::ChangePlan));
-    let under = column![
-        rows,
-        row![start, change].spacing(SP2),
-    ]
-    .spacing(SP3)
-    .into();
+    let change =
+        ui::btn(look, Button::Default, "Change the plan").on_press(send(OrchUiMsg::ChangePlan));
+    let under = column![rows, row![start, change].spacing(SP2),]
+        .spacing(SP3)
+        .into();
     says(app, look, run, said(look, intro), Some(under))
 }
 
@@ -307,11 +309,22 @@ fn plan_row<'a>(
         format!("Done by {}. Change", agent_name(app, &task.agent)),
     );
     let line = row![
-        container(ui::tc(look, Role::Secondary, Ink::Text3, format!("{}", at + 1)))
-            .width(Length::Fixed(18.0)),
+        container(ui::tc(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            format!("{}", at + 1)
+        ))
+        .width(Length::Fixed(18.0)),
         agent,
-        container(cut_text(look, Role::Secondary, Ink::Text, &task.title, NAME_SHOWN))
-            .width(Length::Fill),
+        container(cut_text(
+            look,
+            Role::Secondary,
+            Ink::Text,
+            &task.title,
+            NAME_SHOWN
+        ))
+        .width(Length::Fill),
         ui::tc(look, Role::Secondary, Ink::Text3, words::order(run, at)),
     ]
     .spacing(SP2)
@@ -352,12 +365,15 @@ pub(super) fn agent_choices<'a>(
         }
         list = list.push(button);
     }
-    container(list.wrap())
-        .padding([SP1, 26.0])
-        .into()
+    container(list.wrap()).padding([SP1, 26.0]).into()
 }
 
-fn ask_card<'a>(app: &'a App, look: &Look, run: &'a Run, question: &'a Question) -> Element<'a, Msg> {
+fn ask_card<'a>(
+    app: &'a App,
+    look: &Look,
+    run: &'a Run,
+    question: &'a Question,
+) -> Element<'a, Msg> {
     let answer = |text: &str, allowed: Option<bool>| {
         send(OrchUiMsg::Answer {
             run: run.id.clone(),
@@ -368,7 +384,13 @@ fn ask_card<'a>(app: &'a App, look: &Look, run: &'a Run, question: &'a Question)
     };
     let mut card = column![
         ui::tc(look, Role::Secondary, Ink::Needs, "Needs your answer"),
-        cut_text(look, Role::CardTitle, Ink::Text, &question.text, GOAL_SHOWN * 3),
+        cut_text(
+            look,
+            Role::CardTitle,
+            Ink::Text,
+            &question.text,
+            GOAL_SHOWN * 3
+        ),
     ]
     .spacing(SP1);
     if !question.why.is_empty() {
@@ -406,8 +428,8 @@ fn ask_card<'a>(app: &'a App, look: &Look, run: &'a Run, question: &'a Question)
             } else {
                 Button::Default
             };
-            let button = ui::btn(look, kind, words::cut(option, NAME_SHOWN))
-                .on_press(answer(option, None));
+            let button =
+                ui::btn(look, kind, words::cut(option, NAME_SHOWN)).on_press(answer(option, None));
             buttons = buttons.push(button);
         }
         if question.options.is_empty() {
@@ -435,8 +457,14 @@ fn ask_card<'a>(app: &'a App, look: &Look, run: &'a Run, question: &'a Question)
 fn failed<'a>(app: &App, look: &Look, run: &Run, task: &Task) -> Element<'a, Msg> {
     let mut card = column![row![
         mark(app, look, &task.agent),
-        container(cut_text(look, Role::CardTitle, Ink::Text, &task.title, NAME_SHOWN))
-            .width(Length::Fill),
+        container(cut_text(
+            look,
+            Role::CardTitle,
+            Ink::Text,
+            &task.title,
+            NAME_SHOWN
+        ))
+        .width(Length::Fill),
         chip(look, &words::task_badge(run, task)),
     ]
     .spacing(SP2)
@@ -544,7 +572,10 @@ fn last_lines(text: &str, count: usize) -> String {
 
 fn finished<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
     let (done, all) = run.progress();
-    let title = format!("{}, {done} of {all} done", words::cut(&run.goal, NAME_SHOWN));
+    let title = format!(
+        "{}, {done} of {all} done",
+        words::cut(&run.goal, NAME_SHOWN)
+    );
     let checks = if run.checks.is_empty() {
         "The work is in one branch.".to_owned()
     } else {
@@ -595,7 +626,12 @@ fn composer<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
     }
     let model = row![
         mark(app, look, &run.planner),
-        ui::tc(look, Role::Secondary, Ink::Text2, agent_name(app, &run.planner))
+        ui::tc(
+            look,
+            Role::Secondary,
+            Ink::Text2,
+            agent_name(app, &run.planner)
+        )
     ]
     .spacing(SP2)
     .align_y(Alignment::Center);
@@ -630,8 +666,8 @@ pub(super) fn before_the_first<'a>(app: &'a App, look: &Look) -> Element<'a, Msg
     let start = ui::btn(look, Button::Primary, "Start an Orchestrator")
         .icon(icons::RELAY)
         .on_press_maybe(folder.map(|folder| send(OrchUiMsg::SetupOpen(folder))));
-    let back = ui::btn(look, Button::Ghost, "Back to the sessions")
-        .on_press(send(OrchUiMsg::Leave));
+    let back =
+        ui::btn(look, Button::Ghost, "Back to the sessions").on_press(send(OrchUiMsg::Leave));
     let card = column![
         ui::tc(look, Role::CardTitle, Ink::Text, "Give a project one goal"),
         ui::tc(

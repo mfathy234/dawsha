@@ -191,7 +191,13 @@ fn router(context: Context) -> Router {
         .route("/dawsha/assets/remoteChat-CABy6T2u.js", get(chat_js))
         .route("/dawsha/assets/remotePairing-Or8lZu0T.js", get(pairing_js))
         .route("/dawsha/assets/remote-C5QVmHdM.css", get(remote_css))
+        .route("/dawsha/orchestrator.js", get(orchestrator_js))
+        .route("/dawsha/orchestrator.css", get(orchestrator_css))
         .route("/dawsha/api/health", get(health))
+        .route(
+            "/dawsha/api/orchestrator",
+            get(api_control::orchestrator).post(api_control::orchestrator_do),
+        )
         .route("/dawsha/api/pair", post(api::pair))
         .route("/dawsha/api/logout", post(api::logout))
         .route("/dawsha/api/state", get(api::snapshot))
@@ -323,6 +329,16 @@ async fn pairing_js(State(context): State<Context>) -> Response {
 async fn remote_css(State(context): State<Context>) -> Response {
     let body = include_bytes!("../client/assets/remote-C5QVmHdM.css");
     asset(&context, body, "text/css; charset=utf-8", IMMUTABLE)
+}
+
+async fn orchestrator_js(State(context): State<Context>) -> Response {
+    let body = include_bytes!("../assets/remote-orchestrator.js");
+    asset(&context, body, SCRIPT, "no-cache")
+}
+
+async fn orchestrator_css(State(context): State<Context>) -> Response {
+    let body = include_bytes!("../assets/remote-orchestrator.css");
+    asset(&context, body, "text/css; charset=utf-8", "no-cache")
 }
 
 async fn health() -> Response {

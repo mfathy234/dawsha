@@ -135,12 +135,9 @@ pub(super) fn says<'a>(
     under: Option<Element<'a, Msg>>,
 ) -> Element<'a, Msg> {
     let who = format!("Orchestrator, {}", agent_name(app, &run.planner));
-    let mut body = column![
-        ui::tc(look, Role::Secondary, Ink::Text3, who),
-        words.into()
-    ]
-    .spacing(SP1)
-    .width(Length::Fill);
+    let mut body = column![ui::tc(look, Role::Secondary, Ink::Text3, who), words.into()]
+        .spacing(SP1)
+        .width(Length::Fill);
     if let Some(under) = under {
         body = body.push(under);
     }
@@ -150,15 +147,6 @@ pub(super) fn says<'a>(
     ]
     .spacing(12)
     .into()
-}
-
-/// The run the screens are about: the opened one, else the one of the focused session.
-pub(super) fn shown_run(app: &App) -> Option<&Run> {
-    if let Some(id) = &app.orch.open {
-        return app.orch_run(id);
-    }
-    let session = app.panes.get(app.focused)?.snapshot.session.0;
-    app.orch_run_of(session)
 }
 
 /// The page that takes the sessions' place: the morning report, or a run opened with no session to show it.

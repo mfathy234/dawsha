@@ -22,7 +22,11 @@ pub struct Hour {
 
 /// The hours from the first stretch of work to the last. Stretches that overlap share the hour.
 pub fn hours(run: &Run) -> Vec<Hour> {
-    let stretches: Vec<_> = run.worked.iter().filter(|w| w.to > w.from).collect();
+    let stretches: Vec<_> = run
+        .worked
+        .iter()
+        .filter(|w| w.to > w.from && !w.waited)
+        .collect();
     let Some(first) = stretches.iter().map(|w| w.from).min() else {
         return Vec::new();
     };
@@ -64,7 +68,7 @@ pub fn hours(run: &Run) -> Vec<Hour> {
 /// The agents that worked, in the order they first did.
 pub fn agents(run: &Run) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
-    for stretch in &run.worked {
+    for stretch in run.worked.iter().filter(|w| !w.waited) {
         if !found.contains(&stretch.agent) {
             found.push(stretch.agent.clone());
         }

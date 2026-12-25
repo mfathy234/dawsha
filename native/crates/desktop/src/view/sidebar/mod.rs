@@ -119,12 +119,10 @@ pub(in crate::view) fn folder_lead<'a, M: 'a>(app: &App, folder: &str) -> ui::Le
 
 /// Groups the projects and sessions into rows.
 pub(super) fn data(app: &App) -> Data {
-    let of_runs = runs::sessions_of(app.orch_runs());
-    let (snoozed, sessions): (Vec<Session>, Vec<Session>) =
-        sessions(app)
-            .into_iter()
-            .filter(|s| !of_runs.contains(&s.id.to_string()))
-            .partition(|s| {
+    let (snoozed, sessions): (Vec<Session>, Vec<Session>) = sessions(app)
+        .into_iter()
+        .filter(|s| app.orch_run_of(s.id).is_none())
+        .partition(|s| {
             app.panes
                 .get(s.pane)
                 .is_some_and(|pane| pane.mine.snooze.is_some())
@@ -138,7 +136,9 @@ pub(super) fn data(app: &App) -> Data {
     let has_closed = |id: &str| closed.iter().any(|k| k.project == id);
     if filter.trim().is_empty() {
         let has_run = |id: &str| run_project(app.orch_runs(), &projects, id);
-        keep_open(&mut zones, &sorted, prefs.hide_empty, |id| has_closed(id) || has_run(id));
+        keep_open(&mut zones, &sorted, prefs.hide_empty, |id| {
+            has_closed(id) || has_run(id)
+        });
     }
     // A pinned session is listed once, above the projects.
     let starred = |at: usize| {
@@ -430,7 +430,11 @@ fn project_holding(projects: &[Project], folder: &str) -> Option<String> {
         .map(|p| p.id.clone())
 }
 
-fn run_project(runs: &[dawsha_orchestrator::Run], projects: &[Project], id: &str) -> bool {
+fn run_project(
+    runs: &[std::sync::Arc<dawsha_orchestrator::Run>],
+    projects: &[Project],
+    id: &str,
+) -> bool {
     runs.iter()
         .any(|run| project_holding(projects, &run.project).as_deref() == Some(id))
 }

@@ -108,6 +108,7 @@ pub(crate) use self::notes_history::action as notice_action;
 mod notify;
 mod ops;
 mod orch_ui;
+pub mod orchestrator;
 pub mod pages;
 pub mod palette;
 pub mod pane_menu;
@@ -938,6 +939,7 @@ pub struct App {
     pub http_agents: http::agents::HttpAgents,
     /// The plan and checks servers, and the plans agents set.
     pub session_tools: session_tools::SessionTools,
+    pub orchestrator: orchestrator::State,
     /// Run and debug services, created the first time the Files panel starts an app.
     pub(crate) debug_runtime: Option<Arc<files::debug_runtime::DebugRuntime>>,
     /// Whether the next agent starts in a new worktree of the chosen folder.
@@ -1350,6 +1352,7 @@ pub enum Msg {
     /// The approval prompt of agent HTTP requests.
     HttpAgents(http::agents::HttpAgentMsg),
     SessionTools(session_tools::SessionToolMsg),
+    Orchestrator(orchestrator::OrchestratorMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
     /// The top bar's "In a new worktree" switch.
@@ -2413,6 +2416,7 @@ impl App {
             http: http::HttpState::default(),
             http_agents: Default::default(),
             session_tools: Default::default(),
+            orchestrator: Default::default(),
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
@@ -3017,6 +3021,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
         Msg::SessionTools(message) => return session_tools::update(app, message),
+        Msg::Orchestrator(message) => return orchestrator::update(app, message),
         Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
             return crate::cli::sessions_read(app, reply, resume, found);

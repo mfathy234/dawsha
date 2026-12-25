@@ -156,8 +156,10 @@ pub struct Screen {
     /// The collecting branch's changes, when Review is open.
     pub review: Option<Review>,
     /// Runs shown instead of the real ones, for looking at the screens.
-    pub example: Vec<Run>,
+    pub example: Vec<std::sync::Arc<Run>>,
     pub example_rules: Vec<String>,
+    /// What a phone asked for, waiting for the next tick.
+    pub phone: Vec<Action>,
     asked: VecDeque<String>,
 }
 
@@ -179,6 +181,7 @@ impl Default for Screen {
             review: None,
             example: Vec::new(),
             example_rules: Vec::new(),
+            phone: Vec::new(),
             asked: VecDeque::new(),
         }
     }
@@ -465,7 +468,12 @@ impl Screen {
             }
             Msg::RuleText(text) => self.rule_draft = Some(text),
             Msg::SaveRule(project) => {
-                let text = self.rule_draft.as_deref().unwrap_or_default().trim().to_owned();
+                let text = self
+                    .rule_draft
+                    .as_deref()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
                 if !text.is_empty() {
                     self.rule_draft = None;
                     return vec![Action::AddRule { project, text }];

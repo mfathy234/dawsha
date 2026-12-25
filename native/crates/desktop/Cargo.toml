@@ -45,6 +45,7 @@ dawsha-db = { path = "../db" }
 dawsha-http = { path = "../http" }
 dawsha-browser = { path = "../browser" }
 dawsha-mcp = { path = "../mcp" }
+dawsha-orchestrator = { path = "../orchestrator" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iced = { version = "0.14", features = ["tokio", "canvas", "svg", "image", "advanced"] }
 iced_runtime = "0.14"
