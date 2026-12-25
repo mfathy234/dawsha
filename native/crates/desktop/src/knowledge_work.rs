@@ -2,6 +2,7 @@
 //! screens show of that project, read again.
 
 use crate::knowledge_settings::KnowledgeSettings;
+use dawsha_core::local_path::{is_local, stays_local};
 use dawsha_knowledge::{doubt, place, start, Draft, Entry, Error, Fact, State, Store};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -91,7 +92,8 @@ pub fn name_of(folder: &str) -> String {
 /// The project of a folder: the main checkout of its repository, else the added project that holds it.
 pub fn place_of(folder: &str, projects: &[String]) -> place::Place {
     let found = place::place(folder);
-    if dawsha_core::local_path::is_local(&found.checkout) && found.checkout.join(".git").exists() {
+    let dot = found.checkout.join(".git");
+    if is_local(&dot) && stays_local(&dot) && dot.exists() {
         return found;
     }
     match crate::agent_control::rules::project_for_folder(projects, folder) {

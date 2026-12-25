@@ -398,3 +398,35 @@ fn mark(store: &mut Store, call: &Call, at: &Place, input: &Value) -> Result<Val
     )?;
     Ok(json!({ "id": fact.label(), "noted": text("as") }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Settings;
+
+    #[test]
+    fn a_new_session_gets_knowledge_only_when_the_project_and_agent_have_it_on() {
+        let base = std::env::temp_dir().join(format!("dawsha-start-args-{}", std::process::id()));
+        let project = base.join("shop");
+        std::fs::create_dir_all(&project).expect("folder");
+        let program = base.join("dawsha.exe");
+        std::fs::write(&program, b"x").expect("program");
+        let mut app = App::new(None, String::new(), Settings::default());
+        app.session_tools.entries = mcp_attach::prepare_session(&base, program).ok();
+        app.knowledge.folder = Some(base.join("data"));
+        let cwd = project.display().to_string();
+        let prompt = "--append-system-prompt-file=";
+        let claude = start_args(&app, Kind::Claude, &cwd);
+        assert!(claude.iter().any(|arg| arg.starts_with(prompt)));
+        let codex = start_args(&app, Kind::Codex, &cwd);
+        assert!(codex.iter().any(|arg| arg.contains("dawsha-knowledge")));
+        assert!(!codex.iter().any(|arg| arg.starts_with(prompt)));
+        assert!(start_args(&app, Kind::Antigravity, &cwd).is_empty());
+        let key = place_of(&cwd, &[]).key;
+        app.settings.knowledge = app.settings.knowledge.with_project(&key, false);
+        assert!(start_args(&app, Kind::Claude, &cwd).is_empty());
+        assert!(start_args(&app, Kind::Codex, &cwd).is_empty());
+        // What is left of a temp folder does not fail a test.
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

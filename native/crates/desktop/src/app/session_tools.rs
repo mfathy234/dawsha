@@ -56,7 +56,7 @@ pub enum SessionToolMsg {
     DbForget(DbGrant),
     /// Lets a refused session be asked about a connection again.
     DbAskAgain(SessionId, String),
-    Ready(Result<SessionEntries, String>),
+    Ready(Box<Result<SessionEntries, String>>),
     Planned(SessionId, Result<Vec<PlannedCheck>, String>, Sender<Reply>),
 }
 
@@ -73,7 +73,7 @@ pub fn prepare() -> Task<Msg> {
                 });
             mcp_attach::prepare_session(&dawsha_supervisor::paths::data_dir(), program)
         },
-        |result| Msg::SessionTools(SessionToolMsg::Ready(result)),
+        |result| Msg::SessionTools(SessionToolMsg::Ready(Box::new(result))),
     )
 }
 
@@ -120,7 +120,7 @@ pub(super) fn update(app: &mut App, message: SessionToolMsg) -> Task<Msg> {
         }
         SessionToolMsg::Ready(result) => {
             app.session_tools.settled = true;
-            match result {
+            match *result {
                 Ok(entries) => app.session_tools.entries = Some(entries),
                 Err(error) => app.status = error,
             }

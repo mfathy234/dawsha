@@ -292,7 +292,7 @@ pub(super) fn tick(app: &mut App) -> Task<Msg> {
 }
 
 fn loaded(app: &mut App, asked: u64, done: Result<Box<Done>, String>) {
-    let saving = app.knowledge.saving.take_if(|at| *at <= asked).is_some();
+    let saving = app.knowledge.saving.take_if(|at| *at == asked).is_some();
     match done {
         Err(error) => app.knowledge.error = Some(error),
         Ok(done) => {
@@ -300,8 +300,12 @@ fn loaded(app: &mut App, asked: u64, done: Result<Box<Done>, String>) {
             if saving && done.refused.is_none() {
                 app.knowledge.form = None;
             }
-            if asked == app.knowledge.asked {
+            let latest = asked == app.knowledge.asked;
+            // A refused save says why even when a later read ends first.
+            if latest || (saving && done.refused.is_some()) {
                 app.knowledge.error = done.refused;
+            }
+            if latest {
                 app.knowledge.view = Some(done.view);
             }
         }
