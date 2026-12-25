@@ -145,3 +145,93 @@ fn a_refresh_counts_each_project_and_gives_nothing_when_it_is_off() {
     );
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn a_suggestion_names_what_it_replaces_and_a_moved_folder_deletes_nothing() {
+    let base = std::env::temp_dir().join(format!("dawsha-know-replace-{}", std::process::id()));
+    let project = base.join("shop");
+    std::fs::create_dir_all(&project).expect("a folder");
+    let folder = project.to_string_lossy().into_owned();
+    let scope = work::Scope {
+        folder: base.join("store"),
+        project: folder.clone(),
+        projects: vec![folder.clone()],
+        settings: KnowledgeSettings::default(),
+        selected: None,
+        home: None,
+        now: 1_000,
+    };
+    let add = Action::Add(Draft::new(Kind::Rule, "Prices are in cents"), true);
+    let old = work::run(&scope, &add).expect("saved").view.rows[0].fact.id;
+    let key = place::place(&folder).key;
+    let draft = Draft {
+        replaces: Some(old),
+        ..Draft::new(Kind::Rule, "Prices are in whole riyals")
+    };
+    let agent = dawsha_knowledge::Source {
+        agent: "codex".into(),
+        pane: "1:7".into(),
+        ..dawsha_knowledge::Source::person()
+    };
+    let plain = |text: &str| text.to_string();
+    dawsha_knowledge::Store::open(&scope.folder)
+        .expect("store")
+        .propose(&key, &project, &draft, &agent, &plain, 1_000)
+        .expect("suggested");
+    let view = work::run(&scope, &Action::Read).expect("read").view;
+    let waiting = view.rows.iter().find(|row| row.fact.replaces.is_some());
+    let named = waiting.and_then(|row| row.replaces.as_deref());
+    assert_eq!(
+        named,
+        Some("Prices are in cents"),
+        "the card can say what keeping retires"
+    );
+
+    let moved = work::run(&scope, &Action::DeleteProject("c:/another/project".into()));
+    let moved = moved.expect("answered");
+    assert!(moved
+        .refused
+        .is_some_and(|why| why.contains("Nothing was deleted")));
+    assert_eq!(moved.view.rows.len(), 2, "the facts are still there");
+    let gone = work::run(&scope, &Action::DeleteProject(key)).expect("deleted");
+    assert!(gone.refused.is_none() && gone.view.rows.is_empty());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+fn escape() -> Msg {
+    use iced::keyboard::{self, key::Named, Key};
+    let key = Key::Named(Named::Escape);
+    Msg::Key(keyboard::Event::KeyPressed {
+        modified_key: key.clone(),
+        key,
+        physical_key: keyboard::key::Physical::Unidentified(
+            keyboard::key::NativeCode::Unidentified,
+        ),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::empty(),
+        text: None,
+        repeat: false,
+    })
+}
+
+#[test]
+fn escape_closes_the_delete_question_then_the_form() {
+    let mut app = bare();
+    let key = app.knowledge.key_of(SHOP);
+    let _ = update(&mut app, Msg::Knowledge(KnowledgeMsg::Show(SHOP.into())));
+    let _ = update(&mut app, Msg::Knowledge(KnowledgeMsg::AddBlank));
+    app.knowledge.counts.insert(key, 2);
+    let _ = update(
+        &mut app,
+        Msg::Knowledge(KnowledgeMsg::AskDeleteProject(SHOP.into())),
+    );
+    assert!(app.knowledge.form.is_some() && app.knowledge.ask.is_some() && app.dialog_open());
+
+    let _ = update(&mut app, escape());
+    assert!(
+        app.knowledge.ask.is_none() && app.knowledge.form.is_some(),
+        "the question goes first"
+    );
+    let _ = update(&mut app, escape());
+    assert!(app.knowledge.form.is_none() && !app.dialog_open());
+}

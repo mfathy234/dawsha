@@ -109,6 +109,7 @@ fn history_line(entry: &Entry) -> String {
         other => other,
     };
     let who = match entry.who.as_str() {
+        "you" | "the person" => "you",
         "claude" => "Claude",
         "codex" => "Codex",
         "agy" => "Antigravity",
@@ -212,6 +213,10 @@ fn details<'a>(look: &Look, view: &View, row: &Row, act: bool) -> Column<'a, Msg
         );
     }
     let mut pairs = Column::new().spacing(SP2);
+    if let Some(old) = &row.replaces {
+        let old = format!("“{}”. Keeping this retires it.", ui::isolate(old));
+        pairs = pairs.push(pair(look, "Replaces", words(look, old)));
+    }
     if !fact.why.is_empty() {
         pairs = pairs.push(pair(look, "Why", words(look, fact.why.clone())));
     }
@@ -267,7 +272,7 @@ fn buttons<'a>(look: &Look, row: &Row) -> Line<'a, Msg> {
     Line::from_vec(line).spacing(SP2).align_y(Vertical::Center)
 }
 
-fn waiting_hint(fact: &Fact) -> &'static str {
+pub(super) fn waiting_hint(fact: &Fact) -> &'static str {
     match fact.runnable {
         true => "Holds a command or an address. No other session sees it until you keep it.",
         false => {

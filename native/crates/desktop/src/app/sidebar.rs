@@ -145,6 +145,8 @@ pub enum SidebarMsg {
     Maximize(u64),
     /// Show what a pane's chat used.
     PaneInventory(u64),
+    /// Open the panel of this session on the facts of its project.
+    PaneFacts(u64),
     /// The pane header's button: shows what the chat used, or closes the panel that shows it.
     ToggleInventory(u64),
     /// Fold the sidebar to the rail, or open it.

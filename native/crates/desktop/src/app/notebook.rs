@@ -84,6 +84,8 @@ pub struct Notebook {
     pub tab_facts: bool,
     /// Whether the fact form shows its text, why and files.
     pub fact_more: bool,
+    /// The suggestion whose text the tab shows whole.
+    pub fact_open: Option<i64>,
     /// Whether the next item of the tab is left unlinked.
     pub tab_unlinked: bool,
     pub editing: Option<Editing>,
@@ -108,6 +110,7 @@ pub enum NotebookMsg {
     TabNote(bool),
     TabFacts(bool),
     FactMore(bool),
+    FactOpen(Option<i64>),
     TabLink(bool),
     TabAdd,
     /// Open an item to edit it.
@@ -506,6 +509,7 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
             ui.tab_facts = false;
         }
         NotebookMsg::FactMore(on) => ui.fact_more = on,
+        NotebookMsg::FactOpen(id) => ui.fact_open = id,
         NotebookMsg::TabFacts(on) => {
             ui.tab_facts = on;
             if on {

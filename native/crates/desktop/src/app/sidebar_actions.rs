@@ -279,6 +279,12 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             let next = Msg::Sessions(super::sessions::SessionsMsg::Tab(SideTab::InChat));
             return on_pane(app, session, next);
         }
+        SidebarMsg::PaneFacts(session) => {
+            let notes = Msg::Sessions(super::sessions::SessionsMsg::Tab(SideTab::Notes));
+            let shown = on_pane(app, session, notes);
+            let facts = super::notebook::NotebookMsg::TabFacts(true);
+            return Task::batch([shown, super::update(app, Msg::Notebook(facts))]);
+        }
         SidebarMsg::ToggleInventory(session) => {
             let open = app.side_tab_on_screen() == Some(SideTab::InChat)
                 && app

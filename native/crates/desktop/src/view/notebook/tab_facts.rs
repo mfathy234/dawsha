@@ -1,6 +1,6 @@
 //! Knowledge in the Notes tab of a session's panel: what this session suggested and what it started with.
 
-use super::fact::{ago, kind_word, who};
+use super::fact::{ago, kind_word, waiting_hint, who};
 use super::item::heading;
 use super::send;
 use crate::app::knowledge::{source_of, KnowledgeMsg};
@@ -16,12 +16,41 @@ use iced::{Element, Length};
 
 /// Lines of the start list drawn at most.
 const START_MAX: usize = 40;
+/// Letters of a suggestion's text shown before it is opened.
+const BODY_SHORT: usize = 120;
 
 fn know(message: KnowledgeMsg) -> Msg {
     Msg::Knowledge(message)
 }
 
-fn suggestion(look: &Look, row: &Row, first: bool) -> Element<'static, Msg> {
+/// The body of a suggestion: short, and whole once asked for.
+fn body_of(look: &Look, row: &Row, open: bool) -> Option<Element<'static, Msg>> {
+    let body = row.fact.body.trim();
+    if body.is_empty() {
+        return None;
+    }
+    let long = body.chars().count() > BODY_SHORT || body.contains('\n');
+    let shown = match long && !open {
+        true => ui::fit_text(body.lines().next().unwrap_or_default(), BODY_SHORT),
+        false => body.to_owned(),
+    };
+    let mut text = column![ui::tc(look, Role::Secondary, Ink::Text2, shown).width(Length::Fill)];
+    if long {
+        let (label, next) = match open {
+            true => ("Less", None),
+            false => ("All of it", Some(row.fact.id)),
+        };
+        text = text.push(
+            ui::btn(look, Kind::Ghost, label)
+                .size(Size::Sm)
+                .on_press(send(NotebookMsg::FactOpen(next))),
+        );
+    }
+    Some(text.into())
+}
+
+/// Everything the person agrees to by keeping: the words, the reason, what it retires, and whether it holds a command.
+fn suggestion(look: &Look, row: &Row, first: bool, open: bool) -> Element<'static, Msg> {
     let keep = if first { Kind::Primary } else { Kind::Default };
     let fact = &row.fact;
     let id = fact.id;
@@ -36,13 +65,27 @@ fn suggestion(look: &Look, row: &Row, first: bool) -> Element<'static, Msg> {
         ago(fact.created_at),
         kind_word(fact.kind)
     );
+    let grey = |words: String| ui::tc(look, Role::Secondary, Ink::Text3, words).width(Length::Fill);
     let mut words = column![
         ui::tc(look, Role::Body, Ink::Text, ui::isolate(&fact.title)).width(Length::Fill),
         ui::line(look, Role::Secondary, Ink::Text3, meta),
     ]
     .spacing(SP_H);
-    if let Some(file) = fact.files.first() {
+    if let Some(body) = body_of(look, row, open) {
+        words = words.push(body);
+    }
+    if !fact.why.is_empty() {
+        words = words.push(grey(format!("Why: {}", fact.why)));
+    }
+    if let Some(old) = &row.replaces {
+        let old = format!("Replaces “{}”. Keeping this retires it.", ui::isolate(old));
+        words = words.push(ui::tc(look, Role::Secondary, Ink::Needs, old).width(Length::Fill));
+    }
+    for file in &fact.files {
         words = words.push(ui::tc(look, Role::MonoSm, Ink::Text3, ui::ltr(&file.path)));
+    }
+    if fact.runnable {
+        words = words.push(grey(waiting_hint(fact).to_owned()));
     }
     let buttons = row![
         small(keep, "Keep", KnowledgeMsg::Keep(id)),
@@ -79,12 +122,19 @@ fn lists(app: &App, look: &Look, view: &View, folder: &str) -> Column<'static, M
     let mine = |row: &&Row| {
         row.fact.state == State::Waiting && me.as_ref().is_some_and(|me| row.fact.source.is(me))
     };
-    let suggested: Vec<&Row> = view.rows.iter().filter(mine).collect();
+    // The oldest first: a new one goes under the others, so nothing moves under the pointer.
+    let mut suggested: Vec<&Row> = view.rows.iter().filter(mine).collect();
+    suggested.sort_by_key(|row| (row.fact.created_at, row.fact.id));
     let mut body = Column::new().spacing(SP1);
     if !suggested.is_empty() {
         body = body.push(heading(look, "Suggested in this session".into()));
         for (at, row) in suggested.into_iter().enumerate() {
-            body = body.push(suggestion(look, row, at == 0));
+            body = body.push(suggestion(
+                look,
+                row,
+                at == 0,
+                app.notebook.fact_open == Some(row.fact.id),
+            ));
         }
     }
     let started = session.and_then(|session| knowledge_started::started(app, session));

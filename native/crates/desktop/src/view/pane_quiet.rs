@@ -51,13 +51,24 @@ pub(super) fn frame<'a>(
     }
     // The chat already ends with the reply the recap repeats.
     let recap = quiet::recap(app, session).filter(|_| !app.chat.shown(session));
+    let room = (rect.width - 2.0 * ui::tokens::SP3).max(0.0);
+    let started = match quiet::recap(app, session) {
+        Some(_) => None,
+        None => crate::app::knowledge_started::line(app, session),
+    };
     if let Some(words) = recap {
-        let room = (rect.width - 2.0 * ui::tokens::SP3).max(0.0);
         let words = ui::fit_width(words, room, Role::Secondary, None);
         top = top.push(line(
             ui::line(look, Role::Secondary, Ink::Text3, words),
             RECAP_HEIGHT,
         ));
+    }
+    // What the session was given stands on the recap's line until there is one; a press shows the facts.
+    if let Some(words) = started {
+        let words = ui::fit_width(&words, room, Role::Secondary, None);
+        let facts = Msg::Sidebar(crate::app::sidebar::SidebarMsg::PaneFacts(session.0));
+        let words = ui::line(look, Role::Secondary, Ink::Text3, words);
+        top = top.push(line(ui::opens(words, facts), RECAP_HEIGHT));
     }
     // An ended session and one with a question both wait for the person.
     let waits =

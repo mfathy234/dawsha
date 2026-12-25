@@ -201,13 +201,8 @@ pub(super) fn session<'a>(
 /// "Started with 12 facts about shop", while the session is new and has nothing else to say.
 fn started_line(app: &App, pane: &Pane) -> Option<String> {
     let session = pane.snapshot.session;
-    let started = crate::app::knowledge_started::started(app, session).filter(|s| s.fresh())?;
-    let count = started.ids.len();
-    let facts = if count == 1 { "fact" } else { "facts" };
-    let about = crate::app::notebook_links::pane_project(app, session)
-        .map(|folder| format!(" about {}", crate::knowledge_work::name_of(&folder)))
-        .unwrap_or_default();
-    Some(format!("Started with {count} {facts}{about}"))
+    crate::app::knowledge_started::started(app, session).filter(|s| s.fresh())?;
+    crate::app::knowledge_started::line(app, session)
 }
 
 /// The session's operations snapshot, matched by its saved agent session.

@@ -82,6 +82,13 @@ impl App {
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     use super::start_flow::StartMsg;
+    // A question about a delete stands over the fact form, and both over everything else.
+    if app.knowledge.ask.is_some() {
+        return Some(Msg::Knowledge(super::knowledge::KnowledgeMsg::CancelAsk));
+    }
+    if app.knowledge.form.is_some() {
+        return Some(Msg::Knowledge(super::knowledge::KnowledgeMsg::FormCancel));
+    }
     if let Some(message) = app.orch.dismiss() {
         return Some(Msg::OrchUi(message));
     }

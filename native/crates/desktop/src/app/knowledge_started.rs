@@ -135,3 +135,13 @@ pub fn started(app: &App, session: SessionId) -> Option<&Started> {
         .get(&session.0)
         .filter(|started| !started.ids.is_empty())
 }
+
+/// "Started with 12 facts about shop", for a session that was given facts.
+pub fn line(app: &App, session: SessionId) -> Option<String> {
+    let count = started(app, session)?.ids.len();
+    let facts = if count == 1 { "fact" } else { "facts" };
+    let about = super::notebook_links::pane_project(app, session)
+        .map(|folder| format!(" about {}", crate::knowledge_work::name_of(&folder)))
+        .unwrap_or_default();
+    Some(format!("Started with {count} {facts}{about}"))
+}

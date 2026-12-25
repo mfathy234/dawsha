@@ -38,7 +38,8 @@ pub enum Action {
     Restore(i64),
     Undo(i64),
     EmptyBin,
-    DeleteProject,
+    /// Delete every fact of the project with this key; refused when the folder now belongs to another.
+    DeleteProject(String),
 }
 
 /// One fact as a screen shows it.
@@ -50,6 +51,8 @@ pub struct Row {
     pub changed: Vec<String>,
     /// It is among the facts given to a session at its start.
     pub at_start: bool,
+    /// The title of the kept fact this one retires when it is kept.
+    pub replaces: Option<String>,
 }
 
 /// Another added project, and whether it may read this one.
@@ -169,7 +172,7 @@ fn change(
         Action::Restore(id) => store.restore(project, *id, now),
         Action::Undo(entry) => store.undo(project, *entry, now),
         Action::EmptyBin => store.empty_bin(project),
-        Action::DeleteProject => store.delete_project(project).map(|_| ()),
+        Action::DeleteProject(_) => store.delete_project(project).map(|_| ()),
     }
 }
 
@@ -193,18 +196,24 @@ fn others(scope: &Scope, key: &str) -> Vec<Other> {
 
 fn view(store: &Store, scope: &Scope, at: &place::Place) -> Result<View, String> {
     let given = store.start(&at.key, &at.root, scope.now).map_err(said)?;
+    let all = store.facts(&at.key).map_err(said)?;
+    let titles: HashMap<i64, String> = all
+        .iter()
+        .filter(|fact| fact.state == State::Kept)
+        .map(|fact| (fact.id, fact.title.clone()))
+        .collect();
     let row = |fact: Fact| {
         let files = doubt::files(&fact.files, &at.root);
         Row {
+            replaces: fact.replaces.and_then(|id| titles.get(&id).cloned()),
             doubt: doubt::reason(&fact, &files, scope.now),
             changed: files.changed,
             at_start: given.ids.contains(&fact.id),
             fact,
         }
     };
-    let (bin, rows) = store
-        .facts(&at.key)
-        .map_err(said)?
+    let (bin, rows) = all
+        .clone()
         .into_iter()
         .filter(|fact| fact.state != State::Replaced)
         .map(row)
@@ -233,14 +242,19 @@ pub struct Done {
     pub waiting: usize,
 }
 
+const MOVED: &str = "This folder now belongs to another project. Nothing was deleted.";
+
 /// Makes the change and reads the project again. A refused change leaves everything as it was.
 pub fn run(scope: &Scope, action: &Action) -> Result<Done, String> {
     let at = place_of(&scope.project, &scope.projects, scope.home.as_deref());
     let mut store = Store::open(&scope.folder).map_err(said)?;
     let wide = place::too_wide(&at.key, scope.home.as_deref());
-    let refused = match wide && *action != Action::DeleteProject {
-        true => Some(place::NOT_A_PROJECT.to_string()),
-        false => change(&mut store, &at.key, &at.root, action, scope.now)
+    let delete = matches!(action, Action::DeleteProject(_));
+    let moved = matches!(action, Action::DeleteProject(key) if *key != at.key);
+    let refused = match (moved, wide && !delete) {
+        (true, _) => Some(MOVED.to_string()),
+        (false, true) => Some(place::NOT_A_PROJECT.to_string()),
+        (false, false) => change(&mut store, &at.key, &at.root, action, scope.now)
             .err()
             .map(said),
     };

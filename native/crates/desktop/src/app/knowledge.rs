@@ -60,6 +60,8 @@ pub enum Ask {
         name: String,
     },
     DeleteProject {
+        /// The project as it was when the question was asked.
+        key: String,
         folder: String,
         name: String,
         count: usize,
@@ -331,7 +333,7 @@ fn loaded(app: &mut App, asked: u64, done: Result<Box<Done>, String>) {
             if saving && done.refused.is_none() {
                 app.knowledge.form = None;
             }
-            let words = app.knowledge.adding.take_if(|(at, _)| *at <= asked);
+            let words = app.knowledge.adding.take_if(|(at, _)| *at == asked);
             let added = words.is_some();
             if let Some((_, words)) = words.filter(|_| done.refused.is_none()) {
                 // Only the field the words came from is emptied.
@@ -349,9 +351,20 @@ fn loaded(app: &mut App, asked: u64, done: Result<Box<Done>, String>) {
             }
             if latest {
                 app.knowledge.view = Some(done.view);
+                hold_selection(app);
             }
         }
     }
+}
+
+/// Keeps the open fact the chosen one, so a fact an agent saves later does not take its place.
+fn hold_selection(app: &mut App) {
+    let held = &app.knowledge;
+    if held.selected.is_some_and(|id| held.row(id).is_some()) {
+        return;
+    }
+    let first = held.listed().first().map(|row| row.fact.id);
+    app.knowledge.selected = first;
 }
 
 /// The first line of a text as a title, and the rest as the body, within the limits.
@@ -553,6 +566,7 @@ fn ask_delete(app: &mut App, folder: String) {
         None => app.knowledge.counts.get(&key).copied(),
     };
     app.knowledge.ask = count.map(|count| Ask::DeleteProject {
+        key,
         name: work::name_of(&folder),
         count,
         folder,
@@ -575,10 +589,9 @@ fn confirm(app: &mut App) -> Task<Msg> {
         None => Task::none(),
         Some(Ask::Remove { id, folder, .. }) => job(app, folder, Action::Remove(id)),
         Some(Ask::EmptyBin { folder, .. }) => job(app, folder, Action::EmptyBin),
-        Some(Ask::DeleteProject { folder, .. }) => {
-            let key = app.knowledge.key_of(&folder);
+        Some(Ask::DeleteProject { folder, key, .. }) => {
             change_settings(app, |s| s.knowledge = s.knowledge.without_readers_of(&key));
-            job(app, folder, Action::DeleteProject)
+            job(app, folder, Action::DeleteProject(key))
         }
     }
 }
