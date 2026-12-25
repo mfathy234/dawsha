@@ -84,6 +84,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
             card(&look, &HTTP, http_access(app, &look)),
             card(&look, &PLAN, plan_switch(app, &look)),
             card(&look, &CHECKS, checks_switch(app, &look)),
+            notes_card(app, &look),
         ]
         .spacing(SP2)
     ]
@@ -150,6 +151,64 @@ fn http_access(app: &App, look: &Look) -> Element<'static, Msg> {
     })
     .collect();
     ui::segmented(look, ui::SegStyle::Quiet, true, items)
+}
+
+/// What each tool of `dawsha-notes` does, in the order of `notes_mcp::TOOLS`.
+const NOTE_TOOLS: [&str; 5] = [
+    "Read the notes and tasks of its project",
+    "Add one, marked with the name of the agent",
+    "Change the text",
+    "Check a task off",
+    "Link one to a session or a task",
+];
+const TOOL_NAME: f32 = 126.0;
+
+/// The notes server, each tool with its own switch.
+fn notes_card(app: &App, look: &Look) -> Element<'static, Msg> {
+    let name = row![
+        ui::tc(look, Role::CardTitle, Ink::Text, "Notes"),
+        ui::tc(look, Role::Mono, Ink::Text3, "dawsha-notes"),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    let mut words = column![
+        name,
+        ui::tc(
+            look,
+            Role::Body,
+            Ink::Text2,
+            "Your notes and tasks, for every session. Agents cannot delete, and never see what you keep to yourself.",
+        ),
+    ]
+    .spacing(SP1)
+    .width(Length::Fill);
+    for (tool, (id, about)) in dawsha_cli::notes_mcp::TOOLS
+        .iter()
+        .zip(NOTE_TOOLS)
+        .enumerate()
+    {
+        let switch = ui::toggle(
+            look,
+            app.settings.session_tools.note_tool(tool),
+            move |on| Msg::SessionTools(SessionToolMsg::NotesAccess(tool, on)),
+        );
+        let entry = row![
+            ui::tc(look, Role::Mono, Ink::Text, *id).width(Length::Fixed(TOOL_NAME)),
+            ui::tc(look, Role::Body, Ink::Text2, about).width(Length::Fill),
+            switch,
+        ]
+        .spacing(SP2)
+        .align_y(Vertical::Center);
+        words = words
+            .push(container(ui::rule(look)).padding(Padding::ZERO.top(SP2)))
+            .push(entry);
+    }
+    ui::flat_card(
+        look,
+        row![ui::icon_sized(icons::NAV_NOTES, ICON, look.p.text2), words].spacing(SP4),
+    )
+    .width(Length::Fill)
+    .into()
 }
 
 fn card(look: &Look, own: &Own, access: Element<'static, Msg>) -> Element<'static, Msg> {

@@ -3,6 +3,7 @@
 /// Reusable JSON-RPC stdio transport for mission MCP tools.
 pub mod http_mcp;
 pub mod missions_mcp;
+pub mod notes_mcp;
 pub mod session_mcp;
 
 use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions, Stream};
@@ -53,7 +54,7 @@ pub enum CliCommand {
     Http,
     Missions,
     MissionsTool,
-    /// The plan, to-dos and checks of the calling pane.
+    /// The plan, to-dos, notes and checks of the calling pane.
     SessionTool,
     Help,
     Version,
@@ -346,7 +347,7 @@ pub fn parse(args: &[String], cwd: &str) -> Result<CliCommand, String> {
         "http" => Ok(CliCommand::Http),
         "missions" if args.len() == 1 => Ok(CliCommand::Missions),
         "missions" => Ok(CliCommand::MissionsTool),
-        "plan" | "checks" => Ok(CliCommand::SessionTool),
+        "plan" | "checks" | "notes" => Ok(CliCommand::SessionTool),
         "." => parse_start_words(args, Some(cwd.to_string()), None),
         "start" if args.len() == 1 => Err("start needs a project name or a folder.".into()),
         "start" => parse_start(args),

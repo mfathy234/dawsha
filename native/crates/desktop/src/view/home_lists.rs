@@ -76,11 +76,17 @@ pub(super) fn todo_body(app: &App, p: Palette) -> Element<'static, Msg> {
             )
         }));
     }
-    let todos = &app.settings.home_todos;
+    // Notes live on their own page; this card is the tasks of the one list.
+    let todos: Vec<_> = app
+        .settings
+        .home_todos
+        .iter()
+        .filter(|todo| !todo.note)
+        .collect();
     if todos.is_empty() {
         body = body.push(ui::empty_line(&look, "Nothing on your list."));
     }
-    for todo in todos {
+    for todo in &todos {
         let id = todo.id.clone();
         let mut line = row![
             ui::check(&look, "", todo.done, move |_| send(

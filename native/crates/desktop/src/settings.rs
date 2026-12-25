@@ -268,6 +268,61 @@ pub struct SessionToolAccess {
     pub plan: bool,
     /// The project's checks.
     pub checks: bool,
+    /// The tools of `dawsha-notes` turned off, one bit each in the order of `notes_mcp::TOOLS`.
+    pub notes_off: u8,
+}
+
+/// The tools of `dawsha-notes`, one bit each.
+const NOTE_BITS: u8 = (1 << dawsha_cli::notes_mcp::TOOLS.len()) - 1;
+
+impl SessionToolAccess {
+    /// Whether the notes tool at `tool` is on.
+    pub fn note_tool(self, tool: usize) -> bool {
+        tool < dawsha_cli::notes_mcp::TOOLS.len() && self.notes_off & (1 << tool) == 0
+    }
+
+    pub fn any_notes(self) -> bool {
+        self.notes_off & NOTE_BITS != NOTE_BITS
+    }
+
+    pub fn with_note_tool(self, tool: usize, on: bool) -> Self {
+        let bit = 1u8.checked_shl(tool as u32).unwrap_or(0) & NOTE_BITS;
+        Self {
+            notes_off: if on {
+                self.notes_off & !bit
+            } else {
+                self.notes_off | bit
+            },
+            ..self
+        }
+    }
+
+    fn notes_off_names(self) -> Vec<&'static str> {
+        (0..dawsha_cli::notes_mcp::TOOLS.len())
+            .filter(|tool| !self.note_tool(*tool))
+            .map(|tool| dawsha_cli::notes_mcp::TOOLS[tool])
+            .collect()
+    }
+
+    fn parse(value: &serde_json::Value) -> Self {
+        // Anything but a plain "true" in a damaged entry reads as off.
+        let plan = value["plan"].as_bool() == Some(true);
+        let notes_off = match value.get("notesOff") {
+            // A file from before the notes server: someone who keeps agents off their to-dos keeps them off.
+            None if plan => 0,
+            Some(serde_json::Value::Array(off)) => dawsha_cli::notes_mcp::TOOLS
+                .iter()
+                .enumerate()
+                .filter(|(_, tool)| off.iter().any(|name| name.as_str() == Some(**tool)))
+                .fold(0, |bits, (at, _)| bits | (1 << at)),
+            _ => NOTE_BITS,
+        };
+        Self {
+            plan,
+            checks: value["checks"].as_bool() == Some(true),
+            notes_off,
+        }
+    }
 }
 
 impl Default for SessionToolAccess {
@@ -275,6 +330,7 @@ impl Default for SessionToolAccess {
         Self {
             plan: true,
             checks: true,
+            notes_off: 0,
         }
     }
 }
@@ -1153,11 +1209,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
     if let Some(v) = obj.get("sessionAgentTools") {
-        // Anything but a plain "true" in a damaged entry reads as off.
-        settings.session_tools = SessionToolAccess {
-            plan: v["plan"].as_bool() == Some(true),
-            checks: v["checks"].as_bool() == Some(true),
-        };
+        settings.session_tools = SessionToolAccess::parse(v);
     }
     if let Some(v) = obj.get("missionAgentAccess") {
         match v.as_bool() {
@@ -1429,7 +1481,11 @@ pub fn to_json(settings: &Settings) -> String {
         "runCommands": run_overrides_json(&settings.run_commands),
         "agentStatus": status_json(&settings.agent_status),
         "missionAgentAccess": settings.mission_agent_access,
-        "sessionAgentTools": { "plan": settings.session_tools.plan, "checks": settings.session_tools.checks },
+        "sessionAgentTools": {
+            "plan": settings.session_tools.plan,
+            "checks": settings.session_tools.checks,
+            "notesOff": settings.session_tools.notes_off_names()
+        },
         "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
         "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),

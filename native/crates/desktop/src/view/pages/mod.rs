@@ -38,6 +38,7 @@ pub(super) fn page_view(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
         Layout::Usage => Some(usage::page(app, p)),
         Layout::Projects => Some(projects::page(app, p)),
         Layout::Inbox => Some(inbox::page(app, p)),
+        Layout::Notes => Some(crate::view::notebook::page(app, p)),
         _ => None,
     }
 }

@@ -1,6 +1,7 @@
 //! The session's panel, beside the one session of the Side panel layout or docked beside the grid.
 
 use super::send;
+use crate::app::notebook_links as links;
 use crate::app::sessions::SessionsMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus};
 use crate::pane::Pane;
@@ -18,6 +19,7 @@ fn icon_of(tab: SideTab) -> icons::Icon {
         SideTab::Plan => icons::TAB_LIST,
         SideTab::Checks => icons::CIRCLE_CHECK,
         SideTab::InChat => icons::INVENTORY,
+        SideTab::Notes => icons::NAV_NOTES,
         SideTab::Http => icons::NAV_HTTP,
     }
 }
@@ -55,7 +57,16 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
         }),
     );
     let mut head = row![
-        ui::line(&look, Role::SectionTitle, Ink::Text, tab.label()),
+        ui::line(
+            &look,
+            Role::SectionTitle,
+            Ink::Text,
+            if tab == SideTab::Notes {
+                SideTab::InChat.label()
+            } else {
+                tab.label()
+            },
+        ),
         Space::new().width(Length::Fill),
     ]
     .align_y(Alignment::Center);
@@ -85,6 +96,7 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
         (Some(pane), SideTab::Changes) => super::changes::changes(app, pane, &look),
         (Some(pane), SideTab::Plan) => plan(app, pane, &look),
         (Some(pane), SideTab::Checks) => super::checks::checks(app, pane, &look),
+        (Some(_), SideTab::Notes) => crate::view::notebook::tab_body(app, p),
         (Some(_), SideTab::InChat) => crate::view::in_chat::in_chat_body(app, p, width),
         (Some(pane), SideTab::Http) => super::http::calls(app, pane, &look),
     };
@@ -124,6 +136,16 @@ fn count_of(app: &App, tab: SideTab) -> String {
                 format!("{done}/{}", steps.len())
             }),
         SideTab::Checks if super::checks::running(app, session) => "…".to_owned(),
+        SideTab::Notes => match app
+            .settings
+            .home_todos
+            .iter()
+            .filter(|item| !item.done && links::links_pane(app, item, app.focused))
+            .count()
+        {
+            0 => String::new(),
+            n => n.to_string(),
+        },
         SideTab::Http => match super::http::waiting(app, session) {
             0 => String::new(),
             n => n.to_string(),
