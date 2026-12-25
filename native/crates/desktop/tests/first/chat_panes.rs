@@ -128,6 +128,10 @@ fn an_enlarged_pane_is_still_enlarged_after_reviewing_its_files() {
     assert_eq!(app.layout, Layout::Files);
     let _ = update(&mut app, Msg::Sessions(SessionsMsg::Open));
     assert_eq!((app.layout, app.focused), (Layout::Focus, 1));
+    // The back button of Files goes there too.
+    let _ = update(&mut app, Msg::OpenPaneGit(1));
+    let _ = update(&mut app, Msg::Sessions(SessionsMsg::Show));
+    assert_eq!(app.layout, Layout::Focus);
     // Pressed again, on the sessions themselves, it is the way back to the grid.
     let _ = update(&mut app, Msg::Sessions(SessionsMsg::Open));
     assert_eq!(app.layout, Layout::Grid);

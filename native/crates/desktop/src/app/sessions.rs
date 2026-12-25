@@ -334,9 +334,18 @@ fn peek(app: &mut App, session: u64) -> Task<Msg> {
     Task::none()
 }
 
+/// Whether the way back from another page goes to an enlarged pane: it is still enlarged after the visit. On the
+/// sessions themselves the way out of it is the grid.
+fn comes_back_enlarged(app: &App) -> bool {
+    let away = !is_sessions(app.layout) || app.show_settings;
+    away && app.sessions.stood == Some(Layout::Focus) && !app.panes.is_empty()
+}
+
 /// The layout a session is shown in: the Side panel when the person uses it, otherwise the grid.
 pub(super) fn shown_layout(app: &App) -> Layout {
-    if app.settings.sessions.layout == Layout::Panel {
+    if comes_back_enlarged(app) {
+        Layout::Focus
+    } else if app.settings.sessions.layout == Layout::Panel {
         Layout::Panel
     } else {
         Layout::Grid
@@ -351,11 +360,7 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
                 saved if is_sessions(saved) => saved,
                 _ => Layout::Grid,
             };
-            // An enlarged pane is still enlarged after a visit to another page; pressed on the sessions themselves,
-            // the button goes to the grid.
-            let away = !is_sessions(app.layout) || app.show_settings;
-            let enlarged = app.sessions.stood == Some(Layout::Focus) && !app.panes.is_empty();
-            let layout = if away && enlarged {
+            let layout = if comes_back_enlarged(app) {
                 Layout::Focus
             } else {
                 layout
