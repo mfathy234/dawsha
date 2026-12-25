@@ -37,6 +37,8 @@ mod connected_accounts_window;
 mod data_import;
 mod databases;
 mod db_ask;
+mod db_beside;
+mod db_beside_room;
 mod db_keys;
 mod db_leave;
 mod db_query_edit;

@@ -364,6 +364,9 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
             .map(|id| vec![Msg::WhenDone(RuleMsg::Open(SessionId(id)))])
             .unwrap_or_default(),
         "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
+        "database.beside" => vec![Msg::Databases(crate::app::DbMsg::Beside(
+            crate::app::BesideMsg::Open,
+        ))],
         "layout.restore-earlier" => vec![Msg::Layouts(LayoutMsg::RestoreEarlier)],
         "layout.save" => vec![Msg::Layouts(LayoutMsg::Save)],
         "layout.manage" if !app.sessions.layouts_open => vec![Msg::Sessions(SessionsMsg::Layouts)],

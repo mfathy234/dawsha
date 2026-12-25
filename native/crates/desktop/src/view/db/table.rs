@@ -42,7 +42,7 @@ pub(super) fn document<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'
     .into()
 }
 
-fn data<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
+pub(super) fn data<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
     if let Some(error) = &doc.error {
         return container(ui::error_block(
             look,

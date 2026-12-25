@@ -13,6 +13,7 @@ mod agent_send;
 mod agent_state;
 mod agent_ui;
 mod agent_update;
+pub mod dock_resize;
 pub(crate) use self::agent_update::request as agent_update_request;
 pub use self::agent_update::AgentUpdateMsg;
 mod apply;
@@ -55,11 +56,13 @@ pub mod term_find;
 mod term_keys;
 pub mod term_tools;
 mod zoom;
+pub use db::beside_watch::{judge as db_watch_judge, Watch as DbWatch};
 pub use db::{
     explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
     COPY_FORMATS,
 };
+pub use db::{rows_text, Beside as DbBeside, BesideMsg, Columns, PaneTarget};
 mod data_import;
 mod delivery;
 mod delivery_review;
@@ -820,6 +823,8 @@ pub struct App {
     pub notes: clips::NotesState,
     /// State for the Databases workspace.
     pub db: db::DbState,
+    /// The database pane beside the terminals, while it is open.
+    pub db_beside: Option<db::Beside>,
     /// The right side panel: its tabs and what they have loaded.
     pub panel: Panel,
     /// The active terminal recording replay, when one is open.
@@ -2198,6 +2203,7 @@ impl App {
             .more
             .reduce_motion
             .effective(dawsha_winsafe::reduced_motion());
+        let db_beside = db::beside::restored(&settings);
         let saved_layout = match settings.sessions.layout {
             saved if sessions::is_sessions(saved) => saved,
             _ => Layout::Grid,
@@ -2350,6 +2356,7 @@ impl App {
             clips: clips::ClipsState::default(),
             notes: clips::NotesState::default(),
             db: db::DbState::default(),
+            db_beside,
             panel: Panel::default(),
             recording_replay: None,
             recording_replay_request: None,
@@ -2578,7 +2585,11 @@ impl App {
 
     /// The width the sessions and the Side panel share.
     pub fn sessions_room(&self) -> f32 {
-        self.window.width - self.sidebar_width() - self.drawer_span() - 2.0 * GAP
+        self.window.width
+            - self.sidebar_width()
+            - self.drawer_span()
+            - self.db_pane_span()
+            - 2.0 * GAP
     }
 
     /// The area the pane grid fills, inside the window.
@@ -2590,7 +2601,11 @@ impl App {
             0.0
         };
         Rect {
-            x: 0.0,
+            x: if self.db_pane_left() {
+                self.db_pane_span()
+            } else {
+                0.0
+            },
             y: strip,
             w: (room - self.beside_width(room)).max(1.0),
             h: (self.window.height - self.top_height() - 2.0 * GAP - strip).max(1.0),
@@ -2633,11 +2648,13 @@ impl App {
     fn sidebar_crowds(&self) -> bool {
         const TERMINAL_MIN: f32 = 420.0;
         if !sessions::is_sessions(self.layout)
-            || !(self.drawer_shown() || self.layout == Layout::Panel)
+            || !(self.drawer_open() || self.layout == Layout::Panel)
         {
             return false;
         }
-        let room = self.window.width - SIDEBAR - self.drawer_span() - 2.0 * GAP;
+        // Worked out for the unfolded list, and never through its own answer.
+        let columns = self.columns_at(SIDEBAR);
+        let room = self.window.width - SIDEBAR - columns.panel_span - columns.db_span - 2.0 * GAP;
         room - self.beside_width(room) < TERMINAL_MIN
     }
 
@@ -2691,6 +2708,9 @@ impl App {
     }
 
     pub(crate) fn work_out_visible(&self) -> Vec<(usize, Rect)> {
+        if self.db_pane_fills() {
+            return Vec::new();
+        }
         match self.layout {
             Layout::Grid => {
                 let awake: Vec<usize> = (0..self.panes.len())
@@ -3253,6 +3273,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 };
             cli_tasks.push(http::agents::tick(app));
             cli_tasks.push(http::disk::tick(app));
+            cli_tasks.push(db::beside::tick(app));
             let supervisor = drain(app);
             cli_tasks.push(restore::tick(app, std::time::Instant::now()));
             windows::refresh_jump_list(app);
@@ -3413,7 +3434,11 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
         Msg::PaneSessions(found) => return sessions_found(app, found),
         Msg::OpsRead { generation, result } => return ops::loaded(app, generation, result),
-        Msg::TogglePanel => return toggle_panel(app),
+        Msg::TogglePanel => {
+            let task = toggle_panel(app);
+            db::beside::panel_opened(app);
+            return task;
+        }
         Msg::OpenAccountSwitcher => return update(app, Msg::ManageAccounts),
         Msg::PaneMenu(msg) => return pane_menu::update(app, msg),
         Msg::Sidebar(message) => return sidebar::update(app, message),
@@ -4420,6 +4445,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::BranchPicker(message) => return branch_update(app, message),
         Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
+            db::beside::release_keys(app);
             care::finish_rename(app, true);
             app.focused = i;
             app.gutters.focused = None;
@@ -4563,6 +4589,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetCompanion(on) => change_settings(app, |s| s.companion = on),
         Msg::Hover(i, point) => hover(app, i, point),
         Msg::Press(i) => {
+            db::beside::release_keys(app);
             app.gutters.focused = None;
             care::finish_rename(app, true);
             drawer::blur(app);

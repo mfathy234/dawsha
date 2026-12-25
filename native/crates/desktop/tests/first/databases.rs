@@ -174,6 +174,7 @@ fn edits_are_held_until_save_and_written_together() {
     );
 
     grid(&mut app, GridMsg::Save);
+    send(&mut app, DbMsg::Answer(true));
     let doc = app.db.active_doc().expect("open");
     assert_eq!(doc.save_error, None);
     assert_eq!(doc.pending(), 0);
@@ -206,6 +207,7 @@ fn a_refused_value_or_save_keeps_the_typing_and_nothing_is_lost_without_asking()
 
     paste(&mut app, 0, 2, "a@x.example");
     grid(&mut app, GridMsg::Save);
+    send(&mut app, DbMsg::Answer(true));
     let doc = app.db.active_doc().expect("open");
     assert!(doc
         .save_error

@@ -118,6 +118,16 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
     }
     items.push(ui::menu_item(
         &look,
+        Lead::Icon(icons::DATABASE),
+        "Database beside the terminals",
+        None,
+        app.db_beside.is_some(),
+        Some(Msg::Databases(crate::app::DbMsg::Beside(
+            crate::app::BesideMsg::Open,
+        ))),
+    ));
+    items.push(ui::menu_item(
+        &look,
         Lead::Icon(icons::HISTORY),
         "Resume a session",
         None,

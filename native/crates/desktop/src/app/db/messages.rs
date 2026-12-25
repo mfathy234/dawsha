@@ -34,9 +34,20 @@ fn statement_offset(text: &str, offset: usize) -> String {
     sql_text::statement_at(text, at).trim().to_owned()
 }
 
-/// Applies a database screen event or starts its background work.
+/// Applies a database screen event or starts its background work, then lets the pane beside the terminals follow.
 pub(crate) fn update(app: &mut App, message: DbMsg) -> Task<Msg> {
+    let inside = super::beside::takes_keys(&message) && super::beside::shown(app);
+    let task = apply(app, message);
+    if inside && super::beside::shown(app) {
+        super::beside::take_keys(app);
+    }
+    Task::batch([task, super::beside::settle(app)])
+}
+
+/// Applies one event.
+pub(super) fn apply(app: &mut App, message: DbMsg) -> Task<Msg> {
     match message {
+        DbMsg::Beside(message) => super::beside::update(app, message),
         DbMsg::Finished(result) => super::finished::finished(app, *result),
         DbMsg::Grid(message) => super::grid_update::grid(app, message),
         DbMsg::Answer(yes) => super::answers::answer(app, yes),

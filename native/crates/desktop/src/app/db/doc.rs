@@ -82,6 +82,10 @@ pub struct Grid {
     pub hover: Option<usize>,
     /// Column edge being dragged.
     pub resizing: Option<Resize>,
+    /// Row ids selected by their numbers.
+    pub selected: Vec<usize>,
+    /// The row a Shift press selects from.
+    pub anchor: Option<usize>,
 }
 
 /// The room a header needs for its name, type and key mark, as the released grid counts it.
@@ -141,6 +145,10 @@ pub struct Doc {
     pub mode: Mode,
     /// The grid.
     pub grid: Grid,
+    /// Whether a row's number selects it: only in the pane beside the terminals.
+    pub selecting: bool,
+    /// When the shown rows were read.
+    pub read_at: Option<std::time::Instant>,
 }
 
 impl Doc {
@@ -168,6 +176,8 @@ impl Doc {
             summary: String::new(),
             mode: Mode::Data,
             grid: Grid::default(),
+            selecting: false,
+            read_at: None,
         }
     }
 
@@ -280,6 +290,7 @@ impl Doc {
             ..Grid::default()
         };
         self.result = Some(Arc::new(result));
+        self.read_at = Some(std::time::Instant::now());
         self.edits = None;
         self.previews.clear();
         self.notice = None;
@@ -350,7 +361,19 @@ impl Doc {
         if let Some(edits) = &self.edits {
             order.extend(edits.new_rows());
         }
+        self.grid.selected.retain(|row| order.contains(row));
         self.grid.order = order;
+    }
+
+    /// The selected rows in the order shown.
+    pub fn selected_rows(&self) -> Vec<usize> {
+        let picked = &self.grid.selected;
+        self.grid
+            .order
+            .iter()
+            .copied()
+            .filter(|row| picked.contains(row))
+            .collect()
     }
 
     /// Rows, their order and the columns as they are on screen, for copying and exporting.

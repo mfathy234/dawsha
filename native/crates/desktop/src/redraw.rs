@@ -110,6 +110,7 @@ fn main_print(app: &App) -> u64 {
     if app.layout == Layout::Slow {
         print.add(&app.slow.uses);
     }
+    print.add(crate::app::db::beside::print(app));
     for pane in &app.panes {
         let session = pane.snapshot.session;
         print.add((

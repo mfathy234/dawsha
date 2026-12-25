@@ -106,13 +106,34 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
             None => crate::view::orch::no_run(app, &look),
         },
     };
-    let edge =
-        ui::sessions::resize_edge(send(SessionsMsg::ResizeStart), send(SessionsMsg::ResizeEnd));
+    let edge = edge(
+        &look,
+        app.window.height - app.top_height() - 2.0 * crate::theme::GAP,
+    );
     row![
         edge,
         ui::sessions::side_card(&look, head.into(), tabs, body)
     ]
     .width(Length::Fixed(width + crate::theme::GAP))
+    .height(Length::Fill)
+    .into()
+}
+
+/// The edge that widens or narrows the panel when dragged; two presses bring the first width back.
+pub(in crate::view) fn edge<'a>(look: &Look, height: f32) -> Element<'a, Msg> {
+    use crate::app::dock_resize::DockMsg;
+    let dock = |message| send(SessionsMsg::Dock(message));
+    container(ui::gutter::gutter(
+        look,
+        iced::Vector::new(crate::theme::GAP, height.max(1.0)),
+        true,
+        false,
+        dock(DockMsg::Start),
+        move |delta| dock(DockMsg::Drag(delta)),
+        dock(DockMsg::End),
+        dock(DockMsg::Reset),
+    ))
+    .width(Length::Fixed(crate::theme::GAP))
     .height(Length::Fill)
     .into()
 }

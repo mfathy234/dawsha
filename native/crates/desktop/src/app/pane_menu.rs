@@ -182,6 +182,11 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
     rows.push(Row::Heading("Session"));
     let mut push = |item: Item| rows.push(Row::Item(Box::new(item)));
     push(item("New terminal", icons::PLUS, sub(Sub::Terminal)));
+    push(item(
+        "Database beside",
+        icons::DATABASE,
+        run(Msg::Databases(super::DbMsg::Beside(super::BesideMsg::Open))),
+    ));
     let find = item("Find…", icons::SEARCH, act(PaneMenuMsg::Find(session)));
     push(keyed(app, find, "pane.find"));
     let replay = act(PaneMenuMsg::Replay(session));

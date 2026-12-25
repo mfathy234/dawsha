@@ -12,13 +12,31 @@ const WIDTH: f32 = 260.0;
 const ITEM: f32 = ui::tokens::H_LG + ui::tokens::SP_H;
 const RULE: f32 = 11.0;
 
+/// Where the documents are drawn in the area the menu is kept inside: the left edge of the grid's frame and the top
+/// of what is under a document's bar.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Origin {
+    pub left: f32,
+    pub top: f32,
+}
+
+impl Origin {
+    /// On the Databases page, beside the `side` wide table list and under the tabs.
+    pub(super) fn page(side: f32) -> Self {
+        Self {
+            left: side,
+            top: TABS + BAR,
+        }
+    }
+}
+
 /// Where the menu of a keyboard press opens: under the picked cell, or beside the table list.
-fn beside(app: &App, menu: &ContextMenu, side: f32) -> (f32, f32) {
+fn beside(app: &App, menu: &ContextMenu, origin: Origin) -> (f32, f32) {
     let Context::Cell(row, column) = menu.on else {
-        return (side - ui::tokens::SP5, TABS + BAR);
+        return ((origin.left - ui::tokens::SP5).max(0.0), origin.top);
     };
     let Some(doc) = app.db.active_doc() else {
-        return (side, TABS + BAR);
+        return (origin.left, origin.top);
     };
     let at = doc.grid.order.iter().position(|r| *r == row).unwrap_or(0);
     let before: f32 = doc.grid.widths.iter().take(column).sum();
@@ -28,8 +46,8 @@ fn beside(app: &App, menu: &ContextMenu, side: f32) -> (f32, f32) {
     };
     let rows = f32::from(u16::try_from(at + 1).unwrap_or(u16::MAX)) * GRID_ROW;
     (
-        side + ui::tokens::SP3 + GRID_GUTTER + before - doc.grid.scroll.0,
-        TABS + BAR + editor + GRID_HEAD + rows - doc.grid.scroll.1,
+        origin.left + ui::tokens::SP3 + GRID_GUTTER + before - doc.grid.scroll.0,
+        origin.top + editor + GRID_HEAD + rows - doc.grid.scroll.1,
     )
 }
 
@@ -38,7 +56,7 @@ pub(super) fn layer<'a>(
     look: &Look,
     app: &'a App,
     base: Element<'a, Msg>,
-    side: f32,
+    origin: Origin,
     area: Size,
 ) -> Element<'a, Msg> {
     let Some(menu) = &app.db.context else {
@@ -64,7 +82,7 @@ pub(super) fn layer<'a>(
         })
         .collect();
     let (left, top) = if menu.keyboard {
-        beside(app, menu, side)
+        beside(app, menu, origin)
     } else {
         app.db.pointer
     };

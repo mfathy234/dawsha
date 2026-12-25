@@ -140,22 +140,24 @@ fn all_work<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
 fn task_row<'a>(app: &App, look: &Look, run: &Run, at: usize, now: i64) -> Element<'a, Msg> {
     let task = &run.tasks[at];
     let note = words::task_note(run, at, now);
-    let words_of = column![
-        ui::line(
-            look,
-            Role::Body,
-            Ink::Text,
-            words::cut(&task.title, NAME_SHOWN)
-        ),
-        ui::line(
-            look,
-            Role::Secondary,
-            Ink::Text3,
-            words::cut(&note, NAME_SHOWN)
-        ),
-    ]
-    .width(Length::Fill)
-    .spacing(2);
+    // Each line ends in "…" at the width the panel has now, never cut off mid letter.
+    let (title, look_at) = (words::cut(&task.title, NAME_SHOWN), *look);
+    let words_of = iced::widget::responsive(move |size| {
+        let fit = |words: &str, role| ui::fit_width(words, size.width, role, None);
+        column![
+            ui::line(&look_at, Role::Body, Ink::Text, fit(&title, Role::Body)),
+            ui::line(
+                &look_at,
+                Role::Secondary,
+                Ink::Text3,
+                fit(&note, Role::Secondary)
+            ),
+        ]
+        .width(Length::Fill)
+        .spacing(2)
+        .into()
+    })
+    .height(Length::Shrink);
     let face = row![
         mark(app, look, &task.agent),
         container(words_of).width(Length::Fill).clip(true),
