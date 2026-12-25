@@ -1,7 +1,6 @@
 //! The Knowledge part of the Notes page: the facts of one project, and what it says when there are none or it is off.
 
 use super::fact::{self, kind_word};
-use super::page::when;
 use super::project_name;
 use crate::app::knowledge::KnowledgeMsg;
 use crate::app::notebook::NotebookMsg;
@@ -72,7 +71,7 @@ fn meta(row: &Row) -> String {
         return format!(
             "{} suggests · {}",
             fact::who(&fact.source),
-            when(fact.created_at)
+            fact::ago(fact.created_at)
         );
     }
     format!(
@@ -86,11 +85,11 @@ fn meta(row: &Row) -> String {
 fn fact_row(look: &Look, row: &Row, chosen: bool, quiet: bool) -> Element<'static, Msg> {
     let fact = &row.fact;
     let waiting = fact.state == State::Waiting;
-    let role = if waiting { Role::Body } else { Role::CardTitle };
     let ink = if quiet { Ink::Text2 } else { Ink::Text };
     let mut title =
-        row![ui::tc(look, role, ink, ui::isolate(&fact.title)).width(Length::Fill)].spacing(SP2);
-    if row.at_start && !waiting {
+        row![ui::tc(look, Role::CardTitle, ink, ui::isolate(&fact.title)).width(Length::Fill)]
+            .spacing(SP2);
+    if fact.pinned && fact.state == State::Kept {
         title = title.push(
             container(ui::icon_sized(icons::PIN, PIN, look.p.text3)).padding(Padding::ZERO.top(3)),
         );
@@ -126,7 +125,7 @@ fn group_line(look: &Look, words: String) -> Element<'static, Msg> {
 
 fn bin(app: &App, look: &Look, view: &View, shown: Option<i64>) -> Column<'static, Msg> {
     let open = app.knowledge.bin_open;
-    let toggle = ui::btn(look, Kind::Ghost, format!("Bin · {}", view.bin.len()))
+    let toggle = ui::btn(look, Kind::Ghost, format!("Deleted · {}", view.bin.len()))
         .size(Size::Sm)
         .on_press(know(KnowledgeMsg::OpenBin(!open)));
     let mut list = column![container(toggle).padding(Padding::from([SP2, SP1]))].spacing(SP_H);
@@ -138,7 +137,7 @@ fn bin(app: &App, look: &Look, view: &View, shown: Option<i64>) -> Column<'stati
     }
     list.push(
         container(
-            ui::btn(look, Kind::DangerQuiet, "Empty the bin")
+            ui::btn(look, Kind::DangerQuiet, "Delete these for good")
                 .size(Size::Sm)
                 .on_press(know(KnowledgeMsg::AskEmptyBin)),
         )
@@ -263,19 +262,25 @@ fn tools(app: &App, look: &Look, count: usize) -> Element<'static, Msg> {
 
 /// What new sessions are given, in one grey line.
 fn start_line(app: &App, look: &Look, view: &View, name: &str) -> Element<'static, Msg> {
+    let kept = |row: &&Row| row.fact.state == State::Kept;
     let given = view.rows.iter().filter(|row| row.at_start).count();
+    let marked = view
+        .rows
+        .iter()
+        .filter(kept)
+        .filter(|row| row.fact.pinned)
+        .count();
     if !app.settings.knowledge.give_at_start || given == 0 {
         let words = format!("Sessions of {name} find these facts when they need them.");
         return ui::line(look, Role::Body, Ink::Text3, words).into();
     }
-    let facts = if given == 1 { "fact" } else { "facts" };
-    row![
-        ui::line(
-            look,
-            Role::Body,
-            Ink::Text3,
-            format!("Every new session of {name} starts with the {given} {facts} marked")
-        ),
+    let facts = if marked == 1 { "fact" } else { "facts" };
+    let words = match given < marked {
+        true => format!("Every new session of {name} starts with {given} of the {marked} marked"),
+        false => format!("Every new session of {name} starts with the {given} {facts} marked"),
+    };
+    // The pin and the full stop stand together, with no gap before the stop.
+    let end = row![
         ui::icon_sized(icons::PIN, PIN, look.p.text3),
         ui::line(
             look,
@@ -284,10 +289,12 @@ fn start_line(app: &App, look: &Look, view: &View, name: &str) -> Element<'stati
             ". It finds the others when it needs them."
         ),
     ]
-    .spacing(SP1)
-    .align_y(Vertical::Center)
-    .wrap()
-    .into()
+    .align_y(Vertical::Center);
+    row![ui::line(look, Role::Body, Ink::Text3, words), end]
+        .spacing(SP1)
+        .align_y(Vertical::Center)
+        .wrap()
+        .into()
 }
 
 fn first_visit(app: &App, look: &Look, name: &str) -> Element<'static, Msg> {

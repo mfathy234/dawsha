@@ -181,6 +181,12 @@ fn the_start_text_stays_small_and_drops_what_is_doubtful() {
     let root = temp.project.clone();
     let none = temp.store.start("shop", &root, NOW).expect("start");
     assert_eq!(none, start::empty());
+    for n in 0..30 {
+        let draft = Draft::new(Kind::Gotcha, format!("{n} {}", "long ".repeat(22)));
+        temp.store
+            .add("shop", &root, &draft, &mask, NOW)
+            .expect("add");
+    }
     let linked = Draft {
         files: vec!["src/a.rs".into()],
         ..Draft::new(Kind::Rule, "a rule about a file")
@@ -189,13 +195,6 @@ fn the_start_text_stays_small_and_drops_what_is_doubtful() {
         .store
         .add("shop", &root, &linked, &mask, NOW)
         .expect("add");
-    for n in 0..30 {
-        let draft = Draft::new(Kind::Gotcha, format!("{n} {}", "long ".repeat(22)));
-        temp.store
-            .add("shop", &root, &draft, &mask, NOW)
-            .expect("add");
-    }
-    temp.store.pin("shop", linked, true, NOW).expect("pin");
     let given = temp.store.start("shop", &root, NOW).expect("start");
     assert!(given.text.chars().count() <= start::LETTERS_MAX);
     assert!(given.text.lines().count() <= start::LINES_MAX);
@@ -203,6 +202,45 @@ fn the_start_text_stays_small_and_drops_what_is_doubtful() {
     std::fs::remove_file(root.join("src/a.rs")).expect("remove");
     let after = temp.store.start("shop", &root, NOW).expect("start");
     assert!(!after.ids.contains(&linked));
+}
+
+#[test]
+fn only_marked_facts_start_a_session_and_what_the_person_keeps_starts_marked() {
+    let mut temp = temp("marked");
+    let root = temp.project.clone();
+    let add = |temp: &mut Temp, title: &str| {
+        let draft = Draft::new(Kind::Rule, title);
+        temp.store
+            .add("shop", &root, &draft, &mask, NOW)
+            .expect("add")
+    };
+    let (searched, given) = (
+        add(&mut temp, "Found by search only"),
+        add(&mut temp, "Roast on Mondays"),
+    );
+    temp.store
+        .pin("shop", searched, false, NOW)
+        .expect("unmark");
+    let suggested = id(propose(
+        &mut temp,
+        Draft::new(Kind::Decision, "Prices are in cents"),
+        &session("1"),
+    ));
+    let start = |temp: &Temp| temp.store.start("shop", &root, NOW).expect("start").ids;
+    assert_eq!(
+        start(&temp),
+        [given],
+        "a waiting or unmarked fact is not given"
+    );
+
+    temp.store.keep("shop", suggested, NOW + 5).expect("keep");
+    assert_eq!(
+        start(&temp),
+        [suggested, given],
+        "the newest checked goes first"
+    );
+    temp.store.pin("shop", searched, true, NOW).expect("mark");
+    assert_eq!(start(&temp).len(), 3);
 }
 
 #[test]

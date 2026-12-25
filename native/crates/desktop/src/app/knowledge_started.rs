@@ -4,7 +4,7 @@ use super::App;
 use crate::knowledge_work::View;
 use crate::pane::Kind;
 use dawsha_core::ids::SessionId;
-use dawsha_knowledge::place;
+use dawsha_knowledge::{place, State};
 use std::time::{Duration, Instant};
 
 /// Launches kept at most while their panes have not shown.
@@ -102,8 +102,20 @@ pub fn record(app: &mut App) {
     }
 }
 
-/// A project's start text was written again: what its next launches give follows the view.
+/// How many suggestions wait in the project of a pane.
+pub fn waiting(app: &App, session: SessionId) -> usize {
+    let Some(folder) = super::notebook_links::pane_project(app, session) else {
+        return 0;
+    };
+    let key = app.knowledge.key_of(&folder);
+    app.knowledge.waits.get(&key).copied().unwrap_or(0)
+}
+
+/// A project was read again: its waiting count and what its next launches give follow the view.
 pub(super) fn written(app: &mut App, view: &View) {
+    let waiting = |row: &&crate::knowledge_work::Row| row.fact.state == State::Waiting;
+    let count = view.rows.iter().filter(waiting).count();
+    app.knowledge.waits.insert(view.key.clone(), count);
     let Some(starts) = &mut app.knowledge.starts else {
         return;
     };

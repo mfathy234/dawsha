@@ -47,14 +47,39 @@ pub(super) fn from_short(source: &Source) -> &'static str {
     }
 }
 
+/// "2 minutes ago" for today, else "yesterday", the weekday or the date.
+pub(super) fn ago(at: i64) -> String {
+    let day = when(at);
+    let minutes = (crate::services::now_millis() - at).max(0) / 60_000;
+    match (day.as_str(), minutes) {
+        ("Today", 0) => "just now".into(),
+        ("Today", 1) => "1 minute ago".into(),
+        ("Today", 2..=59) => format!("{minutes} minutes ago"),
+        ("Today", 60..=119) => "1 hour ago".into(),
+        ("Today", _) => format!("{} hours ago", minutes / 60),
+        ("Yesterday", _) => "yesterday".into(),
+        _ => day,
+    }
+}
+
+/// The same words where they start a line.
+fn ago_first(at: i64) -> String {
+    let words = ago(at);
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => words,
+    }
+}
+
 fn from_long(fact: &Fact) -> String {
     let source = &fact.source;
-    let day = when(fact.created_at);
+    let day = ago(fact.created_at);
     if source.agent == "you" || source.title.is_empty() {
         return format!("{}, {day}", who(source));
     }
     format!(
-        "{}, in the session {}, {day}",
+        "{}, in the session “{}”, {day}",
         who(source),
         ui::isolate(&ui::fit_text(&source.title, 50))
     )
@@ -63,16 +88,33 @@ fn from_long(fact: &Fact) -> String {
 fn used(fact: &Fact) -> String {
     match fact.found {
         0 => "Not yet".into(),
-        1 => format!("Found once, {}", when(fact.found_at)),
-        count => format!("Found {count} times, last {}", when(fact.found_at)),
+        1 => format!("Found once, {}", ago(fact.found_at)),
+        count => format!("Found {count} times, last {}", ago(fact.found_at)),
     }
 }
 
 fn checked(fact: &Fact) -> String {
     match fact.confirmed_at {
         0 => "Not yet".into(),
-        at => when(at),
+        at => ago_first(at),
     }
+}
+
+/// One line of the history: what was done, by whom, and when.
+fn history_line(entry: &Entry) -> String {
+    let what = match entry.what.as_str() {
+        "Pinned" => "Marked for the start",
+        "Unpinned" => "Mark for the start taken away",
+        "Removed" => "Deleted",
+        other => other,
+    };
+    let who = match entry.who.as_str() {
+        "claude" => "Claude",
+        "codex" => "Codex",
+        "agy" => "Antigravity",
+        other => other,
+    };
+    format!("{what} by {who}, {}", ago(entry.at))
 }
 
 fn pair<'a>(look: &Look, label: &'static str, value: Element<'a, Msg>) -> Line<'a, Msg> {
@@ -118,7 +160,7 @@ fn history<'a>(look: &Look, entries: &[Entry], fact: i64, act: bool) -> Column<'
     mine.take(HISTORY)
         .enumerate()
         .fold(Column::new().spacing(SP_H), |list, (at, entry)| {
-            let said = format!("{} · {} {}", when(entry.at), entry.who, entry.what);
+            let said = history_line(entry);
             let mut line = row![ui::line(look, Role::Secondary, Ink::Text3, said)]
                 .spacing(SP2)
                 .align_y(Vertical::Center);
@@ -137,7 +179,7 @@ fn head<'a>(look: &Look, row: &Row) -> Column<'a, Msg> {
     let fact = &row.fact;
     let state = match fact.state {
         State::Waiting => " · suggested",
-        State::Removed => " · in the bin",
+        State::Removed => " · deleted",
         _ => "",
     };
     let mut head = column![
@@ -160,7 +202,10 @@ fn details<'a>(look: &Look, view: &View, row: &Row, act: bool) -> Column<'a, Msg
     let fact = &row.fact;
     let mut body = head(look, row).spacing(SP1);
     if let Some(doubt) = row.doubt.as_deref().filter(|_| fact.state == State::Kept) {
-        let note = format!("{doubt}. Sessions no longer start with this fact.");
+        let note = match fact.pinned {
+            true => format!("{doubt}. Sessions no longer start with this fact."),
+            false => format!("{doubt}."),
+        };
         body = body.push(
             container(ui::callout(look, Severity::Warning, note, None))
                 .padding(Padding::ZERO.top(SP3)),
@@ -198,7 +243,7 @@ fn buttons<'a>(look: &Look, row: &Row) -> Line<'a, Msg> {
     let plain = |kind: Kind, label: &'static str, message: KnowledgeMsg| {
         Element::from(ui::btn(look, kind, label).on_press(know(message)))
     };
-    let remove = plain(Kind::DangerQuiet, "Remove", KnowledgeMsg::AskRemove(id));
+    let remove = plain(Kind::DangerQuiet, "Delete", KnowledgeMsg::AskRemove(id));
     let fill = || Element::from(Space::new().width(Length::Fill));
     let line: Vec<Element<'a, Msg>> = match (fact.state, row.doubt.is_some()) {
         (State::Waiting, _) => vec![
@@ -206,11 +251,7 @@ fn buttons<'a>(look: &Look, row: &Row) -> Line<'a, Msg> {
             plain(Kind::Default, "Edit", KnowledgeMsg::EditOpen(id)),
             plain(Kind::Ghost, "Dismiss", KnowledgeMsg::Decline(id)),
         ],
-        (State::Removed, _) => vec![plain(
-            Kind::Default,
-            "Bring it back",
-            KnowledgeMsg::Restore(id),
-        )],
+        (State::Removed, _) => vec![plain(Kind::Default, "Restore", KnowledgeMsg::Restore(id))],
         (_, true) => vec![
             plain(Kind::Default, "Still true", KnowledgeMsg::StillTrue(id)),
             plain(Kind::Default, "Replace", KnowledgeMsg::ReplaceOpen(id)),

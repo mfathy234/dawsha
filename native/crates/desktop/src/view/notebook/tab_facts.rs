@@ -1,8 +1,7 @@
 //! Knowledge in the Notes tab of a session's panel: what this session suggested and what it started with.
 
-use super::fact::{kind_word, who};
+use super::fact::{ago, kind_word, who};
 use super::item::heading;
-use super::page::when;
 use super::send;
 use crate::app::knowledge::{source_of, KnowledgeMsg};
 use crate::app::notebook::NotebookMsg;
@@ -20,19 +19,6 @@ const START_MAX: usize = 40;
 
 fn know(message: KnowledgeMsg) -> Msg {
     Msg::Knowledge(message)
-}
-
-/// "2 minutes ago" for today, else the day.
-fn ago(at: i64) -> String {
-    let minutes = (crate::services::now_millis() - at).max(0) / 60_000;
-    match minutes {
-        0 => "just now".into(),
-        1 => "1 minute ago".into(),
-        2..=59 => format!("{minutes} minutes ago"),
-        60..=119 => "1 hour ago".into(),
-        120..=1439 => format!("{} hours ago", minutes / 60),
-        _ => when(at),
-    }
 }
 
 fn suggestion(look: &Look, row: &Row, first: bool) -> Element<'static, Msg> {

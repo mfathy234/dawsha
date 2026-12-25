@@ -81,6 +81,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     );
     let own = column![
         section(&look, "From Dawsha", "Claude Code and Codex sessions get these when they start. Turning one off stops it at once."),
+        super::mcp_knowledge::section(app, &look),
         column![
             card(&look, &MISSIONS, missions_switch(app, &look)),
             card(&look, &HTTP, http_access(app, &look)),
@@ -93,7 +94,6 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         .spacing(SP2)
     ]
     .spacing(SP3);
-    let knowledge = super::mcp_knowledge::section(app, &look);
     let stops = Stops::new(None);
     let others = column![
         section(
@@ -104,7 +104,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         mcp::mcp_body(app, p, &stops)
     ]
     .spacing(SP3);
-    let body = container(column![own, knowledge, others].spacing(SP7))
+    let body = container(column![own, others].spacing(SP7))
         .max_width(LIST + 2.0 * SP7)
         .padding(Padding {
             top: SP5,

@@ -164,7 +164,9 @@ fn project_row(
         ui::tc(look, Role::Secondary, Ink::Text3, status(project)),
     ]
     .width(Length::Fill);
-    let mut line = row![words].spacing(SP2).align_y(Vertical::Center);
+    let face = crate::view::sidebar::folder_face(app, &project.folder);
+    let badge = ui::project_face(look, &face, ui::tokens::H_XS, 1.0);
+    let mut line = row![badge, words].spacing(SP2).align_y(Vertical::Center);
     if all.len() > 1 && project.on {
         line = line.push(readers_button(app, look, all, project));
     }
@@ -208,14 +210,22 @@ fn projects_card(app: &App, look: &Look) -> Element<'static, Msg> {
     switch_card(look, icons::FOLDER, words)
 }
 
+/// A named row; `agent` puts the agent's mark before the name.
 fn agent_row(
+    app: &App,
     look: &Look,
-    name: &'static str,
+    (agent, name): (Option<Agent>, &'static str),
     about: &'static str,
     end: Element<'static, Msg>,
 ) -> Element<'static, Msg> {
+    let mut lead = row![].spacing(SP2).align_y(Vertical::Center);
+    if let Some(agent) = agent {
+        let theme = app.settings.theme;
+        lead = lead.push(crate::view::home_marks::agent_mark(look, agent, theme));
+    }
     row![
-        ui::tc(look, Role::Body, Ink::Text, name).width(Length::Fixed(AGENT_NAME)),
+        lead.push(ui::tc(look, Role::Body, Ink::Text, name))
+            .width(Length::Fixed(AGENT_NAME)),
         ui::tc(look, Role::Body, Ink::Text2, about).width(Length::Fill),
         end,
     ]
@@ -247,20 +257,23 @@ fn agents_card(app: &App, look: &Look) -> Element<'static, Msg> {
     };
     let rows = vec![
         agent_row(
+            app,
             look,
-            "Claude Code",
+            (Some(Agent::Claude), "Claude Code"),
             "Starts with the marked facts and has the tools",
             switch(Agent::Claude, held.claude),
         ),
         agent_row(
+            app,
             look,
-            "Codex",
+            (Some(Agent::Codex), "Codex"),
             "Starts with the marked facts and has the tools",
             switch(Agent::Codex, held.codex),
         ),
         agent_row(
+            app,
             look,
-            "Antigravity",
+            (Some(Agent::Antigravity), "Antigravity"),
             "Its sessions do not get the facts in this version",
             ui::line(look, Role::Body, Ink::Text3, "Not yet").into(),
         ),
@@ -287,8 +300,9 @@ fn tools_card(app: &App, look: &Look) -> Element<'static, Msg> {
         })
         .collect();
     rows.push(agent_row(
+        app,
         look,
-        "At the start",
+        (None, "At the start"),
         "Give each new session the facts you marked for it",
         ui::toggle(look, app.settings.knowledge.give_at_start, |on| {
             know(KnowledgeMsg::GiveAtStart(on))

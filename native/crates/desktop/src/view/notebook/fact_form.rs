@@ -161,21 +161,28 @@ fn ask_dialog(look: &Look, ask: &Ask) -> Element<'static, Msg> {
             let name = ui::fit_text(title, 60);
             return ui::confirm(
                 look,
-                Verb::Remove,
+                Verb::Delete,
                 "fact",
                 &name,
-                "waits 30 days in the bin, then it is deleted.",
+                "can be restored for 30 days.",
                 yes,
                 no,
             );
         }
         Ask::DeleteProject { .. } => "Delete this project's knowledge?",
-        Ask::EmptyBin { .. } => "Empty the bin?",
+        Ask::EmptyBin { .. } => "Delete these for good?",
+    };
+    let words = match ask {
+        Ask::EmptyBin { name, count, .. } => {
+            let facts = if *count == 1 { "fact" } else { "facts" };
+            format!("The {count} deleted {facts} of {name} cannot be restored after this.")
+        }
+        other => other.question(),
     };
     ui::dialog_frame(
         look,
         title,
-        ui::tc(look, Role::Body, Ink::Text2, ask.question()).into(),
+        ui::tc(look, Role::Body, Ink::Text2, words).into(),
         vec![
             ui::btn(look, Kind::Default, "Cancel").on_press(no).into(),
             ui::btn(look, Kind::Danger, ask.go_ahead())

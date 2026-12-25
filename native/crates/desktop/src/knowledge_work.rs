@@ -86,6 +86,8 @@ pub struct Totals {
     pub starts: HashMap<String, Vec<i64>>,
     /// How many facts each project holds, the bin counted, by the project's key.
     pub counts: HashMap<String, usize>,
+    /// How many suggestions wait in each project, by the project's key.
+    pub waits: HashMap<String, usize>,
 }
 
 /// The name a project is shown and asked for by.
@@ -152,9 +154,10 @@ fn change(
         Action::Read => Ok(()),
         Action::Add(draft, pinned) => {
             let id = store.add(project, root, draft, mask, now)?;
+            // A new fact starts marked for the start; the form's empty box takes the mark away.
             match pinned {
-                true => store.pin(project, id, true, now),
-                false => Ok(()),
+                true => Ok(()),
+                false => store.pin(project, id, false, now),
             }
         }
         Action::Edit(id, draft) => store.edit(project, root, *id, draft, mask, now),
@@ -266,6 +269,7 @@ pub fn refresh_all(scope: &Scope) -> Result<Totals, String> {
         .map_err(|error| format!("The facts for new sessions could not be written: {error}"))?;
     let mut starts = HashMap::new();
     let mut counts = HashMap::new();
+    let mut waits = HashMap::new();
     for project in store.projects().map_err(said)? {
         let root = PathBuf::from(&project);
         let given = refresh_start(
@@ -278,12 +282,15 @@ pub fn refresh_all(scope: &Scope) -> Result<Totals, String> {
         )?;
         let held = store.facts(&project).map_err(said)?;
         let count = held.iter().filter(|f| f.state != State::Replaced).count();
+        let waiting = held.iter().filter(|f| f.state == State::Waiting).count();
+        waits.insert(project.clone(), waiting);
         counts.insert(project.clone(), count);
         starts.insert(project, given);
     }
     Ok(Totals {
         starts,
         counts,
+        waits,
         waiting: store.waiting().map_err(said)?,
         keys: scope
             .projects

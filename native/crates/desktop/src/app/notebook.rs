@@ -330,7 +330,25 @@ fn page_add(app: &mut App) -> Task<Msg> {
     saved
 }
 
+/// Keeps what the tab's field holds as a fact of the focused session's project.
+fn tab_fact_add(app: &mut App) -> Task<Msg> {
+    let session = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
+    let Some(folder) = session.and_then(|session| links::pane_project(app, session)) else {
+        return Task::none();
+    };
+    let words = app.notebook.tab_draft.trim().to_owned();
+    let shown = match app.knowledge.project.as_deref() == Some(folder.as_str()) {
+        true => Task::none(),
+        false => super::update(app, Msg::Knowledge(KnowledgeMsg::Show(folder))),
+    };
+    let added = super::update(app, Msg::Knowledge(KnowledgeMsg::AddLine(words)));
+    Task::batch([shown, added])
+}
+
 fn tab_add(app: &mut App) -> Task<Msg> {
+    if app.notebook.tab_facts {
+        return tab_fact_add(app);
+    }
     let Some(text) = notebook::clean_title(&app.notebook.tab_draft) else {
         return Task::none();
     };

@@ -148,9 +148,11 @@ pub struct Knowledge {
     /// What the launches gave, until their panes show.
     pub launching: Vec<super::knowledge_started::Launch>,
     /// The job that saves the add line; its words are cleared when it is kept.
-    adding: Option<u64>,
+    adding: Option<(u64, String)>,
     /// How many facts each project holds, by its key, as of the last refresh.
     pub counts: HashMap<String, usize>,
+    /// How many suggestions wait in each project, by its key.
+    pub waits: HashMap<String, usize>,
     /// What each session started with, by its id.
     pub started: HashMap<u64, super::knowledge_started::Started>,
     /// The newest job, so an older one that ends later is ignored.
@@ -329,9 +331,15 @@ fn loaded(app: &mut App, asked: u64, done: Result<Box<Done>, String>) {
             if saving && done.refused.is_none() {
                 app.knowledge.form = None;
             }
-            let added = app.knowledge.adding.take_if(|at| *at <= asked).is_some();
-            if added && done.refused.is_none() {
-                app.notebook.draft.clear();
+            let words = app.knowledge.adding.take_if(|(at, _)| *at <= asked);
+            let added = words.is_some();
+            if let Some((_, words)) = words.filter(|_| done.refused.is_none()) {
+                // Only the field the words came from is emptied.
+                for draft in [&mut app.notebook.draft, &mut app.notebook.tab_draft] {
+                    if draft.trim() == words {
+                        draft.clear();
+                    }
+                }
             }
             super::knowledge_started::written(app, &done.view);
             let latest = asked == app.knowledge.asked;
@@ -367,7 +375,7 @@ fn blank(project: String, title: String, body: &str) -> Form {
         body: text_editor::Content::with_text(body),
         why: String::new(),
         files: String::new(),
-        pinned: false,
+        pinned: true,
     }
 }
 
@@ -488,8 +496,8 @@ fn add_line(app: &mut App, words: String) -> Task<Msg> {
         body,
         ..Draft::new(FactKind::Rule, title)
     };
-    app.knowledge.adding = Some(app.knowledge.asked + 1);
-    change(app, Action::Add(draft, false))
+    app.knowledge.adding = Some((app.knowledge.asked + 1, words.trim().to_owned()));
+    change(app, Action::Add(draft, true))
 }
 
 fn edit_form(app: &mut App, how: impl FnOnce(&mut Form)) {
@@ -746,6 +754,7 @@ pub(super) fn update(app: &mut App, message: KnowledgeMsg) -> Task<Msg> {
             app.knowledge.keys = totals.keys;
             app.knowledge.starts = Some(totals.starts);
             app.knowledge.counts = totals.counts;
+            app.knowledge.waits = totals.waits;
         }
         KnowledgeMsg::Refreshed(Err(error)) => app.status = error,
         form => form_message(app, form),

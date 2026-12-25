@@ -63,7 +63,10 @@ fn settle(
         state: State::Kept,
         confirmed_at: now,
         removed_at: 0,
-        pinned: fact.pinned || old.as_ref().is_some_and(|old| old.pinned),
+        // What the person adds or keeps is given to sessions until they untick it.
+        pinned: before.is_none_or(|was| was.state == State::Waiting)
+            || fact.pinned
+            || old.as_ref().is_some_and(|old| old.pinned),
         ..fact
     };
     let what = if before.is_some() { "Kept" } else { "Added" };

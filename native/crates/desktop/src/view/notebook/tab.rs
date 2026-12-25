@@ -33,7 +33,7 @@ fn add_form(app: &App, look: &Look) -> Element<'static, Msg> {
     .spacing(10)
     .align_y(Vertical::Center);
     if facts {
-        return choices.into();
+        return facts_form(app, look, choices.into());
     }
     if let Some(link) = links::session_link(app, app.focused) {
         choices = choices.push(ui::check(
@@ -56,6 +56,45 @@ fn add_form(app: &App, look: &Look) -> Element<'static, Msg> {
     ]
     .spacing(10)
     .into()
+}
+
+/// The add line of Knowledge over the switch: what is typed is kept at once as a fact of the session's project.
+fn facts_form<'a>(app: &App, look: &Look, choices: Element<'a, Msg>) -> Element<'a, Msg> {
+    let project = app
+        .panes
+        .get(app.focused)
+        .and_then(|pane| links::pane_project(app, pane.snapshot.session));
+    let Some(folder) = project else {
+        return choices;
+    };
+    let name = crate::knowledge_work::name_of(&folder);
+    let mut form = column![row![
+        ui::field(
+            look,
+            format!("Add a fact about {name}"),
+            app.notebook.tab_draft.clone()
+        )
+        .on_input(|words| send(NotebookMsg::TabDraft(words)))
+        .on_submit(send(NotebookMsg::TabAdd)),
+        ui::btn(look, Kind::Default, "Add").on_press(send(NotebookMsg::TabAdd)),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center)]
+    .spacing(10);
+    let refused = app
+        .knowledge
+        .error
+        .as_ref()
+        .filter(|_| app.knowledge.form.is_none());
+    if let Some(why) = refused {
+        form = form.push(ui::tc(
+            look,
+            crate::ui::Role::Secondary,
+            crate::ui::Ink::Danger,
+            ui::fit_text(why, 140),
+        ));
+    }
+    form.push(choices).into()
 }
 
 /// Which items a group of the tab holds.

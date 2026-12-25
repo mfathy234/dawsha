@@ -1,6 +1,6 @@
 //! What a session is given when it starts: a few kept facts, and how to find the rest.
 
-use crate::{doubt, place, Fact, Kind, Result, State, Store};
+use crate::{doubt, place, Fact, Result, State, Store};
 use sha2::{Digest, Sha256};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,14 +30,13 @@ pub fn empty() -> Start {
     }
 }
 
-/// The lines that fit: pinned facts first, then rules and traps by how often they were found, never a doubtful one.
+/// The lines that fit: only the facts marked for the start, the newest checked first, never a doubtful one.
 fn picked(facts: &[Fact], root: &Path, now: i64, room: usize) -> Vec<(i64, String)> {
     let mut wanted: Vec<&Fact> = facts
         .iter()
-        .filter(|fact| fact.state == State::Kept)
-        .filter(|fact| fact.pinned || matches!(fact.kind, Kind::Rule | Kind::Gotcha))
+        .filter(|fact| fact.state == State::Kept && fact.pinned)
         .collect();
-    wanted.sort_by_key(|fact| std::cmp::Reverse((fact.pinned, fact.found, fact.id)));
+    wanted.sort_by_key(|fact| std::cmp::Reverse((fact.confirmed_at.max(fact.created_at), fact.id)));
     let (mut lines, mut letters) = (Vec::new(), 0);
     for fact in wanted {
         if lines.len() + 2 >= LINES_MAX {
