@@ -79,6 +79,8 @@ pub struct Screen {
     stamps: Vec<(usize, u64)>,
     /// Whether history stands in for the blank rows under an agent's drawing.
     fill: bool,
+    /// Goes up with every call that can change what the rows or the cursor read as.
+    revision: u64,
 }
 
 /// The scheme of the link runs that mark an image's cells: `dawsha-image:<id>:<image row>:<first column>`.
@@ -121,6 +123,7 @@ impl Screen {
             next_picture: 0,
             stamps: Vec::new(),
             fill: false,
+            revision: 0,
         }
     }
 
@@ -129,10 +132,21 @@ impl Screen {
     /// the top.
     pub fn fill_blank_rows(&mut self) {
         self.fill = true;
+        self.touch();
+    }
+
+    /// The same number as before means the rows, their looks and the cursor read the same as before.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
     }
 
     /// Feeds bytes into the terminal's processor.
     pub fn feed(&mut self, bytes: &[u8]) {
+        self.touch();
         self.osc_events.extend(self.osc.feed(bytes));
         let mut from = 0;
         // A few bytes can ask for thousands of cells, so one read writes only so many.
@@ -325,6 +339,7 @@ impl Screen {
     /// then repaints its screen from the top. The same line has to be at the top here, or the repaint covers lines
     /// that are nowhere else, or shows lines a second time that are already in the history.
     pub fn resize(&mut self, cols: u16, rows: u16) {
+        self.touch();
         let top = self.top_line();
         let size = |rows: usize| TermSize::new(usize::from(cols), rows);
         let rows = usize::from(rows);
@@ -455,6 +470,7 @@ impl Screen {
 
     /// Drops the lines that scrolled off; the screen itself stays.
     pub fn clear_history(&mut self) {
+        self.touch();
         self.term.scroll_display(Scroll::Bottom);
         let gone = self.term.grid().history_size();
         self.stamps.retain(|(row, _)| *row >= gone);
@@ -466,6 +482,7 @@ impl Screen {
 
     /// Scrolls the view into the history: positive `lines` go back (up), negative come forward.
     pub fn scroll(&mut self, lines: i32) {
+        self.touch();
         let floor = i32::try_from(self.floor()).unwrap_or(i32::MAX);
         let from = self.offset();
         let to = from.saturating_add(lines).max(0);
@@ -478,6 +495,7 @@ impl Screen {
 
     /// Returns to the live screen (the bottom of the history).
     pub fn scroll_to_bottom(&mut self) {
+        self.touch();
         self.term.scroll_display(Scroll::Bottom);
     }
 
@@ -533,11 +551,8 @@ impl Screen {
     /// Returns a snapshot of the current screen state.
     pub fn snapshot(&self, session: SessionId, generation: u64, seq: u64) -> Snapshot {
         let (_, rows) = self.size();
-        let mut lines = self.lines();
-        while lines.len() < rows as usize {
-            lines.push(String::new());
-        }
-        let mut styles = self.styles();
+        let (mut lines, mut styles) = self.lines_and_styles();
+        lines.resize(usize::from(rows), String::new());
         styles.resize(usize::from(rows), Vec::new());
         Snapshot {
             session,
@@ -586,10 +601,24 @@ impl Screen {
 
     /// The style runs of every row on screen (as many rows as [`Screen::lines`] returns).
     pub fn styles(&self) -> Vec<Vec<Run>> {
-        let count = self.lines().len();
-        (0..count)
-            .map(|y| runs_from_looks(&self.row(y).1))
-            .collect()
+        self.lines_and_styles().1
+    }
+
+    /// [`Screen::lines`] and [`Screen::styles`] in one walk over the cells.
+    pub fn lines_and_styles(&self) -> (Vec<String>, Vec<Vec<Run>>) {
+        let (_, rows) = self.size();
+        let (mut lines, mut styles): (Vec<String>, Vec<Vec<Run>>) = (0..usize::from(rows))
+            .map(|y| {
+                let (mut text, looks) = self.row(y);
+                text.truncate(text.trim_end_matches(' ').len());
+                (text, runs_from_looks(&looks))
+            })
+            .unzip();
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+            styles.pop();
+        }
+        (lines, styles)
     }
 }
 
