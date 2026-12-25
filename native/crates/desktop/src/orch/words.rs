@@ -152,7 +152,7 @@ pub fn task_note(run: &Run, index: usize, now: i64) -> String {
         TaskState::Checking
             if !task.checks.is_empty() && task.checks.iter().all(|check| check.passed) =>
         {
-            "Checks pass. The Orchestrator has to accept it".to_owned()
+            "Checks passed, now in review".to_owned()
         }
         TaskState::Working | TaskState::Checking => {
             let files = match task.may_change.first() {

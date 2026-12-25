@@ -21,6 +21,10 @@ use iced::Task;
 use std::path::PathBuf;
 
 pub use state::{Place, State};
+
+/// Said when the plan waits for the person; it goes away once they agree.
+pub(crate) const PLAN_READY: &str = "The plan is ready for you to read.";
+
 pub(crate) use tools::request;
 pub use watch::tick;
 

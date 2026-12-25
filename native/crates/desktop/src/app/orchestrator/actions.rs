@@ -34,6 +34,9 @@ pub(super) fn try_out(app: &mut App, action: Action) -> Result<Task<Msg>, String
                 );
             }
             put(app, flow::approve(&held, night(now), now)?);
+            if app.status == super::PLAN_READY {
+                app.status.clear();
+            }
             tell(
                 app,
                 &run,

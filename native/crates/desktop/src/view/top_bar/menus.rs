@@ -218,7 +218,7 @@ pub(in crate::view) fn status_toast(app: &App, p: Palette) -> Option<Element<'_,
 /// How a status reads: something that was done is not shown as an error, and something only partly
 /// done is a warning. Everything else stays an error.
 pub(in crate::view) fn tone(message: &str) -> Severity {
-    const DONE: [&str; 12] = [
+    const DONE: [&str; 13] = [
         "Copied",
         "Opened ",
         "Sent ",
@@ -231,6 +231,7 @@ pub(in crate::view) fn tone(message: &str) -> Severity {
         "Recording resumed",
         "Dawsha will merge ",
         "The queue has finished",
+        crate::app::orchestrator::PLAN_READY,
     ];
     let done = DONE.iter().any(|start| message.starts_with(start))
         || message.ends_with(" is back.")

@@ -68,7 +68,9 @@ pub(super) fn tell(app: &mut App, run: &str, task: Option<&str>, words: &str) ->
     let Some(session) = open_session(app, run, task) else {
         return false;
     };
-    let pending = &mut app.chat.compose.pending;
+    // Each session's chat sends only its own queue.
+    let compose = &mut app.chat.ensure(session).compose;
+    let pending = &mut compose.pending;
     // Words that still wait go together, as one prompt.
     let held = pending
         .iter_mut()
@@ -76,7 +78,7 @@ pub(super) fn tell(app: &mut App, run: &str, task: Option<&str>, words: &str) ->
     match held {
         Some(item) if item.text.contains(words) => {}
         Some(item) => item.text = format!("{}\n\n{words}", item.text),
-        None => app.chat.compose.queue(session, words.to_string(), None),
+        None => compose.queue(session, words.to_string(), None),
     }
     true
 }
@@ -89,10 +91,9 @@ pub(super) fn end_session(app: &mut App, run: &str, task: Option<&str>) {
         .held
         .remove(&(run.to_string(), task.map(str::to_string)));
     if let Some(session) = open_session(app, run, task) {
-        app.chat
-            .compose
-            .pending
-            .retain(|item| item.session != session);
+        if let Some(chat) = app.chat.of_mut(session) {
+            chat.compose.pending.retain(|item| item.session != session);
+        }
         app.send(Message::Kill { session });
     }
 }

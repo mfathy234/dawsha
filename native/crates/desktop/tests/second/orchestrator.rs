@@ -346,6 +346,26 @@ fn a_worker_that_rests_without_having_done_anything_is_not_done() {
 }
 
 #[test]
+fn the_orchestrator_hears_of_finished_work_while_another_pane_is_in_front() {
+    let mut app = at_work("hears", |run| {
+        flow::report(run, "a", &[], Some("Done."), true, 4).expect("reported")
+    });
+    let start = Instant::now();
+    let _ = tick(&mut app, start);
+    let _ = tick(&mut app, start + Duration::from_secs(20));
+    let _ = update(&mut app, Msg::Focus(1));
+    let looked = Inspected {
+        changed: vec!["src/a.rs".into()],
+        checks: Vec::new(),
+        rewritten: None,
+    };
+    let message = OrchestratorMsg::Inspected("r1".into(), "a".into(), Ok(looked));
+    let _ = update(&mut app, Msg::Orchestrator(message));
+    let chat = app.chat.of(SessionId(1)).expect("the Orchestrator's chat");
+    assert!(chat.compose.pending[0].text.contains("passed its checks"));
+}
+
+#[test]
 fn a_question_the_orchestrator_leaves_unanswered_goes_to_the_person() {
     let mut app = at_work("unanswered", |run| {
         let asked = Asked {

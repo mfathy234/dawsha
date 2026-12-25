@@ -425,7 +425,7 @@ fn carry_out(
             let count = next.tasks.len();
             put(app, next);
             if asks {
-                app.status = "The plan is ready for you to read.".into();
+                app.status = super::PLAN_READY.into();
             }
             let next = if asks {
                 "Wait. Nothing starts until the person agrees."
