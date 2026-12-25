@@ -1123,7 +1123,12 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::Panel && !behind {
         let area = app.grid_area();
         let beside = app.beside_width(app.sessions_room());
-        let start = app.db_pane_right()
+        let pane = if app.db_pane_left() {
+            0.0
+        } else {
+            app.db_pane_span()
+        };
+        let start = pane
             + area.x
             + if app.side_shown(app.sessions_room()) {
                 area.w

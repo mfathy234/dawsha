@@ -70,13 +70,13 @@ fn tools() -> Value {
         ),
         tool(
             "db_write_query",
-            "When the person asks you to write a query: put it in the database pane without running it, for them to read and run.",
+            "Whenever the person asks you to write, draft or change a query, also when they say not to run it: put it in the database pane instead of printing it in the chat. It does not run; they read it there and run it. Break it into lines, one clause per line.",
             query.clone(),
             &["connection", "sql"],
         ),
         tool(
             "db_run_query",
-            "When the person says \"show me\" data: run one statement and show the rows in the database pane. Only a plain SELECT (or WITH ... SELECT) runs by itself: write it with no comments, no backslashes, one statement, and only common functions such as count, sum, coalesce or lower. Anything else, including SHOW, EXPLAIN and PRAGMA, is only placed there and waits for the person.",
+            "When the person says \"show me\" data: run one statement and show the rows in the database pane. Break it into lines, one clause per line. Only a plain SELECT (or WITH ... SELECT) runs by itself: write it with no comments, no backslashes, one statement, and only common functions such as count, sum, coalesce or lower. Anything else, including SHOW, EXPLAIN and PRAGMA, is only placed there and waits for the person.",
             query,
             &["connection", "sql"],
         ),

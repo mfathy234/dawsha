@@ -181,12 +181,23 @@ impl App {
         self.db_beside.as_ref().is_some_and(|pane| pane.left) && !self.columns().shared
     }
 
-    /// The same room when the pane stands at the window's right, for what keeps to that corner.
+    /// The same room when the pane stands at the window's right, for what keeps to that corner, with the Side panel
+    /// layout's own panel beside it.
     pub fn db_pane_right(&self) -> f32 {
-        if self.db_pane_left() {
+        if self.db_pane_left() || !super::beside::shown(self) {
             0.0
         } else {
-            self.db_pane_span()
+            self.db_pane_span() + self.panel_beside_db()
+        }
+    }
+
+    /// The room of the Side panel layout's own panel when it stands at the right of the pane.
+    fn panel_beside_db(&self) -> f32 {
+        let columns = self.columns();
+        if columns.side && !(columns.shared && columns.db_front) {
+            columns.panel + GAP
+        } else {
+            0.0
         }
     }
 
@@ -197,11 +208,7 @@ impl App {
         }
         let columns = self.columns();
         // In the Side panel layout the panel stands at its right, inside the same room.
-        let panel = if columns.side && !(columns.shared && columns.db_front) {
-            columns.panel + GAP
-        } else {
-            0.0
-        };
+        let panel = self.panel_beside_db();
         let room =
             self.window.width - self.sidebar_width() - columns.panel_span - 2.0 * GAP - panel;
         // The pane starts at the top edge the tab strip and the panel start at.

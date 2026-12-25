@@ -8,15 +8,21 @@ use crate::ui::{self, icons, Kind, Look, Role, Size};
 use iced::widget::{column, container, row, Space};
 use iced::{Element, Length};
 
+/// What the bars, the result and its foot need of the window's height.
+const ROOM_BELOW_EDITOR: f32 = 640.0;
+
 /// The query document.
 pub(super) fn document<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
+    // A low window keeps a few rows of the result in sight.
+    let most = (app.window.height - ROOM_BELOW_EDITOR).max(90.0);
+    let height = app.db.query_editor_height.min(most);
     let editor = ui::sql::sql_editor(
         look,
         &doc.editor,
         ui::sql::SqlView {
             id: iced::widget::Id::new("db-sql"),
             scroll: iced::widget::Id::from(format!("db-sql-scroll-{}", doc.id)),
-            height: app.db.query_editor_height,
+            height,
             offset: doc.editor_scroll,
         },
         |action| db(DbMsg::Edit(action)),
@@ -25,9 +31,7 @@ pub(super) fn document<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'
     );
     let mut body = column![
         editor,
-        ui::height_grip(look, app.db.query_editor_height, |height| {
-            db(DbMsg::ResizeEditor(height))
-        }),
+        ui::height_grip(look, height, |height| { db(DbMsg::ResizeEditor(height)) }),
     ]
     .spacing(ui::tokens::SP1);
     if let Some(notice) = &doc.notice {

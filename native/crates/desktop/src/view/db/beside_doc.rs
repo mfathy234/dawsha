@@ -131,9 +131,9 @@ pub(super) fn stale<'a>(look: &Look, agent: &str) -> Element<'a, Msg> {
         .on_press(beside(BesideMsg::Refresh));
     container(ui::callout(
         look,
-        ui::Severity::Warning,
+        ui::Severity::Info,
         format!(
-            "Data may have changed. {} worked after these rows were loaded.",
+            "“{}” worked after these rows were loaded. They may have changed.",
             ui::fit_text(agent, 28)
         ),
         Some(refresh.into()),
