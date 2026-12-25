@@ -61,7 +61,7 @@ pub(super) fn show(app: &mut App, layout: Layout) -> Option<Task<Msg>> {
         Layout::Mcp => Some(super::mcp_show(app)),
         Layout::Notes => {
             super::notebook::settle(app);
-            Some(Task::none())
+            Some(super::notebook::shown_again(app))
         }
         Layout::Usage => Some(usage::read(app)),
         Layout::Inbox => Some(inbox::show(app)),

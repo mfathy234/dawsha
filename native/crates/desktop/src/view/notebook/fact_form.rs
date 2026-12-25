@@ -1,0 +1,174 @@
+//! The form a fact is written in, and the question before facts are deleted.
+
+use super::fact::kind_word;
+use super::project_name;
+use crate::app::knowledge::{Ask, Form, KnowledgeMsg, Target};
+use crate::app::{App, Msg};
+use crate::theme::Palette;
+use crate::ui::tokens::{SP1, SP2, SP3, SP4};
+use crate::ui::{self, Ink, Kind, Look, Role, Verb};
+use dawsha_knowledge::{Kind as FactKind, BODY_MAX, TITLE_MAX};
+use iced::alignment::Vertical;
+use iced::widget::{column, container, row, Column, Space};
+use iced::{Element, Length};
+
+const WIDTH: f32 = 560.0;
+const BODY: f32 = 96.0;
+
+fn know(message: KnowledgeMsg) -> Msg {
+    Msg::Knowledge(message)
+}
+
+/// The dialog's title, its sentence and the word on its main button.
+fn words(target: Target) -> (&'static str, &'static str, &'static str) {
+    match target {
+        Target::New => (
+            "Keep as knowledge",
+            "Say it the way you would tell a new teammate. Short facts are found more often.",
+            "Keep",
+        ),
+        Target::Edit(_) => (
+            "Edit the fact",
+            "Sessions get the new words the next time they start or search.",
+            "Save",
+        ),
+        Target::Replace(_) => (
+            "Replace the fact",
+            "The old fact stays in the history, and sessions only get the new one.",
+            "Replace",
+        ),
+    }
+}
+
+fn kinds(look: &Look, chosen: FactKind) -> Element<'static, Msg> {
+    let items = FactKind::ALL
+        .into_iter()
+        .map(|kind| {
+            ui::segment(
+                kind_word(kind),
+                kind == chosen,
+                know(KnowledgeMsg::FormKind(kind)),
+            )
+        })
+        .collect();
+    ui::segmented(look, ui::SegStyle::Soft, true, items)
+}
+
+/// What is wrong with the form, if it cannot be kept yet.
+fn refusal(form: &Form) -> Option<String> {
+    let title = form.title.trim().chars().count();
+    let body = form.body.text().trim().chars().count();
+    if title > TITLE_MAX {
+        return Some(format!(
+            "The first line is {title} letters. {TITLE_MAX} fit."
+        ));
+    }
+    (body > BODY_MAX).then(|| format!("The text is {body} letters. {BODY_MAX} fit."))
+}
+
+fn fields<'a>(look: &Look, form: &'a Form) -> Column<'a, Msg> {
+    column![
+        ui::field(look, "The fact, in one line", form.title.clone())
+            .on_input(|words| know(KnowledgeMsg::FormTitle(words))),
+        ui::text_box_hinted(
+            look,
+            &form.body,
+            "More, if it needs it",
+            |action| know(KnowledgeMsg::FormBody(action)),
+            BODY,
+        ),
+        kinds(look, form.kind),
+        ui::field(look, "Why it is so (optional)", form.why.clone())
+            .on_input(|words| know(KnowledgeMsg::FormWhy(words))),
+        ui::field(
+            look,
+            "Files it depends on, separated by commas (optional)",
+            form.files.clone()
+        )
+        .mono()
+        .on_input(|words| know(KnowledgeMsg::FormFiles(words))),
+    ]
+    .spacing(SP2)
+}
+
+fn form_dialog<'a>(app: &'a App, look: &Look, form: &'a Form) -> Element<'a, Msg> {
+    let (title, sentence, main) = words(form.target);
+    let name = project_name(app, Some(&form.project));
+    let wrong = refusal(form).or_else(|| app.knowledge.error.clone());
+    let ready = !form.title.trim().is_empty() && refusal(form).is_none();
+    let mut body = column![
+        column![
+            ui::tc(look, Role::DialogTitle, Ink::Text, title),
+            ui::tc(look, Role::Body, Ink::Text2, sentence),
+        ]
+        .spacing(SP1),
+        fields(look, form),
+        ui::line(look, Role::Secondary, Ink::Text3, format!("For {name}")),
+    ]
+    .spacing(SP3);
+    if !matches!(form.target, Target::Edit(_)) {
+        body = body.push(ui::check(
+            look,
+            "Give it to every session when it starts",
+            form.pinned,
+            |on| know(KnowledgeMsg::FormPinned(on)),
+        ));
+    }
+    if let Some(wrong) = wrong {
+        body = body.push(ui::tc(look, Role::Body, Ink::Danger, wrong));
+    }
+    let buttons = row![
+        Space::new().width(Length::Fill),
+        ui::btn(look, Kind::Default, "Cancel").on_press(know(KnowledgeMsg::FormCancel)),
+        ui::btn(look, Kind::Primary, main)
+            .on_press_maybe(ready.then(|| know(KnowledgeMsg::FormSave))),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    ui::dialog_card(
+        look,
+        WIDTH,
+        body.push(container(buttons).padding(iced::Padding::ZERO.top(SP4 - SP3))),
+    )
+}
+
+fn ask_dialog(look: &Look, ask: &Ask) -> Element<'static, Msg> {
+    let (yes, no) = (know(KnowledgeMsg::Confirm), know(KnowledgeMsg::CancelAsk));
+    let title = match ask {
+        Ask::Remove { title, .. } => {
+            let name = ui::fit_text(title, 60);
+            return ui::confirm(
+                look,
+                Verb::Remove,
+                "fact",
+                &name,
+                "waits 30 days in the bin, then it is deleted.",
+                yes,
+                no,
+            );
+        }
+        Ask::DeleteProject { .. } => "Delete this project's knowledge?",
+        Ask::EmptyBin { .. } => "Empty the bin?",
+    };
+    ui::dialog_frame(
+        look,
+        title,
+        ui::tc(look, Role::Body, Ink::Text2, ask.question()).into(),
+        vec![
+            ui::btn(look, Kind::Default, "Cancel").on_press(no).into(),
+            ui::btn(look, Kind::Danger, ask.button())
+                .on_press(yes)
+                .into(),
+        ],
+    )
+}
+
+/// The question about a delete, else the open form, over the window.
+pub(in crate::view) fn dialog(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    let look = Look::new(p);
+    if let Some(ask) = &app.knowledge.ask {
+        return Some(ui::dialog_layer(&look, ask_dialog(&look, ask)));
+    }
+    let form = app.knowledge.form.as_ref()?;
+    Some(ui::dialog_layer(&look, form_dialog(app, &look, form)))
+}

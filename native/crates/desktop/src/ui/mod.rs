@@ -248,7 +248,7 @@ pub use review::{
 };
 pub use review_page::{merge_line, review_file_row, review_skeleton, review_title};
 pub use seek::{seek, seek_element, seek_markers, SeekMarker};
-pub use segmented::{segment, segment_maybe, segmented, SegStyle};
+pub use segmented::{segment, segment_maybe, segmented, SegStyle, Segment as SegItem};
 pub use select::{chooser, menu as select_menu, select as select_button};
 pub use slider::slider;
 pub use splitter::{splitter, SeamEdge, SplitAxis};

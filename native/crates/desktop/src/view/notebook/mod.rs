@@ -1,8 +1,13 @@
 //! The "Notes and tasks" page, the delete question, and what the page shares with the Notes tab.
 
+mod fact;
+mod fact_form;
+mod facts;
 mod item;
 mod page;
 mod tab;
+
+pub(super) use fact_form::dialog as fact_dialog;
 
 pub(super) use page::page;
 pub(super) use tab::tab_body;
