@@ -1,0 +1,14 @@
+//! The Orchestrator's screens: what they show and what a press asks for. Nothing here starts or runs anything.
+
+pub mod example;
+pub mod night;
+pub mod review;
+pub mod screen;
+pub mod words;
+
+pub use screen::{Confirm, Msg as OrchUiMsg, Pick, Screen, SetupForm, Slot};
+
+/// The message box of the Orchestrator's page.
+pub const COMPOSER_ID: &str = "orchestrator-message";
+/// The field of the person's own answer.
+pub const ANSWER_ID: &str = "orchestrator-answer";

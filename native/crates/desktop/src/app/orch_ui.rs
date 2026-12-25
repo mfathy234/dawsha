@@ -1,0 +1,326 @@
+//! What the Orchestrator's screens need from the window: the runs they read, the looks at a folder and the
+//! branch off the window's thread, the keyboard, and the notice of a question. The engine does the work.
+
+use super::{App, Msg};
+use crate::model_list::kind_of;
+use crate::orch::screen::{Confirm, Msg as Ui, Pick, SetupForm};
+use crate::orch::words;
+use crate::pane::Kind;
+use dawsha_orchestrator::{Action, Run};
+use iced::Task;
+
+impl App {
+    /// The runs the screens read.
+    pub fn orch_runs(&self) -> &[Run] {
+        if self.orch.example.is_empty() {
+            &[]
+        } else {
+            &self.orch.example
+        }
+    }
+
+    pub fn orch_run(&self, id: &str) -> Option<&Run> {
+        self.orch_runs().iter().find(|run| run.id == id)
+    }
+
+    /// The run whose own session or task session this is.
+    pub fn orch_run_of(&self, session: u64) -> Option<&Run> {
+        let id = session.to_string();
+        let id = Some(id.as_str());
+        self.orch_runs().iter().find(|run| {
+            run.session.as_deref() == id || run.tasks.iter().any(|t| t.session.as_deref() == id)
+        })
+    }
+
+    pub fn orch_rules(&self, project: &str) -> Vec<String> {
+        let _ = project;
+        self.orch.example_rules.clone()
+    }
+
+    /// The name a session of the Orchestrator goes by on every screen; none for any other session.
+    pub fn orch_name(&self, session: u64) -> Option<String> {
+        let run = self.orch_run_of(session)?;
+        let id = session.to_string();
+        if run.session.as_deref() == Some(id.as_str()) {
+            return Some(words::run_tab(run));
+        }
+        run.tasks
+            .iter()
+            .find(|t| t.session.as_deref() == Some(id.as_str()))
+            .map(|t| words::cut(&t.title, words::NAME_SHOWN))
+    }
+}
+
+/// Leaving for another page closes the Orchestrator's.
+pub(super) fn leave(app: &mut App) {
+    app.orch.open = None;
+    app.orch.morning = None;
+}
+
+pub(super) fn update(app: &mut App, message: Ui) -> Task<Msg> {
+    let mut after = Task::none();
+    match &message {
+        Ui::SetupOpen(folder) => return open_setup(app, folder.clone()),
+        Ui::OpenSession(session) => return open_session(app, *session),
+        Ui::Example(kind) => return example(app, kind),
+        Ui::Menu(Pick::Setup(_)) => after = super::chat_box::read_models(app),
+        Ui::ChangePlan | Ui::Change(..) => {
+            after = iced::widget::operation::focus(crate::orch::COMPOSER_ID);
+        }
+        Ui::Write => after = iced::widget::operation::focus(crate::orch::ANSWER_ID),
+        Ui::Review(id) => after = read_review(app, id),
+        Ui::Open(_) | Ui::OpenTask(..) | Ui::Morning(_) => app.show_settings = false,
+        _ => {}
+    }
+    let actions = app.orch.apply(message);
+    let mut tasks = vec![after];
+    for action in actions {
+        tasks.push(send(app, action));
+    }
+    Task::batch(tasks)
+}
+
+/// Hands an action to the engine. An example run is only looked at.
+fn send(app: &mut App, action: Action) -> Task<Msg> {
+    if !app.orch.example.is_empty() {
+        return Task::none();
+    }
+    let _ = action;
+    Task::none()
+}
+
+fn read_review(app: &App, id: &str) -> Task<Msg> {
+    let Some(run) = app.orch_run(id) else {
+        return Task::none();
+    };
+    let (id, project) = (run.id.clone(), run.project.clone());
+    let (base, branch) = (run.base.clone(), run.branch.clone());
+    crate::work::perform(
+        async move { crate::orch::review::changes(&project, base.as_deref(), &branch) },
+        move |result| Msg::OrchUi(Ui::Reviewed(id.clone(), result)),
+    )
+}
+
+/// The first model of an agent that is installed.
+fn first_model(app: &App) -> Option<dawsha_models::Model> {
+    app.models
+        .now()
+        .models
+        .into_iter()
+        .find(|m| super::start_chat::installed(app, kind_of(m.maker)))
+}
+
+fn open_setup(app: &mut App, folder: String) -> Task<Msg> {
+    app.sidebar.menu = None;
+    let found = first_model(app);
+    let has_agent = [Kind::Claude, Kind::Codex, Kind::Antigravity]
+        .into_iter()
+        .any(|kind| super::start_chat::installed(app, kind));
+    let model = found.unwrap_or_else(|| crate::model_list::as_set(dawsha_models::Maker::Claude));
+    let mut form = SetupForm::new(folder.clone(), model);
+    form.has_agent = has_agent;
+    app.orch.menu = None;
+    app.orch.setup = Some(form);
+    let saved = app.settings.run_commands.clone();
+    let picked = project_checks(app, &folder);
+    let project = folder.clone();
+    let look = crate::work::perform(
+        async move { look_at(&folder, &saved, &picked) },
+        move |(state, checks)| Msg::OrchUi(Ui::SetupProbed(project.clone(), state, checks)),
+    );
+    Task::batch([
+        look,
+        super::start_flow::check_agents(app),
+        super::chat_box::read_models(app),
+        iced::widget::operation::focus_next(),
+    ])
+}
+
+/// The checks the person picked for the project in `folder`.
+fn project_checks(app: &App, folder: &str) -> Vec<String> {
+    super::sidebar::projects(app)
+        .into_iter()
+        .find(|p| crate::recent::same(&p.folder, folder))
+        .and_then(|p| app.settings.turn_checks.get(&p.id))
+        .map(|config| config.command_ids.clone())
+        .unwrap_or_default()
+}
+
+/// Whether a run can start in `folder`, and the checks found there with the picked ones on.
+fn look_at(
+    folder: &str,
+    saved: &[dawsha_services::run_commands::RunOverride],
+    picked: &[String],
+) -> (Result<(), String>, Vec<(String, bool)>) {
+    if !dawsha_core::local_path::is_local(std::path::Path::new(folder)) {
+        return (
+            Err("Network and device paths are not used.".to_owned()),
+            Vec::new(),
+        );
+    }
+    let probe = dawsha_workspace::probe_repo(folder);
+    let state = if !probe.is_repo {
+        Err("This project is not a git repository. An Orchestrator needs one.".to_owned())
+    } else if !probe.has_commits {
+        Err("This repository has no commits yet. Commit once, then start.".to_owned())
+    } else {
+        Ok(())
+    };
+    (state, checks_of(folder, saved, picked))
+}
+
+fn checks_of(
+    folder: &str,
+    saved: &[dawsha_services::run_commands::RunOverride],
+    picked: &[String],
+) -> Vec<(String, bool)> {
+    const SHOWN: usize = 8;
+    let Ok(commands) = super::turns::checks::commands_of(folder, saved) else {
+        return Vec::new();
+    };
+    let named: Vec<_> = commands
+        .into_iter()
+        .filter(|c| picked.contains(&c.id) || usual_check(&c.name))
+        .take(SHOWN)
+        .collect();
+    named
+        .into_iter()
+        .map(|c| {
+            let on = if picked.is_empty() {
+                !c.name.to_lowercase().contains("lint")
+            } else {
+                picked.contains(&c.id)
+            };
+            (c.name, on)
+        })
+        .collect()
+}
+
+fn usual_check(name: &str) -> bool {
+    let name = name.to_lowercase();
+    ["build", "test", "lint", "check", "clippy", "typecheck"]
+        .iter()
+        .any(|word| name.contains(word))
+}
+
+/// Says each new question of a run once, through the notifications the sessions use.
+pub(super) fn notice_questions(app: &mut App) -> Task<Msg> {
+    let asked: Vec<(String, String, Option<u64>)> = app
+        .orch_runs()
+        .iter()
+        .filter_map(|run| {
+            let (id, line) = words::ask_line(run)?;
+            let session = run.session.as_deref().and_then(|s| s.parse().ok());
+            Some((format!("{}:{id}", run.id), line, session))
+        })
+        .collect();
+    cheer_finished(app);
+    let mut tasks = Vec::new();
+    for (id, line, session) in asked {
+        if app.orch.newly_asked(&id) {
+            tasks.push(super::notify::say(app, line, session));
+        }
+    }
+    Task::batch(tasks)
+}
+
+impl App {
+    /// A pane's name on the screens: the Orchestrator's and its tasks' own, else the pane's.
+    pub fn shown_name<'a>(&self, pane: &'a crate::pane::Pane) -> std::borrow::Cow<'a, str> {
+        if self.orch_runs().is_empty() {
+            return pane.name.as_str().into();
+        }
+        match self.orch_name(pane.snapshot.session.0) {
+            Some(name) => name.into(),
+            None => pane.name.as_str().into(),
+        }
+    }
+}
+
+/// Goes to a session of the Orchestrator; its own session brings the Work tab with it.
+fn open_session(app: &mut App, session: u64) -> Task<Msg> {
+    leave(app);
+    let own = app
+        .orch_run_of(session)
+        .is_some_and(|run| run.session.as_deref() == Some(session.to_string().as_str()));
+    let shown = super::update(
+        app,
+        Msg::Sidebar(super::sidebar::SidebarMsg::Open(session)),
+    );
+    if !own {
+        return shown;
+    }
+    let tab = super::sessions::show_side(app, crate::sessions_prefs::SideTab::Work);
+    Task::batch([shown, tab])
+}
+
+/// Sets up the made-up run of `kind` and the screen it belongs on.
+fn example(app: &mut App, kind: &str) -> Task<Msg> {
+    let project = app
+        .settings
+        .folder
+        .clone()
+        .or_else(|| app.settings.recent_folders.first().cloned())
+        .unwrap_or_default();
+    let now = crate::services::now_millis();
+    let state = match kind {
+        "stop" | "task" => "main",
+        "end" => "main",
+        "setup" => "empty",
+        other => other,
+    };
+    app.orch.example_rules = crate::orch::example::rules();
+    app.orch.example = crate::orch::example::run(state, &project, now)
+        .into_iter()
+        .collect();
+    let Some(run) = app.orch.example.first().map(|run| run.id.clone()) else {
+        if kind == "setup" {
+            let task = open_setup(app, project);
+            if let Some(form) = &mut app.orch.setup {
+                form.goal = iced::widget::text_editor::Content::with_text(
+                    "Build the loyalty card end to end, with tests and Arabic messages.",
+                );
+            }
+            return task;
+        }
+        app.orch.open = Some("empty".to_owned());
+        return Task::none();
+    };
+    let lock = "lock".to_owned();
+    match kind {
+        "morning" => app.orch.morning = Some(run),
+        "task" => {
+            app.orch.task = Some((run.clone(), lock));
+            app.orch.open = Some(run);
+        }
+        "stop" => {
+            app.orch.task = Some((run.clone(), lock.clone()));
+            app.orch.open = Some(run.clone());
+            app.orch.confirm = Some(Confirm::StopTask { run, task: lock });
+        }
+        "end" => {
+            app.orch.open = Some(run.clone());
+            app.orch.confirm = Some(Confirm::End { run });
+        }
+        _ => app.orch.open = Some(run),
+    }
+    Task::none()
+}
+
+/// Pip cheers a run once, when it has just finished.
+fn cheer_finished(app: &mut App) {
+    const FRESH: i64 = 60_000;
+    let now = crate::services::now_millis();
+    let ended: Vec<(String, String)> = app
+        .orch_runs()
+        .iter()
+        .filter(|run| run.state == dawsha_orchestrator::RunState::Done)
+        .filter(|run| run.ended.is_some_and(|at| now - at < FRESH))
+        .map(|run| (run.id.clone(), words::cut(&run.goal, words::NAME_SHOWN)))
+        .collect();
+    for (id, name) in ended {
+        if app.orch.newly_asked(&format!("{id}:done")) {
+            super::pip_life::happened(app, crate::pip_life::PipEvent::Mission { name });
+        }
+    }
+}

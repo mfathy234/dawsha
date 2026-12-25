@@ -264,9 +264,9 @@ pub(super) fn pane_header<'a>(
         return carried(app, i, session, ui::pane_header(quiet, lead, trailing));
     }
     let title = if quiet {
-        pane.name.clone()
+        app.shown_name(pane).into_owned()
     } else {
-        format!("{} · {}", crate::app::tabs::number(app, i), pane.name)
+        format!("{} · {}", crate::app::tabs::number(app, i), app.shown_name(pane))
     };
     let room = (rect.width - used).max(0.0);
     let shown = ui::fit_width(&title, room, Role::CardTitle, None);

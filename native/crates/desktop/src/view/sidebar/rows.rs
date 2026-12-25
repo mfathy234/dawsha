@@ -70,6 +70,8 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
         Row::SnoozedHead(count) => care_rows::snoozed_head(app, look, *count),
         Row::Snoozed(s) => care_rows::snoozed(app, look, &data.snoozed[*s]),
         Row::Closed(id) => closed_line(app, look, id),
+        Row::Run(id) => super::runs::run_row(app, look, id),
+        Row::RunTask(run, task) => super::runs::task_row(app, look, run, task),
         Row::NoSessions(id) => match care_rows::pinned_above(app, data, id) {
             Some(words) => care_rows::note(look, words),
             None => {
@@ -181,12 +183,21 @@ fn project<'a>(
     };
     let hover = Hover::Project(id.to_string());
     let hovered = app.sidebar.hover.as_ref() == Some(&hover);
-    let states: Vec<State> = data
+    let mut states: Vec<State> = data
         .sessions
         .iter()
         .filter(|s| s.project == id)
         .map(|s| s.state)
         .collect();
+    states.extend(
+        app.orch_runs()
+            .iter()
+            .filter(|run| crate::recent::same(&run.project, &project.folder))
+            .map(|run| match run.asks_person() {
+                Some(_) => State::Needs,
+                None => State::Idle,
+            }),
+    );
     let tile = ui::frame::project_tile(look, &super::face_of(app, project), quiet);
     let ink = if quiet { Ink::Text2 } else { Ink::Text };
     let role = if quiet { Role::Body } else { Role::CardTitle };

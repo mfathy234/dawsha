@@ -110,6 +110,7 @@ pub mod mcp_details;
 pub mod mcp_form;
 pub mod mcp_service;
 pub mod mini;
+pub mod orch;
 pub mod missions_ui;
 pub mod model_list;
 pub mod model_search;

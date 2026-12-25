@@ -9,6 +9,7 @@ mod icon_dialog;
 mod menus;
 mod rail;
 mod rows;
+mod runs;
 mod session;
 
 pub(super) use menus::layers;
@@ -118,8 +119,12 @@ pub(in crate::view) fn folder_lead<'a, M: 'a>(app: &App, folder: &str) -> ui::Le
 
 /// Groups the projects and sessions into rows.
 pub(super) fn data(app: &App) -> Data {
+    let of_runs = runs::sessions_of(app.orch_runs());
     let (snoozed, sessions): (Vec<Session>, Vec<Session>) =
-        sessions(app).into_iter().partition(|s| {
+        sessions(app)
+            .into_iter()
+            .filter(|s| !of_runs.contains(&s.id.to_string()))
+            .partition(|s| {
             app.panes
                 .get(s.pane)
                 .is_some_and(|pane| pane.mine.snooze.is_some())
@@ -132,7 +137,8 @@ pub(super) fn data(app: &App) -> Data {
     let closed = crate::app::tabs::closed_sessions(app);
     let has_closed = |id: &str| closed.iter().any(|k| k.project == id);
     if filter.trim().is_empty() {
-        keep_open(&mut zones, &sorted, prefs.hide_empty, has_closed);
+        let has_run = |id: &str| run_project(app.orch_runs(), &projects, id);
+        keep_open(&mut zones, &sorted, prefs.hide_empty, |id| has_closed(id) || has_run(id));
     }
     // A pinned session is listed once, above the projects.
     let starred = |at: usize| {
@@ -160,6 +166,13 @@ pub(super) fn data(app: &App) -> Data {
         any_project: !projects.is_empty(),
     });
     add_closed(&mut rows, has_closed);
+    runs::add(
+        &mut rows,
+        app.orch_runs(),
+        |run| project_holding(&projects, &run.project),
+        &prefs.folded,
+        filter,
+    );
     if !pinned.is_empty() {
         let at = rows.iter().position(|row| *row == Row::Head).unwrap_or(0);
         let above = std::iter::once(Row::PinnedHead(pinned.len()))
@@ -407,4 +420,17 @@ pub(super) fn menu_top(app: &App, rows: &[Row], at: usize, scroll: f32) -> f32 {
 /// A menu that opens at this height.
 pub(super) fn open(menu: Menu) -> Msg {
     Msg::Sidebar(SidebarMsg::Menu(menu))
+}
+
+/// The saved or shown project whose folder a run works in.
+fn project_holding(projects: &[Project], folder: &str) -> Option<String> {
+    projects
+        .iter()
+        .find(|p| crate::recent::same(&p.folder, folder))
+        .map(|p| p.id.clone())
+}
+
+fn run_project(runs: &[dawsha_orchestrator::Run], projects: &[Project], id: &str) -> bool {
+    runs.iter()
+        .any(|run| project_holding(projects, &run.project).as_deref() == Some(id))
 }

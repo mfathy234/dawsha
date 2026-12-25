@@ -108,7 +108,7 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
         look,
         Role::CardTitle,
         Ink::Text,
-        pane.name.clone()
+        app.shown_name(pane).into_owned()
     )]
     .width(Length::Fill);
     if !project.is_empty() {

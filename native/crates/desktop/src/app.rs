@@ -107,6 +107,7 @@ mod notes_history;
 pub(crate) use self::notes_history::action as notice_action;
 mod notify;
 mod ops;
+mod orch_ui;
 pub mod pages;
 pub mod palette;
 pub mod pane_menu;
@@ -910,6 +911,8 @@ pub struct App {
     pub mcp_entry: Option<crate::mcp_attach::McpEntry>,
     /// The Missions layout: the engine, the mission list and the New mission form.
     pub missions: MissionsState,
+    /// What the Orchestrator's screens remember.
+    pub orch: crate::orch::Screen,
     /// The Services layout: the folder's run commands, dev ports, resource history and packages.
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
@@ -1950,6 +1953,8 @@ pub enum Msg {
     TaskbarUpdated(Result<(), String>),
     /// Notices were written to the history and shown, or why they were not.
     Notified(Result<(), String>),
+    /// A press on one of the Orchestrator's screens.
+    OrchUi(crate::orch::OrchUiMsg),
     /// To-do progress from the open agent logs.
     TodoFeedLoaded(
         Vec<(
@@ -2392,6 +2397,7 @@ impl App {
             control: Control::default(),
             mcp_entry: None,
             missions: MissionsState::default(),
+            orch: crate::orch::Screen::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
             work: crate::work_ui::WorkState::default(),
@@ -3206,6 +3212,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             carry_on::keep_awake(app, std::time::Instant::now());
             windows::track_away_work(app, std::time::Instant::now());
             let alerts = needs_scan(app);
+            cli_tasks.push(orch_ui::notice_questions(app));
             let clicks = notify_clicks();
             let todos = todo_feed_tick(app, std::time::Instant::now());
             companion_tick(app);
@@ -4287,6 +4294,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AskDeleteAllRecordings => recordings::ask_delete_all(app),
         Msg::CancelDeleteAllRecordings => recordings::cancel_delete_all(app),
         Msg::ConfirmDeleteAllRecordings => recordings::confirm_delete_all(app),
+        Msg::OrchUi(message) => return orch_ui::update(app, message),
         Msg::MissionsRead => return missions_read(app),
         Msg::MissionsLoaded(result) => missions_loaded(app, result),
         Msg::SelectMission(id) => select_mission(app, id),
@@ -4603,6 +4611,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetLayout(Layout::Chat) => return chat::open(app),
         Msg::FromPane(..) | Msg::PaneChat(..) => {}
         Msg::SetLayout(layout) => {
+            orch_ui::leave(app);
             http::tree_ops::remember_return(app, layout);
             if app.show_settings {
                 background::close_settings(app);
