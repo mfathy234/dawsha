@@ -2,6 +2,33 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.3] - 2026-12-25
+
+### Added
+
+- **Orchestrator:** give a project a goal and Dawsha plans it, splits it into tasks and lets agents work on up to three at once. Nothing runs until you agree to the plan. Each task works in its own copy of the project and may only change the files in its plan. Your checks run after each task, and failed work goes back once, then to a stronger model. Finished tasks collect in one branch, and nothing is merged without you. Start it from the project's menu.
+- **Questions between agents:** agents ask the Orchestrator, and it answers from your rules or asks you. Your answer can become a rule.
+- **Tonight:** a run can work from 23:00 to 07:00, carry on after a usage limit, and leave a report for the morning. Follow it, answer or pause it from your phone.
+- **Notes and tasks:** write your own, for one project or for everything, and link them to a session. They are on the **Notes** page and beside each chat. Agents can read and add to them, never delete them, and never see the ones you hide.
+- **Search in every chat:** find what you or an agent said, in any session, and open it there. The index stays on this PC and leaves out passwords and keys it recognises. Turn it off in Settings, General.
+- **What is slow:** a page that shows what your agents wait for and what uses the processor, with a fix beside it where there is one.
+- **MCP servers:** Dawsha's own servers show their tools on the MCP page, with a switch for each.
+- **Six themes that are easy on the eyes:** Fog, Stone, Rain and Linden for light, Slate Paper and Carbon for dark.
+- **Plan:** a session with a plan shows a link that opens it.
+
+### Changed
+
+- **Weekly limits** are back in the top bar, beside the five-hour ones, each with its name.
+- **In this chat:** the **Session** tab is gone. **Compact** and **Clear the conversation** are in the session's **⋯** menu.
+- **Checks** says what it does and offers the commands it finds in the project.
+- **A quiet session** is marked when a working agent has written nothing for 10 minutes.
+
+### Fixed
+
+- **A new session** keeps the view you chose, for example In this chat, instead of switching to the grid.
+- **File links** with spaces in the name can be clicked.
+- **To-do lists** no longer show a step as running when the agent has stopped.
+
 ## [2.0.2] - 2026-12-25
 
 ### Fixed

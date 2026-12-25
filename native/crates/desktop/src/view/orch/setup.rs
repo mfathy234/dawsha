@@ -163,7 +163,7 @@ fn content<'a>(app: &'a App, look: &Look, form: &'a SetupForm) -> Element<'a, Ms
         ))
         .push(ui::seam(look));
     let room = (app.window.height - AROUND - 40.0).max(160.0);
-    let middle = ui::scroll_fit(look, container(rows).padding([0.0, SP1]), room);
+    let middle = ui::scroll_fit(look, rows, room);
     let blocked = form.blocked();
     let note: Element<'a, Msg> = match &form.folder {
         Some(Err(_)) => ui::tc(

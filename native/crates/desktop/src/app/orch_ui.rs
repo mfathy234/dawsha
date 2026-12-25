@@ -11,6 +11,11 @@ use dawsha_orchestrator::{Action, Run};
 use iced::Task;
 use std::sync::Arc;
 
+/// The models a new run starts with: a quick one for small tasks, the strongest only for hard ones.
+const PLANNER: &str = "opus";
+const SMALL: &str = "haiku";
+const HARD: &str = "fable";
+
 impl App {
     /// The runs the screens read.
     pub fn orch_runs(&self) -> &[Arc<Run>] {
@@ -194,23 +199,31 @@ fn read_review(app: &App, id: &str) -> Task<Msg> {
     )
 }
 
-/// The first model of an agent that is installed.
-fn first_model(app: &App) -> Option<dawsha_models::Model> {
-    app.models
+/// The installed agents' model `wanted` names, or their first one.
+fn model_for(app: &App, wanted: &str) -> dawsha_models::Model {
+    let models: Vec<_> = app
+        .models
         .now()
         .models
         .into_iter()
-        .find(|m| super::start_chat::installed(app, kind_of(m.maker)))
+        .filter(|m| super::start_chat::installed(app, kind_of(m.maker)))
+        .collect();
+    models
+        .iter()
+        .find(|m| m.id == wanted)
+        .or(models.first())
+        .cloned()
+        .unwrap_or_else(|| crate::model_list::as_set(dawsha_models::Maker::Claude))
 }
 
 fn open_setup(app: &mut App, folder: String) -> Task<Msg> {
     app.sidebar.menu = None;
-    let found = first_model(app);
     let has_agent = [Kind::Claude, Kind::Codex, Kind::Antigravity]
         .into_iter()
         .any(|kind| super::start_chat::installed(app, kind));
-    let model = found.unwrap_or_else(|| crate::model_list::as_set(dawsha_models::Maker::Claude));
-    let mut form = SetupForm::new(folder.clone(), model);
+    let mut form = SetupForm::new(folder.clone(), model_for(app, PLANNER));
+    form.small = model_for(app, SMALL);
+    form.hard = model_for(app, HARD);
     form.has_agent = has_agent;
     app.orch.menu = None;
     app.orch.setup = Some(form);
