@@ -38,6 +38,9 @@ fn usable(path: &Path) -> bool {
 }
 
 fn pointer(file: &Path) -> Option<String> {
+    if !usable(file) {
+        return None;
+    }
     let mut text = String::new();
     std::fs::File::open(file)
         .ok()?
@@ -90,12 +93,15 @@ pub fn place(folder: &str) -> Place {
             start
                 .ancestors()
                 .take(ABOVE_MAX)
-                .find(|above| above.join(".git").exists())
+                // A `.git` that is there at all ends the walk, so a link is judged before it is followed.
+                .find(|above| above.join(".git").symlink_metadata().is_ok())
                 .map(Path::to_path_buf)
         })
-        .flatten();
+        .flatten()
+        .filter(|above| usable(&above.join(".git")) && above.join(".git").exists());
     let checkout = found.unwrap_or(start);
-    let linked = usable(&checkout) && checkout.join(".git").is_file();
+    let dot = checkout.join(".git");
+    let linked = usable(&dot) && dot.is_file();
     let root = linked
         .then(|| main_of(&checkout))
         .flatten()
@@ -105,6 +111,20 @@ pub fn place(folder: &str) -> Place {
         root,
         checkout,
     }
+}
+
+/// What a person is told where no project can be.
+pub const NOT_A_PROJECT: &str =
+    "This is your home folder or a whole drive, not a project, so Knowledge is off here.";
+
+/// Whether the folder under `key` is too wide to be a project: a drive root, the home folder or a folder above it.
+pub fn too_wide(key_of_folder: &str, home: Option<&Path>) -> bool {
+    let drive = key_of_folder.len() <= 2;
+    let holds_home = home.is_some_and(|home| {
+        let home = key(&home.to_string_lossy());
+        home == key_of_folder || home.starts_with(&format!("{key_of_folder}/"))
+    });
+    drive || holds_home
 }
 
 /// A part of a path that Windows would take for a device or a second stream of a file.

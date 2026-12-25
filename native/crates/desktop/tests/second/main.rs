@@ -33,6 +33,7 @@ mod http_websocket_frame;
 mod input;
 mod instruction_files;
 mod keystore;
+mod knowledge;
 mod knowledge_screens;
 mod layout;
 mod layout_restore;

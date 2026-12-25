@@ -84,7 +84,8 @@ fn a_session_keeps_what_its_launch_gave_and_the_delete_question_names_the_projec
     let mut app = bare();
     let key = app.knowledge.key_of(SHOP);
     app.knowledge.starts = Some(HashMap::from([(key.clone(), vec![4, 9, 12])]));
-    launching(&mut app, Agent::Claude, SHOP);
+    let file = ["--append-system-prompt-file=facts.txt".to_string()];
+    launching(&mut app, Agent::Claude, SHOP, &file);
     app.knowledge.starts = Some(HashMap::from([(key.clone(), vec![4])]));
     open_pane(&mut app);
     record(&mut app);
@@ -117,6 +118,7 @@ fn a_refresh_counts_each_project_and_gives_nothing_when_it_is_off() {
         projects: vec![folder.clone()],
         settings,
         selected: None,
+        home: None,
         now: 1_000,
     };
     let on = scope(KnowledgeSettings::default());

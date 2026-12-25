@@ -89,6 +89,9 @@ fn spawn(
     }
     extra.extend(app.http_agents.start_args(app.settings.http.access, kind));
     extra.extend(super::session_tools::start_args(app, kind));
+    let facts = super::knowledge_agents::launch_args(app, kind, &cwd);
+    super::knowledge_started::launching(app, kind, &cwd, &facts);
+    extra.extend(facts);
     let configured = std::env::var(var).ok().filter(|p| !p.is_empty());
     let mut access = app.settings.full_access;
     if opening.full_access {
@@ -135,7 +138,6 @@ fn spawn(
     if request.is_none() {
         super::quiet::starting(app, kind, opening.chat);
     }
-    super::knowledge_started::launching(app, kind, &cwd);
     app.send(match request {
         Some(request) => Message::SpawnAsk {
             request,
@@ -217,5 +219,35 @@ mod tests {
         let next = spawn_launcher(&mut app, claude, Vec::new(), cwd);
         assert!(ticked.unwrap().contains("--dangerously-skip-permissions"));
         assert!(!next.unwrap().contains("--dangerously-skip-permissions"));
+    }
+
+    #[test]
+    fn a_resumed_and_a_restored_claude_session_get_the_facts_file() {
+        let base = std::env::temp_dir().join(format!("dawsha-resume-{}", std::process::id()));
+        let project = base.join("shop");
+        std::fs::create_dir_all(&project).expect("folder");
+        let program = base.join("dawsha.exe");
+        std::fs::write(&program, b"x").expect("program");
+        let mut app = App::new(None, String::new(), Settings::default());
+        app.session_tools.entries = crate::mcp_attach::prepare_session(&base, program).ok();
+        app.knowledge.folder = Some(base.join("data"));
+        let claude = LAUNCHERS
+            .iter()
+            .position(|(kind, ..)| *kind == Kind::Claude)
+            .unwrap();
+        let cwd = project.display().to_string();
+        let resume = vec!["--resume".to_string(), "abc".to_string()];
+        let resumed = spawn_launcher(&mut app, claude, resume.clone(), cwd.clone());
+        let restored = spawn_request(&mut app, claude, resume, cwd, Some(1));
+        for command in [resumed, restored] {
+            let command = command.expect("started");
+            assert!(command.contains("--resume abc"), "{command}");
+            assert!(
+                command.contains("--append-system-prompt-file="),
+                "{command}"
+            );
+        }
+        // What is left of a temp folder does not fail a test.
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

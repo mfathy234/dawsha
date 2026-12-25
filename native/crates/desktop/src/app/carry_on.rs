@@ -226,7 +226,7 @@ fn facts(app: &App, session: SessionId, agent: &str) -> Facts {
     }
 }
 
-fn drafted(app: &App, session: SessionId) -> bool {
+pub(super) fn drafted(app: &App, session: SessionId) -> bool {
     app.pr_watch.typed.contains(&session)
         || app
             .chat

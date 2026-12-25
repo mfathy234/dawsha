@@ -4,6 +4,7 @@ use super::App;
 use crate::knowledge_work::View;
 use crate::pane::Kind;
 use dawsha_core::ids::SessionId;
+use dawsha_knowledge::place;
 use std::time::{Duration, Instant};
 
 /// Launches kept at most while their panes have not shown.
@@ -37,21 +38,31 @@ fn same(a: &str, b: &str) -> bool {
     crate::recent::same(a, b)
 }
 
-/// The facts a session of `kind` gets in `cwd` now; None while the start texts are not read yet.
-fn given(app: &App, kind: Kind, cwd: &str) -> Option<Vec<i64>> {
-    let starts = app.knowledge.starts.as_ref()?;
-    if !app.settings.knowledge.for_agent(kind) {
-        return Some(Vec::new());
+/// The flag a launch carries when its session is given the file of facts.
+const FILE_FLAG: &str = "--append-system-prompt-file=";
+
+/// The key of the project a launch in `cwd` was placed in.
+fn key_of(app: &App, cwd: &str) -> String {
+    if let Some(at) = app.knowledge.launched.get(&place::key(cwd)) {
+        return at.key.clone();
     }
     let projects = &app.settings.recent_folders;
     let project = crate::agent_control::rules::project_for_folder(projects, cwd).unwrap_or(cwd);
-    let key = app.knowledge.key_of(project);
-    Some(starts.get(&key).cloned().unwrap_or_default())
+    app.knowledge.key_of(project)
 }
 
-/// A session is being launched: what it is given is noted for its pane.
-pub fn launching(app: &mut App, kind: Kind, cwd: &str) {
-    let Some(ids) = given(app, kind, cwd) else {
+/// The facts in the file a launch with `args` gives; None while the start texts are not read yet.
+fn given(app: &App, cwd: &str, args: &[String]) -> Option<Vec<i64>> {
+    let starts = app.knowledge.starts.as_ref()?;
+    if !args.iter().any(|arg| arg.starts_with(FILE_FLAG)) {
+        return Some(Vec::new());
+    }
+    Some(starts.get(&key_of(app, cwd)).cloned().unwrap_or_default())
+}
+
+/// A session is being launched with these Knowledge arguments: what they give is noted for its pane.
+pub fn launching(app: &mut App, kind: Kind, cwd: &str, args: &[String]) {
+    let Some(ids) = given(app, cwd, args) else {
         return;
     };
     let held = &mut app.knowledge.launching;

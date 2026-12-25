@@ -3,9 +3,9 @@
 
 use crate::propose::visible;
 use crate::store::all;
-use crate::{doubt, Fact, Kind, Result, Source, State, Store, DAY};
+use crate::{doubt, guard, Fact, Kind, Result, Source, State, Store, DAY};
 use dawsha_sessions::search::fold;
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -113,11 +113,36 @@ impl Store {
                 .then(b.id.cmp(&a.id))
         });
         let titles = !asked && file.is_none();
-        let found = shown(facts, reader, titles, now);
+        let mut found = shown(facts, reader, titles, now);
+        for hit in &mut found.facts {
+            self.hide_note(hit, reader.source)?;
+        }
         if !titles {
             self.count(&found.facts, now)?;
         }
         Ok(found)
+    }
+
+    /// A report's note that holds a command or an address is for its author and the person only.
+    fn hide_note(&self, hit: &mut Hit, reader: &Source) -> Result<()> {
+        let Some(report) = hit.fact.reported.as_deref() else {
+            return Ok(());
+        };
+        if hit.doubt.as_deref() != Some(report) || !guard::runnable(report) {
+            return Ok(());
+        }
+        let author: Option<String> = self
+            .db
+            .query_row(
+                "SELECT pane FROM history WHERE fact = ?1 AND what = 'Reported' ORDER BY id DESC LIMIT 1",
+                [hit.fact.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if author.as_deref() != Some(reader.pane.as_str()) {
+            hit.doubt = report.split(": ").next().map(str::to_string);
+        }
+        Ok(())
     }
 
     fn count(&mut self, facts: &[Hit], now: i64) -> Result<()> {
@@ -175,6 +200,9 @@ fn shown(facts: Vec<Fact>, reader: Reader<'_>, titles: bool, now: i64) -> Found 
             fact,
         });
     }
-    found.more = total - doubtful - found.facts.len();
+    // How much of another project is left out is not told.
+    if !reader.other {
+        found.more = total - doubtful - found.facts.len();
+    }
     found
 }

@@ -3,8 +3,8 @@
 use crate::guard::{self, Mask};
 use crate::store::{all, change, load, Stamp};
 use crate::{
-    parse_label, place, Draft, Error, Fact, FileLink, Result, Source, State, Store, NOTE_MAX,
-    PER_SESSION, REPORTS_PER_SESSION, WAITING_MAX,
+    parse_label, place, Draft, Error, Fact, FileLink, Result, Source, State, Store,
+    CONFIRMS_PER_SESSION, NOTE_MAX, PER_SESSION, REPORTS_PER_SESSION, WAITING_MAX,
 };
 use rusqlite::Connection;
 use std::path::Path;
@@ -174,9 +174,14 @@ impl Store {
                 .filter(|fact| visible(fact, source))
                 .ok_or_else(|| Error::refused(NO_FACT))?;
             let (next, what) = match mark {
-                Mark::Confirmed => (confirmed(&held, checkout, now), "Confirmed"),
+                Mark::Confirmed => {
+                    let full = "This session confirmed enough facts.";
+                    marks_left(db, source, "Confirmed", CONFIRMS_PER_SESSION, full)?;
+                    (confirmed(&held, checkout, now), "Confirmed")
+                }
                 _ => {
-                    reports_left(db, source)?;
+                    let full = "This session reported enough facts. Tell the person.";
+                    marks_left(db, source, "Reported", REPORTS_PER_SESSION, full)?;
                     let word = if mark == Mark::Wrong {
                         "wrong"
                     } else {
@@ -202,18 +207,13 @@ impl Store {
 }
 
 fn checked_note(mark: Mark, note: &str, mask: &Mask) -> Result<String> {
-    let note = note.trim();
-    if note.chars().count() > NOTE_MAX || note.chars().any(char::is_control) {
-        return Err(Error::refused(format!(
-            "Give a note of one line, at most {NOTE_MAX} characters."
-        )));
-    }
+    let note = guard::field(note, NOTE_MAX, false, "note")?;
     if mark != Mark::Confirmed && note.is_empty() {
         return Err(Error::refused("Say in the note what is true instead."));
     }
-    guard::no_secret(note, mask)?;
-    guard::no_order(note)?;
-    Ok(note.to_string())
+    guard::no_secret(&note, mask)?;
+    guard::no_order(&note)?;
+    Ok(note)
 }
 
 /// A confirmation refreshes the hashes of the files that are still there; it never clears an agent's report.
@@ -237,16 +237,14 @@ fn confirmed(fact: &Fact, checkout: &Path, now: i64) -> Fact {
     }
 }
 
-fn reports_left(db: &Connection, source: &Source) -> Result<()> {
+fn marks_left(db: &Connection, source: &Source, what: &str, most: usize, full: &str) -> Result<()> {
     let made: i64 = db.query_row(
-        "SELECT COUNT(*) FROM history WHERE what = 'Reported' AND pane = ?1",
-        [&source.pane],
+        "SELECT COUNT(*) FROM history WHERE what = ?1 AND pane = ?2",
+        [what, &source.pane],
         |row| row.get(0),
     )?;
-    if made >= REPORTS_PER_SESSION as i64 {
-        return Err(Error::refused(
-            "This session reported enough facts. Tell the person.",
-        ));
+    match made < most as i64 {
+        true => Ok(()),
+        false => Err(Error::refused(full)),
     }
-    Ok(())
 }

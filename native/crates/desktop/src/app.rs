@@ -164,6 +164,7 @@ pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
 pub mod knowledge;
+pub mod knowledge_agents;
 pub mod knowledge_started;
 mod leaving;
 pub mod notebook;

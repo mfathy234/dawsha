@@ -17,7 +17,8 @@ pub const WAITING_MAX: usize = 30;
 /// Kept facts of one project.
 pub const KEPT_MAX: usize = 500;
 /// Reports of a wrong or outdated fact one session may make.
-pub const REPORTS_PER_SESSION: usize = 10;
+pub const REPORTS_PER_SESSION: usize = 3;
+pub const CONFIRMS_PER_SESSION: usize = 10;
 pub const DAY: i64 = 86_400_000;
 /// A kept fact neither confirmed nor found for this long is doubtful.
 pub const AGE_DOUBT: i64 = 90 * DAY;

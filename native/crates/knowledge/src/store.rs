@@ -184,12 +184,19 @@ pub(crate) fn change(
         "UPDATE history SET batch = ?1 WHERE id = ?2",
         params![batch, entry],
     )?;
+    // The person's lines have no pane. Each side keeps its own latest ones, so an agent's never push out theirs.
     db.execute(
-        "DELETE FROM history WHERE fact = ?1 AND id NOT IN
-           (SELECT id FROM history WHERE fact = ?1 ORDER BY id DESC LIMIT ?2)",
-        params![id, HISTORY_MAX],
+        "DELETE FROM history WHERE fact = ?1 AND (pane = '') = (?3 = '') AND id NOT IN
+           (SELECT id FROM history WHERE fact = ?1 AND (pane = '') = (?3 = '') ORDER BY id DESC LIMIT ?2)",
+        params![id, HISTORY_MAX, stamp.who.pane],
     )?;
     Ok((id, batch))
+}
+
+/// Rewrites the word index, so nothing of an erased fact stays in it.
+pub(crate) fn optimize(db: &Connection) -> rusqlite::Result<()> {
+    db.execute("INSERT INTO words(words) VALUES('optimize')", [])?;
+    Ok(())
 }
 
 /// Takes a fact out for good, with its words and history.
@@ -290,7 +297,7 @@ impl Store {
             for id in old {
                 erase(db, id)?;
             }
-            Ok(())
+            Ok(optimize(db)?)
         })
     }
 
@@ -303,8 +310,7 @@ impl Store {
             }
             Ok(held.len())
         })?;
-        self.db
-            .execute("INSERT INTO words(words) VALUES('optimize')", [])?;
+        optimize(&self.db)?;
         Ok(count)
     }
 }
