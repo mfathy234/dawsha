@@ -42,12 +42,10 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
             .height(Length::Fill)
             .into();
     }
-    let run = app
-        .panes
-        .get(app.focused)
-        .and_then(|pane| app.orch_run_of(pane.snapshot.session.0));
+    let run = app.orch_run_here();
+    let orchestrated = run.is_some() || app.settings.orchestrator.enabled;
     let tab = match app.settings.sessions.panel_tab {
-        SideTab::Work if run.is_none() => SideTab::Session,
+        SideTab::Work if !orchestrated => SideTab::Session,
         tab => tab,
     };
     let close = ui::icon_btn(
@@ -76,7 +74,7 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
     let head = head.push(close);
     let tabs = ui::panel_tabs(
         &look,
-        tabs_of(run.is_some())
+        tabs_of(orchestrated)
             .into_iter()
             .map(|each| ui::PanelTabItem {
                 icon: icon_of(each),
@@ -97,7 +95,7 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
         (Some(pane), SideTab::Http) => super::http::calls(app, pane, &look),
         (Some(_), SideTab::Work) => match run {
             Some(run) => crate::view::orch::tab_body(app, p, run),
-            None => ui::empty_line(&look, "No Orchestrator here."),
+            None => crate::view::orch::no_run(app, &look),
         },
     };
     let edge =
@@ -136,7 +134,7 @@ fn count_of(app: &App, tab: SideTab) -> String {
                 format!("{done}/{}", steps.len())
             }),
         SideTab::Checks if super::checks::running(app, session) => "…".to_owned(),
-        SideTab::Work => app.orch_run_of(session.0).map_or_else(String::new, |run| {
+        SideTab::Work => app.orch_run_here().map_or_else(String::new, |run| {
             let (done, all) = run.progress();
             format!("{done}/{all}")
         }),
@@ -226,7 +224,7 @@ fn plan<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
     list.into()
 }
 
-/// The tabs shown: the Work tab joins them for a session of an Orchestrator.
+/// The tabs shown: the Work tab joins them while the Orchestrator is on, or a run is here.
 fn tabs_of(orchestrated: bool) -> Vec<SideTab> {
     let mut tabs = SideTab::ALL.to_vec();
     if orchestrated {

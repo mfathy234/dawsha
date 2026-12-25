@@ -28,15 +28,62 @@ impl App {
             .find(|run| run.id == id)
     }
 
+    /// The open runs that wait for the person's answer, with what each one asks.
+    pub(crate) fn orch_asks(&self) -> impl Iterator<Item = (&Run, &str)> {
+        self.orch_runs()
+            .iter()
+            .filter(|run| run.is_open())
+            .filter_map(|run| {
+                let question = run.asks_person()?;
+                Some((run.as_ref(), question.text.as_str()))
+            })
+    }
+
+    /// In an example, the open panes stand in: the first for the Orchestrator, the next for the tasks that run.
+    fn example_pane(&self, run: &str, task: Option<&str>) -> Option<u64> {
+        let run = self.orch_run(run)?;
+        let at = match task {
+            None => 0,
+            Some(task) => {
+                1 + run
+                    .tasks
+                    .iter()
+                    .filter(|t| runs(t))
+                    .position(|t| t.id == task)?
+            }
+        };
+        self.panes.get(at).map(|pane| pane.snapshot.session.0)
+    }
+
+    /// The run of the Work tab: the focused session's own, else the newest of its project.
+    pub(crate) fn orch_run_here(&self) -> Option<&Run> {
+        let pane = self.panes.get(self.focused)?;
+        self.orch_run_of(pane.snapshot.session.0).or_else(|| {
+            let folder = &pane.launch.as_ref()?.cwd;
+            self.orch_runs()
+                .iter()
+                .rev()
+                .map(Arc::as_ref)
+                .find(|run| crate::recent::same(&run.project, folder))
+        })
+    }
+
     /// The run whose own session or task session this is.
     pub fn orch_run_of(&self, session: u64) -> Option<&Run> {
         if self.orch_runs().is_empty() {
             return None;
         }
-        if self.orch.example.is_empty() {
-            if let Some(place) = self.orchestrator.run_of(SessionId(session)) {
-                return Some(place.run);
-            }
+        if !self.orch.example.is_empty() {
+            return self.orch_runs().iter().map(Arc::as_ref).find(|run| {
+                self.orch_session(&run.id, None) == Some(session)
+                    || run
+                        .tasks
+                        .iter()
+                        .any(|t| self.orch_session(&run.id, Some(&t.id)) == Some(session))
+            });
+        }
+        if let Some(place) = self.orchestrator.run_of(SessionId(session)) {
+            return Some(place.run);
         }
         let id = session.to_string();
         let id = Some(id.as_str());
@@ -47,6 +94,9 @@ impl App {
 
     /// The open pane's session of a task, or of the Orchestrator itself when no task is named.
     pub fn orch_session(&self, run: &str, task: Option<&str>) -> Option<u64> {
+        if !self.orch.example.is_empty() {
+            return self.example_pane(run, task);
+        }
         let bound = self.orchestrator.session_of(run, task).map(|s| s.0);
         let id = bound.or_else(|| {
             let run = self.orch_run(run)?;
@@ -102,7 +152,18 @@ pub(super) fn update(app: &mut App, message: Ui) -> Task<Msg> {
         }
         Ui::Write => after = iced::widget::operation::focus(crate::orch::ANSWER_ID),
         Ui::Review(id) => after = read_review(app, id),
-        Ui::Open(_) | Ui::OpenTask(..) | Ui::Morning(_) => app.show_settings = false,
+        Ui::Attach => return pick_file(),
+        Ui::Confirmed => {
+            if let Some(Confirm::PullRequest { run }) = &app.orch.confirm {
+                after = open_pull_request(app, run);
+            }
+        }
+        Ui::Open(_) | Ui::OpenTask(..) | Ui::Morning(_) => {
+            app.show_settings = false;
+            if !super::sessions::is_sessions(app.layout) {
+                after = super::update(app, Msg::SetLayout(super::Layout::Grid));
+            }
+        }
         _ => {}
     }
     let actions = app.orch.apply(message);
@@ -248,11 +309,9 @@ pub(super) fn notice_questions(app: &mut App) -> Task<Msg> {
         .collect();
     cheer_finished(app);
     let mut tasks = Vec::new();
-    for action in std::mem::take(&mut app.orch.phone) {
-        tasks.push(send(app, action));
-    }
     for (id, line, session) in asked {
         if app.orch.newly_asked(&id) {
+            super::pip_life::called(app);
             tasks.push(super::notify::say(app, line, session));
         }
     }
@@ -298,6 +357,7 @@ fn example(app: &mut App, kind: &str) -> Task<Msg> {
     let state = match kind {
         "stop" | "task" => "main",
         "end" => "main",
+        "sessions" => "main",
         "setup" => "empty",
         other => other,
     };
@@ -321,6 +381,10 @@ fn example(app: &mut App, kind: &str) -> Task<Msg> {
     };
     let lock = "lock".to_owned();
     match kind {
+        "sessions" => {
+            app.settings.sessions.panel_tab = crate::sessions_prefs::SideTab::Work;
+            app.panel.open = true;
+        }
         "morning" => app.orch.morning = Some(run),
         "task" => {
             app.orch.task = Some((run.clone(), lock));
@@ -356,4 +420,59 @@ fn cheer_finished(app: &mut App) {
             super::pip_life::happened(app, crate::pip_life::PipEvent::Mission { name });
         }
     }
+}
+
+/// A file to name in the message; it is checked, never read.
+fn pick_file() -> Task<Msg> {
+    crate::work::perform(
+        async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .set_title("Attach a file")
+                .pick_file()
+                .await
+            else {
+                return Ok(None);
+            };
+            super::chat::check_file_attachment(file.path()).map(|found| Some(found.path))
+        },
+        |result| Msg::OrchUi(Ui::Attached(result)),
+    )
+}
+
+/// Pushes the run's branch and opens the pull request, off the window's thread.
+fn open_pull_request(app: &App, id: &str) -> Task<Msg> {
+    let Some(run) = app.orch_run(id) else {
+        return Task::none();
+    };
+    let id = run.id.clone();
+    if !app.orch.example.is_empty() {
+        let refused = Err("An example run has no branch to push.".to_owned());
+        return Task::done(Msg::OrchUi(Ui::PrOpened(id, refused)));
+    }
+    let (project, branch) = (run.project.clone(), run.branch.clone());
+    let title = words::cut(&run.goal, 70);
+    let body = pr_body(run);
+    crate::work::perform(
+        async move { crate::orch::pull_request::open(&project, &branch, &title, &body) },
+        move |result| Msg::OrchUi(Ui::PrOpened(id.clone(), result)),
+    )
+}
+
+fn pr_body(run: &Run) -> String {
+    let done: String = run
+        .tasks
+        .iter()
+        .filter(|task| task.state == dawsha_orchestrator::TaskState::Done)
+        .take(words::MAX_LISTED)
+        .map(|task| format!("- {}\n", words::cut(&task.title, words::GOAL_SHOWN)))
+        .collect();
+    format!("{}\n\n{done}", words::cut(&run.goal, 2000))
+}
+
+fn runs(task: &dawsha_orchestrator::Task) -> bool {
+    use dawsha_orchestrator::TaskState;
+    matches!(
+        task.state,
+        TaskState::Working | TaskState::Checking | TaskState::Limited { .. }
+    )
 }

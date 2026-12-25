@@ -1,11 +1,12 @@
 //! The Orchestrator's page: the goal, what it did, what it asks, and the message box.
 
 use super::{agent_name, chip, cut_text, mark, says, send};
+use crate::app::sessions::SessionsMsg;
 use crate::app::{App, Msg};
 use crate::orch::words::{self, GOAL_SHOWN, MAX_LISTED, NAME_SHOWN};
-use crate::orch::{Confirm, OrchUiMsg, Pick};
+use crate::orch::{Confirm, OrchUiMsg, Pick, Pr};
 use crate::ui::tokens::{SP1, SP2, SP3, SP4};
-use crate::ui::{self, icons, Ink, Kind as Button, Look, Role, Tone};
+use crate::ui::{self, icons, IconSize, Ink, Kind as Button, Look, Role, Tone};
 use dawsha_orchestrator::{Agent, AnsweredBy, Question, Run, RunState, Task, TaskState};
 use iced::widget::{column, container, row, Column, Space};
 use iced::{Alignment, Element, Length};
@@ -129,7 +130,7 @@ fn conversation<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg>
         talk = talk.push(ask_card(app, look, run, question));
     }
     match run.state {
-        RunState::Done => talk = talk.push(finished(look, run)),
+        RunState::Done => talk = talk.push(finished(app, look, run)),
         RunState::Stopped => {
             let words = said(
                 look,
@@ -560,7 +561,37 @@ fn last_lines(text: &str, count: usize) -> String {
         .join("\n")
 }
 
-fn finished<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
+/// Opens one after a confirmation; once it is open, the same place goes to it.
+fn pull_request<'a>(app: &App, look: &Look, run: &Run) -> Element<'a, Msg> {
+    let (label, press) = match app.orch.prs.get(&run.id) {
+        Some(Pr::Opening) => ("Opening a pull request…", None),
+        Some(Pr::Open(url)) => (
+            "Pull request is open",
+            url.clone()
+                .map(|url| Msg::Sessions(SessionsMsg::OpenLink(url))),
+        ),
+        _ => (
+            "Open a pull request",
+            Some(send(OrchUiMsg::Ask(Confirm::PullRequest {
+                run: run.id.clone(),
+            }))),
+        ),
+    };
+    ui::btn(look, Button::Default, label)
+        .on_press_maybe(press)
+        .into()
+}
+
+fn pr_problem<'a>(app: &App, look: &Look, run: &Run) -> Option<Element<'a, Msg>> {
+    match app.orch.prs.get(&run.id) {
+        Some(Pr::Failed(error)) => {
+            Some(ui::tc(look, Role::Secondary, Ink::Danger, error.clone()).into())
+        }
+        _ => None,
+    }
+}
+
+fn finished<'a>(app: &App, look: &Look, run: &Run) -> Element<'a, Msg> {
     let (done, all) = run.progress();
     let title = format!(
         "{}, {done} of {all} done",
@@ -591,7 +622,10 @@ fn finished<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
     let card = column![
         top,
         ui::tc(look, Role::Secondary, Ink::Text2, text),
-        row![review, dismiss].spacing(SP2).wrap()
+        row![review, pull_request(app, look, run), dismiss]
+            .spacing(SP2)
+            .wrap(),
+        pr_problem(app, look, run)
     ]
     .spacing(SP2);
     container(ui::orch::block(look, look.fill_neutral, card))
@@ -627,15 +661,61 @@ fn composer<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
     .align_y(Alignment::Center);
     let send_button = ui::btn(look, Button::Primary, "Send")
         .size(ui::Size::Sm)
-        .on_press_maybe((open && !app.orch.draft.trim().is_empty()).then_some(go));
+        .on_press_maybe(
+            (open && !(app.orch.draft.trim().is_empty() && app.orch.files.is_empty()))
+                .then_some(go),
+        );
+    let attach = ui::icon_btn(
+        look,
+        icons::PLUS,
+        "Attach a file",
+        IconSize::Sm,
+        false,
+        open.then(|| send(OrchUiMsg::Attach)),
+    );
     let card = column![
+        attached(app, look),
         field,
-        row![model, Space::new().width(Length::Fill), send_button].align_y(Alignment::Center)
+        row![attach, model, Space::new().width(Length::Fill), send_button]
+            .spacing(SP2)
+            .align_y(Alignment::Center)
     ]
-    .spacing(SP2);
+    .spacing(SP2)
+    .push(
+        app.orch
+            .file_error
+            .clone()
+            .map(|error| ui::tc(look, Role::Secondary, Ink::Danger, error)),
+    );
     ui::orch::composer(look, card)
 }
 
+/// The files the next message names, each with its remove button.
+fn attached<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
+    if app.orch.files.is_empty() {
+        return None;
+    }
+    let chips = app.orch.files.iter().map(|path| {
+        let name = words::cut(words::leaf(path), 28);
+        let remove = ui::icon_btn(
+            look,
+            icons::CLOSE_SMALL,
+            "Remove this file",
+            IconSize::Sm,
+            false,
+            Some(send(OrchUiMsg::Detach(path.clone()))),
+        );
+        let chip = row![
+            ui::icon(icons::FILE, look.p.text3),
+            ui::tc(look, Role::Secondary, Ink::Text2, name),
+            remove
+        ]
+        .spacing(SP2)
+        .align_y(Alignment::Center);
+        ui::tile(look, ui::Tile::Raised, chip).padding(SP1).into()
+    });
+    Some(row(chips).spacing(SP2).wrap().into())
+}
 /// What stands where a run would, before there is one.
 pub(super) fn before_the_first<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let folder = app
@@ -643,12 +723,40 @@ pub(super) fn before_the_first<'a>(app: &'a App, look: &Look) -> Element<'a, Msg
         .folder
         .clone()
         .or_else(|| app.settings.recent_folders.first().cloned());
+    let back =
+        ui::btn(look, Button::Ghost, "Back to the sessions").on_press(send(OrchUiMsg::Leave));
+    container(ui::sessions::plain_card(
+        look,
+        container(first_card(look, folder, Some(back.into())))
+            .center(Length::Fill)
+            .padding(SP4),
+    ))
+    .padding(crate::theme::GAP)
+    .height(Length::Fill)
+    .into()
+}
+
+/// The Work tab of a project that has no run.
+pub(in crate::view) fn no_run<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let folder = app
+        .panes
+        .get(app.focused)
+        .and_then(|pane| pane.launch.as_ref())
+        .map(|launch| launch.cwd.clone());
+    container(first_card(look, folder, None))
+        .padding(SP4)
+        .into()
+}
+
+fn first_card<'a>(
+    look: &Look,
+    folder: Option<String>,
+    back: Option<Element<'a, Msg>>,
+) -> Element<'a, Msg> {
     let start = ui::btn(look, Button::Primary, "Start an Orchestrator")
         .icon(icons::RELAY)
         .on_press_maybe(folder.map(|folder| send(OrchUiMsg::SetupOpen(folder))));
-    let back =
-        ui::btn(look, Button::Ghost, "Back to the sessions").on_press(send(OrchUiMsg::Leave));
-    let card = column![
+    column![
         ui::tc(look, Role::CardTitle, Ink::Text, "Give a project one goal"),
         ui::tc(
             look,
@@ -656,15 +764,9 @@ pub(super) fn before_the_first<'a>(app: &'a App, look: &Look) -> Element<'a, Msg
             Ink::Text2,
             "An Orchestrator splits it into tasks, hands them to the right model, checks the results and asks you only when there is no rule."
         ),
-        row![start, back].spacing(SP2),
+        row![Element::from(start)].push(back).spacing(SP2).wrap(),
     ]
     .spacing(SP3)
-    .max_width(480.0);
-    container(ui::sessions::plain_card(
-        look,
-        container(card).center(Length::Fill).padding(SP4),
-    ))
-    .padding(crate::theme::GAP)
-    .height(Length::Fill)
+    .max_width(480.0)
     .into()
 }

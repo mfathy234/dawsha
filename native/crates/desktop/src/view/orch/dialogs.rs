@@ -78,6 +78,35 @@ fn question<'a>(app: &App, look: &Look, confirm: &Confirm) -> Option<Element<'a,
             yes,
             no,
         ),
+        Confirm::PullRequest { run } => {
+            let run = app.orch_run(run)?;
+            let files: std::collections::HashSet<&String> =
+                run.tasks.iter().flat_map(|task| &task.changed).collect();
+            let with = match files.len() {
+                0 => String::new(),
+                1 => " with 1 file".to_owned(),
+                count => format!(" with {count} files"),
+            };
+            let words = format!(
+                "It pushes the branch {}{with}. Nothing is merged.",
+                run.branch
+            );
+            let buttons = vec![
+                ui::btn(look, Kind::Default, "Cancel").on_press(no).into(),
+                ui::btn(look, Kind::Primary, "Open the pull request")
+                    .on_press(yes)
+                    .into(),
+            ];
+            ui::dialog_frame(
+                look,
+                format!(
+                    "Open a pull request for “{}”?",
+                    words::cut(&run.goal, NAME_SHOWN)
+                ),
+                ui::tc(look, Role::Body, Ink::Text2, words).into(),
+                buttons,
+            )
+        }
         Confirm::Dismiss { run } => {
             let run = app.orch_run(run)?;
             ui::confirm(

@@ -208,31 +208,10 @@ pub fn answer(app: &mut crate::app::App, envelope: RemoteEnvelope) {
         // Dawsha 1 accepts the phone's size and keeps the desktop's terminal as it is.
         RemoteRequest::ResizeTerminal { .. } => Ok(RemoteReply::Unit),
         RemoteRequest::ListApprovals => Ok(RemoteReply::Json(approvals_payload(app))),
-        RemoteRequest::Orchestrator { request } => {
-            orchestrator(app, &request).map(RemoteReply::Json)
-        }
         RemoteRequest::ApprovalPermission { id } => {
             approval_permission(app, &id).map(RemoteReply::Text)
         }
         _ => Err("The remote request could not be handled.".to_owned()),
     };
     let _ = reply.send(result);
-}
-
-/// The list, or one action left for the next tick to hand to the engine.
-fn orchestrator(app: &mut crate::app::App, request: &Value) -> Result<Value, String> {
-    if request["do"] == "list" {
-        let runs = app.orch_runs().iter().map(AsRef::as_ref);
-        return Ok(crate::orch::phone::list(runs));
-    }
-    let run = request["run"]
-        .as_str()
-        .and_then(|id| app.orch_run(id))
-        .ok_or("That Orchestrator is no longer on the list.")?;
-    let action = crate::orch::phone::action(run, request)?;
-    if app.orch.phone.len() >= 16 {
-        return Err("Dawsha is still busy with the last requests.".to_owned());
-    }
-    app.orch.phone.push(action);
-    Ok(json!({ "ok": true }))
 }

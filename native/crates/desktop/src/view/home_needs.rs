@@ -44,7 +44,8 @@ pub(super) fn needs_body(
     let rows = needs_rows(app);
     let items = needs_items(&rows);
     let mut body = Column::new().spacing(ui::tokens::SP3);
-    if items.is_empty() {
+    let asked = super::orch::home_needs(app, &look);
+    if items.is_empty() && asked.is_empty() {
         body = body.push(super::home_quiet::with_past(
             app,
             groups,
@@ -53,6 +54,9 @@ pub(super) fn needs_body(
             height,
             p,
         ));
+    }
+    for question in asked {
+        body = body.push(question);
     }
     for item in items.iter().take(LIST_MAX) {
         let Some(session) = app.panes.get(item.pane).map(|p| p.snapshot.session.0) else {

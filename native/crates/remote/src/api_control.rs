@@ -12,7 +12,6 @@ use serde_json::{json, Value};
 const NO_MESSAGES: &str = "Sending messages is turned off for phones in Dawsha settings.";
 const NO_SESSIONS: &str = "Remote session control is disabled in Dawsha settings.";
 const NO_APPROVALS: &str = "Answering permission prompts is turned off in Dawsha settings.";
-const NO_ANSWERS: &str = "Answering questions is turned off for phones in Dawsha settings.";
 const KIND_OFF: &str = "Answering this kind of prompt is turned off for phones in Dawsha settings.";
 
 fn forbidden(message: &str) -> Response {
@@ -20,7 +19,7 @@ fn forbidden(message: &str) -> Response {
 }
 
 /// The body and device of a request that holds `permission` and is within its limit.
-fn permitted(
+pub(crate) fn permitted(
     context: &Context,
     headers: &HeaderMap,
     (permission, off): (&str, &str),
@@ -256,34 +255,4 @@ pub(crate) async fn answer(
     };
     context.state.record(activity, &device.name, Some(&id));
     Ok(reply(value))
-}
-
-pub(crate) async fn orchestrator(State(context): State<Context>, headers: HeaderMap) -> Answer {
-    let (_, device) = context.authorized(&headers)?;
-    context.rate(&device.id, "orchestrator", 60)?;
-    let result = context
-        .call(|state| state.orchestrator(json!({"do":"list"})))
-        .await?;
-    result
-        .map(reply)
-        .map_err(|message| error(StatusCode::SERVICE_UNAVAILABLE, &message))
-}
-
-/// Answering needs the answers permission; pausing and going on need session control.
-pub(crate) async fn orchestrator_do(
-    State(context): State<Context>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Answer {
-    let body = json_body(&headers, &body)?;
-    let needs = match body.get("do").and_then(Value::as_str) {
-        Some("answer") => ("answers", NO_ANSWERS),
-        Some("pause" | "resume") => ("sessions", NO_SESSIONS),
-        _ => return Err(bad("Invalid Orchestrator request.")),
-    };
-    permitted(&context, &headers, needs, ("orchestrator-do", 20))?;
-    let result = context.call(move |state| state.orchestrator(body)).await?;
-    result
-        .map(reply)
-        .map_err(|message| error(StatusCode::CONFLICT, &message))
 }

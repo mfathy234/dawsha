@@ -21,6 +21,9 @@ fn plain_name(name: &str) -> bool {
 /// What `branch` holds over `base`, or over where it left the current branch when the run kept no base.
 pub fn changes(project: &str, base: Option<&str>, branch: &str) -> Result<Vec<ReviewFile>, String> {
     let folder = Path::new(project);
+    if !dawsha_core::local_path::is_local(folder) {
+        return Err("Network and device paths are not used.".to_owned());
+    }
     check_local(folder)?;
     if !plain_name(branch) || !base.is_none_or(plain_name) {
         return Err("This run has no branch to review.".to_owned());

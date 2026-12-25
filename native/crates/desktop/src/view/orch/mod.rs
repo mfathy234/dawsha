@@ -1,6 +1,7 @@
 //! The Orchestrator's screens and the pieces they share.
 
 mod dialogs;
+mod home;
 mod morning;
 mod page;
 mod setup;
@@ -8,6 +9,8 @@ mod task;
 mod work;
 
 pub(super) use dialogs::layers;
+pub(in crate::view) use home::needs as home_needs;
+pub(in crate::view) use page::no_run;
 pub(super) use page::session_page;
 pub(super) use work::tab_body;
 

@@ -1,12 +1,11 @@
 //! The Orchestrator's screens: every state draws, every press asks for the right thing, and stopping asks first.
 
 use dawsha_desktop::app::{update, App, Msg};
-use dawsha_desktop::orch::{example, phone, Confirm, OrchUiMsg, Screen};
+use dawsha_desktop::orch::{example, phone, pull_request, Confirm, OrchUiMsg, Screen};
 use dawsha_desktop::settings::Settings;
 use dawsha_orchestrator::{Action, Agent, TaskState};
 use iced::widget::text_editor;
 use iced::{window, Size};
-use serde_json::json;
 use std::sync::Arc;
 
 const SIZES: [Size; 2] = [Size::new(1440.0, 900.0), Size::new(1024.0, 728.0)];
@@ -36,7 +35,7 @@ fn draws(app: &mut App) {
 #[test]
 fn every_run_and_task_state_draws_at_normal_and_narrow_widths() {
     let folder = project_folder("screens");
-    let extra = ["stop", "end", "setup"];
+    let extra = ["stop", "end", "setup", "sessions"];
     for kind in example::KINDS.iter().copied().chain(extra) {
         let mut app = app_in(&folder);
         let _ = update(&mut app, Msg::OrchUi(OrchUiMsg::Example(kind.to_owned())));
@@ -245,22 +244,44 @@ fn start_waits_for_a_git_folder_and_a_goal() {
 }
 
 #[test]
-fn a_phone_answers_only_the_question_that_waits() {
+fn a_phone_row_carries_the_question_that_waits() {
     let run = example::run("main", "C:/work/shop", 10_000_000).expect("example");
-    let listed = phone::list(std::iter::once(&run));
-    let question = listed["runs"][0]["question"]["id"]
-        .as_str()
-        .expect("a waiting question")
-        .to_owned();
-    let request = json!({"do":"answer","run":run.id,"question":question,"answer":"Yes"});
-    assert!(matches!(
-        phone::action(&run, &request),
-        Ok(Action::Answer {
-            remember: false,
-            ..
-        })
-    ));
-    let stale = json!({"do":"answer","run":run.id,"question":"old","answer":"Yes"});
-    assert!(phone::action(&run, &stale).is_err());
-    assert!(phone::action(&run, &json!({"do":"resume"})).is_err());
+    let row = phone::row(&run);
+    assert_eq!(row["badge"]["word"], "Asks you");
+    assert_eq!(row["can"], "pause");
+    assert!(row["question"]["id"].is_string());
+    assert!(row["now"].as_array().is_some_and(|tasks| !tasks.is_empty()));
+}
+
+#[test]
+fn a_pull_request_waits_for_the_persons_yes() {
+    let mut screen = Screen::default();
+    let ask = Confirm::PullRequest { run: "r".into() };
+    screen.apply(OrchUiMsg::Ask(ask));
+    assert!(screen.prs.is_empty());
+    screen.apply(OrchUiMsg::Cancel);
+    assert!(screen.apply(OrchUiMsg::Confirmed).is_empty());
+    assert!(screen.prs.is_empty());
+
+    let listing = "worktree C:/shop\nHEAD abc\nbranch refs/heads/main\n\nworktree C:/merge\nHEAD def\nbranch refs/heads/dawsha/card\n";
+    assert_eq!(
+        pull_request::worktree_of(listing, "dawsha/card").as_deref(),
+        Some("C:/merge")
+    );
+    assert_eq!(pull_request::worktree_of(listing, "dawsha"), None);
+}
+
+#[test]
+fn attached_files_go_with_the_message() {
+    let mut screen = Screen::default();
+    screen.apply(OrchUiMsg::Attached(Ok(Some("C:/shop/notes.md".into()))));
+    let sent = screen.apply(OrchUiMsg::Send("r".into()));
+    assert_eq!(
+        sent,
+        vec![Action::Tell {
+            run: "r".into(),
+            text: "Attached files:\n- C:/shop/notes.md".into()
+        }]
+    );
+    assert!(screen.files.is_empty());
 }

@@ -3,11 +3,12 @@
 pub mod example;
 pub mod night;
 pub mod phone;
+pub mod pull_request;
 pub mod review;
 pub mod screen;
 pub mod words;
 
-pub use screen::{Confirm, Msg as OrchUiMsg, Pick, Screen, SetupForm, Slot};
+pub use screen::{Confirm, Msg as OrchUiMsg, Pick, Pr, Screen, SetupForm, Slot};
 
 /// The message box of the Orchestrator's page.
 pub const COMPOSER_ID: &str = "orchestrator-message";

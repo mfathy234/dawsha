@@ -10145,13 +10145,13 @@ const REMOTE_CHAT_READ_ONLY = "Read only. Turn on “Terminal input” for this 
 const POLL_MS = 2500;
 const GLYPHS = { create: "+", edit: "✎", shell: "▸", read: "◎", search: "⌕", web: "↗", agent: "◇", todo: "☰", mcp: "◇", question: "?", other: "·" };
 const SENT_NOTE = "Sent";
-let host$1;
+let host$2;
 let root$1;
 let visible$1 = false;
 let selected = null;
 let version;
 let payload$1 = null;
-let timer = 0;
+let timer$1 = 0;
 let busy = false;
 let sentNote = false;
 let status = "";
@@ -10160,14 +10160,14 @@ let draft = "";
 let polling = false;
 let renderKey = "";
 function make$1(tag, className = "", text = "") {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text) element.textContent = text;
-  return element;
+  const element2 = document.createElement(tag);
+  if (className) element2.className = className;
+  if (text) element2.textContent = text;
+  return element2;
 }
 const pad = (value) => String(value);
 function paragraphs(text) {
-  return text.split(/\n{2,}/).map((part) => make$1("p", "", part.trim())).filter((element) => element.textContent !== "");
+  return text.split(/\n{2,}/).map((part) => make$1("p", "", part.trim())).filter((element2) => element2.textContent !== "");
 }
 function toolRow(item) {
   const row = make$1("div", "ch-tool");
@@ -10222,7 +10222,7 @@ async function submit(input) {
   status = "";
   render$2(true);
   try {
-    await host$1.request("chat/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: selected, text }) });
+    await host$2.request("chat/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: selected, text }) });
     draft = "";
     sentNote = true;
     version = void 0;
@@ -10230,19 +10230,19 @@ async function submit(input) {
   } catch (error) {
     const unpaired = error instanceof Error && "status" in error && error.status === 401;
     if (unpaired) {
-      host$1.onUnpaired();
+      host$2.onUnpaired();
       return;
     }
     status = error instanceof Error ? error.message : "Not sent. Try again.";
     statusIsError = true;
-    host$1.refreshState();
+    host$2.refreshState();
   } finally {
     busy = false;
     render$2(true);
   }
 }
 function composer() {
-  if (!host$1.canSend()) {
+  if (!host$2.canSend()) {
     const note = make$1("div", "ch-comp");
     note.append(make$1("p", "ch-perm", REMOTE_CHAT_READ_ONLY));
     return note;
@@ -10318,9 +10318,9 @@ function choose(id) {
 }
 function render$2(force = false) {
   if (!root$1) return;
-  const sessions = host$1.sessions();
+  const sessions = host$2.sessions();
   if (!selected || !sessions.some((session) => session.id === selected)) {
-    const next = sessions.find((session) => session.id === host$1.preferred())?.id ?? sessions[0]?.id ?? null;
+    const next = sessions.find((session) => session.id === host$2.preferred())?.id ?? sessions[0]?.id ?? null;
     if (next !== selected) {
       selected = next;
       version = void 0;
@@ -10328,7 +10328,7 @@ function render$2(force = false) {
       sentNote = false;
     }
   }
-  const key = JSON.stringify([selected, sessions.map((session) => session.id + session.label), host$1.canSend(), payload$1?.status === "ok" ? payload$1.version : payload$1?.status, busy, status, sentNote]);
+  const key = JSON.stringify([selected, sessions.map((session) => session.id + session.label), host$2.canSend(), payload$1?.status === "ok" ? payload$1.version : payload$1?.status, busy, status, sentNote]);
   if (!force && key === renderKey) return;
   renderKey = key;
   if (!selected) {
@@ -10351,7 +10351,7 @@ async function poll() {
   const id = selected;
   try {
     const query = `chat?id=${encodeURIComponent(id)}${version ? `&version=${encodeURIComponent(version)}` : ""}`;
-    const next = await host$1.request(query);
+    const next = await host$2.request(query);
     if (id !== selected) return;
     if (next.status === "unchanged") return;
     if (next.status === "ok") {
@@ -10361,7 +10361,7 @@ async function poll() {
     payload$1 = next;
     render$2();
   } catch (error) {
-    if (error instanceof Error && "status" in error && error.status === 401) host$1.onUnpaired();
+    if (error instanceof Error && "status" in error && error.status === 401) host$2.onUnpaired();
   } finally {
     polling = false;
   }
@@ -10371,9 +10371,9 @@ function lastIsAgent(next) {
   return last?.k === "say";
 }
 function schedule() {
-  window.clearInterval(timer);
+  window.clearInterval(timer$1);
   if (!visible$1) return;
-  timer = window.setInterval(() => void poll(), POLL_MS);
+  timer$1 = window.setInterval(() => void poll(), POLL_MS);
 }
 function setChatVisible(value) {
   if (visible$1 === value) {
@@ -10395,8 +10395,178 @@ function refreshChat() {
 }
 function initChat(options) {
   root$1 = options.root;
-  host$1 = options.host;
+  host$2 = options.host;
   render$2(true);
+}
+const BUSY_EVERY = 4e3;
+const QUIET_EVERY = 15e3;
+let host$1 = null;
+let entriesHost = null;
+let runs = [];
+let drawn = "";
+let shown = null;
+let writing = false;
+let timer = 0;
+let notice$1 = "";
+function element(tag, className = "", text = "") {
+  const made = document.createElement(tag);
+  if (className) made.className = className;
+  if (text) made.textContent = text;
+  return made;
+}
+function press(className, text, onClick) {
+  const made = element("button", className, text);
+  made.type = "button";
+  made.addEventListener("click", onClick);
+  return made;
+}
+const badge = (value) => element("span", `orch-badge ${value.look}`, value.word);
+function redraw() {
+  drawn = "";
+  draw();
+}
+async function load() {
+  window.clearTimeout(timer);
+  if (!host$1 || document.hidden) return;
+  try {
+    const data = await host$1.request("runs");
+    runs = Array.isArray(data.runs) ? data.runs : [];
+  } catch (error) {
+    if (error.status === 401) {
+      runs = [];
+      draw();
+      host$1.onUnpaired();
+      return;
+    }
+    notice$1 = "Dawsha is not answering. Trying again.";
+  }
+  draw();
+  timer = window.setTimeout(() => {
+    void load();
+  }, runs.length ? BUSY_EVERY : QUIET_EVERY);
+}
+async function act(path, body) {
+  notice$1 = "";
+  try {
+    await host$1?.request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    writing = false;
+  } catch (error) {
+    notice$1 = error instanceof Error ? error.message : "That could not be done.";
+  }
+  drawn = "";
+  await load();
+}
+function entries() {
+  entriesHost?.replaceChildren(...runs.map((run) => {
+    const entry = press("orch-entry", "", () => {
+      shown = run.id;
+      redraw();
+    });
+    const words = element("span", "orch-words");
+    words.append(element("strong", "", "Orchestrator"), element("span", "", `${run.done} of ${run.all} done · ${run.project}`));
+    entry.append(words, badge(run.badge));
+    return entry;
+  }));
+}
+function rows(title, tasks) {
+  if (!tasks.length) return [];
+  return [element("h2", "orch-section", title), ...tasks.map((task) => {
+    const line = element("div", "orch-task");
+    const words = element("span", "orch-words");
+    words.append(element("strong", "", task.title), element("span", "", task.sub));
+    line.append(element("span", `orch-agent ${task.agent}`, task.letter), words, badge(task.badge));
+    return line;
+  })];
+}
+function question(run, asked) {
+  const card = element("section", "orch-question");
+  card.append(element("p", "orch-needs", "Needs your answer"), element("p", "orch-asks", asked.text));
+  const answer2 = (text) => {
+    void act("runs/answer", { run: run.id, question: asked.id, answer: text });
+  };
+  asked.options.forEach((option, at2) => {
+    card.append(press(at2 === 0 ? "orch-option first" : "orch-option", option, () => answer2(option)));
+  });
+  if (!writing) {
+    card.append(press("orch-option", "Write an answer", () => {
+      writing = true;
+      redraw();
+    }));
+    return card;
+  }
+  const box = element("textarea", "orch-own");
+  box.rows = 3;
+  box.maxLength = 2e3;
+  box.setAttribute("aria-label", "Your answer");
+  card.append(box, press("orch-option first", "Send", () => {
+    if (box.value.trim()) answer2(box.value.trim());
+  }));
+  return card;
+}
+function screen(run) {
+  let page = document.querySelector("#orch-screen");
+  if (!page) {
+    page = element("div", "orch-screen");
+    page.id = "orch-screen";
+    page.setAttribute("role", "dialog");
+    page.setAttribute("aria-label", "Orchestrator");
+    document.body.append(page);
+  }
+  const typed = page.querySelector(".orch-own")?.value ?? "";
+  const top = element("header", "orch-top");
+  const back = press("orch-back", "←", () => {
+    shown = null;
+    writing = false;
+    redraw();
+  });
+  back.setAttribute("aria-label", "Back");
+  top.append(back, element("h1", "", "Orchestrator"), badge(run.badge));
+  const progress = element("div", "orch-progress");
+  progress.append(element("strong", "", `${run.done} of ${run.all} done`), element("span", "", run.project));
+  const bar = element("progress", "orch-bar");
+  bar.max = Math.max(run.all, 1);
+  bar.value = run.done;
+  const parts = [top, progress, bar];
+  if (notice$1) {
+    const said = element("p", "orch-notice", notice$1);
+    said.setAttribute("role", "status");
+    parts.push(said);
+  }
+  if (run.question) parts.push(question(run, run.question));
+  parts.push(...rows("Now", run.now), ...rows("Next", run.next));
+  const can = run.can;
+  if (can) {
+    parts.push(press("orch-foot", can === "resume" ? "Carry on" : "Pause everything", () => {
+      void act("runs/pause", { run: run.id, pause: can === "pause" });
+    }));
+  }
+  page.replaceChildren(...parts);
+  const box = page.querySelector(".orch-own");
+  if (box) box.value = typed;
+}
+function draw() {
+  const next = JSON.stringify([runs, shown, writing, notice$1]);
+  if (next === drawn) return;
+  drawn = next;
+  entries();
+  const run = runs.find((held) => held.id === shown);
+  if (run) screen(run);
+  else {
+    shown = null;
+    document.querySelector("#orch-screen")?.remove();
+  }
+}
+function initOrchestrator(root2, from) {
+  host$1 = from;
+  entriesHost = element("div", "orch-entries");
+  root2.prepend(entriesHost);
+  document.addEventListener("visibilitychange", () => {
+    void load();
+  });
+}
+function refreshOrchestrator() {
+  drawn = "";
+  void load();
 }
 function waitingLabel(since, now) {
   const minutes = Math.floor(Math.max(0, now - since) / 6e4);
@@ -10432,17 +10602,17 @@ let denyTarget = null;
 let swRegistration = null;
 const denyDialog = () => document.querySelector("#deny-dialog");
 function make(tag, className = "", text = "") {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text) element.textContent = text;
-  return element;
+  const element2 = document.createElement(tag);
+  if (className) element2.className = className;
+  if (text) element2.textContent = text;
+  return element2;
 }
 function actionButton(label, className, onClick, disabled = false) {
-  const element = make("button", className, label);
-  element.type = "button";
-  element.disabled = disabled;
-  element.addEventListener("click", onClick);
-  return element;
+  const element2 = make("button", className, label);
+  element2.type = "button";
+  element2.disabled = disabled;
+  element2.addEventListener("click", onClick);
+  return element2;
 }
 function clock(time) {
   return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -10504,7 +10674,7 @@ async function closeNotifications(keys) {
   if (!registration) return;
   for (const key of keys) {
     try {
-      for (const shown of await registration.getNotifications({ tag: `approval:${key}` })) shown.close();
+      for (const shown2 of await registration.getNotifications({ tag: `approval:${key}` })) shown2.close();
     } catch {
     }
   }
@@ -10617,7 +10787,7 @@ function blockNote(item) {
   return item.kind === "command" ? "Commands run with your user’s rights on the computer." : "";
 }
 function buildCard(item) {
-  const element = make("article", "approval-card");
+  const element2 = make("article", "approval-card");
   const head = make("div", "approval-head");
   const logo = brandLogo(item.agent);
   const mark = make("span", `agent-badge agent-${item.agent}`, logo ? "" : AGENT_MARKS[item.agent] ?? "?");
@@ -10636,8 +10806,8 @@ function buildCard(item) {
   const deny = actionButton("Deny…", "approval-btn", () => openDeny(item));
   const allow = actionButton("Allow once", "approval-btn primary", () => void answer(item, true));
   actions.append(deny, allow);
-  element.append(head, body, note, actions);
-  return { element, wait: wait2, note, actions, deny, allow, signature: "" };
+  element2.append(head, body, note, actions);
+  return { element: element2, wait: wait2, note, actions, deny, allow, signature: "" };
 }
 function updateCard(view, item) {
   const busy2 = busyId === item.id;
@@ -10735,9 +10905,9 @@ function render$1() {
     else {
       const section = make("section", "approval-history");
       section.append(make("h2", "", "Earlier today"));
-      const entries = make("ul", "history-list");
-      entries.append(...payload.history.map(historyRow));
-      section.append(entries);
+      const entries2 = make("ul", "history-list");
+      entries2.append(...payload.history.map(historyRow));
+      section.append(entries2);
       parts.history.replaceChildren(section);
     }
   }
@@ -10872,10 +11042,10 @@ const MIN_TERMINAL_FONT_SIZE = 9;
 const TERMINAL_LINE_HEIGHT = 1.2;
 const wait = (ms2) => new Promise((resolveWait) => window.setTimeout(resolveWait, ms2));
 function cellRatios() {
-  const screen = terminalElement.querySelector(".xterm-screen");
+  const screen2 = terminalElement.querySelector(".xterm-screen");
   const size = terminal?.options.fontSize ?? terminalFontSize();
-  if (!terminal || !screen || !screen.clientWidth || !screen.clientHeight) return { width: 0.6, height: 1.6 };
-  return { width: screen.clientWidth / terminal.cols / size, height: screen.clientHeight / terminal.rows / size };
+  if (!terminal || !screen2 || !screen2.clientWidth || !screen2.clientHeight) return { width: 0.6, height: 1.6 };
+  return { width: screen2.clientWidth / terminal.cols / size, height: screen2.clientHeight / terminal.rows / size };
 }
 function terminalArea() {
   const style = getComputedStyle(terminalElement);
@@ -10974,13 +11144,13 @@ function setStreamStatus(label, status2) {
   streamStatus.classList.add(status2);
 }
 function button(label, className, onClick, ariaLabel) {
-  const element = document.createElement("button");
-  element.type = "button";
-  element.className = className;
-  element.textContent = label;
-  if (ariaLabel) element.setAttribute("aria-label", ariaLabel);
-  element.addEventListener("click", onClick);
-  return element;
+  const element2 = document.createElement("button");
+  element2.type = "button";
+  element2.className = className;
+  element2.textContent = label;
+  if (ariaLabel) element2.setAttribute("aria-label", ariaLabel);
+  element2.addEventListener("click", onClick);
+  return element2;
 }
 function makeAgentMark(agent) {
   const mark = document.createElement("span");
@@ -10992,11 +11162,11 @@ function makeAgentMark(agent) {
   return mark;
 }
 function appendLabel(parent, className, text) {
-  const element = document.createElement("span");
-  element.className = className;
-  element.textContent = text;
-  parent.append(element);
-  return element;
+  const element2 = document.createElement("span");
+  element2.className = className;
+  element2.textContent = text;
+  parent.append(element2);
+  return element2;
 }
 function projectTerminals(projectId) {
   return (state?.terminals ?? []).filter((item) => item.projectId === projectId);
@@ -11008,26 +11178,26 @@ function setView(view) {
 }
 function buildTabs() {
   remoteNav.replaceChildren(...TABS.map((tab) => {
-    const element = button(tab.label, "nav-button", () => setView(tab.id));
-    element.id = `remote-nav-${tab.id}`;
-    element.setAttribute("role", "tab");
+    const element2 = button(tab.label, "nav-button", () => setView(tab.id));
+    element2.id = `remote-nav-${tab.id}`;
+    element2.setAttribute("role", "tab");
     if (tab.badge) {
       const count = document.createElement("span");
       count.id = `${tab.id}-badge`;
       count.className = "nav-count";
       count.hidden = true;
       count.setAttribute("aria-live", "polite");
-      element.append(count);
+      element2.append(count);
     }
-    return element;
+    return element2;
   }));
 }
 function showTabs() {
   const selected2 = currentView === "terminal" ? "sessions" : currentView;
   for (const tab of TABS) {
-    const element = document.querySelector(`#remote-nav-${tab.id}`);
-    element.classList.toggle("selected", tab.id === selected2);
-    element.setAttribute("aria-selected", String(tab.id === selected2));
+    const element2 = document.querySelector(`#remote-nav-${tab.id}`);
+    element2.classList.toggle("selected", tab.id === selected2);
+    element2.setAttribute("aria-selected", String(tab.id === selected2));
   }
 }
 function openTerminal(id) {
@@ -11160,8 +11330,8 @@ async function postTerminalInput(id, data) {
     body: JSON.stringify({ id, data })
   });
 }
-function validSize(cols, rows) {
-  return Number.isInteger(cols) && Number.isInteger(rows) && cols >= 2 && rows >= 1 && cols <= 1e3 && rows <= 1e3 ? { cols, rows } : null;
+function validSize(cols, rows2) {
+  return Number.isInteger(cols) && Number.isInteger(rows2) && cols >= 2 && rows2 >= 1 && cols <= 1e3 && rows2 <= 1e3 ? { cols, rows: rows2 } : null;
 }
 function attachOutput(id) {
   if (streamTerminalId === id) return;
@@ -11629,6 +11799,7 @@ async function loadState(initial) {
     if (!activeTerminalId && activeProjectId) activeTerminalId = projectTerminals(activeProjectId)[0]?.id ?? null;
     setNotice("");
     render();
+    if (initial) refreshOrchestrator();
   } catch (error) {
     if (error instanceof RemoteRequestError && error.status === 401) {
       if (state) showPair("This browser is not paired or its access was revoked.");
@@ -11667,9 +11838,9 @@ initApprovals({
     request: apiRequest,
     endpoint,
     onBadge: (count) => {
-      const badge = document.querySelector("#approvals-badge");
-      badge.textContent = String(count);
-      badge.hidden = count === 0;
+      const badge2 = document.querySelector("#approvals-badge");
+      badge2.textContent = String(count);
+      badge2.hidden = count === 0;
     },
     onUnpaired: () => showPair("This browser was revoked from Dawsha. Pair again to reconnect.")
   }
@@ -11689,6 +11860,10 @@ initChat({
     },
     onUnpaired: () => showPair("This browser pairing has expired or was revoked.")
   }
+});
+initOrchestrator(sessionsView, {
+  request: apiRequest,
+  onUnpaired: () => showPair("This browser pairing has expired or was revoked.")
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {

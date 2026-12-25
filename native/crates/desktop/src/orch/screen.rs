@@ -3,12 +3,15 @@
 use dawsha_models::Model;
 use dawsha_orchestrator::{Action, Agent, Run, Setup, When};
 use iced::widget::text_editor;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 /// Messages the person typed that the chat still shows.
 const KEPT_MESSAGES: usize = 30;
 /// Question ids already announced that are remembered.
 const KEPT_ASKED: usize = 200;
+/// The most files one message carries.
+const KEPT_FILES: usize = 8;
+const KEPT_PRS: usize = 32;
 /// The longest a goal or a typed answer may be.
 pub const GOAL_MAX: usize = 4000;
 
@@ -31,10 +34,32 @@ pub enum Pick {
 /// The open question before something is stopped or removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirm {
-    StopTask { run: String, task: String },
-    End { run: String },
-    RemoveRule { project: String, text: String },
-    Dismiss { run: String },
+    StopTask {
+        run: String,
+        task: String,
+    },
+    End {
+        run: String,
+    },
+    RemoveRule {
+        project: String,
+        text: String,
+    },
+    Dismiss {
+        run: String,
+    },
+    /// Push the collected branch and open its pull request.
+    PullRequest {
+        run: String,
+    },
+}
+
+/// Where the pull request of a run stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pr {
+    Opening,
+    Open(Option<String>),
+    Failed(String),
 }
 
 /// The open start dialog.
@@ -153,13 +178,15 @@ pub struct Screen {
     pub rule_draft: Option<String>,
     /// What was told to each run, oldest first.
     pub sent: VecDeque<(String, String)>,
+    /// Files the next message names.
+    pub files: Vec<String>,
+    pub file_error: Option<String>,
+    pub prs: HashMap<String, Pr>,
     /// The collecting branch's changes, when Review is open.
     pub review: Option<Review>,
     /// Runs shown instead of the real ones, for looking at the screens.
     pub example: Vec<std::sync::Arc<Run>>,
     pub example_rules: Vec<String>,
-    /// What a phone asked for, waiting for the next tick.
-    pub phone: Vec<Action>,
     asked: VecDeque<String>,
 }
 
@@ -178,10 +205,12 @@ impl Default for Screen {
             finished_open: false,
             rule_draft: None,
             sent: VecDeque::new(),
+            files: Vec::new(),
+            file_error: None,
+            prs: HashMap::new(),
             review: None,
             example: Vec::new(),
             example_rules: Vec::new(),
-            phone: Vec::new(),
             asked: VecDeque::new(),
         }
     }
@@ -272,6 +301,11 @@ pub enum Msg {
     ReviewClose,
     /// Go to a task's or the Orchestrator's session.
     OpenSession(u64),
+    /// Pick a file to name in the message.
+    Attach,
+    Attached(Result<Option<String>, String>),
+    Detach(String),
+    PrOpened(String, Result<Option<String>, String>),
     /// Show a made-up run in this state.
     Example(String),
 }
@@ -384,9 +418,10 @@ impl Screen {
             Msg::Approve(run) => return vec![Action::Approve { run }],
             Msg::Draft(text) => self.draft = text,
             Msg::Send(run) => {
-                let text = self.draft.trim().to_owned();
+                let text = with_files(self.draft.trim(), &self.files);
                 if !text.is_empty() {
                     self.draft.clear();
+                    self.files.clear();
                     self.said(&run, &text);
                     return vec![Action::Tell { run, text }];
                 }
@@ -433,6 +468,13 @@ impl Screen {
                     Confirm::StopTask { run, task } => Action::StopTask { run, task },
                     Confirm::End { run } => Action::Stop { run },
                     Confirm::RemoveRule { project, text } => Action::RemoveRule { project, text },
+                    Confirm::PullRequest { run } => {
+                        if self.prs.len() >= KEPT_PRS {
+                            self.prs.clear();
+                        }
+                        self.prs.insert(run, Pr::Opening);
+                        return Vec::new();
+                    }
                     Confirm::Dismiss { run } => {
                         self.open = None;
                         self.morning = None;
@@ -480,6 +522,22 @@ impl Screen {
                 }
             }
             Msg::ReviewClose => self.review = None,
+            Msg::Attached(Ok(Some(path))) => {
+                self.file_error = None;
+                if self.files.len() < KEPT_FILES && !self.files.contains(&path) {
+                    self.files.push(path);
+                }
+            }
+            Msg::Attached(Ok(None)) => {}
+            Msg::Attached(Err(error)) => self.file_error = Some(error),
+            Msg::Detach(path) => self.files.retain(|file| *file != path),
+            Msg::PrOpened(run, result) => {
+                let state = match result {
+                    Ok(url) => Pr::Open(url),
+                    Err(error) => Pr::Failed(error),
+                };
+                self.prs.insert(run, state);
+            }
             Msg::Reviewed(run, result) => {
                 if let Some(review) = self.review.as_mut().filter(|r| r.run == run) {
                     review.result = Some(result);
@@ -491,8 +549,23 @@ impl Screen {
                 self.morning = None;
                 self.draft = format!("About {task}: ");
             }
-            Msg::SetupOpen(_) | Msg::ChangePlan | Msg::OpenSession(_) | Msg::Example(_) => {}
+            Msg::SetupOpen(_)
+            | Msg::ChangePlan
+            | Msg::OpenSession(_)
+            | Msg::Example(_)
+            | Msg::Attach => {}
         }
         Vec::new()
     }
+}
+
+/// The message with the files it names, one a line. Files alone are a message too.
+fn with_files(text: &str, files: &[String]) -> String {
+    if files.is_empty() {
+        return text.to_owned();
+    }
+    let named: String = files.iter().map(|file| format!("\n- {file}")).collect();
+    format!("{text}\n\nAttached files:{named}")
+        .trim()
+        .to_owned()
 }
