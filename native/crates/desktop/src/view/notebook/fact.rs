@@ -2,7 +2,7 @@
 
 use super::page::when;
 use crate::app::knowledge::KnowledgeMsg;
-use crate::app::{App, Msg};
+use crate::app::Msg;
 use crate::knowledge_work::{Row, View};
 use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP_H};
 use crate::ui::{self, Ink, Kind, Look, Role, Severity, Size};
@@ -236,13 +236,7 @@ fn waiting_hint(fact: &Fact) -> &'static str {
 }
 
 /// The open fact. `act` is false while Knowledge is off for the project: it can be read, not changed.
-pub(super) fn sheet<'a>(
-    app: &'a App,
-    look: &Look,
-    view: &'a View,
-    row: &'a Row,
-    act: bool,
-) -> Element<'a, Msg> {
+pub(super) fn sheet<'a>(look: &Look, view: &'a View, row: &'a Row, act: bool) -> Element<'a, Msg> {
     let body = ui::scroll(look, details(look, view, row, act));
     let mut card = column![container(body).height(Length::Fill)];
     if act {
@@ -254,9 +248,6 @@ pub(super) fn sheet<'a>(
                 Ink::Text3,
                 waiting_hint(&row.fact),
             ));
-        }
-        if let Some(error) = &app.knowledge.error {
-            foot = foot.push(ui::tc(look, Role::Body, Ink::Danger, error.clone()));
         }
         card = card
             .push(container(ui::rule(look)).padding(Padding::from([14.0, 0.0])))

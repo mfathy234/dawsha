@@ -115,6 +115,8 @@ pub(super) fn session<'a>(
                 line = line.push(crate::view::pane_head::silent_mark(look, minutes));
             } else if let Some(words) = progress.or_else(|| ops_line(app, pane)) {
                 line = line.push(cut_line(look, Role::Caption, Ink::Accent, words));
+            } else if let Some(words) = started_line(app, pane) {
+                line = line.push(cut_line(look, Role::Caption, Ink::Text3, words));
             }
             line.into()
         }
@@ -194,6 +196,18 @@ pub(super) fn session<'a>(
             ..Padding::ZERO
         })
         .into()
+}
+
+/// "Started with 12 facts about shop", while the session is new and has nothing else to say.
+fn started_line(app: &App, pane: &Pane) -> Option<String> {
+    let session = pane.snapshot.session;
+    let started = crate::app::knowledge_started::started(app, session).filter(|s| s.fresh())?;
+    let count = started.ids.len();
+    let facts = if count == 1 { "fact" } else { "facts" };
+    let about = crate::app::notebook_links::pane_project(app, session)
+        .map(|folder| format!(" about {}", crate::knowledge_work::name_of(&folder)))
+        .unwrap_or_default();
+    Some(format!("Started with {count} {facts}{about}"))
 }
 
 /// The session's operations snapshot, matched by its saved agent session.

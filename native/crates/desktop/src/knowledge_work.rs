@@ -79,8 +79,8 @@ pub struct Totals {
     pub waiting: usize,
     /// The key of each added project's folder.
     pub keys: HashMap<String, String>,
-    /// How many facts a new session of each project starts with, by the project's key.
-    pub starts: HashMap<String, usize>,
+    /// The facts a new session of each project starts with, by the project's key.
+    pub starts: HashMap<String, Vec<i64>>,
     /// How many facts each project holds, the bin counted, by the project's key.
     pub counts: HashMap<String, usize>,
 }
@@ -100,13 +100,13 @@ pub fn refresh_start(
     root: &Path,
     settings: &KnowledgeSettings,
     now: i64,
-) -> Result<usize, String> {
+) -> Result<Vec<i64>, String> {
     let file = start::file(folder, project);
     let (given, written) = if settings.give_at_start && settings.is_on(project) {
         let given = store.start(project, root, now).map_err(said)?;
-        (given.ids.len(), start::write(&file, &given.text))
+        (given.ids, start::write(&file, &given.text))
     } else {
-        (0, start::remove(&file))
+        (Vec::new(), start::remove(&file))
     };
     written
         .map(|()| given)

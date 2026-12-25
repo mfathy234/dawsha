@@ -3,10 +3,11 @@
 use super::fact::kind_word;
 use super::project_name;
 use crate::app::knowledge::{Ask, Form, KnowledgeMsg, Target};
+use crate::app::notebook::NotebookMsg;
 use crate::app::{App, Msg};
 use crate::theme::Palette;
 use crate::ui::tokens::{SP1, SP2, SP3, SP4};
-use crate::ui::{self, Ink, Kind, Look, Role, Verb};
+use crate::ui::{self, icons, Ink, Kind, Look, Role, Size, Verb};
 use dawsha_knowledge::{Kind as FactKind, BODY_MAX, TITLE_MAX};
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row, Column, Space};
@@ -66,10 +67,14 @@ fn refusal(form: &Form) -> Option<String> {
     (body > BODY_MAX).then(|| format!("The text is {body} letters. {BODY_MAX} fit."))
 }
 
-fn fields<'a>(look: &Look, form: &'a Form) -> Column<'a, Msg> {
+/// Whether the form holds more than its first line.
+fn has_more(form: &Form) -> bool {
+    !form.body.text().trim().is_empty() || !form.why.is_empty() || !form.files.is_empty()
+}
+
+/// The text, the reason and the files: shown once asked for, or when one of them is filled.
+fn more<'a>(look: &Look, form: &'a Form) -> Column<'a, Msg> {
     column![
-        ui::field(look, "The fact, in one line", form.title.clone())
-            .on_input(|words| know(KnowledgeMsg::FormTitle(words))),
         ui::text_box_hinted(
             look,
             &form.body,
@@ -77,7 +82,6 @@ fn fields<'a>(look: &Look, form: &'a Form) -> Column<'a, Msg> {
             |action| know(KnowledgeMsg::FormBody(action)),
             BODY,
         ),
-        kinds(look, form.kind),
         ui::field(look, "Why it is so (optional)", form.why.clone())
             .on_input(|words| know(KnowledgeMsg::FormWhy(words))),
         ui::field(
@@ -91,6 +95,32 @@ fn fields<'a>(look: &Look, form: &'a Form) -> Column<'a, Msg> {
     .spacing(SP2)
 }
 
+fn fields<'a>(app: &App, look: &Look, form: &'a Form) -> Column<'a, Msg> {
+    let mut fields = column![
+        ui::field(look, "The fact, in one line", form.title.clone())
+            .on_input(|words| know(KnowledgeMsg::FormTitle(words))),
+        kinds(look, form.kind),
+    ]
+    .spacing(SP2);
+    if !matches!(form.target, Target::Edit(_)) {
+        fields = fields.push(ui::check(
+            look,
+            "Give it to every session when it starts",
+            form.pinned,
+            |on| know(KnowledgeMsg::FormPinned(on)),
+        ));
+    }
+    if app.notebook.fact_more || has_more(form) {
+        return fields.push(more(look, form));
+    }
+    fields.push(
+        ui::btn(look, Kind::Ghost, "More")
+            .size(Size::Sm)
+            .trailing(icons::CHEVRON_DOWN)
+            .on_press(Msg::Notebook(NotebookMsg::FactMore(true))),
+    )
+}
+
 fn form_dialog<'a>(app: &'a App, look: &Look, form: &'a Form) -> Element<'a, Msg> {
     let (title, sentence, main) = words(form.target);
     let name = project_name(app, Some(&form.project));
@@ -102,18 +132,10 @@ fn form_dialog<'a>(app: &'a App, look: &Look, form: &'a Form) -> Element<'a, Msg
             ui::tc(look, Role::Body, Ink::Text2, sentence),
         ]
         .spacing(SP1),
-        fields(look, form),
+        fields(app, look, form),
         ui::line(look, Role::Secondary, Ink::Text3, format!("For {name}")),
     ]
     .spacing(SP3);
-    if !matches!(form.target, Target::Edit(_)) {
-        body = body.push(ui::check(
-            look,
-            "Give it to every session when it starts",
-            form.pinned,
-            |on| know(KnowledgeMsg::FormPinned(on)),
-        ));
-    }
     if let Some(wrong) = wrong {
         body = body.push(ui::tc(look, Role::Body, Ink::Danger, wrong));
     }

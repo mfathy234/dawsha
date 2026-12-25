@@ -131,12 +131,16 @@ pub struct Knowledge {
     /// Why the last change or read did not happen.
     pub error: Option<String>,
     keys: HashMap<String, String>,
-    /// How many facts a new session of each project starts with, once read.
-    pub starts: Option<HashMap<String, usize>>,
+    /// The facts a new session of each project starts with, once read.
+    pub starts: Option<HashMap<String, Vec<i64>>>,
+    /// What the launches gave, until their panes show.
+    pub launching: Vec<super::knowledge_started::Launch>,
+    /// The job that saves the add line; its words are cleared when it is kept.
+    adding: Option<u64>,
     /// How many facts each project holds, by its key, as of the last refresh.
     pub counts: HashMap<String, usize>,
-    /// How many facts each session started with, by its id.
-    pub started: HashMap<u64, usize>,
+    /// What each session started with, by its id.
+    pub started: HashMap<u64, super::knowledge_started::Started>,
     /// The newest job, so an older one that ends later is ignored.
     asked: u64,
     saving: Option<u64>,
@@ -188,6 +192,8 @@ pub enum KnowledgeMsg {
     Select(Option<i64>),
     OpenBin(bool),
     AddBlank,
+    /// Keep the words of the add line as a fact of the shown project, without the form.
+    AddLine(String),
     /// Open the form filled with the text selected in the chat.
     AddFromChat,
     /// Open the form filled with a note, by its id.
@@ -308,6 +314,11 @@ fn loaded(app: &mut App, asked: u64, done: Result<Box<Done>, String>) {
             if saving && done.refused.is_none() {
                 app.knowledge.form = None;
             }
+            let added = app.knowledge.adding.take_if(|at| *at <= asked).is_some();
+            if added && done.refused.is_none() {
+                app.notebook.draft.clear();
+            }
+            super::knowledge_started::written(app, &done.view);
             if asked == app.knowledge.asked {
                 app.knowledge.error = done.refused;
                 app.knowledge.view = Some(done.view);
@@ -354,6 +365,7 @@ fn filled(project: String, fact: &Fact, target: Target) -> Form {
 }
 
 fn open_form(app: &mut App, form: Form) {
+    app.notebook.fact_more = false;
     app.knowledge.error = None;
     app.knowledge.form = Some(form);
 }
@@ -445,6 +457,20 @@ fn save(app: &mut App) -> Task<Msg> {
     app.knowledge.project = Some(project.clone());
     app.knowledge.saving = Some(app.knowledge.asked + 1);
     job(app, project, action)
+}
+
+/// Keeps the add line's words as a rule from the person.
+fn add_line(app: &mut App, words: String) -> Task<Msg> {
+    let (title, body) = split(&words);
+    if title.is_empty() {
+        return Task::none();
+    }
+    let draft = Draft {
+        body,
+        ..Draft::new(FactKind::Rule, title)
+    };
+    app.knowledge.adding = Some(app.knowledge.asked + 1);
+    change(app, Action::Add(draft, false))
 }
 
 fn edit_form(app: &mut App, how: impl FnOnce(&mut Form)) {
@@ -633,6 +659,7 @@ pub(super) fn update(app: &mut App, message: KnowledgeMsg) -> Task<Msg> {
         }
         KnowledgeMsg::OpenBin(open) => app.knowledge.bin_open = open,
         KnowledgeMsg::FormSave => return save(app),
+        KnowledgeMsg::AddLine(words) => return add_line(app, words),
         KnowledgeMsg::Keep(id) => return change(app, Action::Keep(id)),
         KnowledgeMsg::Decline(id) => return change(app, Action::Decline(id)),
         KnowledgeMsg::StillTrue(id) => return change(app, Action::StillTrue(id)),

@@ -197,7 +197,7 @@ fn list(
 fn add_line(app: &App, look: &Look, name: &str, main: bool) -> Element<'static, Msg> {
     let kind = if main { Kind::Primary } else { Kind::Default };
     let send = |message: NotebookMsg| Msg::Notebook(message);
-    row![
+    let line = row![
         ui::field(
             look,
             format!("Add a fact about {name}"),
@@ -208,8 +208,22 @@ fn add_line(app: &App, look: &Look, name: &str, main: bool) -> Element<'static, 
         ui::btn(look, kind, "Add").on_press(send(NotebookMsg::Add)),
     ]
     .spacing(SP2)
-    .align_y(Vertical::Center)
-    .into()
+    .align_y(Vertical::Center);
+    // The form says its own refusals.
+    let refused = app
+        .knowledge
+        .error
+        .as_ref()
+        .filter(|_| app.knowledge.form.is_none());
+    match refused {
+        Some(why) => column![
+            line,
+            ui::line(look, Role::Secondary, Ink::Danger, ui::fit_text(why, 140))
+        ]
+        .spacing(SP1)
+        .into(),
+        None => line.into(),
+    }
 }
 
 fn kinds(app: &App, look: &Look) -> Element<'static, Msg> {
@@ -310,7 +324,7 @@ fn shown_row(app: &App) -> Option<&Row> {
 fn split<'a>(app: &'a App, look: &Look, view: &'a View, on: bool) -> Element<'a, Msg> {
     let shown = shown_row(app);
     let side = match shown {
-        Some(row) => fact::sheet(app, look, view, row, on),
+        Some(row) => fact::sheet(look, view, row, on),
         None => ui::note_sheet(look, ui::empty_line(look, "Pick a fact to read it.")),
     };
     row![

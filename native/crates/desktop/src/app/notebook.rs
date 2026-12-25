@@ -82,6 +82,8 @@ pub struct Notebook {
     pub tab_note: bool,
     /// Whether the tab shows the project's knowledge.
     pub tab_facts: bool,
+    /// Whether the fact form shows its text, why and files.
+    pub fact_more: bool,
     /// Whether the next item of the tab is left unlinked.
     pub tab_unlinked: bool,
     pub editing: Option<Editing>,
@@ -105,6 +107,7 @@ pub enum NotebookMsg {
     TabDraft(String),
     TabNote(bool),
     TabFacts(bool),
+    FactMore(bool),
     TabLink(bool),
     TabAdd,
     /// Open an item to edit it.
@@ -296,18 +299,10 @@ fn add(app: &mut App, item: HomeTodo) -> Option<(String, Task<Msg>)> {
     Some((id, commit(app, next)))
 }
 
-/// Opens the form for a new fact, with what was typed as its first line.
+/// Keeps what was typed as a fact at once. The words stay until the save is done, so a refusal loses nothing.
 fn fact_add(app: &mut App) -> Task<Msg> {
-    let open = super::update(app, Msg::Knowledge(KnowledgeMsg::AddBlank));
-    if app.knowledge.form.is_none() {
-        return open;
-    }
-    let words = std::mem::take(&mut app.notebook.draft);
-    let fill = super::update(
-        app,
-        Msg::Knowledge(KnowledgeMsg::FormTitle(words.trim().to_owned())),
-    );
-    Task::batch([open, fill])
+    let words = app.notebook.draft.trim().to_owned();
+    super::update(app, Msg::Knowledge(KnowledgeMsg::AddLine(words)))
 }
 
 fn page_add(app: &mut App) -> Task<Msg> {
@@ -492,6 +487,7 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
             ui.tab_note = note;
             ui.tab_facts = false;
         }
+        NotebookMsg::FactMore(on) => ui.fact_more = on,
         NotebookMsg::TabFacts(on) => {
             ui.tab_facts = on;
             if on {

@@ -135,6 +135,7 @@ fn spawn(
     if request.is_none() {
         super::quiet::starting(app, kind, opening.chat);
     }
+    super::knowledge_started::launching(app, kind, &cwd);
     app.send(match request {
         Some(request) => Message::SpawnAsk {
             request,

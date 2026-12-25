@@ -35,7 +35,8 @@ fn ago(at: i64) -> String {
     }
 }
 
-fn suggestion(look: &Look, row: &Row) -> Element<'static, Msg> {
+fn suggestion(look: &Look, row: &Row, first: bool) -> Element<'static, Msg> {
+    let keep = if first { Kind::Primary } else { Kind::Default };
     let fact = &row.fact;
     let id = fact.id;
     let small = |kind: Kind, label: &'static str, message: KnowledgeMsg| {
@@ -58,7 +59,7 @@ fn suggestion(look: &Look, row: &Row) -> Element<'static, Msg> {
         words = words.push(ui::tc(look, Role::MonoSm, Ink::Text3, ui::ltr(&file.path)));
     }
     let buttons = row![
-        small(Kind::Default, "Keep", KnowledgeMsg::Keep(id)),
+        small(keep, "Keep", KnowledgeMsg::Keep(id)),
         small(Kind::Ghost, "Edit", KnowledgeMsg::EditOpen(id)),
         small(Kind::Ghost, "Dismiss", KnowledgeMsg::Decline(id)),
     ]
@@ -96,15 +97,20 @@ fn lists(app: &App, look: &Look, view: &View, folder: &str) -> Column<'static, M
     let mut body = Column::new().spacing(SP1);
     if !suggested.is_empty() {
         body = body.push(heading(look, "Suggested in this session".into()));
-        for row in suggested {
-            body = body.push(suggestion(look, row));
+        for (at, row) in suggested.into_iter().enumerate() {
+            body = body.push(suggestion(look, row, at == 0));
         }
     }
-    let given: Vec<&Row> = view.rows.iter().filter(|row| row.at_start).collect();
     let started = session.and_then(|session| knowledge_started::started(app, session));
+    let given: Vec<&Row> = match started {
+        Some(started) => {
+            let had = |row: &&Row| started.ids.contains(&row.fact.id);
+            view.rows.iter().chain(&view.bin).filter(had).collect()
+        }
+        None => view.rows.iter().filter(|row| row.at_start).collect(),
+    };
     let title = match started {
-        Some(count) if count == given.len() => "This session started with".to_string(),
-        Some(count) => format!("This session started with {count}. New sessions start with"),
+        Some(started) => format!("This session started with {}", started.ids.len()),
         None => "New sessions start with".to_string(),
     };
     body = body.push(heading(look, title));

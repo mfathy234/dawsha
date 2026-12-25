@@ -6,23 +6,27 @@ use dawsha_core::message::Message;
 use dawsha_core::pane_token::PaneToken;
 use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::knowledge::{Ask, KnowledgeMsg};
-use dawsha_desktop::app::knowledge_started::{record, started};
+use dawsha_desktop::app::knowledge_started::{launching, record, started};
 use dawsha_desktop::app::notebook::{NotebookMsg, Scope, Shown};
 use dawsha_desktop::app::{apply, update, App, Msg};
 use dawsha_desktop::knowledge_settings::KnowledgeSettings;
 use dawsha_desktop::knowledge_work::{self as work, Action};
+use dawsha_desktop::pane::Kind as Agent;
 use dawsha_desktop::settings::Settings;
 use dawsha_knowledge::{place, Draft, Kind};
 use std::collections::HashMap;
 
 const SHOP: &str = r"C:\dawsha-test-projects\shop";
 
-fn app() -> App {
+fn bare() -> App {
     let settings = Settings {
         recent_folders: vec![SHOP.into()],
         ..Settings::default()
     };
-    let mut app = App::new(None, String::new(), settings);
+    App::new(None, String::new(), settings)
+}
+
+fn open_pane(app: &mut App) {
     let id = SessionId(1);
     let messages = [
         Message::Info {
@@ -51,9 +55,8 @@ fn app() -> App {
         }),
     ];
     for message in messages {
-        let _ = apply(&mut app, message);
+        let _ = apply(app, message);
     }
-    app
 }
 
 fn note(app: &mut App, message: NotebookMsg) {
@@ -61,43 +64,37 @@ fn note(app: &mut App, message: NotebookMsg) {
 }
 
 #[test]
-fn the_add_line_of_knowledge_opens_the_form_and_adds_no_task() {
-    let mut app = app();
+fn the_add_line_of_knowledge_keeps_its_words_and_adds_no_task() {
+    let mut app = bare();
     note(&mut app, NotebookMsg::Narrow(Scope::Project(SHOP.into())));
     note(&mut app, NotebookMsg::Show(Shown::Knowledge));
+    let _ = update(&mut app, Msg::Knowledge(KnowledgeMsg::Show(SHOP.into())));
     note(&mut app, NotebookMsg::Draft("Roast on Mondays".into()));
     note(&mut app, NotebookMsg::Add);
-    assert!(app.knowledge.form.is_none(), "no project is read yet");
-    assert_eq!(app.notebook.draft, "Roast on Mondays", "the words stay");
-
-    let _ = update(&mut app, Msg::Knowledge(KnowledgeMsg::Show(SHOP.into())));
-    note(&mut app, NotebookMsg::Add);
-    let form = app.knowledge.form.as_ref().expect("the form");
+    assert!(app.knowledge.form.is_none(), "the add line opens no form");
     assert_eq!(
-        (form.title.as_str(), form.project.as_str()),
-        ("Roast on Mondays", SHOP)
+        app.notebook.draft, "Roast on Mondays",
+        "the words stay until they are kept"
     );
-    assert!(app.notebook.draft.is_empty() && app.settings.home_todos.is_empty());
+    assert!(app.settings.home_todos.is_empty());
 }
 
 #[test]
-fn a_session_keeps_its_start_count_and_the_delete_question_names_the_project() {
-    let mut app = app();
+fn a_session_keeps_what_its_launch_gave_and_the_delete_question_names_the_project() {
+    let mut app = bare();
     let key = app.knowledge.key_of(SHOP);
+    app.knowledge.starts = Some(HashMap::from([(key.clone(), vec![4, 9, 12])]));
+    launching(&mut app, Agent::Claude, SHOP);
+    app.knowledge.starts = Some(HashMap::from([(key.clone(), vec![4])]));
+    open_pane(&mut app);
     record(&mut app);
+    record(&mut app);
+    let got = started(&app, SessionId(1)).map(|started| started.ids.clone());
     assert_eq!(
-        started(&app, SessionId(1)),
-        None,
-        "nothing is known before a refresh"
+        got,
+        Some(vec![4, 9, 12]),
+        "what the launch gave, not what a later one would"
     );
-
-    app.knowledge.starts = Some(HashMap::from([(key.clone(), 3)]));
-    record(&mut app);
-    let pane = app.panes.first().expect("a pane");
-    assert_eq!(pane.kind.agent(), Some("claude"), "the pane is an agent's");
-    app.knowledge.starts = Some(HashMap::from([(key.clone(), 5)]));
-    record(&mut app);
-    assert_eq!(started(&app, SessionId(1)), Some(3));
 
     app.knowledge.counts.insert(key, 4);
     note(&mut app, NotebookMsg::ForgetFacts(SHOP.into()));
@@ -133,13 +130,16 @@ fn a_refresh_counts_each_project_and_gives_nothing_when_it_is_off() {
     let key = place::place(&folder).key;
     let totals = work::refresh_all(&on).expect("a refresh");
     assert_eq!(totals.counts.get(&key), Some(&2));
-    assert!(totals.starts.get(&key).is_some_and(|given| *given >= 1));
+    assert!(totals
+        .starts
+        .get(&key)
+        .is_some_and(|given| !given.is_empty()));
 
     let off = scope(KnowledgeSettings::default().with_project(&key, false));
     let totals = work::refresh_all(&off).expect("a refresh");
     assert_eq!(
         (totals.counts.get(&key), totals.starts.get(&key)),
-        (Some(&2), Some(&0))
+        (Some(&2), Some(&Vec::new()))
     );
     let _ = std::fs::remove_dir_all(&base);
 }
