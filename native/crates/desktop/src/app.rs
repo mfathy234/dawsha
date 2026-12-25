@@ -158,6 +158,9 @@ pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
 mod leaving;
+pub mod notebook;
+pub mod notebook_agents;
+pub mod notebook_links;
 pub mod session_tools;
 pub mod sessions;
 mod sessions_geometry;
@@ -498,6 +501,8 @@ pub enum Layout {
     Projects,
     /// The sessions that wait for the user or finished unseen.
     Inbox,
+    /// The person's notes and tasks.
+    Notes,
 }
 
 impl Layout {
@@ -524,6 +529,7 @@ impl Layout {
             "usage" => Some(Layout::Usage),
             "projects" => Some(Layout::Projects),
             "inbox" => Some(Layout::Inbox),
+            "notes" => Some(Layout::Notes),
             _ => None,
         }
     }
@@ -935,6 +941,8 @@ pub struct App {
     pub http_agents: http::agents::HttpAgents,
     /// The plan and checks servers, and the plans agents set.
     pub session_tools: session_tools::SessionTools,
+    /// What is open on the Notes page and tab.
+    pub notebook: notebook::Notebook,
     /// Run and debug services, created the first time the Files panel starts an app.
     pub(crate) debug_runtime: Option<Arc<files::debug_runtime::DebugRuntime>>,
     /// Whether the next agent starts in a new worktree of the chosen folder.
@@ -1347,6 +1355,7 @@ pub enum Msg {
     /// The approval prompt of agent HTTP requests.
     HttpAgents(http::agents::HttpAgentMsg),
     SessionTools(session_tools::SessionToolMsg),
+    Notebook(notebook::NotebookMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
     /// The top bar's "In a new worktree" switch.
@@ -2407,6 +2416,7 @@ impl App {
             http: http::HttpState::default(),
             http_agents: Default::default(),
             session_tools: Default::default(),
+            notebook: Default::default(),
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
@@ -2683,7 +2693,8 @@ impl App {
             | Layout::Mcp
             | Layout::Usage
             | Layout::Projects
-            | Layout::Inbox => Vec::new(),
+            | Layout::Inbox
+            | Layout::Notes => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus if self.side_pane().is_some() => self.with_side_pane(),
             Layout::Focus | Layout::Panel => {
@@ -3011,6 +3022,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
         Msg::SessionTools(message) => return session_tools::update(app, message),
+        Msg::Notebook(message) => return notebook::update(app, message),
         Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
             return crate::cli::sessions_read(app, reply, resume, found);
@@ -3198,6 +3210,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(layout_snapshots::tick(app, std::time::Instant::now()));
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
+            cli_tasks.push(notebook::tick(app, std::time::Instant::now()));
             cli_tasks.push(quiet::tick(app, std::time::Instant::now()));
             cli_tasks.push(when_done::tick(app, std::time::Instant::now()));
             run_autostart(app);

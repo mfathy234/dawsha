@@ -27,3 +27,25 @@ fn only_validated_words_reach_the_window() {
         assert!(request_args(name, &input).is_err(), "{name} {input}");
     }
 }
+
+#[test]
+fn the_notes_tools_cannot_name_another_project_or_delete() {
+    use dawsha_cli::notes_mcp::request_args;
+    assert_eq!(
+        request_args("notes_check", &json!({ "id": "a", "done": true })).expect("words"),
+        ["notes", "check", "a", "true"]
+    );
+    for (name, input) in [
+        ("notes_delete", json!({ "id": "a" })),
+        ("notes_add", json!({ "title": "a", "project": "other" })),
+        ("notes_add", json!({ "title": "a\u{1b}[2J" })),
+        ("notes_add", json!({ "title": "a", "author": "the person" })),
+        ("notes_edit", json!({ "id": "a" })),
+        (
+            "notes_link",
+            json!({ "id": "a", "session": "this", "run": "r", "task": "t" }),
+        ),
+    ] {
+        assert!(request_args(name, &input).is_err(), "{name} {input}");
+    }
+}

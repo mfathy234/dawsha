@@ -505,6 +505,18 @@ pub const SETTINGS: Icon = Icon {
     body: r#"<path d="M10 2h4l.5 2.5 2 1 2.3-1.1 2 3.5-1.9 1.6v2.5l1.9 1.6-2 3.5-2.3-1.1-2 1L14 20h-4l-.5-2.5-2-1-2.3 1.1-2-3.5 1.9-1.6V10l-1.9-1.6 2-3.5 2.3 1.1 2-1L10 2Z"/><circle cx="12" cy="11" r="2.5"/>"#,
     stroke: 1.75,
 };
+/// A note: a sheet with a turned corner.
+pub const NAV_NOTES: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M4.5 4.5h15V15L15 19.5H4.5z M15 19.5V15h4.5 M8.25 8.5h7.5 M8.25 12.5h4.5"/>"#,
+    stroke: 1.75,
+};
+/// Two links of a chain.
+pub const LINK: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M9.75 14.25l4.5-4.5 M10.5 7.5l2.25-2.25a3.75 3.75 0 0 1 6 5.25L16.5 12.75 M13.5 16.5l-2.25 2.25a3.75 3.75 0 0 1-6-5.25L7.5 11.25"/>"#,
+    stroke: 1.75,
+};
 /// `linkOn` in the icon set.
 pub const LINK_ON: Icon = Icon {
     size: 18,
@@ -746,6 +758,8 @@ pub const ALL: &[(&str, Icon)] = &[
     ("timer", TIMER),
     ("calendar", CALENDAR),
     ("navHome", NAV_HOME),
+    ("navNotes", NAV_NOTES),
+    ("link", LINK),
     ("navBrief", NAV_BRIEF),
     ("navTools", NAV_TOOLS),
     ("navHttp", NAV_HTTP),

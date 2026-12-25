@@ -48,6 +48,7 @@ mod missions_wizard;
 mod missions_wizard_window;
 mod nav_safety;
 mod network_paths;
+mod notebook;
 mod notify;
 mod notify_history_view;
 mod ops_window;

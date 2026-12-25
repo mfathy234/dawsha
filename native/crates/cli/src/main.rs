@@ -9,6 +9,7 @@ fn main() {
         Some("--http-mcp" | "http-mcp") => Some(McpServer::Http),
         Some("--plan-mcp") => Some(McpServer::Plan),
         Some("--checks-mcp") => Some(McpServer::Checks),
+        Some("--notes-mcp") => Some(McpServer::Notes),
         _ => None,
     };
     if let Some(server) = server {
@@ -57,6 +58,7 @@ enum McpServer {
     Http,
     Plan,
     Checks,
+    Notes,
 }
 
 fn run_mcp(server: McpServer) {
@@ -82,6 +84,7 @@ fn run_mcp(server: McpServer) {
         McpServer::Http => dawsha_cli::http_mcp::serve_stdio(input, output, send),
         McpServer::Plan => dawsha_cli::session_mcp::serve_plan(input, output, send),
         McpServer::Checks => dawsha_cli::session_mcp::serve_checks(input, output, send),
+        McpServer::Notes => dawsha_cli::notes_mcp::serve_notes(input, output, send),
     };
     if result.is_err() {
         std::process::exit(1);
