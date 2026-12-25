@@ -1,6 +1,8 @@
 //! The "Notes and tasks" page: the tasks with their Done group, or the notes beside the one being read and written.
 
-use super::item::{delete_button, heading, link_line, may_read, project_menu, rows, send_button};
+use super::item::{
+    delete_button, heading, keep_button, link_line, may_read, project_menu, rows, send_button,
+};
 use super::{folders, project_name, send};
 use crate::app::notebook::{Menu, NotebookMsg, Scope, Shown};
 use crate::app::{notebook, App, Msg};
@@ -35,6 +37,28 @@ fn scopes(app: &App) -> Vec<String> {
         .collect()
 }
 
+/// Knowledge, with how many suggestions wait.
+fn facts_choice(app: &App) -> ui::SegItem<Msg> {
+    let label = match app.knowledge.waiting {
+        0 => "Knowledge".to_string(),
+        waiting => format!("Knowledge · {waiting}"),
+    };
+    ui::segment(
+        label,
+        app.notebook.shown == Shown::Knowledge,
+        send(NotebookMsg::Show(Shown::Knowledge)),
+    )
+}
+
+/// The projects Knowledge offers: the shown one first, then the added ones.
+fn fact_scopes(app: &App) -> Vec<String> {
+    let shown = notebook::facts_folder(app);
+    let others = folders(app)
+        .into_iter()
+        .filter(|folder| Some(folder) != shown.as_ref());
+    shown.iter().cloned().chain(others).take(SCOPES).collect()
+}
+
 fn head(app: &App, look: &Look) -> Element<'static, Msg> {
     let shown = |label: &'static str, which: Shown| {
         ui::segment(
@@ -47,21 +71,39 @@ fn head(app: &App, look: &Look) -> Element<'static, Msg> {
         let selected = app.notebook.scope == which;
         ui::segment(label, selected, send(NotebookMsg::Narrow(which)))
     };
-    let mut choices = vec![scope("Everything".into(), Scope::Everything)];
-    let mut wide = TITLE + choice_width("Everything") + choice_width("General");
-    for folder in scopes(app) {
+    let facts = app.notebook.shown == Shown::Knowledge;
+    let mut choices = Vec::new();
+    let mut wide = TITLE;
+    if !facts {
+        choices.push(scope("Everything".into(), Scope::Everything));
+        wide += choice_width("Everything") + choice_width("General");
+    }
+    for folder in if facts { fact_scopes(app) } else { scopes(app) } {
         let name = project_name(app, Some(&folder));
         wide += choice_width(&name);
-        choices.push(scope(name, Scope::Project(folder)));
+        let chosen = facts && notebook::facts_folder(app).as_deref() == Some(folder.as_str());
+        let which = Scope::Project(folder);
+        let selected = chosen || app.notebook.scope == which;
+        choices.push(ui::segment(
+            name,
+            selected,
+            send(NotebookMsg::Narrow(which)),
+        ));
     }
-    choices.push(scope("General".into(), Scope::General));
+    if !facts {
+        choices.push(scope("General".into(), Scope::General));
+    }
     let title = row![
         ui::note_heading(look, "Notes and tasks"),
         ui::segmented(
             look,
             ui::SegStyle::Soft,
             false,
-            vec![shown("Tasks", Shown::Tasks), shown("Notes", Shown::Notes)],
+            vec![
+                shown("Tasks", Shown::Tasks),
+                shown("Notes", Shown::Notes),
+                facts_choice(app),
+            ],
         ),
     ]
     .spacing(SP4)
@@ -84,7 +126,7 @@ fn choice_width(label: &str) -> f32 {
 
 fn add_line(app: &App, look: &Look) -> Element<'static, Msg> {
     let hint = match app.notebook.shown {
-        Shown::Tasks => "Add a task",
+        Shown::Tasks | Shown::Knowledge => "Add a task",
         Shown::Notes => "Add a note",
     };
     let shown = app.notebook.menu == Some(Menu::DraftProject);
@@ -135,7 +177,7 @@ fn tasks<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
 }
 
 /// "Today", "Yesterday", the weekday within a week, else "3 Dec".
-fn when(at: i64) -> String {
+pub(super) fn when(at: i64) -> String {
     use chrono::TimeZone;
     let Some(then) = chrono::Local.timestamp_millis_opt(at).single() else {
         return String::new();
@@ -211,6 +253,7 @@ fn editor<'a>(app: &'a App, look: &Look, item: &'a HomeTodo) -> Element<'a, Msg>
     let actions = row![
         send_button(app, &look, item),
         container(may_read(&look, item)).padding(Padding::ZERO.left(SP2)),
+        keep_button(&look, item),
         Space::new().width(Length::Fill),
         delete_button(&look, item),
     ]
@@ -257,17 +300,17 @@ pub(in crate::view) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let content = match app.notebook.shown {
         Shown::Tasks => tasks(app, &look),
         Shown::Notes => notes(app, &look),
+        Shown::Knowledge => super::facts::body(app, &look),
     };
-    let body = column![
-        head(app, &look),
-        container(add_line(app, &look)).padding(Padding {
+    let mut body = column![head(app, &look)].height(Length::Fill);
+    if app.notebook.shown != Shown::Knowledge {
+        body = body.push(container(add_line(app, &look)).padding(Padding {
             top: 18.0,
             bottom: SP6,
             ..Padding::ZERO
-        }),
-        container(content).height(Length::Fill),
-    ]
-    .height(Length::Fill);
+        }));
+    }
+    let body = body.push(container(content).height(Length::Fill));
     container(container(body).max_width(WIDTH).padding(PAD))
         .center_x(Length::Fill)
         .height(Length::Fill)

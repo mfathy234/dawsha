@@ -42,6 +42,7 @@ dawsha-profiler = { path = "../profiler" }
 dawsha-devtools = { path = "../devtools" }
 dawsha-remote = { path = "../remote" }
 dawsha-db = { path = "../db" }
+dawsha-knowledge = { path = "../knowledge" }
 dawsha-http = { path = "../http" }
 dawsha-browser = { path = "../browser" }
 dawsha-mcp = { path = "../mcp" }

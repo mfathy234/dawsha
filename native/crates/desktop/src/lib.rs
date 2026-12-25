@@ -101,6 +101,8 @@ pub mod inbox_page;
 pub mod input;
 pub mod instruction_files;
 mod inventory_handoff;
+pub mod knowledge_settings;
+pub mod knowledge_work;
 pub mod layout;
 pub mod layouts;
 pub mod limits_worker;

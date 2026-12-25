@@ -66,11 +66,32 @@ pub(super) fn working_line(draw: &Draw<'_>) -> Option<Element<'static, Msg>> {
     Some(line.into())
 }
 
+/// Whether the chat's project keeps knowledge, so a selection can become a fact.
+fn keeps_facts(app: &App) -> bool {
+    app.chat
+        .active_session()
+        .and_then(|session| crate::app::notebook_links::pane_project(app, session))
+        .is_some_and(|folder| {
+            let key = app.knowledge.key_of(&folder);
+            app.settings.knowledge.is_on(&key)
+        })
+}
+
 /// The right-click menu of the thread's selection, at the pointer.
 pub(super) fn copy_menu<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
     let at = app.chat.view.select.menu?;
     let copy = crate::app::chat_select::msg(SelectMsg::Copy);
-    let card = chat_rows::selection_menu(look, "Copy", Some("Ctrl+C".into()), copy);
+    let mut entries = vec![(
+        ui::icons::COPY,
+        "Copy".to_string(),
+        Some("Ctrl+C".into()),
+        copy,
+    )];
+    if keeps_facts(app) {
+        let keep = crate::app::chat_select::msg(SelectMsg::Keep);
+        entries.push((ui::icons::READING, "Keep as knowledge".into(), None, keep));
+    }
+    let card = chat_rows::selection_menu_of(look, entries);
     Some(
         container(card)
             .padding(iced::Padding::ZERO.top(at.y).left(at.x))

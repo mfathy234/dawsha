@@ -82,6 +82,7 @@ fn on_screen(app: &App, groups: &mut Vec<SessionId>) -> Vec<Entry> {
                     tab: Some((at, !pane.behind)),
                     chat: app.chat.shown(session),
                     rank: None,
+                    place: pane.place.clone(),
                 },
             }
         })

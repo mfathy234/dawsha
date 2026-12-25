@@ -272,7 +272,12 @@ pub struct SessionToolAccess {
     pub notes_off: u8,
     /// The tools of `dawsha-db` turned off, one bit each in the order of `db_mcp::TOOLS`.
     pub db_off: u8,
+    /// The tools of `dawsha-knowledge` turned off, one bit each in the order of `knowledge_mcp::TOOLS`.
+    pub knowledge_off: u8,
 }
+
+/// The tools of `dawsha-knowledge`, one bit each.
+const KNOWLEDGE_BITS: u8 = (1 << dawsha_cli::knowledge_mcp::TOOLS.len()) - 1;
 
 /// The tools of `dawsha-db`, one bit each.
 const DB_BITS: u8 = (1 << dawsha_cli::db_mcp::TOOLS.len()) - 1;
@@ -353,6 +358,34 @@ impl SessionToolAccess {
         }
     }
 
+    /// Whether the facts tool at `tool` is on.
+    pub fn knowledge_tool(self, tool: usize) -> bool {
+        tool < dawsha_cli::knowledge_mcp::TOOLS.len() && self.knowledge_off & (1 << tool) == 0
+    }
+
+    pub fn any_knowledge(self) -> bool {
+        self.knowledge_off & KNOWLEDGE_BITS != KNOWLEDGE_BITS
+    }
+
+    pub fn with_knowledge_tool(self, tool: usize, on: bool) -> Self {
+        let bit = 1u8.checked_shl(tool as u32).unwrap_or(0) & KNOWLEDGE_BITS;
+        Self {
+            knowledge_off: if on {
+                self.knowledge_off & !bit
+            } else {
+                self.knowledge_off | bit
+            },
+            ..self
+        }
+    }
+
+    fn knowledge_off_names(self) -> Vec<&'static str> {
+        (0..dawsha_cli::knowledge_mcp::TOOLS.len())
+            .filter(|tool| !self.knowledge_tool(*tool))
+            .map(|tool| dawsha_cli::knowledge_mcp::TOOLS[tool])
+            .collect()
+    }
+
     fn db_off_names(self) -> Vec<&'static str> {
         (0..dawsha_cli::db_mcp::TOOLS.len())
             .filter(|tool| !self.db_tool(*tool))
@@ -389,11 +422,21 @@ impl SessionToolAccess {
                 .fold(0, |bits, (at, _)| bits | (1 << at)),
             _ => DB_BITS,
         };
+        let knowledge_off = match value.get("knowledgeOff") {
+            None if plan => 0,
+            Some(serde_json::Value::Array(off)) => dawsha_cli::knowledge_mcp::TOOLS
+                .iter()
+                .enumerate()
+                .filter(|(_, tool)| off.iter().any(|name| name.as_str() == Some(**tool)))
+                .fold(0, |bits, (at, _)| bits | (1 << at)),
+            _ => KNOWLEDGE_BITS,
+        };
         Self {
             plan,
             checks: value["checks"].as_bool() == Some(true),
             notes_off,
             db_off,
+            knowledge_off,
         }
     }
 }
@@ -405,6 +448,7 @@ impl Default for SessionToolAccess {
             checks: true,
             notes_off: 0,
             db_off: 0,
+            knowledge_off: 0,
         }
     }
 }
@@ -572,6 +616,8 @@ pub struct Settings {
     pub session_tools: SessionToolAccess,
     /// The connections the person let a project's agents always read.
     pub db_grants: Vec<DbGrant>,
+    /// Which projects share facts with their sessions, and with whom.
+    pub knowledge: crate::knowledge_settings::KnowledgeSettings,
     /// The Orchestrator's switches.
     pub orchestrator: crate::orchestrator_settings::OrchestratorSettings,
     /// Dawsha 1's `http`: what agents may do with the HTTP workspace.
@@ -728,6 +774,7 @@ impl Default for Settings {
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             session_tools: SessionToolAccess::default(),
+            knowledge: Default::default(),
             db_grants: Vec::new(),
             orchestrator: Default::default(),
             http: Default::default(),
@@ -1303,6 +1350,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     if let Some(v) = obj.get("dbAgentAllowed") {
         settings.db_grants = db_grants(v);
     }
+    if let Some(v) = obj.get("knowledge") {
+        settings.knowledge = crate::knowledge_settings::KnowledgeSettings::parse(v);
+    }
     if let Some(v) = obj.get("orchestrator") {
         settings.orchestrator = crate::orchestrator_settings::OrchestratorSettings::from_json(v);
     }
@@ -1582,8 +1632,10 @@ pub fn to_json(settings: &Settings) -> String {
             "plan": settings.session_tools.plan,
             "checks": settings.session_tools.checks,
             "notesOff": settings.session_tools.notes_off_names(),
-            "dbOff": settings.session_tools.db_off_names()
+            "dbOff": settings.session_tools.db_off_names(),
+            "knowledgeOff": settings.session_tools.knowledge_off_names()
         },
+        "knowledge": settings.knowledge.to_json(),
         "dbAgentAllowed": settings.db_grants.iter().map(|grant| serde_json::json!({
             "connection": grant.connection, "name": grant.name, "project": grant.project
         })).collect::<Vec<_>>(),

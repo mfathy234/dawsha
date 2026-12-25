@@ -171,6 +171,7 @@ fn count_of(app: &App, tab: SideTab) -> String {
             .iter()
             .filter(|item| !item.done && links::links_pane(app, item, app.focused))
             .count()
+            + crate::app::knowledge_started::waiting(app, session)
         {
             0 => String::new(),
             n => n.to_string(),

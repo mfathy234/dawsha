@@ -81,6 +81,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     );
     let own = column![
         section(&look, "From Dawsha", "Claude Code and Codex sessions get these when they start. Turning one off stops it at once."),
+        super::mcp_knowledge::section(app, &look),
         column![
             card(&look, &MISSIONS, missions_switch(app, &look)),
             card(&look, &HTTP, http_access(app, &look)),
@@ -114,7 +115,11 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     ui::scroll(&look, column![head, body])
 }
 
-fn section(look: &Look, title: &'static str, hint: &'static str) -> Column<'static, Msg> {
+pub(super) fn section(
+    look: &Look,
+    title: &'static str,
+    hint: &'static str,
+) -> Column<'static, Msg> {
     column![
         ui::tc(look, Role::DialogTitle, Ink::Text, title),
         ui::tc(look, Role::Secondary, Ink::Text2, hint)
@@ -337,7 +342,7 @@ fn tool_row(
 }
 
 /// A server's name, what it is for and a ruled list under it.
-fn switches(
+pub(super) fn switches(
     look: &Look,
     title: &'static str,
     server: &'static str,
@@ -360,7 +365,7 @@ fn switches(
     })
 }
 
-fn switch_card(
+pub(super) fn switch_card(
     look: &Look,
     icon: icons::Icon,
     words: Column<'static, Msg>,

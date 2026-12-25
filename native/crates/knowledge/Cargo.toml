@@ -1,0 +1,18 @@
+[package]
+name = "dawsha-knowledge"
+description = "Short facts about a project that every agent session shares: the store, search, the facts given at a session's start and the safety rules."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+dawsha-core = { path = "../core" }
+dawsha-sessions = { path = "../sessions" }
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[lints]
+workspace = true

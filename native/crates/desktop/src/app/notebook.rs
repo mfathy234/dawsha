@@ -1,5 +1,6 @@
 //! The Notes page and the Notes tab: what is open on them, the edits, and saving them away from the window's thread.
 
+use super::knowledge::KnowledgeMsg;
 use super::{notebook_links as links, prefs, App, Layout, Msg};
 use crate::home_todos::{self as todos, HomeTodo};
 use crate::notebook::{self, Link, Linked};
@@ -17,6 +18,7 @@ pub enum Shown {
     #[default]
     Tasks,
     Notes,
+    Knowledge,
 }
 
 /// The items the page is narrowed to.
@@ -47,6 +49,8 @@ pub enum Menu {
     DraftProject,
     Links(String),
     Project(String),
+    /// Who may read the knowledge of the project in this folder.
+    Readers(String),
 }
 
 /// The item whose words are being edited.
@@ -76,6 +80,10 @@ pub struct Notebook {
     pub draft_project: Option<Option<String>>,
     pub tab_draft: String,
     pub tab_note: bool,
+    /// Whether the tab shows the project's knowledge.
+    pub tab_facts: bool,
+    /// Whether the fact form shows its text, why and files.
+    pub fact_more: bool,
     /// Whether the next item of the tab is left unlinked.
     pub tab_unlinked: bool,
     pub editing: Option<Editing>,
@@ -98,6 +106,8 @@ pub enum NotebookMsg {
     Add,
     TabDraft(String),
     TabNote(bool),
+    TabFacts(bool),
+    FactMore(bool),
     TabLink(bool),
     TabAdd,
     /// Open an item to edit it.
@@ -116,6 +126,10 @@ pub enum NotebookMsg {
     KeepIt,
     Delete(String),
     AllNotes,
+    /// Open the page on the knowledge of this project.
+    AllFacts(String),
+    /// Ask before the knowledge of the project in this folder is deleted.
+    ForgetFacts(String),
     Saved(Result<(), String>),
 }
 
@@ -139,6 +153,45 @@ pub(crate) fn draft_project(app: &App) -> Option<String> {
             .panes
             .get(app.focused)
             .and_then(|pane| links::pane_project(app, pane.snapshot.session)),
+    }
+}
+
+/// The project whose knowledge the page shows: the chosen one, else the focused session's, else the first added.
+pub(crate) fn facts_folder(app: &App) -> Option<String> {
+    if let Scope::Project(folder) = &app.notebook.scope {
+        return Some(folder.clone());
+    }
+    app.panes
+        .get(app.focused)
+        .and_then(|pane| links::pane_project(app, pane.snapshot.session))
+        .or_else(|| app.settings.folder.clone())
+        .or_else(|| app.settings.recent_folders.first().cloned())
+}
+
+/// Reads the facts again when the page comes back with Knowledge shown.
+pub(super) fn shown_again(app: &mut App) -> Task<Msg> {
+    match app.notebook.shown {
+        Shown::Knowledge => show_facts(app),
+        _ => Task::none(),
+    }
+}
+
+fn show_facts(app: &mut App) -> Task<Msg> {
+    match facts_folder(app) {
+        Some(folder) => Task::done(Msg::Knowledge(KnowledgeMsg::Show(folder))),
+        None => Task::none(),
+    }
+}
+
+/// The tab shows the knowledge of the focused session's project.
+fn show_tab_facts(app: &mut App) -> Task<Msg> {
+    let project = app
+        .panes
+        .get(app.focused)
+        .and_then(|pane| links::pane_project(app, pane.snapshot.session));
+    match project {
+        Some(folder) => Task::done(Msg::Knowledge(KnowledgeMsg::Show(folder))),
+        None => Task::none(),
     }
 }
 
@@ -246,7 +299,16 @@ fn add(app: &mut App, item: HomeTodo) -> Option<(String, Task<Msg>)> {
     Some((id, commit(app, next)))
 }
 
+/// Keeps what was typed as a fact at once. The words stay until the save is done, so a refusal loses nothing.
+fn fact_add(app: &mut App) -> Task<Msg> {
+    let words = app.notebook.draft.trim().to_owned();
+    super::update(app, Msg::Knowledge(KnowledgeMsg::AddLine(words)))
+}
+
 fn page_add(app: &mut App) -> Task<Msg> {
+    if app.notebook.shown == Shown::Knowledge {
+        return fact_add(app);
+    }
     let note = app.notebook.shown == Shown::Notes;
     let Some(text) = notebook::clean_title(&app.notebook.draft) else {
         return Task::none();
@@ -268,7 +330,25 @@ fn page_add(app: &mut App) -> Task<Msg> {
     saved
 }
 
+/// Keeps what the tab's field holds as a fact of the focused session's project.
+fn tab_fact_add(app: &mut App) -> Task<Msg> {
+    let session = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
+    let Some(folder) = session.and_then(|session| links::pane_project(app, session)) else {
+        return Task::none();
+    };
+    let words = app.notebook.tab_draft.trim().to_owned();
+    let shown = match app.knowledge.project.as_deref() == Some(folder.as_str()) {
+        true => Task::none(),
+        false => super::update(app, Msg::Knowledge(KnowledgeMsg::Show(folder))),
+    };
+    let added = super::update(app, Msg::Knowledge(KnowledgeMsg::AddLine(words)));
+    Task::batch([shown, added])
+}
+
 fn tab_add(app: &mut App) -> Task<Msg> {
+    if app.notebook.tab_facts {
+        return tab_fact_add(app);
+    }
     let Some(text) = notebook::clean_title(&app.notebook.tab_draft) else {
         return Task::none();
     };
@@ -396,11 +476,17 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
         NotebookMsg::Show(shown) => {
             ui.shown = shown;
             ui.editing = None;
+            if shown == Shown::Knowledge {
+                return show_facts(app);
+            }
         }
         NotebookMsg::Narrow(scope) => {
             ui.scope = scope;
             ui.draft_project = None;
             ui.editing = None;
+            if ui.shown == Shown::Knowledge {
+                return show_facts(app);
+            }
         }
         NotebookMsg::Draft(text) => {
             if text.chars().count() <= notebook::TITLE_MAX {
@@ -415,7 +501,17 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
                 ui.tab_draft = text;
             }
         }
-        NotebookMsg::TabNote(note) => ui.tab_note = note,
+        NotebookMsg::TabNote(note) => {
+            ui.tab_note = note;
+            ui.tab_facts = false;
+        }
+        NotebookMsg::FactMore(on) => ui.fact_more = on,
+        NotebookMsg::TabFacts(on) => {
+            ui.tab_facts = on;
+            if on {
+                return show_tab_facts(app);
+            }
+        }
         NotebookMsg::TabLink(on) => ui.tab_unlinked = !on,
         NotebookMsg::TabAdd => return tab_add(app),
         NotebookMsg::Open(id) => open(app, Some(&id)),
@@ -451,6 +547,17 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
         NotebookMsg::KeepIt => ui.asking = None,
         NotebookMsg::Delete(id) => return delete(app, &id),
         NotebookMsg::AllNotes => return super::update(app, Msg::SetLayout(Layout::Notes)),
+        NotebookMsg::ForgetFacts(folder) => {
+            let shown = Msg::Knowledge(KnowledgeMsg::Show(folder.clone()));
+            let asked = Msg::Knowledge(KnowledgeMsg::AskDeleteProject(folder));
+            return Task::batch([super::update(app, shown), super::update(app, asked)]);
+        }
+        NotebookMsg::AllFacts(folder) => {
+            ui.shown = Shown::Knowledge;
+            ui.scope = Scope::Project(folder);
+            ui.editing = None;
+            return super::update(app, Msg::SetLayout(Layout::Notes));
+        }
         NotebookMsg::Saved(Ok(())) => {}
         NotebookMsg::Saved(Err(error)) => {
             // The next change and closing the window write the list again.

@@ -19,7 +19,12 @@ pub struct NavEntry<M> {
     pub current: bool,
     /// Opens the view.
     pub on_press: M,
+    /// What waits in the view; shown while another view is open.
+    pub count: usize,
 }
+
+/// The room a count takes beside an icon.
+const COUNT: f32 = 14.0;
 
 /// The view switch. `icons` shows every view but the current one as its icon, with a tooltip.
 pub fn nav<'a, M: Clone + 'a>(
@@ -38,22 +43,31 @@ pub fn nav<'a, M: Clone + 'a>(
         } else {
             look.p.text2
         };
-        let face: Element<'a, M> = if words {
-            container(plain(Role::Label, entry.label))
-                .height(Length::Fill)
-                .align_y(Vertical::Center)
-                .into()
+        let count = (!current && entry.count > 0).then(|| {
+            let count = entry.count.min(99).to_string();
+            super::line(&look, Role::MonoSm, super::Ink::Text3, count)
+        });
+        let counted = count.is_some();
+        let lead: Element<'a, M> = if words {
+            plain(Role::Label, entry.label).into()
         } else {
-            container(super::icon_sized(entry.icon, ICON_MD, ink))
-                .center(Length::Fill)
-                .into()
+            super::icon_sized(entry.icon, ICON_MD, ink)
         };
+        let mut inside = row![lead].spacing(SP1).align_y(Vertical::Center);
+        if let Some(count) = count {
+            inside = inside.push(count);
+        }
+        let face: Element<'a, M> = container(inside)
+            .height(Length::Fill)
+            .center_x(if words { Length::Shrink } else { Length::Fill })
+            .align_y(Vertical::Center)
+            .into();
         let button = super::press::press(face)
             .height(Length::Fixed(30.0))
-            .width(if words {
-                Length::Shrink
-            } else {
-                Length::Fixed(H_LG)
+            .width(match (words, counted) {
+                (true, _) => Length::Shrink,
+                (false, true) => Length::Fixed(H_LG + COUNT),
+                (false, false) => Length::Fixed(H_LG),
             })
             .padding(Padding::from([0.0, if words { SP3 } else { 0.0 }]))
             .on_press(entry.on_press)

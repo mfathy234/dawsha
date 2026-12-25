@@ -101,6 +101,7 @@ fn context<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
                     other => app.layout == other,
                 },
                 on_press: Msg::SetLayout(layout),
+                count: 0,
             };
             (entry, tip)
         })
@@ -142,6 +143,11 @@ pub(in crate::view) fn entries(app: &App) -> Vec<NavEntry<Msg>> {
                 Msg::SetLayout(Layout::Grid)
             } else {
                 Msg::SetLayout(layout)
+            },
+            // Suggested facts wait on the Notes page.
+            count: match layout {
+                Layout::Notes => app.knowledge.waiting,
+                _ => 0,
             },
         })
         .collect()

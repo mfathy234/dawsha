@@ -6,6 +6,7 @@ use crate::pane::Kind;
 use crate::settings_start::{agent_id, agent_of};
 use dawsha_agents::scan::{resume_args, Agent};
 use dawsha_core::local_path::is_local;
+use dawsha_knowledge::place::Place;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io;
@@ -35,6 +36,8 @@ pub struct SavedPane {
     pub chat: bool,
     /// Its place in the numbering of names, from one.
     pub rank: Option<u32>,
+    /// The project it was launched in.
+    pub place: Option<Place>,
 }
 
 /// A shell drawer of a pane. Each session is named with its start time, so a reused id is not taken.
@@ -143,6 +146,14 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
                     rank: pane["rank"]
                         .as_u64()
                         .and_then(|rank| u32::try_from(rank).ok()),
+                    place: small(&pane["project"]["key"])
+                        .zip(small(&pane["project"]["root"]))
+                        .zip(small(&pane["project"]["checkout"]))
+                        .map(|((key, root), checkout)| Place {
+                            key,
+                            root: root.into(),
+                            checkout: checkout.into(),
+                        }),
                 })
             })
             .collect(),
@@ -195,6 +206,11 @@ pub fn encode(saved: &Saved) -> String {
                 "place": pane.tab.map(|(at, _)| at),
                 "front": pane.tab.map(|(_, front)| front),
                 "rank": pane.rank,
+                "project": pane.place.as_ref().map(|at| json!({
+                    "key": at.key,
+                    "root": at.root,
+                    "checkout": at.checkout,
+                })),
             })
         })
         .collect();

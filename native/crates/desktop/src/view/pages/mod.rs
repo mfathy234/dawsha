@@ -3,6 +3,7 @@
 mod inbox;
 mod instructions;
 mod mcp;
+mod mcp_knowledge;
 mod mcp_orchestrator;
 mod projects;
 mod skills;

@@ -16,6 +16,8 @@ const NOTES_NAME: &str = "dawsha-notes";
 const NOTES_FLAG: &str = "--notes-mcp";
 const DB_NAME: &str = "dawsha-db";
 const DB_FLAG: &str = "--db-mcp";
+const KNOWLEDGE_NAME: &str = "dawsha-knowledge";
+const KNOWLEDGE_FLAG: &str = "--knowledge-mcp";
 const PANE_ENV: &str = "['DAWSHA_PANE_ID','DAWSHA_PANE_TOKEN','DAWSHA_NATIVE_CLI_PIPE']";
 
 /// Where the server's program and Claude's config file are, once both are ready.
@@ -32,6 +34,7 @@ pub struct SessionEntries {
     pub checks: McpEntry,
     pub notes: McpEntry,
     pub db: McpEntry,
+    pub knowledge: McpEntry,
 }
 
 /// Writes Claude's config file for the server in `program`. Reads and writes the disk: call it off the window's thread.
@@ -67,17 +70,26 @@ pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<SessionEntries
     )?;
     let db = write(
         folder,
-        program,
+        program.clone(),
         DB_NAME,
         DB_FLAG,
         "db-mcp",
         "your databases",
+    )?;
+    let knowledge = write_always(
+        folder,
+        program,
+        KNOWLEDGE_NAME,
+        KNOWLEDGE_FLAG,
+        "knowledge-mcp",
+        "shared facts",
     )?;
     Ok(SessionEntries {
         plan,
         checks,
         notes,
         db,
+        knowledge,
     })
 }
 
@@ -94,16 +106,44 @@ fn write(
     stem: &str,
     feature: &str,
 ) -> Result<McpEntry, String> {
+    write_entry(folder, program, name, flag, stem, feature, false)
+}
+
+/// [`write`] for a server whose tools Claude keeps at hand instead of searching for them.
+fn write_always(
+    folder: &Path,
+    program: PathBuf,
+    name: &str,
+    flag: &str,
+    stem: &str,
+    feature: &str,
+) -> Result<McpEntry, String> {
+    write_entry(folder, program, name, flag, stem, feature, true)
+}
+
+fn write_entry(
+    folder: &Path,
+    program: PathBuf,
+    name: &str,
+    flag: &str,
+    stem: &str,
+    feature: &str,
+    always: bool,
+) -> Result<McpEntry, String> {
     if !program.is_file() {
         return Err(format!(
             "The dawsha program is not beside Dawsha, so agents cannot use {feature}."
         ));
     }
-    let config = json!({ "mcpServers": { name: {
+    let mut server = json!({
         "type": "stdio",
         "command": program.to_string_lossy(),
         "args": [flag],
-    } } });
+    });
+    if always {
+        server["alwaysLoad"] = true.into();
+    }
+    let config = json!({ "mcpServers": { name: server } });
     let file = folder.join(format!("{stem}.json"));
     let temp = folder.join(format!("{stem}.{}.tmp", std::process::id()));
     std::fs::create_dir_all(folder)
@@ -144,6 +184,11 @@ pub fn notes_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
 /// [`args`] for the database server.
 pub fn db_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
     start_args(entry, kind, DB_NAME, DB_FLAG)
+}
+
+/// [`args`] for the shared facts server.
+pub fn knowledge_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, KNOWLEDGE_NAME, KNOWLEDGE_FLAG)
 }
 
 fn start_args(entry: &McpEntry, kind: Kind, name: &str, flag: &str) -> Vec<String> {

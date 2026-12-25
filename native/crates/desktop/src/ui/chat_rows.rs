@@ -376,14 +376,28 @@ pub fn selection_menu<'a, M: Clone + 'a>(
     hint: Option<String>,
     on_press: M,
 ) -> Element<'a, M> {
-    let row = super::menu::menu_row(
+    selection_menu_of(
         look,
-        super::Lead::Icon(super::icons::COPY),
-        label,
-        hint,
-        false,
-        Some(on_press),
-    );
+        vec![(super::icons::COPY, label.to_owned(), hint, on_press)],
+    )
+}
+
+/// The selection's menu with several entries: icon, words, shortcut and what it sends.
+pub fn selection_menu_of<'a, M: Clone + 'a>(
+    look: &Look,
+    entries: Vec<(super::icons::Icon, String, Option<String>, M)>,
+) -> Element<'a, M> {
+    let rows = entries.into_iter().map(|(icon, label, hint, press)| {
+        super::menu::menu_row(
+            look,
+            super::Lead::Icon(icon),
+            label,
+            hint,
+            false,
+            Some(press),
+        )
+    });
+    let row = iced::widget::Column::with_children(rows);
     let style = super::card::card_style(look);
     let pop = look.p.pop;
     super::focus::layer(iced::widget::opaque(
