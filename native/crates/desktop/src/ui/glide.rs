@@ -6,7 +6,7 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::tree::{self, Tree};
 use iced::advanced::widget::{Operation, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
-use iced::{window, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{touch, window, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -130,14 +130,18 @@ impl<M> Widget<M, Theme, Renderer> for Glide<'_, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
-        if matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
-            let state = tree.state.downcast_ref::<State>();
-            let moving = state
-                .places
-                .values()
-                .any(|(_, _, since)| since.is_some_and(|since| motion::moving(since, SLIDE)));
-            if moving {
-                shell.request_redraw();
+        let state = tree.state.downcast_ref::<State>();
+        let moving = state
+            .places
+            .values()
+            .any(|(_, _, since)| since.is_some_and(|since| motion::moving(since, SLIDE)));
+        if moving {
+            match event {
+                Event::Window(window::Event::RedrawRequested(_)) => shell.request_redraw(),
+                // What is drawn under the pointer is not yet what a press would reach, and that can be an Allow.
+                Event::Mouse(mouse::Event::ButtonPressed(_))
+                | Event::Touch(touch::Event::FingerPressed { .. }) => return,
+                _ => {}
             }
         }
         let items = self.items.iter_mut().zip(&mut tree.children);
