@@ -149,3 +149,15 @@ fn uses_the_last_run_when_older_ones_are_on_screen() {
 fn kinds(detail: &PermissionDetail) -> Vec<PermissionOptionKind> {
     detail.options.iter().map(|option| option.kind).collect()
 }
+
+#[test]
+fn reads_the_question_screen_without_the_navigate_hint() {
+    let menu = parse_menu_prompt(
+        "──────────\n  Ask · Colour\n\n  Which colour do you like best?\n  ❯ 1. Red\n       Choose red as your favourite colour\n    2. Blue\n       Choose blue as your favourite colour\n    3. Type something else\n\n  enter to select · esc to cancel",
+    )
+    .expect("a menu");
+    assert_eq!(menu.question, "Which colour do you like best?");
+    let labels: Vec<&str> = menu.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Red", "Blue"]);
+    assert_eq!(menu.other_number, Some(3));
+}
