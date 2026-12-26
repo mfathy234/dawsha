@@ -27,6 +27,8 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Every project** you added can be chosen on the Notes page, not only the eight most recent.
 - **SQL Server** connects through `localhost`, and tables show every kind of value. When a server refuses the connection, the message says what to check.
 - **PostgreSQL and MySQL** tables show more kinds of values.
+- **The PC no longer goes to sleep** while an agent waits for a command it left running in the background, for up to two hours.
+- **Diagrams** no longer have dark specks at the corners of their boxes, and their words are easier to read in dark themes.
 
 ## [2.0.3] - 2026-12-26
 

@@ -33,9 +33,9 @@ fn only_the_kinds_with_nothing_share_the_nothing_yet_line() {
         empty,
         [
             ChatCard::Files,
+            ChatCard::Pulls,
             ChatCard::Skills,
             ChatCard::Artifacts,
-            ChatCard::Pulls,
             ChatCard::Ports,
         ]
     );

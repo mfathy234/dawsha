@@ -6,7 +6,7 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::{apply, update, App, CarryOnMsg, Msg};
-use dawsha_desktop::awake::Awake;
+use dawsha_desktop::awake::{left_running, Awake};
 use dawsha_desktop::carry_on::Stop;
 use dawsha_desktop::carry_on::{
     blocker, is_limit_menu, Armed, CarryOn, Facts, MARGIN_MS, TRIES_MAX,
@@ -146,22 +146,38 @@ fn the_pc_is_held_awake_only_for_work_on_mains_power() {
     let at = |seconds| start + Duration::from_secs(seconds);
     let held = || held.load(Ordering::Relaxed);
 
-    awake.tick(true, true, at(0));
+    awake.tick(true, true, || false, at(0));
     assert!(held());
-    awake.tick(true, false, at(20));
+    awake.tick(true, false, || false, at(20));
     assert!(held(), "a short gap keeps it");
-    awake.tick(true, false, at(40));
+    awake.tick(true, false, || false, at(40));
     assert!(!held());
 
-    awake.tick(true, true, at(50));
+    awake.tick(true, true, || false, at(50));
     mains.store(false, Ordering::Relaxed);
-    awake.tick(true, true, at(60));
+    awake.tick(true, true, || false, at(60));
     assert!(!held(), "battery lets it sleep");
 
     mains.store(true, Ordering::Relaxed);
-    awake.tick(true, true, at(70));
-    awake.tick(false, true, at(71));
+    awake.tick(true, true, || false, at(70));
+    awake.tick(false, true, || false, at(71));
     assert!(!held(), "off lets go at once");
+
+    awake.tick(true, true, || false, at(80));
+    awake.tick(true, false, || true, at(200));
+    assert!(held(), "a command left running keeps it");
+    awake.tick(true, false, || true, at(80 + 2 * 60 * 60));
+    awake.tick(true, false, || true, at(140 + 2 * 60 * 60));
+    assert!(!held(), "but not all night");
+}
+
+#[test]
+fn the_foot_of_the_screen_tells_what_was_left_running() {
+    let foot = |mode: &str| format!("done · 1 shell still running\n❯\n───\n  main\n  {mode}");
+    assert!(left_running(&foot(
+        "⏵⏵ auto mode on · 1 shell · ↓ to manage"
+    )));
+    assert!(!left_running(&foot("⏵⏵ auto mode on (shift+tab to cycle)")));
 }
 
 fn stopped_app(resets_at: i64) -> App {
