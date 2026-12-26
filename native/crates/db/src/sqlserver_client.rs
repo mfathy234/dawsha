@@ -11,7 +11,7 @@ use crate::{
         MAX_RESULT_ROWS,
     },
 };
-use futures_util::StreamExt;
+use futures_util::{future::select_ok, StreamExt};
 use serde_json::Value;
 use std::{
     net::{SocketAddr, ToSocketAddrs},
@@ -100,16 +100,18 @@ impl SqlServerClient {
             .to_socket_addrs()
             .map_err(|e| e.to_string())?
             .collect();
+        if addresses.is_empty() {
+            return Err("The SQL Server address could not be resolved.".to_owned());
+        }
         let control_config = config.clone();
         let (address, mut live) = runtime.block_on(async {
-            // A name such as localhost has more than one address, and the server may listen on any.
-            let socket = timeout(
-                Duration::from_millis(timeout_ms),
-                TcpStream::connect(&addresses[..]),
-            )
-            .await
-            .map_err(|_| "The SQL Server connection timed out.".to_owned())?
-            .map_err(|e| unreachable_text(&e))?;
+            // A name such as localhost has more than one address and the server may listen on any.
+            // They are tried together, since Windows takes seconds to give up on a wrong one.
+            let tries = addresses.iter().map(|at| Box::pin(TcpStream::connect(*at)));
+            let (socket, _) = timeout(Duration::from_millis(timeout_ms), select_ok(tries))
+                .await
+                .map_err(|_| "The SQL Server connection timed out.".to_owned())?
+                .map_err(|e| unreachable_text(&e))?;
             let address = socket.peer_addr().map_err(|e| e.to_string())?;
             let live = timeout(
                 Duration::from_millis(timeout_ms),
