@@ -62,6 +62,7 @@ pub mod delivery_review;
 pub mod delivery_seen;
 pub mod delivery_start;
 pub mod delivery_ui;
+pub mod diagram_rows;
 pub mod explorer;
 pub mod external;
 pub mod file_actions;
