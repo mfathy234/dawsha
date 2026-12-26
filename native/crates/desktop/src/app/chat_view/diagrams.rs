@@ -3,7 +3,7 @@
 use super::{msg, turns_by_row, ChatViewMsg, Msg};
 use crate::app::App;
 use crate::chat_view_state::{Diagram, DIAGRAM_MAX};
-use crate::ui::look::Look;
+use crate::diagram_draw::{self, Colors, Format};
 use dawsha_chat::markdown::Block;
 use dawsha_chat::ToolCard;
 use iced::advanced::svg::Data;
@@ -63,11 +63,14 @@ fn wanted(app: &App) -> Vec<(Language, String)> {
 /// Starts drawing each diagram of the thread that has no picture yet. A PlantUML picture looks the same in every
 /// theme, so it is kept once.
 pub fn draw(app: &mut App) -> Task<Msg> {
-    let dark = !Look::new(crate::theme::palette_of(&app.settings)).light;
+    let now = Colors::now(&app.settings);
     let mut tasks = Vec::new();
     for (language, source) in wanted(app) {
-        let dark = dark && language == Language::Mermaid;
-        let key = (dark, source.clone());
+        let colors = match language {
+            Language::Mermaid => now,
+            Language::PlantUml => Colors::default(),
+        };
+        let key = (colors, source.clone());
         if app.chat.view.diagrams.contains_key(&key) {
             continue;
         }
@@ -76,15 +79,31 @@ pub fn draw(app: &mut App) -> Task<Msg> {
         let text = source.clone();
         let drawn = async move {
             match language {
-                Language::Mermaid => paint(&text, dark),
+                Language::Mermaid => diagram_draw::paint(&text, colors)
+                    .map(|picture| (picture.svg, picture.width))
+                    .map_err(|fault| fault.full()),
                 Language::PlantUml => plantuml(jar, text).await,
             }
         };
         tasks.push(crate::work::perform(drawn, move |result| {
-            msg(ChatViewMsg::DiagramDrawn(dark, source.clone(), result))
+            msg(ChatViewMsg::DiagramDrawn(colors, source.clone(), result))
         }));
     }
     Task::batch(tasks)
+}
+
+/// Draws the thread again once it is shown in other colours than it was drawn in.
+pub fn recolor(app: &mut App, colors: Colors) -> Task<Msg> {
+    if app
+        .chat
+        .view
+        .colors
+        .replace(colors)
+        .is_none_or(|old| old == colors)
+    {
+        return Task::none();
+    }
+    draw(app)
 }
 
 /// Java draws in a folder of its own that holds nothing, so a reply's text can include no file of a project.
@@ -129,29 +148,22 @@ fn width_of(picture: &str) -> f32 {
         .unwrap_or(640.0)
 }
 
-/// Draws one Mermaid source as SVG with its own width. A drawing that would load anything is refused.
-pub fn paint(source: &str, dark: bool) -> Result<(Arc<str>, f32), String> {
-    let theme = if dark {
-        mermaid_svg::Theme::dark()
-    } else {
-        mermaid_svg::Theme::default()
-    };
-    let picture = mermaid_svg::render_with(source, &theme)
-        .map_err(|error| error.to_string().lines().next().unwrap_or("").to_string())?;
-    if picture.contains("<image") || picture.contains("<script") {
-        return Err("The diagram asks to load another file.".into());
-    }
-    let width = width_of(&picture);
-    Ok((picture.into(), width))
-}
-
-/// The kept drawing of a block: the one of this theme, or the theme-less one.
+/// The kept drawing of a block: the one of these colours, or the theme-less one, or an older theme's while the new
+/// one is being drawn.
 pub fn drawn<'a>(app: &'a App, source: &str) -> Option<&'a Diagram> {
-    let dark = !Look::new(crate::theme::palette_of(&app.settings)).light;
+    let now = Colors::now(&app.settings);
     let diagrams = &app.chat.view.diagrams;
-    diagrams
-        .get(&(dark, source.to_string()))
-        .or_else(|| diagrams.get(&(false, source.to_string())))
+    let kept = |colors: Colors| {
+        diagrams
+            .get(&(colors, source.to_string()))
+            .filter(|diagram| !matches!(diagram, Diagram::Drawing))
+    };
+    kept(now).or_else(|| kept(Colors::default())).or_else(|| {
+        diagrams
+            .iter()
+            .find(|((_, text), diagram)| text == source && matches!(diagram, Diagram::Drawn(..)))
+            .map(|(_, diagram)| diagram)
+    })
 }
 
 pub(super) fn save(app: &App, source: String) -> Task<Msg> {
@@ -161,24 +173,15 @@ pub(super) fn save(app: &App, source: String) -> Task<Msg> {
     let Data::Bytes(picture) = picture.data().clone() else {
         return Task::none();
     };
+    let ground = Colors::now(&app.settings).stage;
+    let svg = String::from_utf8_lossy(&picture).into_owned();
+    // A PlantUML picture brings its own paper.
+    let svg = match svg.contains("fill=\"#FFFFFF\"") {
+        true => svg,
+        false => diagram_draw::with_ground(&svg, ground),
+    };
     crate::work::perform(
-        async move {
-            let Some(file) = rfd::AsyncFileDialog::new()
-                .set_title("Save diagram")
-                .set_file_name("diagram.svg")
-                .add_filter("SVG", &["svg"])
-                .save_file()
-                .await
-            else {
-                return Ok(());
-            };
-            if !dawsha_core::local_path::is_local(file.path()) {
-                return Err("Network and device paths are not used.".to_string());
-            }
-            file.write(&picture)
-                .await
-                .map_err(|_| "Could not save this diagram.".to_string())
-        },
-        |result| msg(ChatViewMsg::Saved(result)),
+        diagram_draw::save(svg.into(), "diagram".into(), Format::Svg, ground),
+        |result| msg(ChatViewMsg::Saved(result.map(|_| ()))),
     )
 }
