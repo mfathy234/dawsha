@@ -148,6 +148,7 @@ fn claude_rules() -> Vec<AgentRule> {
                 contains("esc to cancel"),
                 any(vec![
                     contains("enter to confirm"),
+                    regex(r"^[ \t]*enter to select\s*·\s*esc to cancel\s*$"),
                     all(vec![
                         contains("enter to select"),
                         regex(r"(?:tab/arrow keys|arrow keys|arrows|↑/↓|↑↓) to navigate"),

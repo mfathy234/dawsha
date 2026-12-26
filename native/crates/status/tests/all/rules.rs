@@ -37,10 +37,11 @@ fn rule_id(detection: &Option<Detection>) -> Option<&str> {
 
 #[test]
 fn explains_each_blocking_screen_with_its_rule() {
-    let cases: [(&str, &str, &str); 10] = [
+    let cases: [(&str, &str, &str); 11] = [
         ("claude", "MCP server \"github\" requests your input\nWhich repository?\n❯ Accept\n  Decline\nEsc to cancel", "mcp_elicitation"),
         ("claude", "Run a dynamic workflow?\n❯ Run\n  Cancel\nEsc to cancel", "dynamic_workflow"),
         ("claude", "──────────\nChoose the project\nEnter to select · ↑↓ to navigate · Esc to cancel", "blocked_form"),
+        ("claude", "❯ ask me\n\n──────────\n  Ask · Colour\n\n  Which colour do you like best?\n  ❯ 1. Red\n       Choose red as your favourite colour\n    2. Blue\n       Choose blue as your favourite colour\n    3. Type something else\n\n  enter to select · esc to cancel", "blocked_form"),
         ("claude", "──────────\nReview your answers\nEnter to confirm · Esc to cancel", "blocked_form"),
         ("claude", "Bash command\nnpm test\nDo you want to proceed?\n❯ Yes\n  No\nEsc to cancel", "proceed"),
         ("codex", "> You are in C:\\work\\dawsha\nDo you trust the contents of this directory?", "trust_directory"),
