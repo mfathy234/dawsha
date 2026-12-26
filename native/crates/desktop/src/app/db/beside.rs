@@ -44,6 +44,18 @@ pub struct PaneUi {
     pub stale: Option<String>,
     /// What the watch for that agent remembers.
     pub(super) watch: super::beside_watch::Watch,
+    /// The database did not connect: the pane is a row under the terminals until it does.
+    pub down: Option<Down>,
+    /// Whether the full error stands open under that row.
+    pub details: bool,
+}
+
+/// A connection that failed.
+#[derive(Debug, Clone)]
+pub struct Down {
+    pub error: String,
+    /// When the pane last changed its height for it.
+    pub since: std::time::Instant,
 }
 
 /// What a person does with the pane.
@@ -67,6 +79,8 @@ pub enum BesideMsg {
     DragReset,
     /// A press inside it.
     Focus,
+    /// Show or hide the full error of a database that did not connect.
+    Details,
     /// The switch of a shared column: the database (`true`) or the docked panel in front.
     Front(bool),
     /// The database chosen where several are saved.
@@ -244,7 +258,34 @@ pub(super) fn settle(app: &mut App) -> Task<Msg> {
         let id = app.db.selected.clone();
         change_settings(app, |settings| settings.sessions.db_pane.connection = id);
     }
+    follow_connection(app);
     task
+}
+
+/// Keeps the pane a row while the database does not connect, a retry included.
+fn follow_connection(app: &mut App) {
+    let shows = app.db.active_doc().is_some() || app.db.pane.choosing;
+    let error = app.db.explorer_error.clone().filter(|_| !shows);
+    let was = app.db.pane.down.is_some();
+    match error {
+        Some(error) => {
+            let since = app
+                .db
+                .pane
+                .down
+                .as_ref()
+                .map_or_else(std::time::Instant::now, |down| down.since);
+            app.db.pane.down = Some(Down { error, since });
+        }
+        None if was && app.db.exploring && !shows => return,
+        None => {
+            app.db.pane.down = None;
+            app.db.pane.details = false;
+        }
+    }
+    if was != app.db.pane.down.is_some() {
+        resize_all(app);
+    }
 }
 
 /// Row numbers select rows only while the pane shows the documents.
@@ -461,6 +502,13 @@ pub(super) fn update(app: &mut App, message: BesideMsg) -> Task<Msg> {
             resize_all(app);
         }
         BesideMsg::Focus => {}
+        BesideMsg::Details => {
+            app.db.pane.details = !app.db.pane.details;
+            if let Some(down) = app.db.pane.down.as_mut() {
+                down.since = std::time::Instant::now();
+            }
+            resize_all(app);
+        }
         BesideMsg::Front(database) => {
             app.db.pane.behind = !database;
             if database {

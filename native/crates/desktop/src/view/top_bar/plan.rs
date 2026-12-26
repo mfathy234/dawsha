@@ -1,8 +1,9 @@
 //! What the top bar shows at one width, and the order in which it gives things up.
 
-use super::{is_current, is_sessions, limits, LAYOUTS, VIEWS};
+use super::{has_more, is_sessions, limits, more_waiting, LAYOUTS};
+use crate::app::page_bar::open_page;
 use crate::app::App;
-use crate::ui::tokens::{H_LG, H_MD, SP1, SP2, SP3, SP4, SP_H};
+use crate::ui::tokens::{H_LG, H_MD, ICON_MD, ICON_SM, SP1, SP2, SP3, SP4, SP_H};
 use crate::ui::{self, Role};
 use crate::updates::{pill_label, show_pill};
 
@@ -53,6 +54,24 @@ impl Plan {
 /// The width a view's pill takes in the switch, with the gap after it.
 fn view_width(label: &str) -> f32 {
     ui::text_width(label, Role::Label, None) + 2.0 * SP3 + SP_H
+}
+
+/// The width More takes at the end of the switch, in words or as its icon; nothing while no page is hidden.
+fn more_width(app: &App, icon: bool) -> f32 {
+    if !has_more(app) {
+        return 0.0;
+    }
+    let count = if more_waiting(app) > 0 {
+        SP1 + ui::text_width("99", Role::MonoSm, None)
+    } else {
+        0.0
+    };
+    let face = if icon {
+        ICON_MD + 2.0 * SP2
+    } else {
+        ui::text_width("More", Role::Label, None) + SP3 + SP2 + SP1 + ICON_SM
+    };
+    face + count + SP_H
 }
 
 fn logo_width(title: bool) -> f32 {
@@ -113,13 +132,16 @@ fn need(app: &App, plan: &Plan) -> f32 {
 /// Decides what fits. In order: the views' words, the words of New session, the View word, the update's words, the
 /// emptier limit of each agent and the usage numbers. The agents' marks and one ring each always stay.
 pub(super) fn plan(app: &App, width: f32) -> Plan {
-    let words: f32 = VIEWS.iter().map(|(label, ..)| view_width(label)).sum();
-    let current = VIEWS
+    let open = open_page(app);
+    let pages = app.settings.pages.in_bar(open);
+    let words: f32 = pages
         .iter()
-        .find(|(_, layout, _)| is_current(app, *layout))
-        .map_or(0.0, |(label, ..)| view_width(label));
+        .map(|page| view_width(page.label()))
+        .sum::<f32>()
+        + more_width(app, false);
+    let current = open.map_or(0.0, |page| view_width(page.label()));
     let shown = if current > 0.0 { 1.0 } else { 0.0 };
-    let as_icons = (VIEWS.len() as f32 - shown) * (H_LG + SP_H) + current;
+    let as_icons = (pages.len() as f32 - shown) * (H_LG + SP_H) + current + more_width(app, true);
     let mut plan = Plan {
         icons: width < ICONS_UNDER,
         title: width > 1720.0,

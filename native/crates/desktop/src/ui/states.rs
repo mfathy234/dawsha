@@ -107,6 +107,47 @@ pub fn error_block_flush<'a, M: 'a>(
     container(body).width(Length::Fill).into()
 }
 
+/// The full text of an error in a well that takes the room it is given.
+pub fn error_detail<'a, M: 'a>(look: &Look, detail: &'a str) -> Element<'a, M> {
+    let well = look.p.well;
+    container(super::layout::scroll(look, t(look, Role::MonoSm, detail)))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding::from([SP2, SP3]))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(well)),
+            border: Border {
+                radius: R_TILE.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// An error on one line: the sign, what happened, a short sentence and its buttons.
+pub fn error_line<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    what: impl Into<String>,
+    actions: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let what = container(line(look, Role::Secondary, Ink::Text2, what.into()))
+        .width(Length::Fill)
+        .clip(true);
+    let mut content = row![
+        super::icon_sized(icons::CIRCLE_ALERT, ICON_MD, look.p.err),
+        tc(look, Role::Body, Ink::Text, title.into()).font(super::fonts::ui_medium()),
+        what,
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    for action in actions {
+        content = content.push(action);
+    }
+    content.into()
+}
+
 fn error_body<'a, M: 'a>(
     look: &Look,
     title: String,

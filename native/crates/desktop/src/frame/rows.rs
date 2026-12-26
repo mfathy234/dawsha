@@ -30,8 +30,8 @@ pub enum Row {
     },
     /// "No sessions. Start one".
     NoSessions(String),
-    /// The rule and "No sessions" above the quiet projects.
-    QuietLabel,
+    /// "Not open" and how many, above the quiet projects.
+    QuietLabel(usize),
     /// Nothing matches, or there is no project.
     Empty,
     /// "2 projects without sessions hidden. Show".
@@ -69,7 +69,7 @@ impl Row {
             Row::Project { quiet: true, .. } => 30.0,
             Row::Missing(_) => 32.0,
             Row::NoSessions(_) | Row::Hidden(_) => 28.0,
-            Row::QuietLabel => 36.0,
+            Row::QuietLabel(_) => 38.0,
             Row::Empty => 108.0,
         }
     }
@@ -112,7 +112,7 @@ pub fn rows(input: &Input<'_>) -> Vec<Row> {
         project_rows(&mut rows, input, entry, false);
     }
     if !zones.quiet.is_empty() {
-        rows.push(Row::QuietLabel);
+        rows.push(Row::QuietLabel(zones.quiet.len()));
         for entry in &zones.quiet {
             project_rows(&mut rows, input, entry, true);
         }

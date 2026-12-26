@@ -16,7 +16,9 @@ fn on_screen(app: &App) -> bool {
     let page = app.layout == Layout::Databases
         && !app.db.connections.is_empty()
         && app.db.load_error.is_none();
-    !app.show_settings && app.recording_replay.is_none() && (page || beside::shown(app))
+    !app.show_settings
+        && app.recording_replay.is_none()
+        && (page || beside::shown(app) && app.db.pane.down.is_none())
 }
 
 /// The strip the pane draws right under its bar while an agent waits.

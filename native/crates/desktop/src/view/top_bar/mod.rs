@@ -4,10 +4,12 @@
 mod framed;
 pub(in crate::view) mod limits;
 mod menus;
+mod pages;
 mod plan;
 
 pub(super) use framed::{frame_bar, rings_room};
 pub(super) use menus::{more_menu, new_session_menu, status_toast, tone, view_menu};
+pub(super) use pages::{entries, has_more, more_anchor, more_waiting, page_anchor, rows};
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::{App, Layout, Msg};
@@ -25,22 +27,6 @@ use plan::{plan, Plan};
 pub fn is_sessions(layout: Layout) -> bool {
     crate::app::sessions::is_sessions(layout)
 }
-
-const VIEWS: [(&str, Layout, icons::Icon); 13] = [
-    ("Home", Layout::Home, icons::NAV_HOME),
-    ("Board", Layout::TeamBoard, icons::NAV_BRIEF),
-    ("Sessions", Layout::Grid, icons::TERMINAL),
-    ("Notes", Layout::Notes, icons::NAV_NOTES),
-    ("Missions", Layout::Missions, icons::NAV_MISSIONS),
-    ("Files", Layout::Files, icons::FOLDER),
-    ("Work", Layout::Delivery, icons::NAV_WORK),
-    ("Skills", Layout::Skills, icons::NAV_SKILLS),
-    ("MCP", Layout::Mcp, icons::TOOL_MCP),
-    ("HTTP", Layout::Http, icons::NAV_HTTP),
-    ("Tools", Layout::Tools, icons::NAV_TOOLS),
-    ("Services", Layout::Services, icons::LAYOUT),
-    ("What is slow", Layout::Slow, icons::CLOCK),
-];
 
 /// The Sessions layouts: word, layout, icon and tooltip.
 const LAYOUTS: [(&str, Layout, icons::Icon, &str); 3] = [
@@ -63,17 +49,6 @@ const LAYOUTS: [(&str, Layout, icons::Icon, &str); 3] = [
         "Show one session with its changes, plan and checks beside it",
     ),
 ];
-
-/// Whether `layout` is the view a top-bar entry stands for.
-fn is_current(app: &App, layout: Layout) -> bool {
-    if layout == Layout::Grid {
-        is_sessions(app.layout)
-    } else if layout == Layout::Services {
-        matches!(app.layout, Layout::Services | Layout::Databases)
-    } else {
-        app.layout == layout
-    }
-}
 
 /// The active account's name, when Settings show it on the main screen.
 pub(super) fn account_name(app: &App) -> Option<String> {
@@ -129,35 +104,10 @@ fn context<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
     group.into()
 }
 
-/// The views, as the top bar and the Sidebar frame list them.
-pub(in crate::view) fn entries(app: &App) -> Vec<NavEntry<Msg>> {
-    VIEWS
-        .iter()
-        .map(|&(label, layout, icon)| NavEntry {
-            label,
-            icon,
-            current: !app.show_settings && is_current(app, layout),
-            on_press: if layout == Layout::Grid {
-                Msg::Sessions(crate::app::sessions::SessionsMsg::Open)
-            } else if layout == Layout::Skills && app.layout == Layout::Skills {
-                Msg::SetLayout(Layout::Grid)
-            } else {
-                Msg::SetLayout(layout)
-            },
-            // Suggested facts wait on the Notes page.
-            count: match layout {
-                Layout::Notes => app.knowledge.waiting,
-                _ => 0,
-            },
-        })
-        .collect()
-}
-
 fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     let look = Look::new(p);
     let plan = plan(app, width);
-    let entries = entries(app);
-    let views = ui::nav::nav(&look, entries, plan.icons);
+    let views = pages::strip(app, &look, plan.icons);
     let mut middle = row![].spacing(SP2).align_y(Vertical::Center);
     let mut any = false;
     if app.waiting > 0 {
@@ -227,7 +177,10 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         app.clips.open,
         Msg::Clips(ClipsMsg::Toggle),
     ));
-    utilities.push(ui::spotlight::mark("tour-notifications", bell(app, &look)));
+    utilities.push(ui::spotlight::mark(
+        "tour-notifications",
+        bell(app, &look, IconSize::Lg),
+    ));
     utilities.push(tool(
         icons::SETTINGS,
         "Settings",
@@ -263,26 +216,21 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     )
 }
 
-/// The bell; while something is unread its count stands beside it and in its name.
-fn bell<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let toggle = Msg::Notes(NotesMsg::Toggle);
+/// The bell; while something is unread its count sits on it and stands in its name.
+pub(in crate::view) fn bell<'a>(app: &'a App, look: &Look, size: IconSize) -> Element<'a, Msg> {
     let unread = crate::notify_history::unread_count(&app.notes.rows);
-    if unread == 0 {
-        return ui::icon_btn(
-            look,
-            icons::BELL,
-            "Notifications",
-            IconSize::Md,
-            app.notes.open,
-            Some(toggle),
-        );
-    }
-    ui::icon_btn_counted(
+    let tip = if unread == 0 {
+        "Notifications".to_string()
+    } else {
+        format!("Notifications, {unread} unread")
+    };
+    ui::icon_btn_unread(
         look,
         icons::BELL,
-        format!("Notifications, {unread} unread"),
+        tip,
+        size,
         app.notes.open,
-        Some(toggle),
+        Some(Msg::Notes(NotesMsg::Toggle)),
         unread,
     )
 }

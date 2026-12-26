@@ -26,10 +26,13 @@ const CHIP_ICON: f32 = 18.0;
 const EDGES: f32 = 18.0;
 /// The least room worth showing a cut agent name in.
 const AGENT_ROOM: f32 = 28.0;
+/// Under this width the to-do and expand buttons are in the pane's menu instead.
+const FOLDS_UNDER: f32 = 520.0;
 
 /// What a header of one width shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Fit {
+    expand: bool,
     state_word: bool,
     inventory: bool,
     switch: bool,
@@ -46,8 +49,9 @@ struct Fit {
 
 fn fit(width: f32, agent: bool, maximized: bool) -> Fit {
     Fit {
+        expand: width >= FOLDS_UNDER,
         state_word: width >= 520.0,
-        inventory: agent && width >= 416.0,
+        inventory: agent && width >= FOLDS_UNDER,
         switch: agent && width >= 380.0,
         // The branch is in the header only when the pane is maximised, as in Dawsha 1.
         branch: maximized && width >= 460.0,
@@ -240,7 +244,7 @@ pub(super) fn pane_header<'a>(
             send(SidebarMsg::Maximize(session)),
         )
     };
-    if app.layout != Layout::Panel {
+    if app.layout != Layout::Panel && fit.expand {
         add(
             icon_button(&look, icon, tip, false, message),
             BUTTON,
@@ -504,6 +508,18 @@ pub(super) fn menu_extras(app: &App, i: usize) -> Vec<(String, Option<Msg>)> {
         } else {
             items.push(("Chat".into(), Some(send(SidebarMsg::PaneChat(session)))));
         }
+    }
+    if !fit.expand && app.layout != Layout::Panel {
+        items.push(match app.layout {
+            Layout::Focus => (
+                "Restore pane to grid".into(),
+                Some(send(SidebarMsg::Restore)),
+            ),
+            _ => (
+                "Maximize pane".into(),
+                Some(send(SidebarMsg::Maximize(session))),
+            ),
+        });
     }
     // Listed here too while the header may have had no room to show it.
     if !fit.branch || rect.1.w < 640.0 {

@@ -3,6 +3,7 @@
 
 use super::start_flow::StartMsg;
 use super::{App, Msg};
+use crate::page_bar::Page;
 use crate::ui::spotlight;
 use iced::keyboard::{key::Named, Key};
 use iced::{Rectangle, Task};
@@ -102,7 +103,16 @@ pub(super) fn update(app: &mut App, message: TourMsg) -> Task<Msg> {
             app.start.tour = Some(Tour::default());
             return find();
         }
-        TourMsg::Found(found) => {
+        TourMsg::Found(mut found) => {
+            // A hidden page that is open stands in the bar, but the tour does not point at it.
+            for (id, page) in [
+                ("tour-nav-Files", Page::Files),
+                ("tour-nav-Work", Page::Work),
+            ] {
+                if app.settings.pages.is_hidden(page) {
+                    found.remove(id);
+                }
+            }
             if let Some(tour) = app.start.tour.as_mut() {
                 tour.found = found;
                 if !tour.shown(tour.step) {

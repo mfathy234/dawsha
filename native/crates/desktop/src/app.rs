@@ -112,6 +112,7 @@ mod notify;
 mod ops;
 mod orch_ui;
 pub mod orchestrator;
+pub mod page_bar;
 pub mod pages;
 pub mod palette;
 pub mod pane_menu;
@@ -121,6 +122,7 @@ mod pane_menu_transcript;
 mod pane_sessions;
 mod panel;
 mod panes;
+pub(crate) mod pip_seat;
 pub(crate) use panes::rows_window;
 pub mod moves;
 mod paste;
@@ -721,6 +723,8 @@ pub struct App {
     pub ask: AskState,
     /// Whether the top bar's More menu of folded views is open.
     pub show_more: bool,
+    /// The bar's pages: the open menu, and what is joining or leaving.
+    pub pages_bar: page_bar::BarState,
     /// "Limits by agent" is open under the top bar.
     pub show_limits: bool,
     /// Whether the limits popover was opened from the sidebar's foot.
@@ -1264,6 +1268,7 @@ pub enum Msg {
     StartUi(start_flow::StartMsg),
     /// The pane header's "…" menu.
     PaneMenu(pane_menu::PaneMenuMsg),
+    Pages(page_bar::PagesMsg),
     Focus(usize),
     Key(keyboard::Event),
     /// Text composed with an input method, for the terminal.
@@ -2306,6 +2311,7 @@ impl App {
             new_other: None,
             ask: AskState::default(),
             show_more: false,
+            pages_bar: Default::default(),
             show_limits: false,
             limits_at_foot: false,
             agent_update: Default::default(),
@@ -2611,6 +2617,8 @@ impl App {
         } else {
             0.0
         };
+        let row = self.db_pane_row();
+        let row = if row > 0.0 { row + GAP } else { 0.0 };
         Rect {
             x: if self.db_pane_left() {
                 self.db_pane_span()
@@ -2619,7 +2627,7 @@ impl App {
             },
             y: strip,
             w: (room - self.beside_width(room)).max(1.0),
-            h: (self.window.height - self.top_height() - 2.0 * GAP - strip).max(1.0),
+            h: (self.window.height - self.top_height() - 2.0 * GAP - strip - row).max(1.0),
         }
     }
 
@@ -3055,6 +3063,7 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
     files::review::settle(app);
     tabs::settle(app);
     moves::settle(app, shown);
+    page_bar::settle(app);
     if let Some(said) = said {
         notes_history::keep(app, said);
     }
@@ -3460,6 +3469,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::OpenAccountSwitcher => return update(app, Msg::ManageAccounts),
         Msg::PaneMenu(msg) => return pane_menu::update(app, msg),
+        Msg::Pages(msg) => return page_bar::apply(app, msg),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::Sessions(message) => return sessions::update(app, message),
         Msg::Layouts(message) => return layouts::update(app, message),
