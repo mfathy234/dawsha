@@ -213,6 +213,11 @@ pub fn paint(source: &str, colors: Colors) -> Result<Picture, Fault> {
     if drawn.contains("<image") || drawn.contains("<script") {
         return Err(Fault::plain("The diagram asks to load another file."));
     }
+    let root = drawn.split('>').next().unwrap_or_default();
+    let drawn = match root.contains("font-weight") {
+        true => drawn,
+        false => drawn.replacen("<svg ", "<svg font-weight=\"500\" ", 1),
+    };
     Ok(picture(&plain_boxes(&drawn, colors)))
 }
 
