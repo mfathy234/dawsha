@@ -716,6 +716,12 @@ pub const ARROW: Icon = Icon {
     body: r#"<path d="M4 12h15 M14 7l5 5-5 5"/>"#,
     stroke: 1.75,
 };
+/// An arrow up, for sending.
+pub const ARROW_UP: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M12 19V5 M5 12l7-7 7 7"/>"#,
+    stroke: 2.0,
+};
 /// A dashed arrow to the right.
 pub const ARROW_DASHED: Icon = Icon {
     size: 14,

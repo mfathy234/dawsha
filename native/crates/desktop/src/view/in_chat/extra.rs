@@ -1,10 +1,10 @@
-//! The Commands card, the row menus and the dialogs.
+//! The Commands section, the row menus and the dialogs.
 
-use super::{card, clock, empty};
+use super::{clock, section};
 use crate::app::in_chat::CONTINUE_ID;
 use crate::app::{App, Msg};
 use crate::panel::{ChatCard, InChatMsg, RowAction, SessionState};
-use crate::ui::{self, icons, Ink, Kind, Lead, Look, Role, Tone};
+use crate::ui::{self, Ink, Kind, Lead, Look, Role, Tone};
 use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
 
@@ -17,12 +17,9 @@ fn chat(message: InChatMsg) -> Msg {
     Msg::InChat(message)
 }
 
-pub(super) fn commands_card(look: &Look, state: &SessionState) -> Element<'static, Msg> {
+pub(super) fn commands_section(look: &Look, state: &SessionState) -> Element<'static, Msg> {
     let commands = &state.inventory.commands;
-    let mut content = Column::new().spacing(ui::tokens::SP1);
-    if commands.count == 0 {
-        content = content.push(empty(look, "No commands run yet."));
-    }
+    let mut content = Column::new().spacing(super::ROW_GAP);
     let shown = if state.ui.all_commands {
         commands.recent.len()
     } else {
@@ -35,14 +32,16 @@ pub(super) fn commands_card(look: &Look, state: &SessionState) -> Element<'stati
             &run.description
         };
         let mut row = ui::list_row(look, title.clone())
-            .light()
-            .lead(Lead::Icon(icons::TERMINAL))
+            .plain(Ink::Text)
+            .slim(state.ui.compact)
             .meta(clock(run.at_ms))
             .on_press(chat(InChatMsg::Menu(vec![(
                 "Copy command".into(),
                 RowAction::Copy(run.text.clone()),
             )])));
-        if !run.description.is_empty() {
+        if run.description.is_empty() {
+            row = row.font(ui::fonts::mono());
+        } else {
             row = row.secondary(run.text.clone());
         }
         if run.by_helper {
@@ -64,18 +63,13 @@ pub(super) fn commands_card(look: &Look, state: &SessionState) -> Element<'stati
         } else {
             format!("Show all {}", commands.recent.len())
         };
-        content = content.push(
-            ui::btn(look, Kind::Ghost, words)
-                .size(ui::Size::Sm)
-                .on_press(chat(InChatMsg::AllCommands)),
-        );
+        content = content.push(super::link_line(look, words, chat(InChatMsg::AllCommands)));
     }
     let count = match (commands.count, commands.failed) {
-        (0, _) => String::new(),
         (count, 0) => count.to_string(),
         (count, failed) => format!("{count} · {failed} failed"),
     };
-    card(look, state, ChatCard::Commands, count, false, content)
+    section(look, state, ChatCard::Commands, count, false, content)
 }
 
 fn entry<'a>(look: &Look, label: &str, action: &RowAction) -> Element<'a, Msg> {

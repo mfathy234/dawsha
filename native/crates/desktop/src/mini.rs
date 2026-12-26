@@ -78,6 +78,26 @@ pub struct Row {
     pub title: String,
     pub kind: Kind,
     pub pill: Pill,
+    /// Steps done and steps in all of the session's to-do list, when it has one.
+    pub progress: Option<(usize, usize)>,
+    /// Files changed, lines added and lines removed in the session's repository, when any are.
+    pub changes: Option<(usize, u64, u64)>,
+}
+
+/// How far a session's list has come: the to-do file's own count, else the steps read from its log.
+pub fn progress_of(
+    todo: Option<&dawsha_chat::todo::Progress>,
+    plan: Option<&[crate::chat_log::PlanLine]>,
+) -> Option<(usize, usize)> {
+    if let Some(todo) = todo.filter(|todo| todo.total > 0) {
+        return Some((todo.done.min(todo.total), todo.total));
+    }
+    let plan = plan.filter(|plan| !plan.is_empty())?;
+    let done = plan
+        .iter()
+        .filter(|step| step.status == "completed")
+        .count();
+    Some((done, plan.len()))
 }
 
 /// The sessions as the Mini window lists them: needs you, then working, then idle and ended.
@@ -92,6 +112,8 @@ pub fn rows(panes: &[Pane]) -> Vec<Row> {
             title: p.name.clone(),
             kind: p.kind,
             pill: pill_for(p),
+            progress: None,
+            changes: None,
         })
         .collect();
     rows.sort_by_key(|row| row.pill.rank());

@@ -436,6 +436,12 @@ pub struct InChatUi {
     pub stop: Option<crate::services_ui::Ask>,
     /// When `/mcp` was last typed for a reconnect.
     pub mcp_sent: Option<Instant>,
+    /// Whether the side panel's More list of tabs is open.
+    pub tabs_more: bool,
+    /// The empty kind whose sentence shows under the "Nothing yet" line.
+    pub open_empty: Option<ChatCard>,
+    /// The section folded or unfolded last, and when, which eases its height.
+    pub turned: Option<(ChatCard, Instant)>,
     /// Short rows, from Settings.
     pub compact: bool,
     /// Whether what the agent just touched is marked, from Settings.
@@ -531,10 +537,45 @@ impl InChatUi {
             .filter(|(at, _)| self.moving() && at.elapsed() < LIVE)
     }
 
+    /// Whether a folded section is still closing, so its rows are still wanted.
+    pub fn closing(&self, card: ChatCard) -> bool {
+        self.turned.is_some_and(|(of, at)| {
+            of == card && crate::ui::motion::moving(at, crate::ui::motion::FOLD)
+        })
+    }
+
     /// Whether the tab may animate what changed.
     pub fn moving(&self) -> bool {
         self.live && !crate::ui::motion::reduced()
     }
+}
+
+/// The kinds with nothing to list, in the person's order: they share one line at the end. `has_todo` is the list
+/// the agent's own file gives, `helpers` and `ports` how many there are.
+pub fn nothing_yet(
+    order: &[ChatCard],
+    inventory: &ChatInventory,
+    has_todo: bool,
+    helpers: usize,
+    ports: usize,
+) -> Vec<ChatCard> {
+    order
+        .iter()
+        .copied()
+        .filter(|card| match card {
+            ChatCard::Todo => inventory.plan.is_empty() && !has_todo,
+            ChatCard::Connectors => {
+                inventory.connectors.is_empty() && inventory.failed_servers.is_empty()
+            }
+            ChatCard::Files => inventory.files.is_empty(),
+            ChatCard::Commands => inventory.commands.count == 0,
+            ChatCard::Skills => inventory.skills.is_empty(),
+            ChatCard::Artifacts => inventory.artifacts.is_empty(),
+            ChatCard::Pulls => inventory.pulls.is_empty(),
+            ChatCard::Helpers => helpers == 0,
+            ChatCard::Ports => ports == 0,
+        })
+        .collect()
 }
 
 /// A to-do list longer than this folds its finished steps, so what is left stays in sight.
@@ -567,6 +608,10 @@ pub struct PlanView {
 pub enum InChatMsg {
     /// Folds or unfolds a card.
     Fold(ChatCard),
+    /// Opens or closes the list of the tabs that do not fit.
+    TabsMore,
+    /// Shows or hides the sentence of a kind with nothing to list.
+    Empty(ChatCard),
     /// Opens or closes a connector's calls.
     Connector(String),
     /// Opens or closes a folder of the file tree.
@@ -623,6 +668,11 @@ impl InChatUi {
                 if !self.folded.remove(&card) {
                     self.folded.insert(card);
                 }
+                self.turned = Some((card, Instant::now()));
+            }
+            InChatMsg::TabsMore => self.tabs_more = !self.tabs_more,
+            InChatMsg::Empty(card) => {
+                self.open_empty = (self.open_empty != Some(card)).then_some(card);
             }
             InChatMsg::Connector(name) => {
                 let open = self.open_connector.as_ref() == Some(&name);
@@ -648,6 +698,9 @@ impl InChatUi {
     /// Forgets what belonged to one session; folded cards stay folded.
     pub fn leave_session(&mut self) {
         self.open_connector = None;
+        self.open_empty = None;
+        self.turned = None;
+        self.tabs_more = false;
         self.closed_folders.clear();
         self.filter = FileFilter::default();
         self.earlier_open = false;

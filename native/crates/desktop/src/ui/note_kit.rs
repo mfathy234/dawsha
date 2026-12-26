@@ -83,7 +83,7 @@ pub fn check<'a, M: Clone + 'a>(look: &Look, done: bool, press: M) -> Element<'a
         .into()
 }
 
-/// An outlined pill with an icon.
+/// A soft filled pill with an icon.
 pub fn pill<'a, M: Clone + 'a>(
     look: &Look,
     icon: super::icons::Icon,
@@ -92,19 +92,21 @@ pub fn pill<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let face = row![
-        super::icon_sized(icon, 12.0, look.p.text),
-        super::line(&look, Role::Caption, Ink::Text, words),
+        super::icon_sized(icon, 12.0, look.p.text2),
+        super::typo::plain(Role::Secondary, words)
+            .font(super::fonts::ui_medium())
+            .color(look.p.text),
     ]
     .spacing(SP1 + SP_H)
     .align_y(iced::alignment::Vertical::Center);
     super::press::press(container(face).center_y(Length::Fill))
         .height(CHIP)
-        .padding(Padding::from([0.0, 9.0]))
+        .padding(Padding::from([0.0, 10.0]))
         .ring(R_PILL)
         .on_press(press)
         .style(move |_, status| {
-            let fill = hovered(&look, status, Color::TRANSPARENT);
-            surface(&look, fill, look.line_strong, R_PILL)
+            let fill = hovered(&look, status, look.fill_neutral);
+            surface(&look, fill, Color::TRANSPARENT, R_PILL)
         })
         .into()
 }
