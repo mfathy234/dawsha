@@ -377,7 +377,8 @@ pub(crate) fn start_here(app: &mut App, index: usize, project: &str) -> bool {
     else {
         return false;
     };
-    let owner = crate::agent_control::rules::project_for_folder(&app.settings.recent_folders, &cwd);
+    let projects = app.settings.project_folders();
+    let owner = crate::agent_control::rules::project_for_folder(&projects, &cwd);
     owner.is_some_and(|owner| crate::recent::same(owner, project))
         && tabs::add_tab(app, app.focused, index)
 }
@@ -3460,7 +3461,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::IconsRead(found) => icons::read(app, found),
         Msg::PickProjectIcon(folder) => return home::pick_project_icon(app, folder),
         Msg::OpenProjectSettings(folder) => {
-            if app.settings.recent_folders.contains(&folder) {
+            if app.settings.project_folders().contains(&folder) {
                 app.home.project_settings = Some(folder);
             }
         }

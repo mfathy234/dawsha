@@ -3,14 +3,14 @@
 use super::fact::{self, kind_word};
 use super::project_name;
 use crate::app::knowledge::KnowledgeMsg;
-use crate::app::notebook::NotebookMsg;
+use crate::app::notebook::{NotebookMsg, ADD_FIELD};
 use crate::app::{notebook, App, Msg};
 use crate::knowledge_work::{Row, View};
 use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP5, SP_H};
 use crate::ui::{self, icons, Ink, Kind, Look, Role, Severity, Size};
 use dawsha_knowledge::{Kind as FactKind, State};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, row, Column, Space};
+use iced::widget::{column, container, row, Column, Id, Space};
 use iced::{Element, Length, Padding};
 
 const LIST: f32 = 326.0;
@@ -202,6 +202,7 @@ fn add_line(app: &App, look: &Look, name: &str, main: bool) -> Element<'static, 
             format!("Add a fact about {name}"),
             app.notebook.draft.clone()
         )
+        .id(Id::new(ADD_FIELD))
         .on_input(move |words| send(NotebookMsg::Draft(words)))
         .on_submit(send(NotebookMsg::Add)),
         ui::btn(look, kind, "Add").on_press(send(NotebookMsg::Add)),

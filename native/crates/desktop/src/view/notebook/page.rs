@@ -4,14 +4,14 @@ use super::item::{
     delete_button, heading, keep_button, link_line, may_read, project_menu, rows, send_button,
 };
 use super::{folders, project_name, send};
-use crate::app::notebook::{Menu, NotebookMsg, Scope, Shown};
+use crate::app::notebook::{Menu, NotebookMsg, Scope, Shown, ADD_FIELD};
 use crate::app::{notebook, App, Msg};
 use crate::home_todos::HomeTodo;
 use crate::theme::Palette;
 use crate::ui::tokens::{SP1, SP2, SP4, SP5, SP6, SP_H};
-use crate::ui::{self, icons, Ink, Kind, Look, Role};
+use crate::ui::{self, icons, Ink, Kind, Look, Role, Size};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, row, Column, Space};
+use iced::widget::{column, container, row, Column, Id, Space};
 use iced::{Element, Length, Padding};
 
 const WIDTH: f32 = 1060.0;
@@ -20,6 +20,18 @@ const PAD: f32 = 28.0;
 const TITLE: f32 = 390.0;
 const LIST: f32 = 300.0;
 const SCOPES: usize = 5;
+
+/// The first that fit, with `chosen` always among them.
+fn fitting(folders: Vec<String>, chosen: Option<&str>) -> Vec<String> {
+    let is_chosen = |folder: &String| chosen.is_some_and(|c| crate::recent::same(c, folder));
+    let late = folders.iter().skip(SCOPES).find(|f| is_chosen(f)).cloned();
+    let mut shown: Vec<String> = folders.into_iter().take(SCOPES).collect();
+    if let Some(late) = late {
+        shown.pop();
+        shown.push(late);
+    }
+    shown
+}
 
 /// The projects the switch offers: those with items, and the one picked.
 fn scopes(app: &App) -> Vec<String> {
@@ -30,11 +42,12 @@ fn scopes(app: &App) -> Vec<String> {
                 .is_some_and(|project| crate::recent::same(project, folder))
         }) || app.notebook.scope == Scope::Project(folder.to_string())
     };
-    folders(app)
-        .into_iter()
-        .filter(|folder| used(folder))
-        .take(SCOPES)
-        .collect()
+    let chosen = match &app.notebook.scope {
+        Scope::Project(folder) => Some(folder.as_str()),
+        _ => None,
+    };
+    let used = folders(app).into_iter().filter(|folder| used(folder));
+    fitting(used.collect(), chosen)
 }
 
 /// Knowledge, with how many suggestions wait.
@@ -59,6 +72,26 @@ fn fact_scopes(app: &App) -> Vec<String> {
     shown.iter().cloned().chain(others).take(SCOPES).collect()
 }
 
+/// The way to the projects the switch leaves out.
+fn more(app: &App, look: &Look) -> Element<'static, Msg> {
+    let shown = app.notebook.menu == Some(Menu::Scopes);
+    let anchor = ui::btn(look, Kind::Ghost, "More")
+        .size(Size::Sm)
+        .trailing(icons::CHEVRON_DOWN)
+        .on_press(send(NotebookMsg::Menu((!shown).then_some(Menu::Scopes))));
+    let general = app.notebook.shown != Shown::Knowledge;
+    ui::dropdown(
+        anchor,
+        shown.then(|| {
+            project_menu(app, look, general, |folder| {
+                let scope = folder.map_or(Scope::General, Scope::Project);
+                send(NotebookMsg::Narrow(scope))
+            })
+        }),
+        send(NotebookMsg::Menu(None)),
+    )
+}
+
 fn head(app: &App, look: &Look) -> Element<'static, Msg> {
     let shown = |label: &'static str, which: Shown| {
         ui::segment(
@@ -78,7 +111,9 @@ fn head(app: &App, look: &Look) -> Element<'static, Msg> {
         choices.push(scope("Everything".into(), Scope::Everything));
         wide += choice_width("Everything") + choice_width("General");
     }
-    for folder in if facts { fact_scopes(app) } else { scopes(app) } {
+    let projects = if facts { fact_scopes(app) } else { scopes(app) };
+    let left_out = folders(app).len() > projects.len();
+    for folder in projects {
         let name = project_name(app, Some(&folder));
         wide += choice_width(&name);
         let chosen = facts && notebook::facts_folder(app).as_deref() == Some(folder.as_str());
@@ -109,7 +144,13 @@ fn head(app: &App, look: &Look) -> Element<'static, Msg> {
     .spacing(SP4)
     .align_y(Vertical::Center);
     // The projects stand at the end of the title's line, and under it when they do not fit.
-    let choices = ui::segmented(look, ui::SegStyle::Soft, false, choices);
+    let mut choices = row![ui::segmented(look, ui::SegStyle::Soft, false, choices)]
+        .spacing(SP1)
+        .align_y(Vertical::Center);
+    if left_out {
+        choices = choices.push(more(app, look));
+        wide += choice_width("More") + SP5;
+    }
     let room = (app.grid_area().w + 2.0 * crate::theme::GAP).min(WIDTH) - 2.0 * PAD;
     if wide <= room {
         return row![title, Space::new().width(Length::Fill), choices]
@@ -139,13 +180,16 @@ fn add_line(app: &App, look: &Look) -> Element<'static, Msg> {
         )));
     row![
         ui::field(look, hint, app.notebook.draft.clone())
+            .id(Id::new(ADD_FIELD))
             .on_input(|words| send(NotebookMsg::Draft(words)))
             .on_submit(send(NotebookMsg::Add)),
         ui::dropdown(
             anchor,
-            shown.then(|| project_menu(app, look, |folder| {
-                send(NotebookMsg::DraftProject(folder))
-            })),
+            shown.then(|| {
+                project_menu(app, look, true, |folder| {
+                    send(NotebookMsg::DraftProject(folder))
+                })
+            }),
             send(NotebookMsg::Menu(None)),
         ),
         ui::btn(look, Kind::Primary, "Add").on_press(send(NotebookMsg::Add)),

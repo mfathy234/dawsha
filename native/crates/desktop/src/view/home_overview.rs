@@ -288,22 +288,12 @@ pub(super) fn actions_body(p: Palette) -> Element<'static, Msg> {
 
 pub(super) fn projects_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
-    let folders = app
-        .settings
-        .recent_folders
-        .iter()
-        .take(PROJECTS_MAX)
-        .collect::<Vec<_>>();
+    let added = app.settings.project_folders();
+    let folders = added.iter().take(PROJECTS_MAX).collect::<Vec<_>>();
     if folders.is_empty() {
         return ui::empty_line(&look, "Add a project to get started.");
     }
-    let name_of = |folder: &str| {
-        app.settings
-            .project_names
-            .get(folder)
-            .cloned()
-            .unwrap_or_else(|| crate::recent::label(folder))
-    };
+    let name_of = |folder: &str| crate::cli::project_name(app, folder);
     let time_of = |name: &str| -> i64 {
         app.home
             .recap

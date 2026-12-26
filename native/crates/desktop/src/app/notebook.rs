@@ -5,12 +5,19 @@ use super::{notebook_links as links, prefs, App, Layout, Msg};
 use crate::home_todos::{self as todos, HomeTodo};
 use crate::notebook::{self, Link, Linked};
 use iced::widget::text_editor::{self, Action, Content};
+use iced::widget::{operation, Id};
 use iced::Task;
 use std::time::{Duration, Instant};
 
 /// Typing is saved once it pauses this long, and at the latest this long after it began.
 const QUIET: Duration = Duration::from_millis(700);
 const LATEST: Duration = Duration::from_secs(5);
+
+/// The title of a note added with nothing typed.
+const NEW_NOTE: &str = "New note";
+/// The add field of the page, and of the tab.
+pub const ADD_FIELD: &str = "notebook-add";
+pub const TAB_FIELD: &str = "notebook-tab-add";
 
 /// Which half of the page is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -47,6 +54,8 @@ impl Scope {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Menu {
     DraftProject,
+    /// The projects the page's switch has no room for.
+    Scopes,
     Links(String),
     Project(String),
     /// Who may read the knowledge of the project in this folder.
@@ -168,7 +177,7 @@ pub(crate) fn facts_folder(app: &App) -> Option<String> {
         .get(app.focused)
         .and_then(|pane| links::pane_project(app, pane.snapshot.session))
         .or_else(|| app.settings.folder.clone())
-        .or_else(|| app.settings.recent_folders.first().cloned())
+        .or_else(|| app.settings.project_folders().into_iter().next())
 }
 
 /// Reads the facts again when the page comes back with Knowledge shown.
@@ -211,7 +220,9 @@ pub(crate) fn page_note(app: &App) -> Option<&HomeTodo> {
 
 /// Keeps the editor on the note the page shows.
 pub(super) fn settle(app: &mut App) {
-    if app.notebook.shown != Shown::Notes {
+    // A note opened in the tab stays, whatever the page is narrowed to.
+    let in_tab = app.layout != Layout::Notes && app.notebook.editing.is_some();
+    if app.notebook.shown != Shown::Notes || in_tab {
         return;
     }
     let shown = page_note(app).map(|item| item.id.clone());
@@ -302,10 +313,78 @@ fn add(app: &mut App, item: HomeTodo) -> Option<(String, Task<Msg>)> {
     Some((id, commit(app, next)))
 }
 
+fn focus(id: &'static str) -> Task<Msg> {
+    operation::focus(Id::new(id))
+}
+
+/// The newest note, when it is one of `project` that nobody has written in yet.
+fn untouched(app: &App, project: Option<&str>) -> Option<String> {
+    let newest = app.settings.home_todos.iter().find(|item| item.note)?;
+    let same = match (newest.project.as_deref(), project) {
+        (Some(a), Some(b)) => crate::recent::same(a, b),
+        (a, b) => a == b,
+    };
+    let blank = newest.text == NEW_NOTE && newest.body.is_empty() && newest.author.is_none();
+    (same && blank).then(|| newest.id.clone())
+}
+
+/// Opens a new note with its title selected, so that typing names it.
+fn blank_note(app: &mut App, project: Option<String>, links: Vec<Linked>) -> Task<Msg> {
+    let (id, saved) = match untouched(app, project.as_deref()) {
+        Some(id) => (id, Task::none()),
+        None => {
+            let item = HomeTodo {
+                text: NEW_NOTE.to_string(),
+                note: true,
+                project,
+                links,
+                created_at: now(),
+                ..HomeTodo::default()
+            };
+            match add(app, item) {
+                Some(added) => added,
+                None => return Task::none(),
+            }
+        }
+    };
+    open(app, Some(&id));
+    if let Some(editing) = app.notebook.editing.as_mut() {
+        editing.title.perform(Action::SelectAll);
+    }
+    Task::batch([saved, focus(crate::ui::NOTE_TITLE)])
+}
+
+/// Narrows the page to where the item is, when it would not be shown.
+fn reveal(app: &mut App, id: &str) {
+    let Some(item) = find(app, id) else {
+        return;
+    };
+    if !app.notebook.scope.holds(item) {
+        let project = item.project.clone();
+        app.notebook.scope = project.map_or(Scope::General, Scope::Project);
+    }
+}
+
 /// Keeps what was typed as a fact at once. The words stay until the save is done, so a refusal loses nothing.
 fn fact_add(app: &mut App) -> Task<Msg> {
     let words = app.notebook.draft.trim().to_owned();
+    if words.is_empty() {
+        return focus(ADD_FIELD);
+    }
     super::update(app, Msg::Knowledge(KnowledgeMsg::AddLine(words)))
+}
+
+/// Add with nothing typed: a new note to write in, else the cursor in the field.
+fn page_blank(app: &mut App) -> Task<Msg> {
+    if app.notebook.shown != Shown::Notes {
+        return focus(ADD_FIELD);
+    }
+    app.notebook.draft.clear();
+    let task = blank_note(app, draft_project(app), Vec::new());
+    if let Some(id) = app.notebook.editing.as_ref().map(|e| e.id.clone()) {
+        reveal(app, &id);
+    }
+    task
 }
 
 fn page_add(app: &mut App) -> Task<Msg> {
@@ -314,7 +393,7 @@ fn page_add(app: &mut App) -> Task<Msg> {
     }
     let note = app.notebook.shown == Shown::Notes;
     let Some(text) = notebook::clean_title(&app.notebook.draft) else {
-        return Task::none();
+        return page_blank(app);
     };
     let item = HomeTodo {
         text,
@@ -327,6 +406,7 @@ fn page_add(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     app.notebook.draft.clear();
+    reveal(app, &id);
     if note {
         open(app, Some(&id));
     }
@@ -340,6 +420,9 @@ fn tab_fact_add(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let words = app.notebook.tab_draft.trim().to_owned();
+    if words.is_empty() {
+        return focus(TAB_FIELD);
+    }
     let shown = match app.knowledge.project.as_deref() == Some(folder.as_str()) {
         true => Task::none(),
         false => super::update(app, Msg::Knowledge(KnowledgeMsg::Show(folder))),
@@ -352,20 +435,26 @@ fn tab_add(app: &mut App) -> Task<Msg> {
     if app.notebook.tab_facts {
         return tab_fact_add(app);
     }
-    let Some(text) = notebook::clean_title(&app.notebook.tab_draft) else {
-        return Task::none();
-    };
     let session = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
+    let project = session.and_then(|session| links::pane_project(app, session));
     let link = links::session_link(app, app.focused).filter(|_| !app.notebook.tab_unlinked);
+    let links: Vec<Linked> = link.into_iter().collect();
+    let note = app.notebook.tab_note;
+    let Some(text) = notebook::clean_title(&app.notebook.tab_draft) else {
+        if !note {
+            return focus(TAB_FIELD);
+        }
+        app.notebook.tab_draft.clear();
+        return blank_note(app, project, links);
+    };
     let item = HomeTodo {
         text,
-        note: app.notebook.tab_note,
-        project: session.and_then(|session| links::pane_project(app, session)),
-        links: link.into_iter().collect(),
+        note,
+        project,
+        links,
         created_at: now(),
         ..HomeTodo::default()
     };
-    let note = item.note;
     let Some((id, saved)) = add(app, item) else {
         return Task::none();
     };

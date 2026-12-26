@@ -33,7 +33,7 @@ fn project_name(app: &App, folder: Option<&str>) -> String {
 
 /// The added projects, then any other folder an item belongs to.
 fn folders(app: &App) -> Vec<String> {
-    let mut folders = app.settings.recent_folders.clone();
+    let mut folders = app.settings.project_folders();
     for project in app
         .settings
         .home_todos

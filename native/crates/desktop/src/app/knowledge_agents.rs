@@ -42,7 +42,7 @@ pub(super) fn launch_args(app: &mut App, kind: Kind, cwd: &str) -> Vec<String> {
 
 fn resolve(app: &App, cwd: &str) -> Place {
     let home = app.knowledge.home.as_deref();
-    place_of(cwd, &app.settings.recent_folders, home)
+    place_of(cwd, &app.settings.project_folders(), home)
 }
 
 /// Gives a pane its project once, when it appears; nothing a session does later moves it.
@@ -81,7 +81,7 @@ fn start_args(app: &App, kind: Kind, cwd: &str, at: &Place) -> Vec<String> {
     };
     let project = &at.key;
     let wide = place::too_wide(project, app.knowledge.home.as_deref());
-    if wide || !on_here(settings, at, cwd, &app.settings.recent_folders) {
+    if wide || !on_here(settings, at, cwd, &app.settings.project_folders()) {
         return Vec::new();
     }
     let mut args = mcp_attach::knowledge_args(&entries.knowledge, kind);
@@ -147,7 +147,7 @@ fn caller(app: &App, session: SessionId, agent: &str) -> Result<Call, String> {
         folder,
         cwd,
         at,
-        projects: app.settings.recent_folders.clone(),
+        projects: app.settings.project_folders(),
         home: app.knowledge.home.clone(),
         settings: app.settings.knowledge.clone(),
         source,

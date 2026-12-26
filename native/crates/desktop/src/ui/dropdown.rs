@@ -11,7 +11,10 @@ use iced::{keyboard, Element, Event, Length, Point, Rectangle, Renderer, Size, T
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// The menu surface of a dropdown: `items`, `width` wide, scrolling when the window is short.
+/// The tallest a dropdown's list stands before it scrolls.
+const MENU_MAX: f32 = 360.0;
+
+/// The menu surface of a dropdown: `items`, `width` wide, scrolling when long or the window is short.
 pub fn dropdown_panel<'a, M: 'a>(
     look: &Look,
     width: f32,
@@ -22,6 +25,7 @@ pub fn dropdown_panel<'a, M: 'a>(
         scrollable::Scrollbar::new().width(6).scroller_width(6),
     ));
     container(list)
+        .max_height(MENU_MAX)
         .width(Length::Fixed(width))
         .padding(SP1)
         .style(move |_| super::card::overlay_style(&look, R_POP))

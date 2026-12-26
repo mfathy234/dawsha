@@ -70,12 +70,13 @@ fn link_menu(app: &App, look: &Look, item: &HomeTodo) -> Element<'static, Msg> {
 pub(super) fn project_menu(
     app: &App,
     look: &Look,
+    general: bool,
     pick: impl Fn(Option<String>) -> Msg,
 ) -> Element<'static, Msg> {
     let rows = folders(app)
         .into_iter()
         .map(Some)
-        .chain([None])
+        .chain(general.then_some(None))
         .map(|folder| {
             let name = project_name(app, folder.as_deref());
             ui::note_menu_row(look, None, name, "", pick(folder))
@@ -121,7 +122,7 @@ pub(super) fn link_line(
         line = line.push(ui::dropdown(
             anchor,
             shown.then(|| {
-                project_menu(app, look, |folder| {
+                project_menu(app, look, true, |folder| {
                     send(NotebookMsg::Project(id.clone(), folder))
                 })
             }),

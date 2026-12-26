@@ -309,7 +309,7 @@ pub(super) fn reports_loaded(
 
 /// Opens the project icon picker and validates the result off the window thread.
 pub(super) fn pick_project_icon(app: &mut App, folder: String) -> Task<Msg> {
-    if !app.settings.recent_folders.contains(&folder) {
+    if !app.settings.project_folders().contains(&folder) {
         return Task::none();
     }
     let project_folder = folder.clone();
@@ -342,9 +342,9 @@ pub(super) fn project_icon_picked(
 ) {
     if !app
         .settings
-        .recent_folders
+        .project_folders()
         .iter()
-        .any(|recent| recent == folder)
+        .any(|known| known == folder)
     {
         return;
     }
@@ -364,9 +364,9 @@ pub(super) fn project_icon_picked(
 pub(super) fn use_detected_project_icon(app: &mut App, folder: &str) {
     if app
         .settings
-        .recent_folders
+        .project_folders()
         .iter()
-        .any(|recent| recent == folder)
+        .any(|known| known == folder)
     {
         app.home.icon_paths.remove(folder);
         change_settings(app, |settings| {

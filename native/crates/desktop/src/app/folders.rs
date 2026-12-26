@@ -133,6 +133,7 @@ pub(super) fn add_project(app: &mut App, folder: &str, name: Option<&str>) {
             &clean,
             crate::settings::RECENT_CAP,
         );
+        settings.sidebar.add_folder(&clean);
         if project_name != crate::recent::label(&clean) {
             settings.project_names.insert(clean.clone(), project_name);
         }

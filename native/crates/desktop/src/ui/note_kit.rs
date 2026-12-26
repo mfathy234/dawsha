@@ -315,6 +315,9 @@ fn bare(look: Look) -> text_editor::Style {
     }
 }
 
+/// The title of the open item, on the sheet or in a row.
+pub const TITLE_ID: &str = "note-title";
+
 /// The boxed title of an open row; a task's is two lines high from the start.
 pub fn title_box<'a, M: Clone + 'a>(
     look: &Look,
@@ -325,6 +328,7 @@ pub fn title_box<'a, M: Clone + 'a>(
     let look = *look;
     let (size, _, font) = Role::Body.metrics();
     text_editor(content)
+        .id(iced::widget::Id::new(TITLE_ID))
         .on_action(on_action)
         .size(size)
         .font(font)
@@ -361,6 +365,7 @@ pub fn sheet_title<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     text_editor(content)
+        .id(iced::widget::Id::new(TITLE_ID))
         .on_action(on_action)
         .size(NOTE_TITLE)
         .font(super::fonts::ui_semi())

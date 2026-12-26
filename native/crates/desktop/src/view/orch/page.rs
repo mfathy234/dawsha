@@ -763,7 +763,7 @@ pub(super) fn before_the_first<'a>(app: &'a App, look: &Look) -> Element<'a, Msg
         .settings
         .folder
         .clone()
-        .or_else(|| app.settings.recent_folders.first().cloned());
+        .or_else(|| app.settings.project_folders().into_iter().next());
     let back =
         ui::btn(look, Button::Ghost, "Back to the sessions").on_press(send(OrchUiMsg::Leave));
     container(ui::sessions::plain_card(

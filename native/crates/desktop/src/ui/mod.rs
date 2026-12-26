@@ -229,6 +229,7 @@ pub use note_kit::{
     body_box, card as note_card, check as round_check, chip as link_chip, item as note_item,
     menu_row as note_menu_row, opens, pill as note_pill, rule, sheet as note_sheet, sheet_body,
     sheet_title, struck, title as note_heading, title_box, CHECK as NOTE_LEAD,
+    TITLE_ID as NOTE_TITLE,
 };
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
