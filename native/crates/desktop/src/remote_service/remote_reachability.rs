@@ -22,7 +22,7 @@ pub(super) fn ready_tunnel(
     if cancellation.load(Ordering::Acquire) != generation {
         return Err(ReadyTunnelError::Cancelled);
     }
-    let first = tunnel.start(port).map_err(ReadyTunnelError::Failed)?;
+    let first = start_patiently(tunnel, port, cancellation, generation)?;
     match runtime.block_on(hostname_resolves(
         &first,
         Duration::from_secs(45),
@@ -41,7 +41,7 @@ pub(super) fn ready_tunnel(
         return Err(ReadyTunnelError::Cancelled);
     }
     tunnel.stop().map_err(ReadyTunnelError::Failed)?;
-    let second = tunnel.start(port).map_err(ReadyTunnelError::Failed)?;
+    let second = start_patiently(tunnel, port, cancellation, generation)?;
     match runtime.block_on(hostname_resolves(
         &second,
         Duration::from_secs(90),
@@ -61,6 +61,27 @@ pub(super) fn ready_tunnel(
             }
         }
     }
+}
+
+/// Opens the tunnel, and tries twice more when Cloudflare gives no link.
+fn start_patiently(
+    tunnel: &mut dyn crate::tunnel::Tunnel,
+    port: u16,
+    cancellation: &AtomicU64,
+    generation: u64,
+) -> Result<String, ReadyTunnelError> {
+    for wait in [2, 4] {
+        match tunnel.start(port) {
+            Err(message) if message == crate::tunnel::NO_LINK => {
+                std::thread::sleep(Duration::from_secs(wait));
+            }
+            settled => return settled.map_err(ReadyTunnelError::Failed),
+        }
+        if cancellation.load(Ordering::Acquire) != generation {
+            return Err(ReadyTunnelError::Cancelled);
+        }
+    }
+    tunnel.start(port).map_err(ReadyTunnelError::Failed)
 }
 
 enum HostnameCheck {
@@ -166,7 +187,33 @@ async fn hostname_resolves(
 
 #[cfg(test)]
 mod tests {
-    use super::lists_a_name;
+    use super::{lists_a_name, start_patiently};
+    use std::sync::atomic::AtomicU64;
+
+    struct Flaky(u8);
+
+    impl crate::tunnel::Tunnel for Flaky {
+        fn start(&mut self, _port: u16) -> Result<String, String> {
+            self.0 += 1;
+            match self.0 {
+                1 => Err(crate::tunnel::NO_LINK.into()),
+                _ => Ok("https://quiet-tree.trycloudflare.com".into()),
+            }
+        }
+        fn stop(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        fn is_running(&mut self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn a_link_cloudflare_did_not_give_at_first_is_asked_for_again() {
+        let mut tunnel = Flaky(0);
+        assert!(start_patiently(&mut tunnel, 1, &AtomicU64::new(0), 0).is_ok());
+        assert_eq!(tunnel.0, 2);
+    }
 
     #[test]
     fn a_name_counts_only_once_cloudflare_lists_an_address() {

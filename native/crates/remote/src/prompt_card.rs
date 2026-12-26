@@ -136,9 +136,15 @@ pub fn extract(tail: &str, agent: &str) -> Option<PromptCard> {
         .position(|line| is(&COMMAND_HEADER, line) || is(&EDIT_HEADER, line));
     let start = header.map_or_else(|| yes.saturating_sub(CONTEXT_LINES), |at| window + at);
     let block = lines.get(start..=end)?;
-    let joined = block.join("\n");
-    let length = joined.chars().count();
     let shown = command_box(tail);
+    let box_text = block.join("\n");
+    let kind = classify(&box_text);
+    // The command alone, without the box around it and the agent's description above it.
+    let joined = match &shown {
+        Some(CommandBox::Whole(command)) => command.clone(),
+        _ => box_text,
+    };
+    let length = joined.chars().count();
     let truncated = header.is_none() || length > MAX_TEXT || shown == Some(CommandBox::Cut);
     let text = if length > MAX_TEXT {
         let skip = length - (MAX_TEXT - 1);
@@ -146,7 +152,6 @@ pub fn extract(tail: &str, agent: &str) -> Option<PromptCard> {
     } else {
         joined
     };
-    let kind = classify(&text);
     Some(PromptCard {
         allow_once: allows_once(lines.get(yes..=end)?),
         truncated,

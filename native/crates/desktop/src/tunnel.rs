@@ -9,6 +9,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const START_TIMEOUT: Duration = Duration::from_secs(20);
+/// Cloudflare did not answer with a link. It often does a moment later, so this is worth another try.
+pub const NO_LINK: &str =
+    "Cloudflare did not give a link. Check the internet connection and try again.";
 const MAX_LOG_BYTES: usize = 64 * 1024;
 
 /// Interface used by the remote worker to start, inspect, and stop its tunnel.
@@ -251,7 +254,7 @@ fn refusal(log: &str) -> &'static str {
     if log.contains("429") {
         "Cloudflare has given out too many links to this network. Wait a few minutes and try again."
     } else if log.contains("api.trycloudflare.com") {
-        "Cloudflare did not give a link. Check the internet connection and try again."
+        NO_LINK
     } else {
         "Cloudflare Tunnel stopped before it gave a link. Update cloudflared and try again."
     }
@@ -281,7 +284,7 @@ fn read_tunnel_address(child: &mut Child, output: &Receiver<Vec<u8>>) -> Result<
             }
         }
     }
-    Err("Timed out waiting for the Cloudflare Tunnel address.".into())
+    Err(NO_LINK.into())
 }
 
 /// The address of the new Quick Tunnel in the program's output. The program also prints links to its terms and its
