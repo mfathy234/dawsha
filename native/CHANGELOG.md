@@ -9,9 +9,15 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Diagrams in notes:** add a sequence or flow diagram from simple rows, and the picture follows as you type. Or write it as Mermaid text, which also draws state, table and class diagrams. Copy the picture or save it as SVG or PNG.
 - **Hand drawing in notes:** draw with a thin or thick pen in four colours, add boxes, lines, arrows and words, and erase, move or undo. Agents can read the drawing's name and the words in it, and cannot change or remove it.
 - **Add to notes:** keep a diagram from a chat in one of your notes.
+- **Hide the pages you do not use:** right-click a page, or open **Settings**, **Appearance**, **Pages**. Hidden pages wait under **More**, keep working and still open from search. A new install starts with Home, Sessions, Notes, Files and Work; you keep every page until you hide one.
 
 ### Changed
 
+- **Mini window:** a card for each session, with what it is doing, its progress, and the question with **Allow** and **Deny** inside the card. Sound is now in its options menu.
+- **In this chat:** tabs in one row, one line of counts, plain sections, and one line for what is still empty.
+- **Your companion** has its own seat at the foot of a pane and no longer covers links or the message box.
+- **A database that cannot connect** takes one row with **Retry** and **Details**, not a whole column.
+- **Names of sessions** have more room in narrow panes: the to-do and expand buttons are in the **⋯** menu there.
 - **Sessions** comes before **Notes** in the top bar.
 - **Diagrams** in chats and file previews use your theme's colours and font.
 
