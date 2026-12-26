@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// The tallest a dropdown's list stands before it scrolls.
-const MENU_MAX: f32 = 360.0;
+const MENU_MAX: f32 = 348.0;
 
 /// The menu surface of a dropdown: `items`, `width` wide, scrolling when long or the window is short.
 pub fn dropdown_panel<'a, M: 'a>(

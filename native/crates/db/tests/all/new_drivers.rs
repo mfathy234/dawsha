@@ -74,7 +74,7 @@ fn sql_server_catalog_uses_bound_names_and_chooses_primary_key() {
 fn disposable_sql_server() -> SqlServerClient {
     let connection = ResolvedConnection {
         engine: dawsha_db::types::Engine::SqlServer,
-        host: "127.0.0.1".into(),
+        host: "localhost".into(),
         port: 51433,
         database: "tempdb".into(),
         file: String::new(),

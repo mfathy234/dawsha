@@ -14,7 +14,7 @@ use crate::{
 use futures_util::StreamExt;
 use serde_json::Value;
 use std::{
-    net::ToSocketAddrs,
+    net::{SocketAddr, ToSocketAddrs},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -30,6 +30,13 @@ use tokio::{
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
 type TdsClient = Client<Compat<TcpStream>>;
+
+fn unreachable_text(error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::ConnectionRefused {
+        return "Nothing answers at this host and port. Check that SQL Server is running, that TCP/IP is turned on for it, and that the port is right.".to_owned();
+    }
+    error.to_string()
+}
 
 /// Connected SQL Server client. Network work runs on a private Tokio runtime.
 pub struct SqlServerClient {
@@ -88,30 +95,31 @@ impl SqlServerClient {
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?;
-        let address = config
+        let addresses: Vec<SocketAddr> = config
             .get_addr()
             .to_socket_addrs()
             .map_err(|e| e.to_string())?
-            .next()
-            .ok_or_else(|| "The SQL Server address could not be resolved.".to_owned())?;
+            .collect();
         let control_config = config.clone();
-        let live = runtime.block_on(async {
+        let (address, mut live) = runtime.block_on(async {
+            // A name such as localhost has more than one address, and the server may listen on any.
             let socket = timeout(
                 Duration::from_millis(timeout_ms),
-                TcpStream::connect(address),
+                TcpStream::connect(&addresses[..]),
             )
             .await
             .map_err(|_| "The SQL Server connection timed out.".to_owned())?
-            .map_err(|e| e.to_string())?;
-            timeout(
+            .map_err(|e| unreachable_text(&e))?;
+            let address = socket.peer_addr().map_err(|e| e.to_string())?;
+            let live = timeout(
                 Duration::from_millis(timeout_ms),
                 Client::connect(config, socket.compat_write()),
             )
             .await
             .map_err(|_| "The SQL Server connection timed out.".to_owned())?
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>((address, live))
         })?;
-        let mut live = live;
         let session = runtime.block_on(async {
             let rows = live
                 .simple_query("SELECT CAST(@@SPID AS int)")
