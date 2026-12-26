@@ -64,7 +64,7 @@ pub(super) fn open(app: &mut App) {
         return;
     }
     app.missions.editors = Editors::default();
-    app.missions.wizard = Some(WizardState::new(&app.settings.recent_folders));
+    app.missions.wizard = Some(WizardState::new(&app.settings.project_folders()));
 }
 
 /// Opens the form on the selected mission to replan it.
@@ -75,7 +75,7 @@ pub(super) fn edit_plan(app: &mut App) {
     if m.status == "running" || m.tasks.iter().any(|t| t.active) {
         return;
     }
-    let state = WizardState::edit(m, &app.settings.recent_folders);
+    let state = WizardState::edit(m, &app.settings.project_folders());
     app.missions.editors = Editors {
         constraints: text_editor::Content::with_text(&state.plan.constraints),
         ..Editors::default()
@@ -244,7 +244,7 @@ pub(super) fn load_saved_mission(app: &mut App, id: &str) {
 
 /// Starts reading the chosen repositories off the window's thread.
 pub(super) fn analyze(app: &mut App) -> Task<Msg> {
-    let recent = app.settings.recent_folders.clone();
+    let recent = app.settings.project_folders();
     let Some(state) = app.missions.wizard.as_mut().filter(|s| !s.pending()) else {
         return Task::none();
     };
@@ -369,7 +369,7 @@ fn imported(app: &mut App, run: u64) -> bool {
 }
 
 fn import_issue(app: &mut App) -> Task<Msg> {
-    let recent = app.settings.recent_folders.clone();
+    let recent = app.settings.project_folders();
     let user_data = app
         .locations
         .accounts
@@ -636,7 +636,7 @@ pub(super) fn save(app: &mut App) -> Task<Msg> {
 
 /// Stores the plan as a draft. Nothing starts: approval is its own confirmation on the board.
 pub(super) fn run_save(app: &mut App) -> Task<Msg> {
-    let recent = app.settings.recent_folders.clone();
+    let recent = app.settings.project_folders();
     if let Ok(mut shared) = app.missions.folders.lock() {
         shared.clone_from(&recent);
     }

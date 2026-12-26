@@ -49,13 +49,13 @@ fn tools() -> Value {
         ),
         tool(
             "notes_add",
-            "Add a task or a note, marked with your name, under this session's project. Set general for one without a project, and link to tie it to this session.",
+            "Add a task or a note, marked with your name, under this session's project. Set general for one without a project, and link to tie it to this session. A mermaid code block in a note's text is drawn as a diagram.",
             json!({ "title": title, "body": body, "kind": { "type": "string", "enum": ["task", "note"] }, "general": flag, "link": flag }),
             &["title"],
         ),
         tool(
             "notes_edit",
-            "Change the title or text of a note or task you added.",
+            "Change the title or text of a note or task you added. A mermaid code block in a note's text is drawn as a diagram.",
             json!({ "id": id, "title": title, "body": body }),
             &["id"],
         ),

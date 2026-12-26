@@ -1,16 +1,26 @@
 //! The Notes page and the Notes tab: what is open on them, the edits, and saving them away from the window's thread.
 
+pub mod diagrams;
+
 use super::knowledge::KnowledgeMsg;
 use super::{notebook_links as links, prefs, App, Layout, Msg};
 use crate::home_todos::{self as todos, HomeTodo};
+use crate::note_blocks::{self, Block};
 use crate::notebook::{self, Link, Linked};
 use iced::widget::text_editor::{self, Action, Content};
+use iced::widget::{operation, Id};
 use iced::Task;
 use std::time::{Duration, Instant};
 
 /// Typing is saved once it pauses this long, and at the latest this long after it began.
 const QUIET: Duration = Duration::from_millis(700);
 const LATEST: Duration = Duration::from_secs(5);
+
+/// The title of a note added with nothing typed.
+const NEW_NOTE: &str = "New note";
+/// The add field of the page, and of the tab.
+pub const ADD_FIELD: &str = "notebook-add";
+pub const TAB_FIELD: &str = "notebook-tab-add";
 
 /// Which half of the page is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -47,6 +57,8 @@ impl Scope {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Menu {
     DraftProject,
+    /// The projects the page's switch has no room for.
+    Scopes,
     Links(String),
     Project(String),
     /// Who may read the knowledge of the project in this folder.
@@ -58,7 +70,15 @@ pub enum Menu {
 pub struct Editing {
     pub id: String,
     pub title: Content,
-    pub body: Content,
+    /// The body as its blocks, each block of words with its own text box.
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug)]
+pub struct Part {
+    pub block: Block,
+    /// Empty for a block that is not words.
+    pub content: Content,
 }
 
 impl Editing {
@@ -66,9 +86,46 @@ impl Editing {
         Self {
             id: item.id.clone(),
             title: Content::with_text(&item.text),
-            body: Content::with_text(&item.body),
+            parts: parts(&item.body),
         }
     }
+
+    fn blocks(&self) -> Vec<Block> {
+        self.parts.iter().map(|part| part.block.clone()).collect()
+    }
+
+    pub fn diagrams(&self) -> Vec<String> {
+        self.parts
+            .iter()
+            .filter_map(|part| match &part.block {
+                Block::Diagram(fence) => Some(fence.text().to_string()),
+                Block::Text(_) | Block::Drawing(_) => None,
+            })
+            .collect()
+    }
+
+    pub fn drawings(&self) -> Vec<String> {
+        self.parts
+            .iter()
+            .filter_map(|part| match &part.block {
+                Block::Drawing(sketch) => Some(sketch.named.id.clone()),
+                Block::Text(_) | Block::Diagram(_) => None,
+            })
+            .collect()
+    }
+}
+
+fn parts(body: &str) -> Vec<Part> {
+    let blocks = note_blocks::split(body);
+    (0..blocks.len())
+        .map(|at| Part {
+            content: match &blocks[at] {
+                Block::Text(_) => Content::with_text(note_blocks::shown(&blocks, at)),
+                Block::Diagram(_) | Block::Drawing(_) => Content::new(),
+            },
+            block: blocks[at].clone(),
+        })
+        .collect()
 }
 
 #[derive(Debug, Default)]
@@ -92,8 +149,9 @@ pub struct Notebook {
     pub menu: Option<Menu>,
     /// The item the delete question is about.
     pub asking: Option<String>,
+    pub diagrams: diagrams::Diagrams,
     /// When the first and the last unsaved change were made.
-    unsaved: Option<(Instant, Instant)>,
+    pub(super) unsaved: Option<(Instant, Instant)>,
     /// Whether this run changed the list, so that quitting writes it once more.
     touched: bool,
 }
@@ -118,7 +176,9 @@ pub enum NotebookMsg {
     Close,
     Check(String),
     Title(Action),
-    Body(Action),
+    /// Typing in the block of words at this place of the open note.
+    Body(usize, Action),
+    Diagram(diagrams::DiagramMsg),
     Project(String, Option<String>),
     Link(String, Linked),
     Unlink(String, Link),
@@ -168,7 +228,7 @@ pub(crate) fn facts_folder(app: &App) -> Option<String> {
         .get(app.focused)
         .and_then(|pane| links::pane_project(app, pane.snapshot.session))
         .or_else(|| app.settings.folder.clone())
-        .or_else(|| app.settings.recent_folders.first().cloned())
+        .or_else(|| app.settings.project_folders().into_iter().next())
 }
 
 /// Reads the facts again when the page comes back with Knowledge shown.
@@ -211,7 +271,9 @@ pub(crate) fn page_note(app: &App) -> Option<&HomeTodo> {
 
 /// Keeps the editor on the note the page shows.
 pub(super) fn settle(app: &mut App) {
-    if app.notebook.shown != Shown::Notes {
+    // A note opened in the tab stays, whatever the page is narrowed to.
+    let in_tab = app.layout != Layout::Notes && app.notebook.editing.is_some();
+    if app.notebook.shown != Shown::Notes || in_tab {
         return;
     }
     let shown = page_note(app).map(|item| item.id.clone());
@@ -220,7 +282,7 @@ pub(super) fn settle(app: &mut App) {
     }
 }
 
-fn open(app: &mut App, id: Option<&str>) {
+pub(super) fn open(app: &mut App, id: Option<&str>) {
     app.notebook.editing = id.and_then(|id| find(app, id)).map(Editing::of);
     app.notebook.menu = None;
 }
@@ -302,10 +364,78 @@ fn add(app: &mut App, item: HomeTodo) -> Option<(String, Task<Msg>)> {
     Some((id, commit(app, next)))
 }
 
+fn focus(id: &'static str) -> Task<Msg> {
+    operation::focus(Id::new(id))
+}
+
+/// The newest note, when it is one of `project` that nobody has written in yet.
+fn untouched(app: &App, project: Option<&str>) -> Option<String> {
+    let newest = app.settings.home_todos.iter().find(|item| item.note)?;
+    let same = match (newest.project.as_deref(), project) {
+        (Some(a), Some(b)) => crate::recent::same(a, b),
+        (a, b) => a == b,
+    };
+    let blank = newest.text == NEW_NOTE && newest.body.is_empty() && newest.author.is_none();
+    (same && blank).then(|| newest.id.clone())
+}
+
+/// Opens a new note with its title selected, so that typing names it.
+fn blank_note(app: &mut App, project: Option<String>, links: Vec<Linked>) -> Task<Msg> {
+    let (id, saved) = match untouched(app, project.as_deref()) {
+        Some(id) => (id, Task::none()),
+        None => {
+            let item = HomeTodo {
+                text: NEW_NOTE.to_string(),
+                note: true,
+                project,
+                links,
+                created_at: now(),
+                ..HomeTodo::default()
+            };
+            match add(app, item) {
+                Some(added) => added,
+                None => return Task::none(),
+            }
+        }
+    };
+    open(app, Some(&id));
+    if let Some(editing) = app.notebook.editing.as_mut() {
+        editing.title.perform(Action::SelectAll);
+    }
+    Task::batch([saved, focus(crate::ui::NOTE_TITLE)])
+}
+
+/// Narrows the page to where the item is, when it would not be shown.
+pub(super) fn reveal(app: &mut App, id: &str) {
+    let Some(item) = find(app, id) else {
+        return;
+    };
+    if !app.notebook.scope.holds(item) {
+        let project = item.project.clone();
+        app.notebook.scope = project.map_or(Scope::General, Scope::Project);
+    }
+}
+
 /// Keeps what was typed as a fact at once. The words stay until the save is done, so a refusal loses nothing.
 fn fact_add(app: &mut App) -> Task<Msg> {
     let words = app.notebook.draft.trim().to_owned();
+    if words.is_empty() {
+        return focus(ADD_FIELD);
+    }
     super::update(app, Msg::Knowledge(KnowledgeMsg::AddLine(words)))
+}
+
+/// Add with nothing typed: a new note to write in, else the cursor in the field.
+fn page_blank(app: &mut App) -> Task<Msg> {
+    if app.notebook.shown != Shown::Notes {
+        return focus(ADD_FIELD);
+    }
+    app.notebook.draft.clear();
+    let task = blank_note(app, draft_project(app), Vec::new());
+    if let Some(id) = app.notebook.editing.as_ref().map(|e| e.id.clone()) {
+        reveal(app, &id);
+    }
+    task
 }
 
 fn page_add(app: &mut App) -> Task<Msg> {
@@ -314,7 +444,7 @@ fn page_add(app: &mut App) -> Task<Msg> {
     }
     let note = app.notebook.shown == Shown::Notes;
     let Some(text) = notebook::clean_title(&app.notebook.draft) else {
-        return Task::none();
+        return page_blank(app);
     };
     let item = HomeTodo {
         text,
@@ -327,6 +457,7 @@ fn page_add(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     app.notebook.draft.clear();
+    reveal(app, &id);
     if note {
         open(app, Some(&id));
     }
@@ -340,6 +471,9 @@ fn tab_fact_add(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let words = app.notebook.tab_draft.trim().to_owned();
+    if words.is_empty() {
+        return focus(TAB_FIELD);
+    }
     let shown = match app.knowledge.project.as_deref() == Some(folder.as_str()) {
         true => Task::none(),
         false => super::update(app, Msg::Knowledge(KnowledgeMsg::Show(folder))),
@@ -352,20 +486,26 @@ fn tab_add(app: &mut App) -> Task<Msg> {
     if app.notebook.tab_facts {
         return tab_fact_add(app);
     }
-    let Some(text) = notebook::clean_title(&app.notebook.tab_draft) else {
-        return Task::none();
-    };
     let session = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
+    let project = session.and_then(|session| links::pane_project(app, session));
     let link = links::session_link(app, app.focused).filter(|_| !app.notebook.tab_unlinked);
+    let links: Vec<Linked> = link.into_iter().collect();
+    let note = app.notebook.tab_note;
+    let Some(text) = notebook::clean_title(&app.notebook.tab_draft) else {
+        if !note {
+            return focus(TAB_FIELD);
+        }
+        app.notebook.tab_draft.clear();
+        return blank_note(app, project, links);
+    };
     let item = HomeTodo {
         text,
-        note: app.notebook.tab_note,
-        project: session.and_then(|session| links::pane_project(app, session)),
-        links: link.into_iter().collect(),
+        note,
+        project,
+        links,
         created_at: now(),
         ..HomeTodo::default()
     };
-    let note = item.note;
     let Some((id, saved)) = add(app, item) else {
         return Task::none();
     };
@@ -381,7 +521,11 @@ fn prompt_text(item: &HomeTodo) -> String {
     if item.body.trim().is_empty() {
         item.text.clone()
     } else {
-        format!("{}\n\n{}", item.text, item.body.trim_end())
+        format!(
+            "{}\n\n{}",
+            item.text,
+            crate::note_blocks::for_agents(&item.body).trim_end()
+        )
     }
 }
 
@@ -433,26 +577,58 @@ fn title(app: &mut App, action: Action) {
     typed(app, next);
 }
 
-fn body(app: &mut App, action: Action) {
+/// The note's body after the box at `at` came to hold its text, cut there when it would not fit.
+fn retyped(blocks: &[Block], at: usize, text: &str) -> (Vec<Block>, bool) {
+    let next = note_blocks::typed(blocks, at, text);
+    let over = note_blocks::join(&next)
+        .chars()
+        .count()
+        .saturating_sub(notebook::BODY_MAX);
+    if over == 0 {
+        return (next, false);
+    }
+    let room = text.chars().count().saturating_sub(over);
+    let cut: String = text.chars().take(room).collect();
+    (note_blocks::typed(blocks, at, &cut), true)
+}
+
+fn body(app: &mut App, at: usize, action: Action) -> Task<Msg> {
     let edits = action.is_edit();
     let Some(editing) = app.notebook.editing.as_mut() else {
-        return;
+        return Task::none();
     };
-    editing.body.perform(action);
-    if !edits {
-        return;
+    // A box among pictures is as tall as its words, so the sheet is what scrolls.
+    if editing.parts.len() > 1 {
+        if let Some(scrolled) = diagrams::scroll_around(diagrams::SHEET, &action) {
+            return scrolled;
+        }
     }
-    let (id, text) = (editing.id.clone(), editing.body.text());
-    let text = text.trim_end_matches('\n');
-    if text.chars().count() > notebook::BODY_MAX {
+    let blocks = editing.blocks();
+    let Some(part) = editing.parts.get_mut(at) else {
+        return Task::none();
+    };
+    part.content.perform(action);
+    if !edits {
+        return Task::none();
+    }
+    let (next, full) = retyped(&blocks, at, &part.content.text());
+    part.block = next[at].clone();
+    let id = editing.id.clone();
+    if full {
         app.status = "A note holds 20,000 characters; the rest is not saved.".to_string();
     }
-    let body = notebook::clean_body(text);
+    let body = notebook::clean_body(&note_blocks::join(&next));
+    if let Some(item) = find(app, &id) {
+        let agent = item.author.is_some();
+        let gone = crate::drawing::lifecycle::dropped(&item.body, &body, &id, agent);
+        app.drawing.dropped.extend(gone);
+    }
     let next = notebook::changed(&app.settings.home_todos, &id, now(), |item| HomeTodo {
         body: body.clone(),
         ..item.clone()
     });
     typed(app, next);
+    Task::none()
 }
 
 fn delete(app: &mut App, id: &str) -> Task<Msg> {
@@ -461,7 +637,9 @@ fn delete(app: &mut App, id: &str) -> Task<Msg> {
         app.notebook.editing = None;
     }
     let next = todos::removed(&app.settings.home_todos, id);
-    commit(app, next)
+    let gone = crate::drawing::lifecycle::gone(&app.settings.home_todos, &next);
+    let saved = commit(app, next);
+    Task::batch([saved, super::drawing::release(app, gone)])
 }
 
 pub(super) fn update(app: &mut App, message: NotebookMsg) -> Task<Msg> {
@@ -471,7 +649,10 @@ pub(super) fn update(app: &mut App, message: NotebookMsg) -> Task<Msg> {
 }
 
 fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
-    if !matches!(message, NotebookMsg::Menu(_) | NotebookMsg::Saved(_)) {
+    if !matches!(
+        message,
+        NotebookMsg::Menu(_) | NotebookMsg::Saved(_) | NotebookMsg::Diagram(_)
+    ) {
         app.notebook.menu = None;
     }
     let ui = &mut app.notebook;
@@ -527,7 +708,8 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
             });
         }
         NotebookMsg::Title(action) => title(app, action),
-        NotebookMsg::Body(action) => body(app, action),
+        NotebookMsg::Body(at, action) => return body(app, at, action),
+        NotebookMsg::Diagram(message) => return diagrams::update(app, message),
         NotebookMsg::Project(id, project) => {
             return change(app, &id, |item| HomeTodo {
                 project: project.clone(),

@@ -163,6 +163,7 @@ pub mod start_tour;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
+pub mod drawing;
 pub mod knowledge;
 pub mod knowledge_agents;
 pub mod knowledge_started;
@@ -377,7 +378,8 @@ pub(crate) fn start_here(app: &mut App, index: usize, project: &str) -> bool {
     else {
         return false;
     };
-    let owner = crate::agent_control::rules::project_for_folder(&app.settings.recent_folders, &cwd);
+    let projects = app.settings.project_folders();
+    let owner = crate::agent_control::rules::project_for_folder(&projects, &cwd);
     owner.is_some_and(|owner| crate::recent::same(owner, project))
         && tabs::add_tab(app, app.focused, index)
 }
@@ -964,6 +966,7 @@ pub struct App {
     pub orchestrator: orchestrator::State,
     /// What is open on the Notes page and tab.
     pub notebook: notebook::Notebook,
+    pub drawing: drawing::Drawings,
     /// Run and debug services, created the first time the Files panel starts an app.
     pub(crate) debug_runtime: Option<Arc<files::debug_runtime::DebugRuntime>>,
     /// Whether the next agent starts in a new worktree of the chosen folder.
@@ -1384,6 +1387,7 @@ pub enum Msg {
     SessionTools(session_tools::SessionToolMsg),
     Orchestrator(orchestrator::OrchestratorMsg),
     Notebook(notebook::NotebookMsg),
+    Drawing(drawing::DrawingMsg),
     Knowledge(knowledge::KnowledgeMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
@@ -2456,6 +2460,7 @@ impl App {
             knowledge: Default::default(),
             orchestrator: Default::default(),
             notebook: Default::default(),
+            drawing: Default::default(),
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
@@ -3076,6 +3081,8 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
     };
     let pictures = icons::follow(app);
     let panel = session::follow_focus(app);
+    let diagrams = notebook::diagrams::settle(app);
+    let drawings = drawing::settle(app);
     let task = Task::batch([
         task,
         panel,
@@ -3085,6 +3092,8 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
         preview,
         keys,
         pictures,
+        diagrams,
+        drawings,
     ]);
     Task::batch([moved, chat_panes::settle(app, routed, task)])
 }
@@ -3106,6 +3115,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SessionTools(message) => return session_tools::update(app, message),
         Msg::Orchestrator(message) => return orchestrator::update(app, message),
         Msg::Notebook(message) => return notebook::update(app, message),
+        Msg::Drawing(message) => return drawing::update(app, message),
         Msg::Knowledge(message) => return knowledge::update(app, message),
         Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
@@ -3460,7 +3470,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::IconsRead(found) => icons::read(app, found),
         Msg::PickProjectIcon(folder) => return home::pick_project_icon(app, folder),
         Msg::OpenProjectSettings(folder) => {
-            if app.settings.recent_folders.contains(&folder) {
+            if app.settings.project_folders().contains(&folder) {
                 app.home.project_settings = Some(folder);
             }
         }

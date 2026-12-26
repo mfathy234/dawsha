@@ -25,6 +25,19 @@ fn unsaved_work(app: &App) -> Vec<String> {
     {
         items.push("New mission instructions".into());
     }
+    if let Some(open) = &app.drawing.open {
+        if open.busy || open.editor.changed() {
+            items.push(match open.editor.name.trim() {
+                "" => "Drawing without a name".into(),
+                name => format!("Drawing {name}"),
+            });
+        }
+    }
+    if let Some(editor) = &app.notebook.diagrams.editor {
+        if editor.changed() {
+            items.push(crate::diagram_edit::title(&editor.source()).into());
+        }
+    }
     items.extend(unsaved_requests(app));
     items
 }

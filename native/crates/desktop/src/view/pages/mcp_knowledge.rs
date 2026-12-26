@@ -4,7 +4,6 @@ use super::mcp::{section as heading, switch_card, switches};
 use crate::app::knowledge::KnowledgeMsg;
 use crate::app::notebook::{Menu, NotebookMsg};
 use crate::app::{App, Msg};
-use crate::knowledge_work::name_of;
 use crate::pane::Kind as Agent;
 use crate::ui::tokens::{SP1, SP2, SP3};
 use crate::ui::{self, icons, Ink, Kind, Lead, Look, Role, Size};
@@ -44,7 +43,7 @@ struct Project {
 fn projects(app: &App) -> Vec<Project> {
     let held = &app.knowledge;
     app.settings
-        .recent_folders
+        .project_folders()
         .iter()
         .take(PROJECTS_MAX)
         .map(|folder| {
@@ -55,7 +54,7 @@ fn projects(app: &App) -> Vec<Project> {
                 None => held.counts.get(&key).copied().unwrap_or(0),
             };
             Project {
-                name: name_of(folder),
+                name: crate::cli::project_name(app, folder),
                 on: app.settings.knowledge.is_on(&key),
                 folder: folder.clone(),
                 key,

@@ -409,6 +409,22 @@ fn keys(app: &App) -> Subscription<Msg> {
             }
             _ => None,
         })
+    } else if app.drawing.open.is_some() {
+        // A focused field keeps its own keys; Escape still reaches the drawing.
+        iced::event::listen_with(|event, status, _| match event {
+            iced::Event::Keyboard(event) => {
+                let escape = matches!(
+                    event,
+                    keyboard::Event::KeyPressed {
+                        key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                        ..
+                    }
+                );
+                (status == iced::event::Status::Ignored || escape)
+                    .then(|| Msg::Key(dawsha_desktop::input::meant(event)))
+            }
+            _ => None,
+        })
     } else {
         keyboard::listen().map(|event| Msg::Key(dawsha_desktop::input::meant(event)))
     }

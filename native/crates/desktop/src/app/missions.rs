@@ -256,7 +256,7 @@ fn request_diff(app: &mut App, index: usize, merge: bool) -> Task<Msg> {
     let Some(m) = app.missions.current().cloned() else {
         return Task::none();
     };
-    let recent = app.settings.recent_folders.clone();
+    let recent = app.settings.project_folders();
     let refs = match tasks::task_refs(&m, index, merge, &recent) {
         Ok(refs) => refs,
         Err(error) => {
@@ -349,7 +349,7 @@ pub(super) fn close_engine(app: &App) {
 
 fn sync_folders(app: &App) {
     if let Ok(mut shared) = app.missions.folders.lock() {
-        *shared = app.settings.recent_folders.clone();
+        *shared = app.settings.project_folders();
     }
 }
 

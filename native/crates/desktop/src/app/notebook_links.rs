@@ -18,7 +18,8 @@ pub struct Target {
 /// The folder of the project a pane works in: the added project that holds it, else its own folder.
 pub(crate) fn pane_project(app: &App, session: SessionId) -> Option<String> {
     let folder = pane_folder(app, session)?;
-    crate::agent_control::rules::project_for_folder(&app.settings.recent_folders, &folder)
+    let projects = app.settings.project_folders();
+    crate::agent_control::rules::project_for_folder(&projects, &folder)
         .map(str::to_string)
         .or(Some(folder))
 }

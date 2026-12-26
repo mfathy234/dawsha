@@ -29,8 +29,8 @@ pub fn is_sessions(layout: Layout) -> bool {
 const VIEWS: [(&str, Layout, icons::Icon); 13] = [
     ("Home", Layout::Home, icons::NAV_HOME),
     ("Board", Layout::TeamBoard, icons::NAV_BRIEF),
-    ("Notes", Layout::Notes, icons::NAV_NOTES),
     ("Sessions", Layout::Grid, icons::TERMINAL),
+    ("Notes", Layout::Notes, icons::NAV_NOTES),
     ("Missions", Layout::Missions, icons::NAV_MISSIONS),
     ("Files", Layout::Files, icons::FOLDER),
     ("Work", Layout::Delivery, icons::NAV_WORK),

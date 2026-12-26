@@ -24,6 +24,9 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
     let Some(dismiss) = dismiss_message(app) else {
         return skips_intro.then(|| update(app, Msg::Pip(super::PipMsg::IntroSkip)));
     };
+    if app.drawing.open.is_some() {
+        return Some(super::drawing::key(app, event));
+    }
     if let keyboard::Event::KeyPressed { key, modifiers, .. } = event {
         if app.start.tour.is_some() && *key != Key::Named(Named::Escape) {
             return Some(super::start_tour::key(app, key));
@@ -81,6 +84,12 @@ impl App {
 
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    if app.drawing.open.is_some() {
+        return Some(Msg::Drawing(super::drawing::DrawingMsg::Cancel));
+    }
+    if app.drawing.removing.is_some() {
+        return Some(Msg::Drawing(super::drawing::DrawingMsg::KeepDrawing));
+    }
     use super::start_flow::StartMsg;
     // A question about a delete stands over the fact form, and both over everything else.
     if app.knowledge.ask.is_some() {
@@ -88,6 +97,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     }
     if app.knowledge.form.is_some() {
         return Some(Msg::Knowledge(super::knowledge::KnowledgeMsg::FormCancel));
+    }
+    if let Some(message) = super::notebook::diagrams::dismiss(app) {
+        return Some(message);
     }
     if let Some(message) = app.orch.dismiss() {
         return Some(Msg::OrchUi(message));

@@ -4,13 +4,13 @@ use super::{App, Msg};
 use crate::chat_compose::{detect_terminal_menu, screen_tail, SCREEN_ROWS};
 use crate::chat_thread::{self, matches};
 use crate::chat_view_state::{Diagram, Find};
+use crate::diagram_draw::{Colors, Picture};
 use dawsha_chat::Turn;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_status::rules::RuleState;
-use iced::widget::{operation, svg, Id};
+use iced::widget::{operation, Id};
 use iced::Task;
-use std::sync::Arc;
 
 pub mod comments;
 pub mod confirm;
@@ -38,7 +38,12 @@ pub enum ChatViewMsg {
     FindStep(i8),
     FindClose,
     Bell(String),
-    DiagramDrawn(bool, String, Result<(Arc<str>, f32), String>),
+    DiagramDrawn(Colors, String, Result<Picture, String>),
+    /// The list "Add to notes" opens under a diagram.
+    NoteMenu(Option<String>),
+    /// Keep a diagram in a new note, or at the end of the note with this id.
+    ToNotes(String, Option<String>),
+    OpenNote(String),
     DiagramOpen(String),
     DiagramClose,
     DiagramSave(String),
@@ -135,14 +140,27 @@ pub(super) fn update(app: &mut App, message: ChatViewMsg) -> Task<Msg> {
                 None => watched.push(id),
             }
         }
-        ChatViewMsg::DiagramDrawn(dark, source, result) => {
+        ChatViewMsg::NoteMenu(source) => app.chat.view.note_menu = source,
+        ChatViewMsg::ToNotes(source, into) => {
+            app.chat.view.note_menu = None;
+            let (note, saved) = crate::app::notebook::diagrams::add_from_chat(app, &source, into);
+            if let Some(note) = note {
+                app.chat.view.noted.insert(source, note);
+            }
+            return saved;
+        }
+        ChatViewMsg::OpenNote(id) => {
+            return crate::app::notebook::diagrams::open_from_chat(app, &id)
+        }
+        ChatViewMsg::DiagramDrawn(colors, source, result) => {
             let drawn = match result {
-                Ok((picture, width)) => {
-                    Diagram::Drawn(svg::Handle::from_memory(picture.as_bytes().to_vec()), width)
-                }
+                Ok(picture) => Diagram::Drawn(picture),
                 Err(error) => Diagram::Failed(error),
             };
-            app.chat.view.diagrams.insert((dark, source), drawn);
+            // The drawings of earlier themes are not shown again.
+            let diagrams = &mut app.chat.view.diagrams;
+            diagrams.retain(|(_, text), _| *text != source);
+            diagrams.insert((colors, source), drawn);
         }
         ChatViewMsg::DiagramOpen(source) => app.chat.view.large_diagram = Some(source),
         ChatViewMsg::DiagramClose => app.chat.view.large_diagram = None,
@@ -353,6 +371,6 @@ pub fn working(app: &App, session: SessionId) -> bool {
         .any(|pane| pane.snapshot.session == session && pane.activity == Some(RuleState::Working))
 }
 
-pub use diagrams::{draw as draw_diagrams, drawn as drawn_diagram, language, paint, Language};
+pub use diagrams::{draw as draw_diagrams, drawn as drawn_diagram, language, recolor, Language};
 pub(super) use watches::check as check_watches;
 pub use watches::watchable;

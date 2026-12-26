@@ -1,5 +1,6 @@
 //! The second half of the desktop tests, built as one program.
 mod agent_program;
+mod diagram_rows;
 mod file_holders;
 mod file_rank;
 mod fit_text;

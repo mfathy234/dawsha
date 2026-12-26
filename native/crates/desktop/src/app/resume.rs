@@ -163,7 +163,7 @@ fn project_stamps(folders: &[String]) -> HashMap<String, u64> {
 }
 
 fn folders(app: &App) -> Vec<String> {
-    let mut folders = app.settings.recent_folders.clone();
+    let mut folders = app.settings.project_folders();
     if let Some(current) = app.settings.folder.as_ref() {
         if !folders
             .iter()

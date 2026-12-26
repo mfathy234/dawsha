@@ -689,6 +689,23 @@ pub struct MiniBounds {
 /// How many recent folders are kept.
 pub const RECENT_CAP: usize = 8;
 
+impl Settings {
+    /// The added projects' folders: recently used first, then the rest in sidebar order.
+    pub fn project_folders(&self) -> Vec<String> {
+        let added = self.sidebar.projects.iter().map(|project| &project.folder);
+        let mut folders: Vec<String> = Vec::new();
+        for folder in self.recent_folders.iter().chain(added) {
+            let new = crate::recent::clean(folder).is_some()
+                && !dawsha_workspace::is_preset_worktree(folder)
+                && !folders.iter().any(|held| crate::recent::same(held, folder));
+            if new {
+                folders.push(folder.clone());
+            }
+        }
+        folders
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
