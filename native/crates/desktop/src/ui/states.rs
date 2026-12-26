@@ -132,9 +132,7 @@ pub fn error_line<'a, M: 'a>(
     what: impl Into<String>,
     actions: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let what = container(line(look, Role::Secondary, Ink::Text2, what.into()))
-        .width(Length::Fill)
-        .clip(true);
+    let what = super::fill_line(look, Role::Secondary, Ink::Text2, what.into());
     let mut content = row![
         super::icon_sized(icons::CIRCLE_ALERT, ICON_MD, look.p.err),
         tc(look, Role::Body, Ink::Text, title.into()).font(super::fonts::ui_medium()),

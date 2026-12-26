@@ -58,3 +58,20 @@ fn a_mini_row_carries_the_to_do_count_or_else_the_steps_of_the_log() {
     assert_eq!(progress_of(None, Some(&plan)), Some((1, 3)));
     assert_eq!(progress_of(None, Some(&[])), None);
 }
+
+#[test]
+fn a_dragged_order_of_sections_stays_and_the_old_default_becomes_the_new_one() {
+    let read = |cards: Vec<ChatCard>| {
+        let start = dawsha_desktop::sessions_prefs::SessionsPrefs {
+            chat_order: cards,
+            ..Default::default()
+        };
+        let mut saved = serde_json::Map::new();
+        dawsha_desktop::sessions_prefs::write(&start, &mut saved);
+        dawsha_desktop::sessions_prefs::read(&saved).chat_order
+    };
+    assert_eq!(read(ChatCard::BEFORE.to_vec()), ChatCard::ALL);
+    let mut dragged = ChatCard::BEFORE.to_vec();
+    dragged.swap(0, 3);
+    assert_eq!(read(dragged.clone()), dragged);
+}

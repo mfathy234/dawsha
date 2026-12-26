@@ -65,6 +65,20 @@ pub(crate) fn paint(look: &Look, kind: Kind, status: iced::widget::button::Statu
     let p = look.p;
     let clear = Color::TRANSPARENT;
     let base = match kind {
+        // On a light theme the fill alone carries the button: an edge there reads as a box.
+        Kind::Default if look.light => Paint {
+            bg: mix(
+                p.text,
+                p.surface,
+                match status {
+                    Hovered => 12.0,
+                    Pressed => 18.0,
+                    _ => 8.0,
+                },
+            ),
+            ink: p.text,
+            border: clear,
+        },
         Kind::Default => match status {
             Hovered => Paint {
                 bg: mix(p.text, p.raised, 5.0),

@@ -337,8 +337,21 @@ pub enum ChatCard {
 }
 
 impl ChatCard {
-    /// Every card, in Dawsha 1's order.
+    /// Every card, in the order they stand until the person drags one.
     pub const ALL: [Self; 9] = [
+        Self::Todo,
+        Self::Files,
+        Self::Helpers,
+        Self::Commands,
+        Self::Connectors,
+        Self::Pulls,
+        Self::Skills,
+        Self::Artifacts,
+        Self::Ports,
+    ];
+
+    /// The order before 2.0.4. It was saved for everyone, dragged or not.
+    pub const BEFORE: [Self; 9] = [
         Self::Todo,
         Self::Connectors,
         Self::Files,
