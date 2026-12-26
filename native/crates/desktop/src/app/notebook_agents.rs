@@ -3,6 +3,7 @@
 
 use super::{notebook, notebook_links as links, App, Msg};
 use crate::home_todos::{self as todos, HomeTodo};
+use crate::note_blocks as blocks;
 use crate::notebook::{self as data, Link, Linked};
 use dawsha_cli::notes_mcp::{BODY_MAX, TITLE_MAX, TOOLS};
 use dawsha_core::ids::SessionId;
@@ -76,10 +77,11 @@ fn links_json(app: &App, caller: &Caller, item: &HomeTodo) -> Value {
 }
 
 fn item_json(app: &App, caller: &Caller, item: &HomeTodo, whole: bool) -> Value {
+    let text = blocks::for_agents(&item.body);
     let body: String = if whole {
-        item.body.clone()
+        text.clone()
     } else {
-        item.body.chars().take(PREVIEW).collect()
+        text.chars().take(PREVIEW).collect()
     };
     let mut row = json!({
         "id": item.id,
@@ -94,7 +96,7 @@ fn item_json(app: &App, caller: &Caller, item: &HomeTodo, whole: bool) -> Value 
         row["done"] = item.done.into();
     }
     if !body.is_empty() {
-        row["cut"] = (body.len() < item.body.len()).into();
+        row["cut"] = (body.len() < text.len()).into();
         row["body"] = body.into();
     }
     row
@@ -179,7 +181,9 @@ fn add(app: &mut App, caller: &Caller, words: &str) -> Result<(String, Task<Msg>
     let item = HomeTodo {
         text: title,
         note: value["kind"].as_str() == Some("note"),
-        body: body(&value)?.unwrap_or_default(),
+        body: body(&value)?
+            .map(|text| blocks::from_agent("", &text))
+            .unwrap_or_default(),
         project,
         links: link.into_iter().collect(),
         author: Some(caller.author.to_string()),
@@ -208,7 +212,13 @@ fn edit(app: &mut App, caller: &Caller, id: &str, words: &str) -> Result<Task<Ms
         return Err("You can only change the words of items you added.".into());
     }
     let value = parsed(words)?;
-    let (title, body) = (title(&value)?, body(&value)?);
+    let title = title(&value)?;
+    let body = body(&value)?.map(|text| blocks::from_agent(&item.body, &text));
+    if body.as_ref().is_some_and(|b| b.chars().count() > BODY_MAX) {
+        return Err(
+            "This text and the person's drawings do not fit in the note. Shorten it.".into(),
+        );
+    }
     Ok(set(app, id, |item| HomeTodo {
         text: title.clone().unwrap_or_else(|| item.text.clone()),
         body: body.clone().unwrap_or_else(|| item.body.clone()),

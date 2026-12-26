@@ -79,8 +79,9 @@ pub fn new_id() -> String {
         .collect()
 }
 
+/// The file's path, once the id is sound and the folder is known to be on this PC.
 fn file_of(folder: &Path, id: &str) -> Result<PathBuf, Fault> {
-    if !valid_id(id) {
+    if !valid_id(id) || !dawsha_core::local_path::stays_local(folder) {
         return Err(Fault::Refused);
     }
     Ok(folder.join(format!("{id}.json")))

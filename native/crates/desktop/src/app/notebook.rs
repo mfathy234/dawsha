@@ -521,7 +521,11 @@ fn prompt_text(item: &HomeTodo) -> String {
     if item.body.trim().is_empty() {
         item.text.clone()
     } else {
-        format!("{}\n\n{}", item.text, item.body.trim_end())
+        format!(
+            "{}\n\n{}",
+            item.text,
+            crate::note_blocks::for_agents(&item.body).trim_end()
+        )
     }
 }
 

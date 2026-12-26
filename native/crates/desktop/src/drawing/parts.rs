@@ -97,7 +97,7 @@ pub fn weights<'a, M: Clone + 'a>(
     current: Weight,
     send: impl Fn(EditorMsg) -> M,
 ) -> Vec<Element<'a, M>> {
-    [(Weight::Thin, 4.0, "Thin"), (Weight::Thick, 9.0, "Thick")]
+    [(Weight::Thin, 4.0, "Thin"), (Weight::Thick, 10.0, "Thick")]
         .into_iter()
         .map(|(weight, size, tip)| {
             let message = send(EditorMsg::Weight(weight));
@@ -111,7 +111,7 @@ pub fn weights<'a, M: Clone + 'a>(
 pub fn step<'a, M: Clone + 'a>(look: &Look, redo: bool, message: Option<M>) -> Element<'a, M> {
     let ink = match message {
         Some(_) => look.p.text,
-        None => look.p.text3.scale_alpha(0.5),
+        None => look.p.text3.scale_alpha(0.35),
     };
     let (icon, tip) = match redo {
         true => (icons::REDO, "Redo, Ctrl+Y"),

@@ -440,7 +440,11 @@ fn add_from_note(app: &mut App, id: &str) {
     let Some(note) = notebook::find(app, id) else {
         return;
     };
-    let (title, body) = split(&format!("{}\n{}", note.text, note.body));
+    let (title, body) = split(&format!(
+        "{}\n{}",
+        note.text,
+        crate::note_blocks::for_agents(&note.body)
+    ));
     let project = note.project.clone().or_else(|| default_project(app));
     if let Some(project) = project {
         open_form(app, blank(project, title, &body));

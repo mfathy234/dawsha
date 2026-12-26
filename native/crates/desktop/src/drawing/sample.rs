@@ -52,7 +52,7 @@ pub fn document(colors: &Colors) -> String {
         (124.0, 66.0),
     ];
     let words = Shape::Words {
-        at: [143.0, 43.0],
+        at: [139.0, 48.0],
         s: "Till".to_string(),
     };
     let arrow = Shape::Arrow {

@@ -99,7 +99,14 @@ pub fn put(body: &str, old: &str, block: &Block) -> String {
             &body[..found.span.start],
             &body[found.span.end..]
         ),
-        None if body.is_empty() || body.ends_with('\n') => format!("{body}{text}"),
-        None => format!("{body}\n{text}"),
+        None => {
+            let (before, after) = body.split_at(note_blocks::end_for_block(body));
+            let gap = match before.is_empty() || before.ends_with('\n') {
+                true => "",
+                false => "\n",
+            };
+            let end = if after.is_empty() { "" } else { "\n" };
+            format!("{before}{gap}{text}{end}{after}")
+        }
     }
 }

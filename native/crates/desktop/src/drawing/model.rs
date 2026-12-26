@@ -11,7 +11,7 @@ pub const NAME_MAX: usize = 80;
 pub const UNDO_MAX: usize = 200;
 /// The furthest a point may be from the sheet's origin.
 pub const REACH: f32 = 100_000.0;
-pub const WORDS_SIZE: f32 = 14.0;
+pub const WORDS_SIZE: f32 = 18.0;
 
 pub type Pt = [f32; 2];
 

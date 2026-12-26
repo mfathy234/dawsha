@@ -236,11 +236,115 @@ pub fn words(body: &str) -> String {
         .join("")
 }
 
+/// Where a new block goes: the end, or before a fence nobody closed, which would swallow it.
+pub fn end_for_block(body: &str) -> usize {
+    let lines: Vec<&str> = body.split_inclusive('\n').collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let Some(open) = mark(lines[at]) else {
+            at += 1;
+            continue;
+        };
+        match lines[at + 1..].iter().position(|l| closes(l, &open)) {
+            Some(end) => at += end + 2,
+            None => return lines[..at].iter().map(|line| line.len()).sum(),
+        }
+    }
+    body.len()
+}
+
 /// The body with a diagram at its end.
 pub fn add(body: &str, source: &str) -> String {
-    let mut blocks = split(body);
+    let (before, after) = body.split_at(end_for_block(body));
+    let mut blocks = split(before);
     blocks.push(Block::Diagram(Fence::new(source)));
+    blocks.push(Block::Text(after.to_string()));
     join(&blocks)
+}
+
+/// The line an agent reads where a drawing stands: its name and words, never its id.
+fn mention(drawn: &Drawn) -> String {
+    let words = match drawn.words.is_empty() {
+        true => String::new(),
+        false => format!(": {}", drawn.words.join(", ")),
+    };
+    format!("[Drawing \u{201c}{}\u{201d}{words}]", drawn.name)
+}
+
+/// The body as an agent reads it.
+pub fn for_agents(body: &str) -> String {
+    if drawings(body).is_empty() {
+        return body.to_string();
+    }
+    let blocks: Vec<Block> = split(body)
+        .into_iter()
+        .map(|block| match block {
+            Block::Drawing(sketch) => Block::Text(format!("{}\n", mention(&sketch.named))),
+            other => other,
+        })
+        .collect();
+    let mut text = String::new();
+    for block in &blocks {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&block.raw());
+    }
+    text
+}
+
+/// `text` without any drawing block.
+fn without_drawings(text: &str) -> String {
+    let mut text = text.to_string();
+    while !drawings(&text).is_empty() {
+        let kept: Vec<Block> = split(&text)
+            .into_iter()
+            .filter(|block| !matches!(block, Block::Drawing(_)))
+            .collect();
+        text = join(&kept);
+    }
+    text
+}
+
+/// What an agent's `text` makes of the body `old`: the drawings of `old` stay, each where the text still mentions
+/// it, else at the end. A drawing the agent wrote itself is left out.
+pub fn from_agent(old: &str, text: &str) -> String {
+    let kept: Vec<Sketch> = split(old)
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Drawing(sketch) => Some(sketch),
+            Block::Text(_) | Block::Diagram(_) => None,
+        })
+        .collect();
+    let text = without_drawings(text);
+    if kept.is_empty() {
+        return text;
+    }
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
+    let mut last = Vec::new();
+    for sketch in &kept {
+        let raw = format!("{}\n", sketch.raw.trim_end_matches(['\n', '\r']));
+        let line = mention(&sketch.named);
+        match lines.iter_mut().find(|held| held.trim() == line) {
+            Some(held) => *held = raw,
+            None => last.push(raw),
+        }
+    }
+    let placed = lines.concat();
+    let (before, after) = placed.split_at(end_for_block(&placed));
+    let gap = match last.is_empty() || before.is_empty() || before.ends_with('\n') {
+        true => "",
+        false => "\n",
+    };
+    let body = format!("{before}{gap}{}{after}", last.concat());
+    if drawings(&body).len() == kept.len() {
+        return body;
+    }
+    // Mentioned inside a fence of the agent's: the drawings go first, where nothing can swallow them.
+    let raws = kept
+        .iter()
+        .map(|sketch| format!("{}\n", sketch.raw.trim_end_matches(['\n', '\r'])));
+    format!("{}{text}", raws.collect::<String>())
 }
 
 /// Where the diagram number `nth` stands among the blocks.
@@ -321,5 +425,30 @@ mod tests {
         assert_eq!(replace(&next, 0, was, "x"), None);
         assert_eq!(remove(&next, 0), "Words\n");
         assert_eq!(diagrams(&add("", "a\n```\nb")), ["a\n```\nb"]);
+        assert_eq!(
+            add("a\n```\nstray", "pie"),
+            "a\n```mermaid\npie\n```\n```\nstray"
+        );
+    }
+
+    #[test]
+    fn an_agent_never_sees_removes_or_writes_a_drawing() {
+        let id = "abcdefghij0123456789";
+        let block = format!("```drawing\nid: {id}\nname: Till\nwords: shop\n```\n");
+        let body = format!("one\n{block}two");
+        let read = for_agents(&body);
+        assert_eq!(read, "one\n[Drawing \u{201c}Till\u{201d}: shop]\ntwo");
+        assert_eq!(from_agent(&body, &read), body);
+        assert_eq!(from_agent(&body, "new"), format!("new\n{block}"));
+        assert_eq!(from_agent(&body, ""), block);
+        let fenced = format!("```\n{read}\n```\n");
+        for text in [&*fenced, "a\n```\nstray", &block.replace("abc", "xyz")] {
+            let ids: Vec<String> = drawings(&from_agent(&body, text))
+                .into_iter()
+                .map(|drawn| drawn.id)
+                .collect();
+            assert_eq!(ids, [id], "{text:?}");
+        }
+        assert_eq!(from_agent("", &format!("a\n{block}")), "a\n");
     }
 }
