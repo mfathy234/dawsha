@@ -11,6 +11,8 @@ use std::sync::{Arc, OnceLock};
 /// A diagram longer than this is not drawn.
 pub const SOURCE_MAX: usize = crate::chat_view_state::DIAGRAM_MAX;
 const PNG_SIDE_MAX: f32 = 8192.0;
+/// Pictures are made at twice their size, so they stay sharp on dense screens.
+const PNG_SCALE: f32 = 2.0;
 const PNG_PIXELS_MAX: f32 = 24_000_000.0;
 const FONT: &str = "Geist, 'Dawsha Arabic', sans-serif";
 
@@ -243,18 +245,18 @@ pub fn raster(source: &str, ground: [u8; 3]) -> Option<resvg::tiny_skia::Pixmap>
     use resvg::{tiny_skia, usvg};
     let tree = usvg::Tree::from_str(source, &reading()).ok()?;
     let size = tree.size();
-    let shrink = (PNG_SIDE_MAX / size.width())
+    let scale = (PNG_SIDE_MAX / size.width())
         .min(PNG_SIDE_MAX / size.height())
         .min((PNG_PIXELS_MAX / (size.width() * size.height())).sqrt())
-        .min(1.0);
-    let side = |length: f32| (length * shrink).round().max(1.0) as u32;
+        .min(PNG_SCALE);
+    let side = |length: f32| (length * scale).round().max(1.0) as u32;
     let mut pixels = tiny_skia::Pixmap::new(side(size.width()), side(size.height()))?;
     pixels.fill(tiny_skia::Color::from_rgba8(
         ground[0], ground[1], ground[2], 255,
     ));
     resvg::render(
         &tree,
-        tiny_skia::Transform::from_scale(shrink, shrink),
+        tiny_skia::Transform::from_scale(scale, scale),
         &mut pixels.as_mut(),
     );
     Some(pixels)
