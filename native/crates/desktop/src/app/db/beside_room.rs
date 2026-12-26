@@ -13,6 +13,10 @@ pub const SWITCH: f32 = 32.0 + GAP;
 
 /// The row of a pane whose database did not connect, its header and frame included, and what Details adds.
 const DOWN: f32 = crate::ui::pane::PANE_HEADER + 40.0 + 2.0;
+const DOWN_ERROR_SHORT: f32 = 48.0;
+/// The longest error, in bytes, that takes the short room.
+const SHORT_ERROR: usize = 200;
+/// The room under the line for a longer error, which scrolls.
 const DOWN_ERROR: f32 = 128.0;
 
 /// The width of the timeline's card: its panel never changes width.
@@ -198,13 +202,16 @@ impl App {
 
     /// The height the pane takes as a row under the terminals; nothing while it is a column or not on screen.
     pub(crate) fn db_pane_row(&self) -> f32 {
-        if self.db.pane.down.is_none() || !open_here(self) {
+        let Some(down) = self.db.pane.down.as_ref().filter(|_| open_here(self)) else {
             return 0.0;
-        }
-        if self.db.pane.details {
-            DOWN + DOWN_ERROR
-        } else {
+        };
+        let error = down.error.as_str();
+        if !self.db.pane.details {
             DOWN
+        } else if error.len() <= SHORT_ERROR && !error.contains('\n') {
+            DOWN + DOWN_ERROR_SHORT
+        } else {
+            DOWN + DOWN_ERROR
         }
     }
 

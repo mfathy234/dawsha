@@ -1,5 +1,6 @@
 //! Reads the permission prompt on an agent's screen the way Dawsha 1 does.
 
+use dawsha_status::prompt::{command_box, one_line, CommandBox};
 use dawsha_status::rules::detect_permission_prompt;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -107,7 +108,7 @@ pub fn classify(text: &str) -> PromptKind {
 }
 
 fn clean_lines(tail: &str) -> Vec<&str> {
-    let edge = |c: char| c.is_whitespace() || "│┃|╭╮╰╯─━".contains(c);
+    let edge = |c: char| c.is_whitespace() || "│┃╭╮╰╯─━".contains(c);
     let lines = tail
         .lines()
         .map(|line| line.trim_matches(edge))
@@ -137,7 +138,8 @@ pub fn extract(tail: &str, agent: &str) -> Option<PromptCard> {
     let block = lines.get(start..=end)?;
     let joined = block.join("\n");
     let length = joined.chars().count();
-    let truncated = header.is_none() || length > MAX_TEXT;
+    let shown = command_box(tail);
+    let truncated = header.is_none() || length > MAX_TEXT || shown == Some(CommandBox::Cut);
     let text = if length > MAX_TEXT {
         let skip = length - (MAX_TEXT - 1);
         format!("…{}", joined.chars().skip(skip).collect::<String>())
@@ -148,7 +150,11 @@ pub fn extract(tail: &str, agent: &str) -> Option<PromptCard> {
     Some(PromptCard {
         allow_once: allows_once(lines.get(yes..=end)?),
         truncated,
-        summary: summarize(block, kind),
+        summary: match shown {
+            // The command itself, not the agent's description above it.
+            Some(CommandBox::Whole(command)) => cap(&one_line(&command)),
+            _ => summarize(block, kind),
+        },
         text,
         kind,
     })

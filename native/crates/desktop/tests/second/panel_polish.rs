@@ -75,3 +75,15 @@ fn a_dragged_order_of_sections_stays_and_the_old_default_becomes_the_new_one() {
     dragged.swap(0, 3);
     assert_eq!(read(dragged.clone()), dragged);
 }
+
+#[test]
+fn a_line_that_says_nothing_failed_is_not_marked_as_an_error() {
+    use dawsha_desktop::highlights::{default_rules, first_match, Color};
+    let rules = default_rules();
+    let color = |line: &str| first_match(&rules, line).map(|rule| rule.color);
+    assert_eq!(color("It completed with no output and no error,"), None);
+    assert_eq!(color("12 passed, 0 failed"), Some(Color::Green));
+    assert_eq!(color("10 errors"), Some(Color::Red));
+    assert_eq!(color("worker 0 failed: refused"), Some(Color::Red));
+    assert_eq!(color("error: no exception handler"), Some(Color::Red));
+}

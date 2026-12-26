@@ -229,6 +229,17 @@ fn read_output(mut input: impl Read + Send + 'static, sender: SyncSender<Vec<u8>
     });
 }
 
+/// Why the program ended without an address, in words that say what to do. Its own output is never shown.
+fn refusal(log: &str) -> &'static str {
+    if log.contains("429") {
+        "Cloudflare has given out too many links to this network. Wait a few minutes and try again."
+    } else if log.contains("api.trycloudflare.com") {
+        "Cloudflare did not give a link. Check the internet connection and try again."
+    } else {
+        "Cloudflare Tunnel stopped before it gave a link. Update cloudflared and try again."
+    }
+}
+
 fn read_tunnel_address(child: &mut Child, output: &Receiver<Vec<u8>>) -> Result<String, String> {
     let deadline = Instant::now() + START_TIMEOUT;
     let mut log = String::new();
@@ -244,13 +255,11 @@ fn read_tunnel_address(child: &mut Child, output: &Receiver<Vec<u8>>) -> Result<
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(
-                    "Cloudflare Tunnel closed its output before returning an address.".into(),
-                );
+                return Err(refusal(&log).into());
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if child.try_wait().ok().flatten().is_some() {
-                    return Err("Cloudflare Tunnel exited before returning an address.".into());
+                    return Err(refusal(&log).into());
                 }
             }
         }
@@ -258,19 +267,21 @@ fn read_tunnel_address(child: &mut Child, output: &Receiver<Vec<u8>>) -> Result<
     Err("Timed out waiting for the Cloudflare Tunnel address.".into())
 }
 
-/// Extracts the first supported Quick Tunnel origin from bounded process output.
+/// The address of the new Quick Tunnel in the program's output. The program also prints links to its terms and its
+/// guide, and Cloudflare's own `api` address when it fails; none of those is the tunnel.
 pub fn parse_tunnel_origin(log: &str) -> Option<String> {
-    let suffix = log.split_once("https://")?.1;
-    let host = suffix
-        .chars()
-        .take_while(|character| {
-            character.is_ascii_alphanumeric() || *character == '-' || *character == '.'
-        })
-        .collect::<String>();
-    if host.len() > 253 || !host.ends_with(".trycloudflare.com") || host.starts_with('.') {
-        return None;
-    }
-    Some(format!("https://{}", host.to_ascii_lowercase()))
+    log.split("https://").skip(1).find_map(|rest| {
+        let host = rest
+            .chars()
+            .take_while(|character| {
+                character.is_ascii_alphanumeric() || *character == '-' || *character == '.'
+            })
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let name = host.strip_suffix(".trycloudflare.com")?;
+        let own = !name.is_empty() && !name.contains('.') && name != "api";
+        (own && host.len() <= 253).then(|| format!("https://{host}"))
+    })
 }
 
 /// Returns the validated hostname from a Cloudflare Quick Tunnel origin.

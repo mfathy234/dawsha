@@ -120,7 +120,11 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
     if let Some(prompt) = prompt {
         body = body.push(well(
             look,
-            ui::mono_block::<Msg>(look, Ink::Text2, screen_tail(pane, 6)),
+            ui::mono_block::<Msg>(
+                look,
+                Ink::Text2,
+                super::mini_rows::asked_command(pane, &prompt),
+            ),
         ));
         body = body.push(
             answers(look, session.0, prompt).push(
@@ -319,6 +323,12 @@ fn usage_line(app: &App, pane: &Pane) -> Option<String> {
 
 /// The reply box under the detail; its draft stays with the session.
 pub(super) fn composer(app: &App, look: &Look, session: SessionId) -> Element<'static, Msg> {
+    let shell = |pane: &&crate::pane::Pane| pane.kind.agent().is_none();
+    let of = app.panes.iter().find(|p| p.snapshot.session == session);
+    if of.filter(shell).is_some() {
+        // A shell takes no message, so there is no box that cannot be used.
+        return iced::widget::Space::new().into();
+    }
     let blocked = mini_send_blocked(app, session);
     let draft = app.mini.draft().to_string();
     let ready = blocked.is_none() && !draft.trim().is_empty();

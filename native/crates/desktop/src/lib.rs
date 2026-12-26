@@ -162,7 +162,7 @@ pub mod recording_replay;
 pub mod recordings;
 pub mod redraw;
 pub mod remote;
-mod remote_health;
+pub mod remote_health;
 pub mod remote_install;
 pub mod remote_service;
 pub mod remote_settings;

@@ -111,7 +111,7 @@ pub fn card_well<'a, M: 'a>(look: &Look, lines: String) -> Element<'a, M> {
     let fill = look.p.bg;
     // Terminal lines arrive cut to the card; a sentence of our own wraps instead of being cut.
     let words = line(look, Role::MonoSm, Ink::Text2, lines)
-        .wrapping(iced::widget::text::Wrapping::Word)
+        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
         .width(Length::Fill);
     container(words)
         .padding(Padding::from([SP2, SP2]))

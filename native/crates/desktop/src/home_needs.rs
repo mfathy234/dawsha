@@ -2,7 +2,9 @@
 //! A reply is typed into the session's pane only after the user clicks it; this module only says what each reply sends.
 
 use crate::pane::Kind;
-use dawsha_status::prompt::{parse_menu_prompt, permission_prompt_text};
+use dawsha_status::prompt::{
+    command_box, one_line, parse_menu_prompt, permission_prompt_text, CommandBox,
+};
 
 /// The sentence shown while a waiting session shows no question the window can read.
 pub const WAITING_TEXT: &str = "Waiting for your permission";
@@ -86,13 +88,21 @@ pub fn card_ask(tail: &str) -> String {
     ask_within(tail, CARD_ASK_MAX).unwrap_or_else(|| prompt_line(tail))
 }
 
+/// Whether a card shows all of the command that Allow would run. When it cannot, the card offers no Allow.
+pub fn shows_all(tail: &str) -> bool {
+    match command_box(tail) {
+        Some(CommandBox::Whole(command)) => {
+            // "Run " and "?" stand around the command.
+            one_line(&command).chars().count() + 5 <= CARD_ASK_MAX
+        }
+        Some(CommandBox::Cut) => false,
+        None => true,
+    }
+}
+
 fn ask_within(tail: &str, most: usize) -> Option<String> {
     let detail = dawsha_status::prompt::parse_permission_detail(tail);
-    let target = detail
-        .target
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let target = one_line(&detail.target);
     let verb = match detail.tool.as_str() {
         "Bash" => Some("Run"),
         "Edit" => Some("Edit"),
@@ -121,9 +131,12 @@ fn ask_within(tail: &str, most: usize) -> Option<String> {
 }
 
 /// The quick replies a waiting screen offers: Allow and Deny for a permission prompt, the numbered rows for a menu,
-/// and none when the screen shows neither.
+/// and none when the screen shows neither. Only Deny when the command does not fit on a card.
 pub fn quick_replies(tail: &str) -> Vec<QuickReply> {
     if !permission_prompt_text(tail).is_empty() {
+        if !shows_all(tail) {
+            return vec![QuickReply::Deny];
+        }
         return vec![QuickReply::Allow, QuickReply::Deny];
     }
     parse_menu_prompt(tail).map_or_else(Vec::new, |menu| {

@@ -105,7 +105,9 @@ fn alert(pane: &Pane, events: NeedsEvents) -> NeedsAlert {
     let lines = pane.live_lines();
     let tail = status_tail(lines);
     let agent = pane.kind.agent().unwrap_or("shell");
-    let prompt = detect_permission_prompt(&tail, agent).then_some(tail.clone());
+    // Without the prompt the notice has no Allow, and a click opens the session.
+    let answerable = detect_permission_prompt(&tail, agent) && crate::home_needs::shows_all(&tail);
+    let prompt = answerable.then(|| tail.clone());
     NeedsAlert {
         session: pane.snapshot.session,
         title: pane.name.clone(),

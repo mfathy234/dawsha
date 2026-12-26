@@ -597,7 +597,7 @@ fn card(app: &App, look: &Look, session: Row) -> Option<(u64, Element<'static, M
     };
     let prompt = mini::permission_prompt(pane);
     let element = if app.settings.mini_compact {
-        compact_card(app, look, &session, id.0, prompt)
+        compact_card(app, look, &session, id.0)
     } else {
         full_card(app, look, &session, pane, prompt)
     };
@@ -625,13 +625,7 @@ fn open_button(look: &Look, pane: usize) -> Element<'static, Msg> {
 }
 
 /// The compact card: the mark, the name and the state. Its buttons come with the pointer.
-fn compact_card(
-    app: &App,
-    look: &Look,
-    session: &Row,
-    id: u64,
-    prompt: Option<String>,
-) -> Element<'static, Msg> {
+fn compact_card(app: &App, look: &Look, session: &Row, id: u64) -> Element<'static, Msg> {
     let tone = match session.pill {
         Pill::NeedsYou => Tone::Needs,
         Pill::Working => Tone::Accent,
@@ -645,15 +639,14 @@ fn compact_card(
     .spacing(10)
     .align_y(Alignment::Center);
     let card = surface(look, line, [6.0, 10.0], id);
-    let actions: Element<'static, Msg> = match prompt {
-        Some(prompt) => answers(look, id, prompt).into(),
-        None if session.pill == Pill::NeedsYou => open_button(look, session.pane),
-        None => row![
-            hide_button(look, session.pane),
-            open_button(look, session.pane)
-        ]
-        .spacing(ui::tokens::SP1)
-        .into(),
+    let open = open_button(look, session.pane);
+    // One line has no room for the command, so it is read in the session before it is allowed.
+    let actions: Element<'static, Msg> = if session.pill == Pill::NeedsYou {
+        open
+    } else {
+        row![hide_button(look, session.pane), open]
+            .spacing(ui::tokens::SP1)
+            .into()
     };
     hovered(look, card, actions, 5.0, 8.0)
 }

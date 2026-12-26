@@ -68,6 +68,10 @@ static AGY_CHOICE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^[>❯]?\s*(?:Yes|No)\b").ok());
 static AGY_HINT: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)Navigate|enter\b").ok());
+static DASHES: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^[╌╍┄┅┈┉]{8,}$").ok());
+static SOLID: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^[─━╭╮]{8,}$").ok());
+static PROCEED: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)^Do you want to proceed\?").ok());
 static HEADER_BASH: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)^Bash command$").ok());
 static HEADER_EDIT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)^Edit file$").ok());
@@ -131,7 +135,11 @@ pub fn permission_prompt_text(tail: &str) -> String {
     if question < 1 {
         return String::new();
     }
-    let text = &lines[question - 1];
+    let command = command_box(tail).map(|shown| match shown {
+        CommandBox::Whole(command) => command,
+        CommandBox::Cut => CUT_COMMAND.to_owned(),
+    });
+    let text = command.as_ref().unwrap_or(&lines[question - 1]);
     if text.chars().count() > MAX_PROMPT_CHARS {
         format!("{}…", take_chars(text, MAX_PROMPT_CHARS - 1))
     } else {
@@ -170,6 +178,16 @@ pub struct PermissionDetail {
 /// Handles Claude Code's "Bash command" and "Edit file" boxes, Codex's run and edit prompts, and Antigravity's worded asks.
 pub fn parse_permission_detail(tail: &str) -> PermissionDetail {
     let lines = clean_tail(tail);
+    if let Some(shown) = command_box(tail) {
+        return PermissionDetail {
+            tool: "Bash".to_owned(),
+            target: match shown {
+                CommandBox::Whole(command) => command,
+                CommandBox::Cut => String::new(),
+            },
+            options: options_of(&lines),
+        };
+    }
     if let Some(agy) = agy_detail(&lines) {
         return agy;
     }
@@ -298,6 +316,64 @@ fn agy_detail(lines: &[String]) -> Option<PermissionDetail> {
         target,
         options: Vec::new(),
     })
+}
+
+/// What a card says when the screen does not show the whole command.
+pub const CUT_COMMAND: &str = "Open the session to read the whole command";
+
+/// The command of Claude Code's "Bash command" box, which stands between two dashed lines under the agent's own
+/// description of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandBox {
+    /// Every line of the command, joined with line breaks.
+    Whole(String),
+    /// The start of the box is off the screen, so the command cannot be shown.
+    Cut,
+}
+
+/// Reads the command box that is asking now, or `None` when the screen shows no such box. Text inside the command can
+/// look like any part of the box, so the first header and the last dashed line count: a card may show too much, and
+/// never less than what will run.
+pub fn command_box(tail: &str) -> Option<CommandBox> {
+    let plain = match ANSI.as_ref() {
+        Some(re) => re.replace_all(tail, "").into_owned(),
+        None => tail.to_owned(),
+    };
+    let side = |c: char| c.is_whitespace() || c == '│' || c == '┃';
+    let lines: Vec<&str> = plain
+        .lines()
+        .map(|line| line.trim_matches(side))
+        .filter(|line| !line.is_empty())
+        .collect();
+    let question = lines.iter().rposition(|line| hit(&PROCEED, line))?;
+    let head = &lines[..question];
+    let close = head.iter().rposition(|line| hit(&DASHES, line))?;
+    // A solid line under it starts another box: the dashed one belongs to earlier output.
+    if head[close..].iter().any(|line| hit(&SOLID, line)) {
+        return None;
+    }
+    let header = head
+        .windows(2)
+        .position(|pair| hit(&SOLID, pair[0]) && hit(&HEADER_BASH, pair[1]))
+        .map(|at| at + 1);
+    let inside = header.and_then(|header| {
+        let open = header + head[header..].iter().position(|line| hit(&DASHES, line))?;
+        head.get(open + 1..close)
+            .filter(|inside| !inside.is_empty())
+    });
+    Some(match inside {
+        Some(inside) => CommandBox::Whole(inside.join("\n")),
+        None => CommandBox::Cut,
+    })
+}
+
+/// The text on one line, with a mark where each line of it ends, so two commands never read as one.
+pub fn one_line(text: &str) -> String {
+    text.lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ↵ ")
 }
 
 /// The tool and target named above the question, or in Codex's header when the prompt has one.

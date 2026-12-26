@@ -10646,12 +10646,13 @@ async function notifyNew(items) {
   for (const item of items) {
     const body = item.canAllow ? `${item.kind === "command" ? "Wants to run" : item.kind === "edit" ? "Wants to edit" : "Asks"}: ${item.summary}` : `${item.summary}
 Open Dawsha to allow`;
+    const whole = item.canAllow && !item.summary.endsWith("…");
     const options = {
       body,
       tag: `approval:${item.id}:${item.fingerprint}`,
       data: { id: item.id, fingerprint: item.fingerprint, canAllow: item.canAllow },
       requireInteraction: true,
-      ...item.canAllow ? { actions: [{ action: "allow", title: "Allow" }, { action: "open", title: "Open" }] } : {}
+      ...whole ? { actions: [{ action: "allow", title: "Allow" }, { action: "open", title: "Open" }] } : {}
     };
     try {
       await registration.showNotification(`${item.title} · ${item.projectName}`, options);

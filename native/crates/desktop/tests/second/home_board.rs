@@ -1,4 +1,4 @@
-use dawsha_desktop::home_needs::{prompt_line, quick_replies, QuickReply, WAITING_TEXT};
+use dawsha_desktop::home_needs::{card_ask, prompt_line, quick_replies, QuickReply, WAITING_TEXT};
 
 const CLAUDE_EDIT: &str = " Edit file
  src/sender.ts
@@ -36,4 +36,19 @@ fn a_menu_offers_its_numbered_rows_and_types_the_digit() {
 fn a_screen_with_no_question_says_it_waits_and_offers_nothing() {
     assert_eq!(prompt_line("plain output"), WAITING_TEXT);
     assert!(quick_replies("plain output").is_empty());
+}
+
+#[test]
+fn a_command_that_does_not_fit_a_card_can_be_denied_there_but_not_allowed() {
+    let screen = |command: &str| {
+        let dashes = "╌".repeat(40);
+        format!("────────────\n Bash command\n Tidy up\n{dashes}\n{command}\n{dashes}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No")
+    };
+    let short = screen("echo cleaning\nrm -rf build");
+    assert_eq!(quick_replies(&short), [QuickReply::Allow, QuickReply::Deny]);
+    assert_eq!(card_ask(&short), "Run echo cleaning ↵ rm -rf build?");
+    assert_eq!(
+        quick_replies(&screen(&"echo a; ".repeat(60))),
+        [QuickReply::Deny]
+    );
 }
