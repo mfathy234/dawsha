@@ -3,6 +3,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -141,6 +142,22 @@ pub fn valid_email(email: &str) -> bool {
         && dotted
         && !domain.contains('@')
         && !email.chars().any(char::is_whitespace)
+}
+
+/// The last look for the program: not looked yet, missing or found.
+static LOOKED: AtomicU8 = AtomicU8::new(0);
+
+/// Looks for the tunnel program off the window thread, since a folder on PATH can be slow to answer.
+pub fn look_for_program() {
+    thread::spawn(|| {
+        let found = find_cloudflared().is_some();
+        LOOKED.store(if found { 2 } else { 1 }, Ordering::Relaxed);
+    });
+}
+
+/// Whether the last look did not find the tunnel program.
+pub fn is_missing() -> bool {
+    LOOKED.load(Ordering::Relaxed) == 1
 }
 
 fn find_cloudflared() -> Option<PathBuf> {

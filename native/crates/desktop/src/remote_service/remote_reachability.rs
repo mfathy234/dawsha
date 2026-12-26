@@ -1,8 +1,12 @@
 //! Quick Tunnel hostname validation and bounded DNS readiness checks.
 
+use std::io::Read;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::runtime::Runtime;
+
+const ANSWER_LIMIT: u64 = 16 * 1024;
+
 pub(super) enum ReadyTunnelError {
     Cancelled,
     Failed(String),
@@ -65,6 +69,62 @@ enum HostnameCheck {
     Cancelled,
 }
 
+/// Asks Cloudflare itself whether the new name exists yet; `None` when it cannot be asked. The address is fixed and
+/// only the tunnel's name is sent, which Cloudflare gave out itself.
+fn published(hostname: &str) -> Option<bool> {
+    let answer = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(3))
+        .redirects(0)
+        .build()
+        .get("https://cloudflare-dns.com/dns-query")
+        .query("name", hostname)
+        .query("type", "A")
+        .set("Accept", "application/dns-json")
+        .call()
+        .ok()?;
+    let mut bytes = Vec::new();
+    answer
+        .into_reader()
+        .take(ANSWER_LIMIT)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    lists_a_name(&bytes)
+}
+
+/// Whether a DNS answer in JSON lists an address; `None` when it is no such answer.
+fn lists_a_name(bytes: &[u8]) -> Option<bool> {
+    let answer = serde_json::from_slice::<serde_json::Value>(bytes).ok()?;
+    answer.get("Status")?;
+    let found = answer.get("Answer").and_then(serde_json::Value::as_array);
+    Some(found.is_some_and(|found| !found.is_empty()))
+}
+
+/// Waits until the new name exists before this PC looks it up. A network asked too early remembers for a minute that
+/// there is no such name, and the link seems dead that long.
+async fn wait_until_published(
+    hostname: &str,
+    deadline: tokio::time::Instant,
+    cancellation: &AtomicU64,
+    generation: u64,
+) -> HostnameCheck {
+    let mut unanswered = 0_u8;
+    while cancellation.load(Ordering::Acquire) == generation {
+        let name = hostname.to_owned();
+        let listed = tokio::task::spawn_blocking(move || published(&name)).await;
+        match listed.ok().flatten() {
+            Some(true) => return HostnameCheck::Ready,
+            Some(false) => unanswered = 0,
+            None => unanswered += 1,
+        }
+        // Where Cloudflare's own service is blocked, this PC's lookup decides.
+        if unanswered >= 3 || tokio::time::Instant::now() >= deadline {
+            return HostnameCheck::Unreachable;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    HostnameCheck::Cancelled
+}
+
 async fn hostname_resolves(
     origin: &str,
     window: Duration,
@@ -77,6 +137,10 @@ async fn hostname_resolves(
     let Some(deadline) = tokio::time::Instant::now().checked_add(window) else {
         return HostnameCheck::Unreachable;
     };
+    match wait_until_published(&hostname, deadline, cancellation, generation).await {
+        HostnameCheck::Unreachable => {}
+        decided => return decided,
+    }
     loop {
         if cancellation.load(Ordering::Acquire) != generation {
             return HostnameCheck::Cancelled;
@@ -97,5 +161,18 @@ async fn hostname_resolves(
             return HostnameCheck::Unreachable;
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lists_a_name;
+
+    #[test]
+    fn a_name_counts_only_once_cloudflare_lists_an_address() {
+        let listed = br#"{"Status":0,"Answer":[{"name":"a.trycloudflare.com","type":1,"data":"104.16.230.132"}]}"#;
+        assert_eq!(lists_a_name(listed), Some(true));
+        assert_eq!(lists_a_name(br#"{"Status":3,"Authority":[]}"#), Some(false));
+        assert_eq!(lists_a_name(b"<html>blocked</html>"), None);
     }
 }

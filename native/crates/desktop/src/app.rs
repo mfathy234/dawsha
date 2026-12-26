@@ -3531,6 +3531,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SettingsSectionChanged(section) => {
             app.settings_section = section;
+            if section == SettingsSection::RemoteAccess {
+                crate::tunnel::look_for_program();
+            }
             app.settings_screen.focus = None;
             app.settings_screen.error = None;
             app.settings_screen.refresh_menu = false;

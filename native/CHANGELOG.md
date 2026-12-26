@@ -31,7 +31,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **A question from Claude Code** shows as **Needs you** again. Its newest version words the question screen differently, and the session looked finished.
 - **Allow and Deny cards** show the command itself again, with every line of it, and not only the agent's description. When a command is too long to show whole, the card offers **Deny** and you open the session to allow it. The same goes for the notification on your phone.
 - **Highlighted lines:** "no error" and "0 failed" are no longer marked in red.
-- **Remote access** opens its tunnel again. It could not read the address that newer versions of Cloudflare's program print. With a PIN email set, the link now also stays the same instead of being replaced again and again.
+- **Remote access** opens its tunnel again. It could not read the address that newer versions of Cloudflare's program print. With a PIN email set, the link now also stays the same instead of being replaced again and again. The link is ready in a few seconds, and your phone lists running sessions by their names.
 - **The PC no longer goes to sleep** while an agent waits for a command it left running in the background, for up to two hours.
 - **Diagrams** no longer have dark specks at the corners of their boxes, and their words are easier to read in dark themes.
 
