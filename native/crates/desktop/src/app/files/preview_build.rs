@@ -12,7 +12,7 @@ use std::sync::Arc;
 #[derive(Debug, Default)]
 pub struct Page {
     pub source: Arc<str>,
-    pub dark: bool,
+    pub colors: crate::diagram_draw::Colors,
     pub stale: bool,
     pub run: u64,
     pub content: Content,

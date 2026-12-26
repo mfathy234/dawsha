@@ -52,8 +52,14 @@ pub struct ViewState {
     pub kept: crate::ui::thread_keep::Kept,
     pub find: Option<Find>,
     pub select: crate::chat_select::Select,
-    /// Diagrams by darkness and source.
-    pub diagrams: HashMap<(bool, String), Diagram>,
+    /// Diagrams by the colours they were drawn in and their source.
+    pub diagrams: HashMap<(crate::diagram_draw::Colors, String), Diagram>,
+    /// The colours the thread was last drawn in.
+    pub colors: Option<crate::diagram_draw::Colors>,
+    /// The diagram whose "Add to notes" list is open.
+    pub note_menu: Option<String>,
+    /// The note each added diagram went to.
+    pub noted: HashMap<String, String>,
     /// The diagram shown large.
     pub large_diagram: Option<String>,
     /// The messages whose turn the person asked to be told about.

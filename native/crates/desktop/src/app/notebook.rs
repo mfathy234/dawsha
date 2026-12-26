@@ -1,8 +1,11 @@
 //! The Notes page and the Notes tab: what is open on them, the edits, and saving them away from the window's thread.
 
+pub mod diagrams;
+
 use super::knowledge::KnowledgeMsg;
 use super::{notebook_links as links, prefs, App, Layout, Msg};
 use crate::home_todos::{self as todos, HomeTodo};
+use crate::note_blocks::{self, Block};
 use crate::notebook::{self, Link, Linked};
 use iced::widget::text_editor::{self, Action, Content};
 use iced::widget::{operation, Id};
@@ -67,7 +70,15 @@ pub enum Menu {
 pub struct Editing {
     pub id: String,
     pub title: Content,
-    pub body: Content,
+    /// The body as its blocks, each block of words with its own text box.
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug)]
+pub struct Part {
+    pub block: Block,
+    /// Empty for a block that is not words.
+    pub content: Content,
 }
 
 impl Editing {
@@ -75,9 +86,36 @@ impl Editing {
         Self {
             id: item.id.clone(),
             title: Content::with_text(&item.text),
-            body: Content::with_text(&item.body),
+            parts: parts(&item.body),
         }
     }
+
+    fn blocks(&self) -> Vec<Block> {
+        self.parts.iter().map(|part| part.block.clone()).collect()
+    }
+
+    pub fn diagrams(&self) -> Vec<String> {
+        self.parts
+            .iter()
+            .filter_map(|part| match &part.block {
+                Block::Diagram(fence) => Some(fence.text().to_string()),
+                Block::Text(_) => None,
+            })
+            .collect()
+    }
+}
+
+fn parts(body: &str) -> Vec<Part> {
+    let blocks = note_blocks::split(body);
+    (0..blocks.len())
+        .map(|at| Part {
+            content: match &blocks[at] {
+                Block::Text(_) => Content::with_text(note_blocks::shown(&blocks, at)),
+                Block::Diagram(_) => Content::new(),
+            },
+            block: blocks[at].clone(),
+        })
+        .collect()
 }
 
 #[derive(Debug, Default)]
@@ -101,6 +139,7 @@ pub struct Notebook {
     pub menu: Option<Menu>,
     /// The item the delete question is about.
     pub asking: Option<String>,
+    pub diagrams: diagrams::Diagrams,
     /// When the first and the last unsaved change were made.
     unsaved: Option<(Instant, Instant)>,
     /// Whether this run changed the list, so that quitting writes it once more.
@@ -127,7 +166,9 @@ pub enum NotebookMsg {
     Close,
     Check(String),
     Title(Action),
-    Body(Action),
+    /// Typing in the block of words at this place of the open note.
+    Body(usize, Action),
+    Diagram(diagrams::DiagramMsg),
     Project(String, Option<String>),
     Link(String, Linked),
     Unlink(String, Link),
@@ -522,26 +563,53 @@ fn title(app: &mut App, action: Action) {
     typed(app, next);
 }
 
-fn body(app: &mut App, action: Action) {
+/// The note's body after the box at `at` came to hold its text, cut there when it would not fit.
+fn retyped(blocks: &[Block], at: usize, text: &str) -> (Vec<Block>, bool) {
+    let next = note_blocks::typed(blocks, at, text);
+    let over = note_blocks::join(&next)
+        .chars()
+        .count()
+        .saturating_sub(notebook::BODY_MAX);
+    if over == 0 {
+        return (next, false);
+    }
+    let room = text.chars().count().saturating_sub(over);
+    let cut: String = text.chars().take(room).collect();
+    (note_blocks::typed(blocks, at, &cut), true)
+}
+
+fn body(app: &mut App, at: usize, action: Action) -> Task<Msg> {
     let edits = action.is_edit();
     let Some(editing) = app.notebook.editing.as_mut() else {
-        return;
+        return Task::none();
     };
-    editing.body.perform(action);
-    if !edits {
-        return;
+    // A box among pictures is as tall as its words, so the sheet is what scrolls.
+    if editing.parts.len() > 1 {
+        if let Some(scrolled) = diagrams::scroll_around(diagrams::SHEET, &action) {
+            return scrolled;
+        }
     }
-    let (id, text) = (editing.id.clone(), editing.body.text());
-    let text = text.trim_end_matches('\n');
-    if text.chars().count() > notebook::BODY_MAX {
+    let blocks = editing.blocks();
+    let Some(part) = editing.parts.get_mut(at) else {
+        return Task::none();
+    };
+    part.content.perform(action);
+    if !edits {
+        return Task::none();
+    }
+    let (next, full) = retyped(&blocks, at, &part.content.text());
+    part.block = next[at].clone();
+    let id = editing.id.clone();
+    if full {
         app.status = "A note holds 20,000 characters; the rest is not saved.".to_string();
     }
-    let body = notebook::clean_body(text);
+    let body = notebook::clean_body(&note_blocks::join(&next));
     let next = notebook::changed(&app.settings.home_todos, &id, now(), |item| HomeTodo {
         body: body.clone(),
         ..item.clone()
     });
     typed(app, next);
+    Task::none()
 }
 
 fn delete(app: &mut App, id: &str) -> Task<Msg> {
@@ -562,7 +630,10 @@ pub(super) fn update(app: &mut App, message: NotebookMsg) -> Task<Msg> {
 }
 
 fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
-    if !matches!(message, NotebookMsg::Menu(_) | NotebookMsg::Saved(_)) {
+    if !matches!(
+        message,
+        NotebookMsg::Menu(_) | NotebookMsg::Saved(_) | NotebookMsg::Diagram(_)
+    ) {
         app.notebook.menu = None;
     }
     let ui = &mut app.notebook;
@@ -618,7 +689,8 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
             });
         }
         NotebookMsg::Title(action) => title(app, action),
-        NotebookMsg::Body(action) => body(app, action),
+        NotebookMsg::Body(at, action) => return body(app, at, action),
+        NotebookMsg::Diagram(message) => return diagrams::update(app, message),
         NotebookMsg::Project(id, project) => {
             return change(app, &id, |item| HomeTodo {
                 project: project.clone(),

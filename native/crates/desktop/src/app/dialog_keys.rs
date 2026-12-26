@@ -95,6 +95,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.knowledge.form.is_some() {
         return Some(Msg::Knowledge(super::knowledge::KnowledgeMsg::FormCancel));
     }
+    if let Some(message) = super::notebook::diagrams::dismiss(app) {
+        return Some(message);
+    }
     if let Some(message) = app.orch.dismiss() {
         return Some(Msg::OrchUi(message));
     }

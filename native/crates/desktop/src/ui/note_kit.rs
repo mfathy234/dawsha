@@ -392,3 +392,21 @@ pub fn sheet_body<'a, M: Clone + 'a>(
         .style(move |_, _| bare(look))
         .into()
 }
+
+/// A block of words of a note that also holds pictures: as tall as its words, so the sheet is what scrolls.
+pub fn sheet_words<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    text_editor(content)
+        .placeholder("Write the note")
+        .on_action(on_action)
+        .size(NOTE_BODY)
+        .line_height(iced::widget::text::LineHeight::Relative(1.7))
+        .font(super::fonts::ui())
+        .padding(0)
+        .style(move |_, _| bare(look))
+        .into()
+}

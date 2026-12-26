@@ -1,5 +1,10 @@
 //! The "Notes and tasks" page, the delete question, and what the page shares with the Notes tab.
 
+mod diagram_card;
+mod diagram_choose;
+mod diagram_editor;
+mod diagram_fields;
+mod diagram_layers;
 mod fact;
 mod fact_form;
 mod facts;
@@ -8,6 +13,7 @@ mod page;
 mod tab;
 mod tab_facts;
 
+pub(super) use diagram_layers::layers as diagram_layers;
 pub(super) use fact_form::dialog as fact_dialog;
 
 pub(super) use page::page;

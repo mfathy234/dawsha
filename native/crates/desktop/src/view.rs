@@ -355,6 +355,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(app.show_view_menu.then(|| top_bar::view_menu(app, p)));
     slots.push(group(pages::dialogs(app, p)));
     slots.push(notebook::dialog(app, p));
+    slots.push(group(notebook::diagram_layers(app, p)));
     slots.push(notebook::fact_dialog(app, p));
     slots.push(drawing::dialog(app, p));
     slots.push(group(chat_thread::overlays(app, p)));

@@ -1,9 +1,12 @@
 //! One task or note in a list: closed as a line with its links, or open for editing; and the chips and lists both use.
 
+use super::diagram_card::{self, count_words};
 use super::{folders, project_name, send, send_target};
+use crate::app::notebook::diagrams::{DiagramMsg, Goal};
 use crate::app::notebook::{Editing, Menu, NotebookMsg};
 use crate::app::{notebook_links as links, App, Msg};
 use crate::home_todos::HomeTodo;
+use crate::note_blocks::{self, Block};
 use crate::notebook::Linked;
 use crate::theme::mark;
 use crate::ui::tokens::{SP1, SP2, SP3, SP_H};
@@ -128,19 +131,49 @@ pub(super) fn link_line(
             }),
             send(NotebookMsg::Menu(None)),
         ));
+        if item.note {
+            let choose = DiagramMsg::Choose(Goal::Into(item.id.clone()));
+            line = line.push(ui::note_pill(
+                look,
+                icons::DIAGRAM,
+                "Diagram".into(),
+                send(NotebookMsg::Diagram(choose)),
+            ));
+        }
     }
     line.wrap().into()
 }
 
-fn editors<'a>(look: &Look, item: &HomeTodo, editing: &'a Editing) -> Column<'a, Msg> {
+/// The most height of a picture beside a session.
+const PICTURE: f32 = 250.0;
+
+fn editors<'a>(
+    app: &'a App,
+    look: &Look,
+    item: &HomeTodo,
+    editing: &'a Editing,
+) -> Column<'a, Msg> {
     let title = ui::title_box(look, &editing.title, !item.note, |action| {
         send(NotebookMsg::Title(action))
     });
     let mut fields = column![title].spacing(SP1 + SP_H);
-    if item.note {
-        fields = fields.push(ui::body_box(look, &editing.body, |action| {
-            send(NotebookMsg::Body(action))
-        }));
+    if !item.note {
+        return fields;
+    }
+    let typed = |at: usize| move |action| send(NotebookMsg::Body(at, action));
+    if let [only] = editing.parts.as_slice() {
+        return fields.push(ui::body_box(look, &only.content, typed(0)));
+    }
+    let mut nth = 0;
+    for (at, part) in editing.parts.iter().enumerate() {
+        fields = fields.push(match &part.block {
+            Block::Text(_) => ui::sheet_words(look, &part.content, typed(at)),
+            Block::Diagram(fence) => {
+                let place = (item.id.clone(), nth);
+                nth += 1;
+                diagram_card::card(app, look, place, fence.text(), PICTURE)
+            }
+        });
     }
     fields
 }
@@ -253,7 +286,7 @@ pub(super) fn item_row<'a>(
     match editing {
         Some(editing) => {
             body = body
-                .push(editors(&look, item, editing))
+                .push(editors(app, &look, item, editing))
                 .push(link_line(app, &look, item, true))
                 .push(may_read(&look, item))
                 .push(note_keep(&look, item))
@@ -272,8 +305,9 @@ pub(super) fn item_row<'a>(
         }
         None => {
             let mut words = Column::new().spacing(SP_H).push(title_words(&look, item));
-            if !page && !item.body.is_empty() {
-                let preview: String = item.body.lines().take(2).collect::<Vec<_>>().join("\n");
+            let written = note_blocks::words(&item.body);
+            if !page && !written.trim().is_empty() {
+                let preview: String = written.lines().take(2).collect::<Vec<_>>().join("\n");
                 words = words.push(ui::tc(
                     &look,
                     Role::Secondary,
@@ -282,7 +316,23 @@ pub(super) fn item_row<'a>(
                 ));
             }
             body = body.push(ui::opens(words, send(NotebookMsg::Open(item.id.clone()))));
-            let after = words_after(app, &look, item, page);
+            // The session's own notes show their pictures; the others say how many they hold.
+            let sources = note_blocks::diagrams(&item.body);
+            let shown = !page && links::links_pane(app, item, app.focused);
+            if shown {
+                for (nth, source) in sources.iter().enumerate() {
+                    let place = (item.id.clone(), nth);
+                    body = body.push(diagram_card::picture(app, &look, &place, source, PICTURE));
+                }
+            }
+            let mut after = words_after(app, &look, item, page);
+            if !shown && !sources.is_empty() {
+                let mark = ui::icon_sized(icons::DIAGRAM, 12.0, look.p.text3);
+                let count = count_words(sources.len());
+                let count = ui::line(&look, Role::Secondary, Ink::Text3, count);
+                let held = row![mark, count].spacing(SP1).align_y(Vertical::Center);
+                after.push(held.into());
+            }
             if !item.links.is_empty() || !after.is_empty() {
                 let mut line = row![].spacing(SP2).align_y(Vertical::Center);
                 if !item.links.is_empty() {
