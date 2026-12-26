@@ -132,7 +132,7 @@ pub(super) fn written(
         None => todos::put(
             &app.settings.home_todos,
             HomeTodo {
-                text: block.name.clone(),
+                text: data::clean_title(&app.notebook.draft).unwrap_or_else(|| block.name.clone()),
                 note: true,
                 body: block::render(&block),
                 project: open.project.clone(),
@@ -145,8 +145,17 @@ pub(super) fn written(
         open.editor.said = Some("The note could not take the drawing.".to_string());
         return Task::none();
     }
+    let fresh = open.note.is_none();
     app.drawing.open = None;
+    app.drawing.art.forget(&format!("{}|", block.id));
     let task = notebook::commit(app, next);
-    notebook::reread(app, &note);
+    if fresh {
+        app.notebook.draft.clear();
+        app.notebook.shown = notebook::Shown::Notes;
+        notebook::reveal(app, &note);
+        notebook::open(app, Some(&note));
+    } else {
+        notebook::reread(app, &note);
+    }
     task
 }

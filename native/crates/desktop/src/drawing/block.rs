@@ -3,6 +3,7 @@
 
 use super::model::NAME_MAX;
 use super::store::valid_id;
+use crate::note_blocks;
 use std::ops::Range;
 
 const OPEN: &str = "```drawing";
@@ -55,18 +56,12 @@ pub fn render(block: &Block) -> String {
     text
 }
 
-fn fence(line: &str) -> Option<(char, usize, &str)> {
-    let rest = line.trim_start_matches(' ');
-    if line.len() - rest.len() > 3 {
-        return None;
-    }
-    let sign = rest.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let length = rest.chars().take_while(|c| *c == sign).count();
-    (length >= 3).then(|| (sign, length, rest[length..].trim()))
-}
-
-fn read(inside: &[&str]) -> Option<Block> {
-    let value = |line: &str, key: &str| line.strip_prefix(key).map(|v| v.trim().to_string());
+/// What the lines between the fences of a drawing block name; none without a sound id.
+pub fn read(inside: &[&str]) -> Option<Block> {
+    let value = |line: &str, key: &str| {
+        let line = line.trim_end_matches(['\n', '\r']);
+        line.strip_prefix(key).map(|v| v.trim().to_string())
+    };
     let id = inside.iter().find_map(|l| value(l, "id:"))?;
     valid_id(&id).then(|| Block {
         name: inside
@@ -80,36 +75,17 @@ fn read(inside: &[&str]) -> Option<Block> {
 
 /// The drawing blocks of a body, in order. One inside another fence is that fence's text.
 pub fn find(body: &str) -> Vec<Found> {
-    let lines: Vec<&str> = body.split_inclusive('\n').collect();
-    let bare: Vec<&str> = lines
-        .iter()
-        .map(|l| l.trim_end_matches(['\n', '\r']))
-        .collect();
+    let mut at = 0;
     let mut found = Vec::new();
-    let (mut at, mut offset) = (0, 0);
-    while at < lines.len() {
-        let end = fence(bare[at]).and_then(|(sign, length, _)| {
-            bare[at + 1..].iter().position(|l| {
-                fence(l).is_some_and(|(s, n, info)| s == sign && n >= length && info.is_empty())
-            })
-        });
-        let Some(end) = end.map(|end| at + 1 + end) else {
-            offset += lines[at].len();
-            at += 1;
-            continue;
-        };
-        let start = offset;
-        offset += lines[at..=end].iter().map(|l| l.len()).sum::<usize>();
-        if bare[at].trim() == OPEN {
-            if let Some(block) = read(&bare[at + 1..end]) {
-                let tail = lines[end].len() - bare[end].len();
-                found.push(Found {
-                    span: start..offset - tail,
-                    block,
-                });
-            }
+    for part in note_blocks::split(body) {
+        let raw = part.raw();
+        if let note_blocks::Block::Drawing(sketch) = part {
+            found.push(Found {
+                span: at..at + raw.trim_end_matches(['\n', '\r']).len(),
+                block: sketch.named,
+            });
         }
-        at = end + 1;
+        at += raw.len();
     }
     found
 }

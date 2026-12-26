@@ -183,7 +183,6 @@ fn a_stroke_sends_nothing_until_it_is_let_go() {
     let sheet = Sheet {
         editor: &editor,
         colors: Colors {
-            ground: Color::BLACK,
             ink: Color::WHITE,
             red: Color::WHITE,
             blue: Color::WHITE,
@@ -228,7 +227,6 @@ fn every_word_in_the_picture_is_escaped() {
     });
     let black = Color::BLACK;
     let colors = Colors {
-        ground: black,
         ink: black,
         red: black,
         blue: black,
@@ -276,4 +274,64 @@ fn a_deleted_note_takes_only_what_is_its_own_and_held_by_nobody() {
     assert!(!lifecycle::may_open(&agent, "b"));
     assert!(lifecycle::must_copy(&before, "a", &shared, "a"));
     assert!(!lifecycle::must_copy(&before, "a", &mine, "a"));
+}
+
+#[test]
+fn an_agents_note_cannot_show_or_delete_another_notes_drawing() {
+    let folder = Folder::new();
+    let id = store::new_id();
+    store::save(&folder.0, &id, &saved("b")).expect("saved");
+    let block = block::render(&Block {
+        id: id.clone(),
+        name: "n".to_string(),
+        words: Vec::new(),
+    });
+    let colors = Colors {
+        ink: Color::BLACK,
+        red: Color::BLACK,
+        blue: Color::BLACK,
+        amber: Color::BLACK,
+    };
+    assert_eq!(
+        lifecycle::document(&folder.0, &id, Some("a"), &colors),
+        Err(Fault::NotOwned)
+    );
+    assert!(lifecycle::document(&folder.0, &id, Some("b"), &colors).is_ok());
+    let typed_out = lifecycle::dropped(&block, "words", "a", true);
+    lifecycle::release(&folder.0, &typed_out, &[]).expect("released");
+    assert!(store::load(&folder.0, &id).is_ok());
+
+    let own = lifecycle::dropped(&block, "words", "b", false);
+    let holder = HomeTodo {
+        id: "c".to_string(),
+        body: block.clone(),
+        note: true,
+        ..HomeTodo::default()
+    };
+    lifecycle::release(&folder.0, &own, &[holder]).expect("released");
+    assert!(store::load(&folder.0, &id).is_ok());
+    lifecycle::release(&folder.0, &own, &[]).expect("released");
+    assert_eq!(store::load(&folder.0, &id), Err(Fault::Missing));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_for_the_drawings_folder_is_refused() {
+    let home = Folder::new();
+    let real = home.0.join("elsewhere");
+    let link = home.0.join("drawings");
+    std::fs::create_dir(&real).expect("folder");
+    let id = store::new_id();
+    store::save(&real, &id, &saved("n")).expect("saved");
+    let made = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args([&link, &real])
+        .output()
+        .expect("mklink");
+    assert!(made.status.success(), "{made:?}");
+    assert_eq!(store::load(&link, &id), Err(Fault::Refused));
+    assert_eq!(store::save(&link, &id, &saved("m")), Err(Fault::Refused));
+    assert_eq!(store::remove(&link, &id), Err(Fault::Refused));
+    std::fs::remove_dir(&link).expect("unlink");
+    assert_eq!(store::load(&real, &id), Ok(saved("n")));
 }

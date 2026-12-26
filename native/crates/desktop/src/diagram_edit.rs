@@ -7,17 +7,20 @@ use crate::diagram_rows::{new_id, Arrow, Flow, Node, Person, Rows, Sequence, Sha
 pub enum Start {
     Sequence,
     Flow,
+    /// By hand; it has its own editor.
+    Drawing,
     Text,
 }
 
 impl Start {
-    pub const ALL: [Self; 3] = [Self::Sequence, Self::Flow, Self::Text];
+    pub const ALL: [Self; 4] = [Self::Sequence, Self::Flow, Self::Drawing, Self::Text];
 
     /// What the editor opens with, so that it is never an empty page.
     pub fn source(self) -> &'static str {
         match self {
             Self::Sequence => "sequenceDiagram\n    participant Customer\n    participant Till\n    Customer->>Till: Orders a drink",
             Self::Flow => "flowchart TD\n    A([Start])\n    B[Next step]\n    A --> B",
+            Self::Drawing => "",
             Self::Text => "flowchart LR\n    A[Order] --> B[Pay]\n    B --> C[Drink]",
         }
     }
@@ -27,7 +30,7 @@ impl Start {
         match self {
             Self::Sequence => Some("sequenceDiagram\n    actor Customer\n    participant Till\n    Customer->>Till: Shows the card\n    Till-->>Customer: One more stamp"),
             Self::Flow => Some("flowchart TD\n    A([Pays]) --> B{Card?}\n    B -->|Yes| C[Stamp]\n    B -->|No| D[Offer one]"),
-            Self::Text => None,
+            Self::Drawing | Self::Text => None,
         }
     }
 
@@ -35,7 +38,8 @@ impl Start {
         match self {
             Self::Sequence => "Sequence",
             Self::Flow => "Flow",
-            Self::Text => "Write it as text",
+            Self::Drawing => "Drawing",
+            Self::Text => "As text",
         }
     }
 
@@ -43,7 +47,8 @@ impl Start {
         match self {
             Self::Sequence => "Who says what to whom, in order",
             Self::Flow => "Steps, questions and arrows",
-            Self::Text => "Mermaid text. Also draws state, table and class diagrams",
+            Self::Drawing => "By hand: pen, boxes, arrows and words",
+            Self::Text => "Mermaid text. Also state, table and class diagrams",
         }
     }
 }

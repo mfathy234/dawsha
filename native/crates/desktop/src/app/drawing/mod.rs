@@ -2,8 +2,11 @@
 
 mod save;
 mod share;
+mod show;
 
+use super::notebook::diagrams::{Art, Goal};
 use super::{notebook, notebook_links as links, App, Msg};
+use crate::diagram_draw as draw;
 use crate::drawing::block::Block;
 use crate::drawing::editor::{Ask, Editor, EditorMsg};
 use crate::drawing::history::Items;
@@ -17,12 +20,22 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub use share::target;
+pub(super) use show::settle;
+pub use show::{key as picture_key, Place};
 
 #[derive(Debug, Default)]
 pub struct Drawings {
     pub open: Option<Box<Open>>,
     /// Counts the editors opened, so late answers for a closed one are dropped.
     number: u64,
+    /// The pictures of the drawings on screen.
+    pub art: Art,
+    /// The drawing whose removal is being asked about.
+    pub removing: Option<Place>,
+    /// What the last copy or save of a note's drawing said.
+    pub said: Option<(Place, String)>,
+    /// What typing took out of a note, until its file may go.
+    pub(super) dropped: Vec<Gone>,
 }
 
 #[derive(Debug)]
@@ -79,8 +92,24 @@ pub enum DrawingMsg {
     Send,
     Sent(dawsha_core::ids::SessionId, Result<PathBuf, String>),
     /// What Copy or Save ended with.
-    Told(Result<String, String>),
+    Told(Option<String>),
     Released(Result<(), String>),
+    Kept(draw::Colors, String, Result<draw::Picture, draw::Fault>),
+    CardCopy(Place),
+    CardSave(Place),
+    CardSaid(Place, Option<String>),
+    AskRemove(Place),
+    KeepDrawing,
+    Remove(Place),
+}
+
+/// "Drawing" in the chooser: a new one, for the note or the new note the chooser was opened for.
+pub(super) fn start(app: &mut App, goal: Goal) -> Task<Msg> {
+    let (note, project) = match goal {
+        Goal::Into(id) => (Some(id), None),
+        Goal::Fresh => (None, notebook::draft_project(app)),
+    };
+    update(app, DrawingMsg::New { note, project })
 }
 
 fn open_editor(app: &mut App, open: Open) {
@@ -246,9 +275,18 @@ pub(super) fn update(app: &mut App, message: DrawingMsg) -> Task<Msg> {
         DrawingMsg::Copy => return share::copy(app),
         DrawingMsg::Send => return share::send(app),
         DrawingMsg::Sent(session, path) => return share::sent(app, session, path),
-        DrawingMsg::Told(Ok(words)) => share::say(app, words),
-        DrawingMsg::Told(Err(why)) | DrawingMsg::Released(Err(why)) => share::say(app, why),
-        DrawingMsg::Released(Ok(())) => {}
+        DrawingMsg::Told(Some(words)) => share::say(app, words),
+        DrawingMsg::Released(Err(why)) => share::say(app, why),
+        DrawingMsg::Told(None) | DrawingMsg::Released(Ok(())) => {}
+        DrawingMsg::Kept(colors, key, drawn) => app.drawing.art.put(colors, key, drawn),
+        DrawingMsg::CardCopy(place) => return show::card_copy(app, place),
+        DrawingMsg::CardSave(place) => return show::card_save(app, place),
+        DrawingMsg::CardSaid(place, words) => {
+            app.drawing.said = words.map(|words| (place, words));
+        }
+        DrawingMsg::AskRemove(place) => app.drawing.removing = Some(place),
+        DrawingMsg::KeepDrawing => app.drawing.removing = None,
+        DrawingMsg::Remove(place) => return show::remove(app, place),
     }
     Task::none()
 }

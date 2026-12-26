@@ -99,5 +99,6 @@ pub(in crate::view) fn layers(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if let Some(place) = &held.removing {
         layers.extend(remove(app, &look, place));
     }
+    layers.extend(super::drawing_card::remove(app, &look));
     layers
 }

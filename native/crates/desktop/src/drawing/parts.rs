@@ -127,7 +127,7 @@ pub fn stage<'a, M: Clone + 'a>(
     typed: Option<Element<'a, M>>,
     send: impl Fn(EditorMsg) -> M + 'a,
 ) -> Element<'a, M> {
-    let ground = look.p.surface;
+    let ground = look.p.well;
     let sheet = canvas(super::canvas::Sheet {
         editor,
         colors: Colors::of(&look.p),

@@ -30,6 +30,8 @@ pub enum Fault {
     Newer,
     Broken,
     Refused,
+    /// An agent's note names a drawing that was not made in it.
+    NotOwned,
     Io(String),
 }
 
@@ -40,6 +42,7 @@ impl fmt::Display for Fault {
             Fault::Newer => f.write_str("This drawing was made by a newer Dawsha."),
             Fault::Broken => f.write_str("The drawing file cannot be read."),
             Fault::Refused => f.write_str("The drawing file is not a plain file of Dawsha's."),
+            Fault::NotOwned => f.write_str("This drawing was not made in this note."),
             Fault::Io(why) => write!(f, "The drawing file could not be used: {why}"),
         }
     }

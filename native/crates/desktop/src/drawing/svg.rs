@@ -1,4 +1,4 @@
-//! The drawing as a picture: an SVG in the theme's colours, and its pixels.
+//! The drawing as an SVG in the theme's colours. The ground under it, pixels and files are `diagram_draw`'s.
 
 use super::history::Items;
 use super::model::{Ink, Item, Rect, Shape, WORDS_SIZE};
@@ -15,15 +15,10 @@ const EMPTY: Rect = Rect {
     x1: 760.0,
     y1: 440.0,
 };
-const SIDE_MAX: f32 = 8192.0;
-const PIXELS_MAX: f32 = 24_000_000.0;
-/// The picture is drawn this much larger than the sheet, so it stays sharp.
-const SHARP: f32 = 2.0;
 
 /// The colours of a picture, taken from the theme.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
-    pub ground: Color,
     pub ink: Color,
     pub red: Color,
     pub blue: Color,
@@ -34,7 +29,6 @@ impl Colors {
     pub fn of(p: &Palette) -> Self {
         let look = Look::new(*p);
         Self {
-            ground: p.surface,
             ink: p.text,
             red: p.err,
             blue: p.working,
@@ -166,50 +160,9 @@ pub fn document(items: &Items, colors: &Colors) -> String {
         r.x0.floor(),
         r.y0.floor()
     );
-    let _ = write!(
-        out,
-        "<rect x=\"{}\" y=\"{}\" width=\"{w}\" height=\"{h}\" fill=\"{}\"/>",
-        r.x0.floor(),
-        r.y0.floor(),
-        hex(colors.ground)
-    );
     for item in items {
         element(&mut out, item, colors);
     }
     out.push_str("</svg>");
     out
-}
-
-/// The document's pixels, no larger than a picture may be.
-pub fn raster(svg: &str) -> Result<resvg::tiny_skia::Pixmap, String> {
-    use resvg::{tiny_skia, usvg};
-    let failed = || "The drawing could not be made into a picture.".to_string();
-    let mut options = usvg::Options::default();
-    options.image_href_resolver.resolve_string = Box::new(|_, _| None);
-    let database = options.fontdb_mut();
-    database.load_system_fonts();
-    for file in fonts::FILES {
-        database.load_font_data(file.to_vec());
-    }
-    let tree = usvg::Tree::from_str(svg, &options).map_err(|_| failed())?;
-    let size = tree.size();
-    let scale = (SIDE_MAX / size.width())
-        .min(SIDE_MAX / size.height())
-        .min((PIXELS_MAX / (size.width() * size.height())).sqrt())
-        .min(SHARP);
-    let side = |length: f32| (length * scale).floor().max(1.0) as u32;
-    let mut pixels =
-        tiny_skia::Pixmap::new(side(size.width()), side(size.height())).ok_or_else(failed)?;
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(scale, scale),
-        &mut pixels.as_mut(),
-    );
-    Ok(pixels)
-}
-
-pub fn png(svg: &str) -> Result<Vec<u8>, String> {
-    raster(svg)?
-        .encode_png()
-        .map_err(|error| format!("The picture could not be encoded: {error}"))
 }

@@ -1,11 +1,20 @@
-//! A note's body as blocks: words, and fenced mermaid drawn as pictures. Joining them gives the body back. Pure.
+//! A note's body as blocks: words, fenced mermaid drawn as pictures and the reference to a drawing kept in its own
+//! file. Joining them gives the body back. Pure.
 
-/// A further kind of block (a reference to a drawing kept in its own file) is one more variant here, one arm in
-/// `raw`, one test in `split` and one card in the note's view.
+use crate::drawing::block::{self as drawing, Block as Drawn};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
     Text(String),
     Diagram(Fence),
+    Drawing(Sketch),
+}
+
+/// A drawing's block: what it names, and its lines as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sketch {
+    pub raw: String,
+    pub named: Drawn,
 }
 
 /// A closed mermaid fence: its opening line, what it holds and its closing line, each as written.
@@ -43,10 +52,11 @@ fn mark_for(source: &str) -> usize {
 }
 
 impl Block {
-    fn raw(&self) -> String {
+    pub fn raw(&self) -> String {
         match self {
             Self::Text(text) => text.clone(),
             Self::Diagram(fence) => [&*fence.open, &fence.source, &fence.close].concat(),
+            Self::Drawing(sketch) => sketch.raw.clone(),
         }
     }
 }
@@ -91,7 +101,16 @@ pub fn split(body: &str) -> Vec<Block> {
             at += 1;
             continue;
         };
-        if open.info.eq_ignore_ascii_case("mermaid") {
+        let sketch = (open.sign == '`' && open.info == "drawing")
+            .then(|| drawing::read(&lines[at + 1..end]))
+            .flatten();
+        if let Some(named) = sketch {
+            blocks.push(Block::Text(std::mem::take(&mut words)));
+            blocks.push(Block::Drawing(Sketch {
+                raw: lines[at..=end].concat(),
+                named,
+            }));
+        } else if open.info.eq_ignore_ascii_case("mermaid") {
             blocks.push(Block::Text(std::mem::take(&mut words)));
             blocks.push(Block::Diagram(Fence {
                 open: line.to_string(),
@@ -173,9 +192,33 @@ pub fn diagrams(body: &str) -> Vec<String> {
         .iter()
         .filter_map(|block| match block {
             Block::Diagram(fence) => Some(fence.text().to_string()),
-            Block::Text(_) => None,
+            Block::Text(_) | Block::Drawing(_) => None,
         })
         .collect()
+}
+
+/// The drawings of a body, in order.
+pub fn drawings(body: &str) -> Vec<Drawn> {
+    if !may_hold_fence(body) {
+        return Vec::new();
+    }
+    split(body)
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Drawing(sketch) => Some(sketch.named),
+            Block::Text(_) | Block::Diagram(_) => None,
+        })
+        .collect()
+}
+
+/// The body without the first block of the drawing `id`.
+pub fn remove_drawing(body: &str, id: &str) -> String {
+    let mut blocks = split(body);
+    let held = |b: &Block| matches!(b, Block::Drawing(sketch) if sketch.named.id == id);
+    if let Some(at) = blocks.iter().position(held) {
+        blocks.remove(at);
+    }
+    join(&blocks)
 }
 
 /// The words of a body, for previews.
@@ -187,7 +230,7 @@ pub fn words(body: &str) -> String {
         .iter()
         .filter_map(|block| match block {
             Block::Text(text) => Some(text.as_str()),
-            Block::Diagram(_) => None,
+            Block::Diagram(_) | Block::Drawing(_) => None,
         })
         .collect::<Vec<_>>()
         .join("")
@@ -255,6 +298,8 @@ mod tests {
             "```mermaid\nflowchart TD\n```",
             "one\n```mermaid\nunclosed",
             "```rust\n```mermaid\nnot one\n```\n",
+            "a\r\n```drawing\r\nid: abcdefghij0123456789\r\nname: x\r\n```\r\nb",
+            "```drawing\nid: abcdefghij0123456789\nname: مرحبا ``` x\nwords: till\n```",
             "مرحبا\n~~~mermaid\nsequenceDiagram\n    A->>B: أهلا\n~~~\nنهاية\n\n",
         ] {
             assert_eq!(join(&split(body)), body, "{body:?}");

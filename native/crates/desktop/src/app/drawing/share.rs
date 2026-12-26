@@ -1,6 +1,8 @@
 //! The drawing leaving the editor: the clipboard, a file, or a session's message box.
 
-use super::{links, App, DrawingMsg, Msg, Open};
+use super::{links, show, App, DrawingMsg, Msg, Open};
+use crate::app::notebook::diagrams::{copy_picture, said};
+use crate::diagram_draw::{self as draw, Format};
 use crate::drawing::svg::{self, Colors};
 use crate::notebook::Link;
 use dawsha_core::ids::SessionId;
@@ -34,82 +36,42 @@ fn document(app: &App) -> Option<String> {
     Some(svg::document(open.editor.items(), &Colors::of(&palette)))
 }
 
-fn told(result: Result<String, String>) -> Msg {
-    Msg::Drawing(DrawingMsg::Told(result))
+fn told(result: Result<Option<String>, String>, copied: bool) -> Msg {
+    Msg::Drawing(DrawingMsg::Told(said(result, copied)))
 }
 
-fn to_clipboard(document: &str) -> Result<String, String> {
-    let pixels = svg::raster(document)?;
-    let (width, height) = (pixels.width() as usize, pixels.height() as usize);
-    arboard::Clipboard::new()
-        .and_then(|mut clipboard| {
-            clipboard.set_image(arboard::ImageData {
-                width,
-                height,
-                bytes: pixels.take().into(),
-            })
-        })
-        .map_err(|error| format!("Could not copy the picture: {error}"))?;
-    Ok("Copied as a picture.".to_string())
+fn ground(app: &App) -> [u8; 3] {
+    draw::Colors::now(&app.settings).stage
 }
 
 pub(super) fn copy(app: &mut App) -> Task<Msg> {
     let Some(document) = document(app) else {
         return Task::none();
     };
-    crate::work::perform(async move { to_clipboard(&document) }, told)
+    let work = copy_picture(document.into(), ground(app));
+    crate::work::perform(work, |result| told(result, true))
 }
 
 pub(super) fn save_as(app: &mut App, png: bool) -> Task<Msg> {
     let Some(document) = document(app) else {
         return Task::none();
     };
+    let ground = ground(app);
     let Some(open) = app.drawing.open.as_mut() else {
         return Task::none();
     };
     open.save_menu = false;
-    let name: String = open
-        .editor
-        .name
-        .chars()
-        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
-        .collect();
-    let name = match name.trim() {
-        "" => "drawing".to_string(),
-        name => name.to_string(),
-    };
-    let kind = if png { "png" } else { "svg" };
-    crate::work::perform(
-        async move {
-            let Some(file) = rfd::AsyncFileDialog::new()
-                .set_title("Save drawing as…")
-                .set_file_name(format!("{name}.{kind}"))
-                .add_filter(kind.to_uppercase(), &[kind])
-                .save_file()
-                .await
-            else {
-                return Ok("Nothing was saved.".to_string());
-            };
-            if !dawsha_core::local_path::is_local(file.path()) {
-                return Err("Network and device paths are not used.".to_string());
-            }
-            let bytes = match png {
-                true => svg::png(&document)?,
-                false => document.into_bytes(),
-            };
-            file.write(&bytes)
-                .await
-                .map_err(|error| format!("Could not save the drawing: {error}"))?;
-            Ok("Saved.".to_string())
-        },
-        told,
-    )
+    let name = show::file_stem(&open.editor.name);
+    let svg = draw::with_ground(&document, ground);
+    let format = if png { Format::Png } else { Format::Svg };
+    let work = draw::save(svg.into(), name, format, ground);
+    crate::work::perform(work, |result| told(result, false))
 }
 
 /// The picture as a new file in the folder pasted pictures go to.
-fn picture_file(document: &str) -> Result<PathBuf, String> {
+fn picture_file(document: &str, ground: [u8; 3]) -> Result<PathBuf, String> {
     use std::io::Write;
-    let bytes = svg::png(document)?;
+    let bytes = draw::png(document, ground).ok_or("Could not make the picture.")?;
     let folder = std::env::var_os("DAWSHA_PASTE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("dawsha-paste"));
@@ -131,9 +93,11 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let session = app.panes[index].snapshot.session;
-    crate::work::perform(async move { picture_file(&document) }, move |path| {
-        Msg::Drawing(DrawingMsg::Sent(session, path))
-    })
+    let ground = ground(app);
+    crate::work::perform(
+        async move { picture_file(&document, ground) },
+        move |path| Msg::Drawing(DrawingMsg::Sent(session, path)),
+    )
 }
 
 /// Attaches the picture the way a pasted one is. Nothing presses Enter.

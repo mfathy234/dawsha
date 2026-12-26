@@ -87,6 +87,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.drawing.open.is_some() {
         return Some(Msg::Drawing(super::drawing::DrawingMsg::Cancel));
     }
+    if app.drawing.removing.is_some() {
+        return Some(Msg::Drawing(super::drawing::DrawingMsg::KeepDrawing));
+    }
     use super::start_flow::StartMsg;
     // A question about a delete stands over the fact form, and both over everything else.
     if app.knowledge.ask.is_some() {

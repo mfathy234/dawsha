@@ -2,9 +2,12 @@
 //! deleted note are looked at; the folder is never swept.
 
 use super::block;
+use super::model::Item;
 use super::store::{self, Fault};
+use super::svg::{self, Colors};
 use crate::home_todos::HomeTodo;
 use std::path::Path;
+use std::sync::Arc;
 
 /// A drawing a deleted note named.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +33,19 @@ pub fn gone(before: &[HomeTodo], after: &[HomeTodo]) -> Vec<Gone> {
         .collect()
 }
 
+/// The drawings whose block the typing took out of a note's words.
+pub fn dropped(before: &str, after: &str, note: &str, agent: bool) -> Vec<Gone> {
+    block::find(before)
+        .into_iter()
+        .filter(|found| !after.contains(&found.block.id))
+        .map(|found| Gone {
+            id: found.block.id,
+            note: note.to_string(),
+            agent,
+        })
+        .collect()
+}
+
 /// Whether any item but `note` mentions the id anywhere in its words.
 pub fn held_elsewhere(items: &[HomeTodo], note: &str, id: &str) -> bool {
     items
@@ -41,7 +57,7 @@ pub fn held_elsewhere(items: &[HomeTodo], note: &str, id: &str) -> bool {
 pub fn release(folder: &Path, gone: &[Gone], left: &[HomeTodo]) -> Result<(), String> {
     let mut failed = None;
     for drawing in gone {
-        if held_elsewhere(left, &drawing.note, &drawing.id) {
+        if left.iter().any(|item| item.body.contains(&drawing.id)) {
             continue;
         }
         let owner = match store::load(folder, &drawing.id) {
@@ -68,4 +84,23 @@ pub fn may_open(item: &HomeTodo, owner: &str) -> bool {
 /// Whether saving from `note` must take a new id, so no other note's picture changes.
 pub fn must_copy(items: &[HomeTodo], note: &str, id: &str, owner: &str) -> bool {
     owner != note || held_elsewhere(items, note, id)
+}
+
+/// The document of a drawing, for a note that may show it. `only` is the note's id when an agent wrote it.
+pub fn document(
+    folder: &Path,
+    id: &str,
+    only: Option<&str>,
+    colors: &Colors,
+) -> Result<String, Fault> {
+    let saved = store::load(folder, id)?;
+    if only.is_some_and(|note| note != saved.note) {
+        return Err(Fault::NotOwned);
+    }
+    let items = saved
+        .items
+        .into_iter()
+        .map(|mark| Arc::new(Item::new(mark)))
+        .collect();
+    Ok(svg::document(&items, colors))
 }

@@ -8,6 +8,7 @@ mod out;
 pub use art::Art;
 pub use chat::{add as add_from_chat, open as open_from_chat};
 pub use draft::{Draft, EditorMenu, Goal, Pick};
+pub(in crate::app) use out::{copy_picture, said, stem};
 use out::{out, send_to};
 
 use super::{add, change, draft_project, find, now, open, reread, reveal, Shown, NEW_NOTE};
@@ -310,6 +311,9 @@ pub(super) fn update(app: &mut App, message: DiagramMsg) -> Task<Msg> {
             let Some(goal) = app.notebook.diagrams.chooser.take() else {
                 return Task::none();
             };
+            if start == Start::Drawing {
+                return crate::app::drawing::start(app, goal);
+            }
             let drawing = edit(app, goal, None, start.source());
             editing(app, |editor| editor.simple = start != Start::Text);
             return drawing;
