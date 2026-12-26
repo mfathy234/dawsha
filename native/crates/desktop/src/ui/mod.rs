@@ -5,6 +5,7 @@
 
 pub mod account_pill;
 pub mod backdrop;
+pub mod badge;
 pub mod bar;
 pub mod blocks;
 pub mod board;
@@ -47,6 +48,7 @@ pub mod fonts;
 pub mod frame;
 pub mod frame_icons;
 mod frame_limit;
+pub mod glide;
 pub mod glyph_fonts;
 pub mod grid;
 mod grid_scroll;
@@ -80,6 +82,7 @@ pub mod note_list;
 pub mod notice;
 pub mod orch;
 pub mod overlay;
+pub mod page_menu;
 pub mod palette;
 pub mod pane;
 pub mod pane_split;
@@ -103,6 +106,7 @@ mod pip_seat;
 mod pip_toy;
 pub mod pip_wear;
 pub mod placed;
+pub mod plate;
 pub mod popover;
 pub mod press;
 pub mod project_icon;
@@ -171,7 +175,7 @@ pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
 pub use bubble::bubble;
 pub use button::{
     block_row, btn, content_button, detail_select, icon_btn, icon_btn_above, icon_btn_badged,
-    icon_btn_counted, icon_btn_menu, icon_toggle, run_button, run_config_picker, split,
+    icon_btn_menu, icon_btn_unread, icon_toggle, run_button, run_config_picker, split,
     split_with_icon, tip_on, wide_button, Btn, IconSize, Kind, Size,
 };
 pub use card::{
@@ -257,7 +261,7 @@ pub use splitter::{splitter, SeamEdge, SplitAxis};
 pub use stacked::{legend as stacked_legend, stacked_chart, StackBar};
 pub use states::{
     callout, callout_stacked, empty, empty_line, empty_page, error_block, error_block_flush,
-    loading, Severity,
+    error_detail, error_line, loading, Severity,
 };
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{file_tabs, panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};

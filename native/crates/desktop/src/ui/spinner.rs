@@ -42,16 +42,26 @@ pub fn spinner_angle(elapsed: Duration, reduced: bool) -> f32 {
 pub fn spinner<'a, M: 'a>(look: &Look) -> Element<'a, M> {
     Element::new(Spinner {
         color: look.p.text3,
+        side: SIZE,
+    })
+}
+
+/// The smaller spinner beside a line that says what is being worked on, in the working colour.
+pub fn working<'a, M: 'a>(look: &Look) -> Element<'a, M> {
+    Element::new(Spinner {
+        color: look.p.working,
+        side: 12.0,
     })
 }
 
 struct Spinner {
     color: Color,
+    side: f32,
 }
 
 impl<M> Widget<M, Theme, Renderer> for Spinner {
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(SIZE), Length::Fixed(SIZE))
+        Size::new(Length::Fixed(self.side), Length::Fixed(self.side))
     }
 
     fn layout(
@@ -60,7 +70,8 @@ impl<M> Widget<M, Theme, Renderer> for Spinner {
         _renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        layout::Node::new(limits.resolve(SIZE, SIZE, Size::new(SIZE, SIZE)))
+        let side = self.side;
+        layout::Node::new(limits.resolve(side, side, Size::new(side, side)))
     }
 
     fn update(

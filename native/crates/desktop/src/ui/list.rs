@@ -36,6 +36,7 @@ pub struct ListRow<'a, M> {
     selected: bool,
     raised_selection: bool,
     compact: bool,
+    slim: bool,
     on_press: Option<M>,
     font: Option<iced::Font>,
 }
@@ -55,6 +56,7 @@ pub fn list_row<'a, M>(look: &Look, title: impl Into<String>) -> ListRow<'a, M> 
         selected: false,
         raised_selection: false,
         compact: false,
+        slim: false,
         on_press: None,
         font: None,
     }
@@ -114,6 +116,12 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     /// [`ListRow::compact`] when `yes`.
     pub fn dense(mut self, yes: bool) -> Self {
         self.compact = yes;
+        self
+    }
+    /// The side panel's rows: 28 px, or 40 with a second line, and `tighter` 4 less.
+    pub fn slim(mut self, tighter: bool) -> Self {
+        self.slim = true;
+        self.compact = tighter;
         self
     }
     /// What pressing the row does.
@@ -217,7 +225,14 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         for item in r.trailing {
             content = content.push(item);
         }
-        let height = if tall && r.compact {
+        let height = if r.slim {
+            let base = if tall { 40.0 } else { 28.0 };
+            if r.compact {
+                base - SP1
+            } else {
+                base
+            }
+        } else if tall && r.compact {
             40.0
         } else if tall {
             ROW_TALL
@@ -236,7 +251,10 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         .row()
         .width(Length::Fill)
         .height(Length::Fixed(height))
-        .padding(Padding::from([0.0, if r.compact { SP2 } else { SP3 }]))
+        .padding(Padding::from([
+            0.0,
+            if r.compact || r.slim { SP2 } else { SP3 },
+        ]))
         .on_press_maybe(r.on_press)
         .style(move |_, status| row_style(&look, selected, raised, status))
         .into()

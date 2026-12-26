@@ -2,7 +2,7 @@
 //! before a table is shown.
 
 use super::{beside_doc, context, db, dialogs, menus, BAR};
-use crate::app::db::{BesideMsg, DbMenu, DbMsg, DocKind};
+use crate::app::db::{BesideMsg, DbMenu, DbMsg, DocKind, Down};
 use crate::app::{App, Msg};
 use crate::layout::Rect;
 use crate::theme::Palette;
@@ -19,6 +19,9 @@ fn beside(message: BesideMsg) -> Msg {
 /// The pane, as large as `rect`.
 pub(in crate::view) fn pane(app: &App, p: Palette, rect: Rect) -> Element<'_, Msg> {
     let look = Look::new(p);
+    if let Some(down) = app.db.pane.down.as_ref() {
+        return offline(&look, app, down, rect);
+    }
     let area = Size::new(rect.w, (rect.h - PANE_HEADER).max(1.0));
     let layered = context::layer(
         &look,
@@ -53,6 +56,98 @@ pub(in crate::view) fn pane(app: &App, p: Palette, rect: Rect) -> Element<'_, Ms
     iced::widget::mouse_area(framed)
         .on_press(beside(BesideMsg::Focus))
         .into()
+}
+
+/// The height of the line that says the database did not connect.
+const LINE: f32 = 40.0;
+
+/// The pane while its database does not connect: its header, one line, and the full error under Details.
+fn offline<'a>(look: &Look, app: &'a App, down: &'a Down, rect: Rect) -> Element<'a, Msg> {
+    let trying = app.db.exploring;
+    let (title, sentence) = if trying {
+        ("Connecting…", "")
+    } else {
+        (
+            "Could not connect.",
+            why(app.db.engine(), down.error.as_str()),
+        )
+    };
+    let retry = ui::btn(look, Kind::Default, "Retry")
+        .size(ui::Size::Sm)
+        .on_press_maybe((!trying).then(|| db(DbMsg::RefreshTables)));
+    let details = ui::btn(look, Kind::Ghost, "Details")
+        .size(ui::Size::Sm)
+        .on_press(beside(BesideMsg::Details));
+    let line = container(ui::error_line(
+        look,
+        title,
+        sentence,
+        vec![retry.into(), details.into()],
+    ))
+    .height(Length::Fixed(LINE))
+    .align_y(iced::alignment::Vertical::Center)
+    .padding([0.0, ui::tokens::SP3]);
+    let mut body = column![line];
+    if app.db.pane.details {
+        let error = ui::error_detail(look, down.error.as_str());
+        body = body.push(
+            container(error)
+                .height(Length::Fill)
+                .padding(iced::Padding {
+                    top: 0.0,
+                    right: ui::tokens::SP3,
+                    bottom: ui::tokens::SP2,
+                    left: ui::tokens::SP3,
+                }),
+        );
+    }
+    let ring = if crate::app::db::beside::has_keys(app) {
+        Ring::Focused
+    } else {
+        Ring::Rest
+    };
+    let framed = ui::pane_frame(
+        look,
+        Edge {
+            ring,
+            joined: (false, false),
+        },
+        header(look, app, rect.w),
+        body.width(Length::Fill).height(Length::Fill).into(),
+        (rect.w, rect.h),
+        crate::app::background::shown_dim(app),
+    );
+    let pressable = iced::widget::mouse_area(framed).on_press(beside(BesideMsg::Focus));
+    ui::fold::fold_panel(pressable, Some(down.since))
+}
+
+/// The short reason beside "Could not connect."; the error itself stays under Details.
+fn why(engine: &str, error: &str) -> &'static str {
+    let error = error.to_lowercase();
+    let any = |words: &[&str]| words.iter().any(|word| error.contains(word));
+    if engine == "sqlite" {
+        "The database file could not be opened."
+    } else if any(&[
+        "password",
+        "login failed",
+        "authentication",
+        "access denied",
+    ]) {
+        "The sign-in was refused."
+    } else if any(&[
+        "nothing answers",
+        "timed out",
+        "timeout",
+        "refused",
+        "unreachable",
+        "resolve",
+        "no such host",
+        "network",
+    ]) {
+        "Nothing answers at this host and port."
+    } else {
+        "Details has the reason."
+    }
 }
 
 /// The dialogs of the database state over the whole window, while the pane is what shows it.
@@ -174,14 +269,26 @@ fn header<'a>(look: &Look, app: &'a App, width: f32) -> Element<'a, Msg> {
         ));
     }
     let open = matches!(app.db.menu, Some(DbMenu::Pane | DbMenu::PaneMove));
-    trailing.push(ui::icon_btn_menu(
+    let more = ui::icon_btn_menu(
         look,
         icons::MORE,
         "Pane actions",
         IconSize::Md,
         open,
         Some(db(DbMsg::Menu((!open).then_some(DbMenu::Pane)))),
-    ));
+    );
+    // A row has no room for its menu inside it, so there the menu floats over the window.
+    if app.db.pane.down.is_some() {
+        let items = match app.db.menu {
+            Some(DbMenu::Pane) => Some(super::beside_menus::pane(look, app)),
+            Some(DbMenu::PaneMove) => Some(super::beside_menus::sides(look, app)),
+            _ => None,
+        };
+        let menu = items.map(|items| ui::menu(look, 240.0, items));
+        trailing.push(ui::anchored(more, menu, db(DbMsg::Menu(None))));
+    } else {
+        trailing.push(more);
+    }
     trailing.push(ui::icon_btn(
         look,
         icons::CLOSE,

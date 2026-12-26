@@ -40,8 +40,18 @@ fn changes(
 
 fn items(look: &Look, index: usize, foot: &Foot, fit: Fit) -> Vec<(u8, Element<'static, Msg>)> {
     let mut items = Vec::new();
-    if let Some(model) = foot.model.clone().filter(|_| fit.model) {
+    let model = foot.model.clone().filter(|_| fit.model);
+    let named = model.is_some();
+    if let Some(model) = model {
         items.push((3, words(look, Ink::Text3, model)));
+    }
+    if let Some(elapsed) = foot.elapsed.clone().filter(|_| fit.elapsed) {
+        let text = if named {
+            format!("· {elapsed}")
+        } else {
+            elapsed
+        };
+        items.push((6, words(look, Ink::Text3, text)));
     }
     if let Some(percent) = foot.context {
         let gauge = row![
@@ -52,9 +62,6 @@ fn items(look: &Look, index: usize, foot: &Foot, fit: Fit) -> Vec<(u8, Element<'
         .spacing(2)
         .align_y(iced::Alignment::Center);
         items.push((1, ui::tip_on(look, gauge, "Context window used")));
-    }
-    if let Some(elapsed) = foot.elapsed.clone().filter(|_| fit.elapsed) {
-        items.push((6, words(look, Ink::Text3, elapsed)));
     }
     if let Some(memory) = foot.memory.clone().filter(|_| fit.memory) {
         let memory = words(look, Ink::Text3, memory);
@@ -89,7 +96,16 @@ pub(super) fn pane_foot(
     let rule = app.rule_line(index);
     let foot = crate::app::live_info::pane_foot(app, pane)
         .or_else(|| rule.is_some().then(Default::default))?;
-    let fit = crate::app::live_info::fit(app, width);
+    // Pip's seat at the end of this foot takes its width from the words.
+    let seat = crate::app::pip_seat::seat(app).filter(|seat| seat.session == pane.snapshot.session);
+    let end = seat.map_or(ui::tokens::SP2, |seat| seat.room());
+    let width = width - (end - ui::tokens::SP2);
+    let mut fit = crate::app::live_info::fit(app, width);
+    let files = foot.changes.map_or(0, |(count, _, _)| count);
+    // The button counts the files, so the lines added and removed stand beside it.
+    let reviews = files > 0 && fit.review;
+    let beside = foot.changes.filter(|_| reviews && fit.changes);
+    fit.changes &= !reviews;
     let mut left = items(look, index, &foot, fit);
     if let Some((line, failed)) = rule {
         let ink = if failed { Ink::Danger } else { Ink::Text3 };
@@ -100,8 +116,10 @@ pub(super) fn pane_foot(
     let mut bar = row![container(left).width(Length::Fill)]
         .spacing(ui::tokens::SP3)
         .align_y(iced::Alignment::Center);
-    let files = foot.changes.map_or(0, |(count, _, _)| count);
-    if files > 0 && fit.review {
+    if let Some(totals) = beside {
+        bar = bar.push(changes(look, index, totals, false));
+    }
+    if reviews {
         let plural = if files == 1 { "" } else { "s" };
         bar = bar.push(
             ui::btn(
@@ -135,7 +153,7 @@ pub(super) fn pane_foot(
         .align_y(iced::alignment::Vertical::Center)
         .padding(Padding {
             top: 0.0,
-            right: ui::tokens::SP2,
+            right: end,
             bottom: 0.0,
             left: ui::tokens::SP3,
         });

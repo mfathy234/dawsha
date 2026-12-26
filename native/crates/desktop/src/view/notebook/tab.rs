@@ -24,26 +24,17 @@ fn add_form(app: &App, look: &Look) -> Element<'static, Msg> {
         )
     };
     let knowledge = ui::segment("Knowledge", facts, send(NotebookMsg::TabFacts(true)));
-    let mut choices = row![ui::segmented(
+    let choices = row![ui::segmented(
         look,
         ui::SegStyle::Soft,
         false,
         vec![kind("Task", false), kind("Note", true), knowledge],
     )]
-    .spacing(10)
     .align_y(Vertical::Center);
     if facts {
         return facts_form(app, look, choices.into());
     }
-    if let Some(link) = links::session_link(app, app.focused) {
-        choices = choices.push(ui::check(
-            look,
-            format!("Link to {}", ui::fit_text(&link.name, 28)),
-            !app.notebook.tab_unlinked,
-            |on| send(NotebookMsg::TabLink(on)),
-        ));
-    }
-    column![
+    let mut form = column![
         row![
             ui::field(look, hint, app.notebook.tab_draft.clone())
                 .id(Id::new(TAB_FIELD))
@@ -55,8 +46,17 @@ fn add_form(app: &App, look: &Look) -> Element<'static, Msg> {
         .align_y(Vertical::Center),
         choices,
     ]
-    .spacing(10)
-    .into()
+    .spacing(SP2);
+    if let Some(link) = links::session_link(app, app.focused) {
+        let check = ui::check(
+            look,
+            format!("Link to {}", ui::fit_text(&link.name, 32)),
+            !app.notebook.tab_unlinked,
+            |on| send(NotebookMsg::TabLink(on)),
+        );
+        form = form.push(container(check).padding(iced::Padding::ZERO.top(2)));
+    }
+    form.into()
 }
 
 /// The add line of Knowledge over the switch: what is typed is kept at once as a fact of the session's project.

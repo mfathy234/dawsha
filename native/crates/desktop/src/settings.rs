@@ -600,6 +600,8 @@ pub struct Settings {
     pub warm_tone: bool,
     /// Dawsha 1's pane style and frame.
     pub appearance: crate::appearance::Appearance,
+    /// The pages hidden from the bar.
+    pub pages: crate::page_bar::PagePrefs,
     /// The smaller Settings rows.
     pub more: crate::settings_more::More,
     /// Whether installed builds look for new versions by themselves.
@@ -784,6 +786,7 @@ impl Default for Settings {
             terminal_text: Default::default(),
             warm_tone: false,
             appearance: Default::default(),
+            pages: Default::default(),
             more: Default::default(),
             auto_update_check: true,
             update_channel: crate::update_check::Channel::Stable,
@@ -1345,6 +1348,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     settings.terminal_text = crate::settings_terminal::parse(obj);
     settings.warm_tone = crate::theme::tone::parse(obj);
     settings.appearance = crate::appearance::parse(obj);
+    settings.pages = crate::page_bar::PagePrefs::parse(obj);
     settings.more = crate::settings_more::parse(obj);
     (settings.auto_update_check, settings.last_seen_version) = crate::whats_new::parse(obj);
     if obj.get("updateChannel").and_then(Value::as_str) == Some("preview") {
@@ -1696,6 +1700,7 @@ pub fn to_json(settings: &Settings) -> String {
             object.remove("updateChannel");
         }
         crate::appearance::write(settings.appearance, settings.warm_tone, object);
+        settings.pages.write(object);
         crate::settings_terminal::write(settings.terminal_text, object);
         crate::settings_start::write(settings.full_access, &settings.presets, object);
         settings.care.write(object);

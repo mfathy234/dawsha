@@ -30,7 +30,7 @@ pub(super) fn layers(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         let switch = super::db::beside::switch(app, p, rect.w);
         parts.push(at(switch, rect.x, rect.y - SWITCH));
     }
-    if columns.fills {
+    if columns.fills || app.db.pane.down.is_some() {
         return parts;
     }
     let send = |message| Msg::Databases(DbMsg::Beside(message));

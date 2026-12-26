@@ -199,6 +199,7 @@ pub(super) fn show_side(app: &mut App, tab: SideTab) -> Task<Msg> {
         super::panel::invalidate_hidden_reads(app);
     }
     app.panel.tab = PanelTab::Session;
+    app.panel.session.ui.tabs_more = false;
     let docks = matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat)
         && (app.settings.appearance.framed() || app.panel.open);
     let switch = if docks {

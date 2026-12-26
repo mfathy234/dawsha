@@ -55,7 +55,7 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let mut before = None;
     let framed = app.settings.appearance.framed();
     let mut y = if framed {
-        super::frame::RAIL_TOP
+        super::frame::rail_height(app)
     } else {
         ui::tokens::TOP_BAR + 60.0
     } + ui::tokens::SP1;

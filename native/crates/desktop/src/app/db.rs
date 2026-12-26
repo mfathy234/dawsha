@@ -29,7 +29,7 @@ mod worker;
 
 pub use agents::{AgentMsg, DbAgents, Question, Refused, ARM_AFTER};
 pub(crate) use ask::{picked as ask_table, sessions as ask_sessions};
-pub use beside::{Beside, BesideMsg, PaneUi};
+pub use beside::{Beside, BesideMsg, Down, PaneUi};
 pub use beside_room::{Columns, SWITCH};
 pub(crate) use beside_rows::chosen as put_rows;
 pub(crate) use context::{entries as context_entries, Entry as ContextEntry};

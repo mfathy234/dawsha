@@ -1,7 +1,7 @@
 //! Settings > Appearance: theme, accent, layout, companion, sessions, fonts and the background picture.
 
 use super::{action, choice, line, subhead, toggle, Block, Item, Keys};
-use super::{app_style, behaviour};
+use super::{app_style, behaviour, pages};
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::sessions_prefs::GridStyle;
@@ -227,6 +227,9 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         behaviour::theme_button(look),
         app_style::panes_row(app, look),
         app_style::frame_row(app, look),
+    ];
+    let top = std::mem::take(&mut items);
+    items = vec![
         choice(
             look,
             "Tone",
@@ -320,7 +323,11 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         subhead(look, "Background image", None),
     ];
     items.extend(crate::view::background::background_rows(app, look));
-    vec![Block::Panel(items)]
+    vec![
+        Block::Panel(top),
+        Block::Panel(pages::card(app, look)),
+        Block::Panel(items),
+    ]
 }
 
 fn font_menu(app: &App, look: &Look, slot: ui::fonts::FontSlot) -> Element<'static, Msg> {

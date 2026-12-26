@@ -1,84 +1,120 @@
-//! The numbers at the top of In this chat: one tile per card, which jumps to it.
+//! The line of counts at the top of In chat: what the session has, each leading to its section.
 
 use crate::app::{App, Msg};
 use crate::panel::{ChatCard, InChatMsg};
-use crate::ui::inventory::Stat;
-use crate::ui::{self, Look};
-use iced::Element;
+use crate::ui::{self, Ink, Look, Role};
+use iced::widget::{container, row};
+use iced::{Alignment, Element, Length, Padding};
 
-pub(super) fn tiles(
-    app: &App,
-    look: &Look,
-    running: usize,
-    across: usize,
-) -> Element<'static, Msg> {
-    let stats = app
-        .settings
-        .sessions
-        .chat_order
-        .iter()
-        .map(|kind| {
-            (
-                stat(app, *kind, running, across > 2),
-                Msg::InChat(InChatMsg::GoTo(*kind)),
-            )
-        })
-        .collect();
-    ui::inventory::stat_grid(look, stats, across)
+/// One count: the number, the words after it, and whether something of it is still running.
+struct Count {
+    value: String,
+    label: &'static str,
+    running: bool,
 }
 
-/// `short` when three or more tiles share a line, where the long label would be cut.
-fn stat(app: &App, kind: ChatCard, running: usize, short: bool) -> Stat {
+/// Every kind with something to count, in the person's order; `empty` are those listed as "Nothing yet".
+pub(super) fn counts(
+    app: &App,
+    look: &Look,
+    helpers: (usize, usize),
+    empty: &[ChatCard],
+) -> Option<Element<'static, Msg>> {
+    let font = ui::fonts::ui_semi();
+    let mut items = Vec::new();
+    for kind in &app.settings.sessions.chat_order {
+        if empty.contains(kind) {
+            continue;
+        }
+        let Some(count) = count(app, *kind, helpers) else {
+            continue;
+        };
+        let width = ui::text_width(&count.value, Role::CardTitle, Some(font));
+        let number = container(ui::live::count_up(
+            font,
+            look.p.text,
+            count.value,
+            app.panel.session.ui.moving(),
+        ))
+        .width(Length::Fixed(width.ceil() + 1.0));
+        let mut line = row![].spacing(5).align_y(Alignment::Center);
+        if count.running {
+            line = line.push(ui::spinner::working(look));
+        }
+        let line = line
+            .push(number)
+            .push(ui::line(look, Role::Secondary, Ink::Text2, count.label));
+        let ink = look.p.text2;
+        items.push(
+            ui::press::press(line)
+                .padding(0)
+                .ring(ui::tokens::R_MICRO)
+                .key(("in-chat-count", kind.id()))
+                .on_press(Msg::InChat(InChatMsg::GoTo(*kind)))
+                .words(ink, ink)
+                .into(),
+        );
+    }
+    (!items.is_empty()).then(|| {
+        let line = iced::widget::Row::with_children(items)
+            .spacing(ui::tokens::SP4)
+            .wrap()
+            .vertical_spacing(ui::tokens::SP1);
+        container(line)
+            .padding(Padding::from([0.0, ui::tokens::SP2]))
+            .into()
+    })
+}
+
+/// `helpers` is how many are running and how many there are.
+fn count(app: &App, kind: ChatCard, helpers: (usize, usize)) -> Option<Count> {
     let inventory = &app.panel.session.inventory;
-    let done = inventory
-        .plan
-        .iter()
-        .filter(|step| step.status == "completed")
-        .count();
-    let active = inventory
-        .plan
-        .iter()
-        .filter(|step| step.status == "in_progress")
-        .count();
-    let calls: usize = inventory.connectors.iter().map(|entry| entry.calls).sum();
-    let (count, label) = match kind {
-        ChatCard::Todo => (inventory.plan.len(), "done"),
-        ChatCard::Connectors => (calls, "calls"),
-        ChatCard::Files => (inventory.files.len(), "files"),
-        ChatCard::Commands => (inventory.commands.count, "commands"),
-        ChatCard::Skills => (inventory.skills.len(), "skills"),
-        ChatCard::Artifacts => (inventory.artifacts.len(), "artifacts"),
-        ChatCard::Pulls => (
-            inventory.pulls.len(),
-            if short { "PRs" } else { "pull requests" },
+    let plain = |value: usize, one: &'static str, many: &'static str| {
+        (value > 0).then(|| Count {
+            value: value.to_string(),
+            label: if value == 1 { one } else { many },
+            running: false,
+        })
+    };
+    match kind {
+        ChatCard::Todo => {
+            let done = inventory
+                .plan
+                .iter()
+                .filter(|step| step.status == "completed")
+                .count();
+            let (done, all) = if inventory.plan.is_empty() {
+                app.chat.todo.as_ref().map(|todo| (todo.done, todo.total))?
+            } else {
+                (done, inventory.plan.len())
+            };
+            Some(Count {
+                value: format!("{done}/{all}"),
+                label: "to-do",
+                running: false,
+            })
+        }
+        ChatCard::Connectors => plain(
+            inventory.connectors.iter().map(|entry| entry.calls).sum(),
+            "call",
+            "calls",
         ),
-        ChatCard::Helpers => (running, "running"),
-        ChatCard::Ports => (super::ports::session_ports(app).len(), "ports"),
-    };
-    let not_counted = matches!(kind, ChatCard::Todo | ChatCard::Helpers);
-    let label = match label.strip_suffix('s') {
-        Some(single) if count == 1 && !not_counted => single,
-        _ => label,
-    };
-    let value = match kind {
-        ChatCard::Todo if count == 0 => "-".to_string(),
-        ChatCard::Todo => format!("{done}/{count}"),
-        _ => count.to_string(),
-    };
-    let (_, icon, ink) = super::section(kind);
-    Stat {
-        icon,
-        ink,
-        value,
-        label,
-        empty: count == 0,
-        pill: (kind == ChatCard::Todo && active > 0).then(|| {
-            let state = app
-                .panes
-                .get(app.focused)
-                .map(crate::app::sidebar::pane_state);
-            crate::todo_truth::active_words(active, state)
-        }),
-        animate: app.panel.session.ui.moving(),
+        ChatCard::Files => plain(inventory.files.len(), "file", "files"),
+        ChatCard::Commands => plain(inventory.commands.count, "command", "commands"),
+        ChatCard::Skills => plain(inventory.skills.len(), "skill", "skills"),
+        ChatCard::Artifacts => plain(inventory.artifacts.len(), "artifact", "artifacts"),
+        ChatCard::Pulls => plain(inventory.pulls.len(), "pull request", "pull requests"),
+        ChatCard::Helpers => {
+            let (running, all) = helpers;
+            if running > 0 {
+                plain(running, "helper running", "helpers running").map(|count| Count {
+                    running: true,
+                    ..count
+                })
+            } else {
+                plain(all, "helper", "helpers")
+            }
+        }
+        ChatCard::Ports => plain(super::ports::session_ports(app).len(), "port", "ports"),
     }
 }

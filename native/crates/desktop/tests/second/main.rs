@@ -67,6 +67,7 @@ mod pane_secrets;
 mod pane_session;
 mod pane_tabs;
 mod panel;
+mod panel_polish;
 mod panel_tabs;
 mod plan_file;
 mod pr_notify_merge;

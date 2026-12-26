@@ -1,5 +1,6 @@
 //! The top bar's popup menus and the status toast.
 
+use crate::app::page_bar::PagesMsg;
 use crate::app::{App, Msg, LAUNCHERS};
 use crate::pane::Kind as Agent;
 use crate::theme::{mark, Palette};
@@ -186,12 +187,26 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
     )
 }
 
+/// The quiet line after a hidden page was opened from More.
+fn keep_offer<'a>(look: &Look, page: crate::page_bar::Page) -> Element<'a, Msg> {
+    let keep = ui::btn(look, Kind::Ghost, "Keep in the bar")
+        .size(Size::Sm)
+        .on_press(Msg::Pages(PagesMsg::Set(page, false)));
+    ui::toast(
+        look,
+        Severity::Info,
+        format!("{} is under More.", page.label()),
+        vec![keep.into()],
+        Msg::Pages(PagesMsg::DismissOffer),
+    )
+}
+
 /// The status note as a toast: an error the user should see, with its actions.
 pub(in crate::view) fn status_toast(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     let look = Look::new(p);
     let failed_setup = app.setup_runs.iter().find(|run| run.failed);
     if app.status.is_empty() && failed_setup.is_none() {
-        return None;
+        return app.pages_bar.offer.map(|page| keep_offer(&look, page));
     }
     let mut actions: Vec<Element<'_, Msg>> = Vec::new();
     let message = if let Some(run) = failed_setup {

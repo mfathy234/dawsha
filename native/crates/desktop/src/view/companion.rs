@@ -77,7 +77,7 @@ pub fn pip(pip: Pip, motion: Motion, size: f32) -> Element<'static, Msg> {
 
 /// The floating Pip: press to drag it, right-click for its menu; its eyes follow the pointer.
 pub fn floating(app: &App, now: Instant) -> Element<'static, Msg> {
-    let size = app.settings.pip.size.pixels();
+    let size = crate::app::pip_seat::size(app);
     let eyes = !app.reduced_motion && app.settings.pip.reacts;
     let art = Alive {
         pip: pip_for(app, now),

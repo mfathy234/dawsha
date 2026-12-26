@@ -1,6 +1,6 @@
-//! The Skills, Artifacts and Pull requests cards.
+//! The Skills, Artifacts and Pull requests sections.
 
-use super::{card, clock, empty, now_ms};
+use super::{clock, now_ms, section};
 use crate::app::Msg;
 use crate::panel::{ChatCard, InChatMsg, RowAction, SessionState};
 use crate::ui::{self, icons, Ink, Lead, Look, Tone};
@@ -8,31 +8,24 @@ use dawsha_agents::inventory::{is_artifact_url, ArtifactEntry, PullRequest, Skil
 use iced::widget::{row, Column};
 use iced::Element;
 
-pub(super) fn skills_card(look: &Look, state: &SessionState, root: &str) -> Element<'static, Msg> {
+pub(super) fn skills_section(
+    look: &Look,
+    state: &SessionState,
+    root: &str,
+) -> Element<'static, Msg> {
     let skills = &state.inventory.skills;
-    let mut content = Column::new();
-    if skills.is_empty() {
-        content = content.push(empty(look, "No skills used yet."));
-    } else {
-        let mut chips = row![].spacing(ui::tokens::SP2);
-        for skill in skills {
-            let slash = if skill.typed { "/" } else { "" };
-            let label = format!("{slash}{} ×{}", ui::fit_text(&skill.name, 26), skill.uses);
-            let menu = Msg::InChat(InChatMsg::Menu(skill_entries(skill, root)));
-            let moved = state.ui.moved(&format!("skill:{}", skill.name));
-            let chip = ui::chip(look, Tone::Neutral, label).on_press(menu);
-            chips = chips.push(ui::live::arrived(look, chip, moved));
-        }
-        content = content.push(
-            iced::widget::container(chips.wrap()).padding([ui::tokens::SP1, ui::tokens::SP3]),
-        );
+    let mut chips = row![].spacing(ui::tokens::SP2);
+    for skill in skills {
+        let slash = if skill.typed { "/" } else { "" };
+        let label = format!("{slash}{} ×{}", ui::fit_text(&skill.name, 26), skill.uses);
+        let menu = Msg::InChat(InChatMsg::Menu(skill_entries(skill, root)));
+        let moved = state.ui.moved(&format!("skill:{}", skill.name));
+        let chip = ui::chip(look, Tone::Neutral, label).on_press(menu);
+        chips = chips.push(ui::live::arrived(look, chip, moved));
     }
-    let count = if skills.is_empty() {
-        String::new()
-    } else {
-        skills.len().to_string()
-    };
-    card(look, state, ChatCard::Skills, count, false, content)
+    let content = Column::new().push(super::inset(chips.wrap()));
+    let count = skills.len().to_string();
+    section(look, state, ChatCard::Skills, count, false, content)
 }
 
 fn skill_entries(skill: &SkillUse, root: &str) -> Vec<(String, RowAction)> {
@@ -50,26 +43,19 @@ fn skill_entries(skill: &SkillUse, root: &str) -> Vec<(String, RowAction)> {
     entries
 }
 
-pub(super) fn artifacts_card(
+pub(super) fn artifacts_section(
     look: &Look,
     state: &SessionState,
     root: &str,
 ) -> Element<'static, Msg> {
     let artifacts = &state.inventory.artifacts;
-    let mut content = Column::new().spacing(ui::tokens::SP1);
-    if artifacts.is_empty() {
-        content = content.push(empty(look, "No artifacts published yet."));
-    }
+    let mut content = Column::new().spacing(super::ROW_GAP);
     for artifact in artifacts {
         content = content.push(artifact_row(look, state, artifact, root));
     }
-    let count = if artifacts.is_empty() {
-        String::new()
-    } else {
-        artifacts.len().to_string()
-    };
+    let count = artifacts.len().to_string();
     let warn = artifacts.iter().any(|artifact| artifact.failed);
-    card(look, state, ChatCard::Artifacts, count, warn, content)
+    section(look, state, ChatCard::Artifacts, count, warn, content)
 }
 
 /// The three dots at the end of a row that already opens on press.
@@ -110,7 +96,8 @@ fn artifact_row(
     };
     let mut row = ui::list_row(look, title.to_string())
         .lead(Lead::Icon(icons::LAYOUT))
-        .dense(state.ui.compact)
+        .plain(Ink::Text)
+        .slim(state.ui.compact)
         .secondary(meta);
     let mut entries = Vec::new();
     let link = !artifact.deleted && is_artifact_url(&artifact.url);
@@ -129,23 +116,16 @@ fn artifact_row(
     super::live_row(look, state, &format!("artifact:{}", artifact.key), row)
 }
 
-pub(super) fn pulls_card(look: &Look, state: &SessionState) -> Element<'static, Msg> {
+pub(super) fn pulls_section(look: &Look, state: &SessionState) -> Element<'static, Msg> {
     let pulls = &state.inventory.pulls;
     // One only linked or looked at may well be open: only a merge or a close puts it away.
     let (current, earlier): (Vec<_>, Vec<_>) = pulls
         .iter()
         .partition(|pull| !matches!(pull.state.as_str(), "merged" | "closed"));
     let open = current.iter().filter(|pull| pull.state == "opened").count();
-    let mut content = Column::new().spacing(ui::tokens::SP1);
-    if pulls.is_empty() {
-        content = content
-            .push(empty(look, "No pull requests yet."))
-            .push(empty(
-                look,
-                "They appear when this chat opens, checks or merges one, or links it.",
-            ));
-    } else if current.is_empty() {
-        content = content.push(empty(look, "Nothing open right now."));
+    let mut content = Column::new().spacing(super::ROW_GAP);
+    if current.is_empty() {
+        content = content.push(super::quiet(look, "Nothing open right now.".to_string()));
     }
     for pull in &current {
         content = content.push(pull_row(look, state, pull));
@@ -158,8 +138,8 @@ pub(super) fn pulls_card(look: &Look, state: &SessionState) -> Element<'static, 
         };
         content = content.push(
             ui::list_row(look, format!("Earlier ({})", earlier.len()))
-                .light()
-                .dense(state.ui.compact)
+                .plain(Ink::Text)
+                .slim(state.ui.compact)
                 .lead(Lead::Icon(chevron))
                 .on_press(Msg::InChat(InChatMsg::Earlier)),
         );
@@ -171,12 +151,10 @@ pub(super) fn pulls_card(look: &Look, state: &SessionState) -> Element<'static, 
     }
     let count = if open > 0 {
         format!("{open} open of {}", pulls.len())
-    } else if !pulls.is_empty() {
-        pulls.len().to_string()
     } else {
-        String::new()
+        pulls.len().to_string()
     };
-    card(look, state, ChatCard::Pulls, count, false, content)
+    section(look, state, ChatCard::Pulls, count, false, content)
 }
 
 /// The host's short name, the repository and the number a pull request link names.
@@ -237,7 +215,8 @@ fn pull_row(look: &Look, state: &SessionState, pull: &PullRequest) -> Element<'s
             ui::tokens::ICON_MD,
             ink,
         )))
-        .dense(compact)
+        .plain(Ink::Text)
+        .slim(compact)
         .secondary(meta.trim_end().to_string());
     if crate::external::is_web_url(&pull.url) {
         row = row.on_press(Msg::OpenExternal(pull.url.clone()));

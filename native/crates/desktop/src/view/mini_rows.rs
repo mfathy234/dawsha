@@ -1,61 +1,120 @@
-//! The second line of a Mini row: where the pull request stands, the to-do progress and the plan.
+//! The parts of one Mini session card: its mark, the sentence under its name, the command it asks about and the
+//! answers.
 
-use crate::app::App;
+use crate::app::{App, Msg};
 use crate::frame::model::State;
 use crate::mini::{Pill, Row};
-use crate::todo_truth::Mark;
+use crate::pane::{Kind, Pane};
+use crate::settings::Theme;
+use crate::theme::mark;
+use crate::ui::{self, icons, Ink, Kind as Button, Look, Role};
+use iced::widget::{container, row};
+use iced::{Element, Length};
 
-/// An idle session says where its pull request stands, above its plan.
-pub(super) fn with_pull(
-    app: &App,
-    row: &Row,
-    session_id: Option<u64>,
-    details: Option<String>,
-) -> Option<String> {
-    let pull = session_id
-        .filter(|_| row.pill == Pill::Idle)
-        .and_then(|session| app.pr_watch.states.get(&session.to_string()))
-        .map(dawsha_devops::watch_text::pr_line);
-    let plan = details.filter(|_| !app.settings.mini_compact);
-    match (pull, plan) {
-        (Some(pull), Some(plan)) => Some(format!("{pull}\n{plan}")),
-        (pull, plan) => pull.or(plan),
+/// The agent's lettered mark at `side` pixels, or the terminal icon for a shell.
+pub(super) fn session_mark<'a>(
+    look: &Look,
+    kind: Kind,
+    theme: Theme,
+    side: f32,
+) -> Element<'a, Msg> {
+    let radius = (side * 0.3).round();
+    let letters = (side * 0.46).round().min(18.0);
+    let (face, fill): (Element<'a, Msg>, _) = if kind == Kind::Shell {
+        let icon = ui::icon_sized(icons::TERMINAL, letters + 1.0, look.p.text2);
+        (icon, look.fill_neutral)
+    } else {
+        let (letter, fill, ink) = mark(kind, theme);
+        let letter = ui::line(look, Role::Caption, Ink::Text, letter)
+            .size(letters)
+            .font(ui::fonts::ui_semi())
+            .color(ink);
+        (letter.into(), fill)
+    };
+    let face = container(face)
+        .center_x(Length::Fixed(side))
+        .center_y(Length::Fixed(side));
+    ui::plate::plate(face, fill, radius).into()
+}
+
+/// The words under a session's name, in the colour of its state.
+pub(super) fn state_line(app: &App, row: &Row, pane: &Pane, prompt: Option<&str>) -> String {
+    let session = pane.snapshot.session;
+    match row.pill {
+        Pill::NeedsYou => match prompt {
+            Some(prompt) => crate::home_needs::card_ask(prompt),
+            None => crate::home_needs::card_ask(&crate::pane::status_tail(pane.live_lines())),
+        },
+        Pill::Working => app
+            .todo_feed
+            .get(&session)
+            .map(|todo| todo.current.clone())
+            .filter(|step| !step.is_empty())
+            .unwrap_or_else(|| "Thinking".to_string()),
+        Pill::Idle => {
+            let mut words = "Idle".to_string();
+            let held = crate::todo_truth::active(app.todo_plans.get(&session).map(Vec::as_slice));
+            if held > 0 {
+                let paused = crate::todo_truth::active_words(held, Some(State::Idle));
+                words = format!("{words} · {paused}");
+            }
+            if let Some(pull) = app.pr_watch.states.get(&session.0.to_string()) {
+                words = format!("{words} · {}", dawsha_devops::watch_text::pr_line(pull));
+            }
+            words
+        }
+        Pill::Ended => "Exited".to_string(),
     }
 }
 
-pub(super) fn row_details(
-    todo: Option<&dawsha_chat::todo::Progress>,
-    plan: Option<&[crate::chat_log::PlanLine]>,
-    state: Option<State>,
-) -> Option<String> {
-    let progress = todo.map(|todo| crate::todo_truth::line(todo, plan, state));
-    let plan = plan
-        .filter(|plan| !plan.is_empty())
-        .map(|plan| plan_lines(plan, state));
-    match (progress, plan) {
-        (Some(progress), Some(plan)) => Some(format!("{progress}\n{plan}")),
-        (Some(progress), None) => Some(progress),
-        (None, Some(plan)) => Some(plan),
-        (None, None) => None,
+/// The command or file the question is about, as plain text; the end of the screen when it names none.
+pub(super) fn asked_command(pane: &Pane, prompt: &str) -> String {
+    let target = dawsha_status::prompt::parse_permission_detail(prompt).target;
+    if target.trim().is_empty() {
+        super::mini_detail::screen_tail(pane, 6)
+    } else {
+        target
     }
 }
 
-fn plan_lines(plan: &[crate::chat_log::PlanLine], state: Option<State>) -> String {
-    plan.iter()
-        .map(|step| {
-            let marker = match crate::todo_truth::mark(&step.status, state) {
-                Mark::Done => "✓",
-                Mark::Turning => "•",
-                Mark::Paused => "◐",
-                Mark::Open => "○",
-            };
-            let label = if step.status == "in_progress" {
-                step.active.as_deref().unwrap_or(&step.label)
-            } else {
-                &step.label
-            };
-            format!("{marker} {label}")
+/// "3 files +42 −7".
+pub(super) fn changes_words(files: usize, added: u64, removed: u64) -> String {
+    format!(
+        "{} +{added} −{removed}",
+        crate::home_summary::many(files, "file")
+    )
+}
+
+/// The words "Review" as a press of their own.
+pub(super) fn review<'a>(look: &Look, session: u64) -> Element<'a, Msg> {
+    let words = ui::line(look, Role::Secondary, Ink::Accent, "Review").font(ui::fonts::ui_semi());
+    let ink = look.accent_ink;
+    ui::press::press(words)
+        .padding(0)
+        .ring(ui::tokens::R_MICRO)
+        .key(("mini-review", session))
+        .on_press(Msg::MiniReview(dawsha_core::ids::SessionId(session)))
+        .words(ink, ink)
+        .into()
+}
+
+/// Allow and Deny, each sent with the very question shown, which is checked again before anything is typed.
+pub(super) fn answers<'a>(look: &Look, session: u64, prompt: String) -> iced::widget::Row<'a, Msg> {
+    let answer = |allow: bool, prompt: String| {
+        Msg::NotifyActivated(crate::notify_toast::Activation {
+            session,
+            answer: Some(allow),
+            prompt: Some(prompt),
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+    };
+    row![
+        ui::btn(look, Button::Primary, "Allow")
+            .consent((session, prompt.as_str()))
+            .size(ui::Size::Xs)
+            .on_press(answer(true, prompt.clone())),
+        ui::btn(look, Button::Default, "Deny")
+            .size(ui::Size::Xs)
+            .on_press(answer(false, prompt)),
+    ]
+    .spacing(6)
 }
