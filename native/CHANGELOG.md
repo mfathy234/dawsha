@@ -7,7 +7,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 ### Added
 
 - **Diagrams in notes:** add a sequence or flow diagram from simple rows, and the picture follows as you type. Or write it as Mermaid text, which also draws state, table and class diagrams. Copy the picture or save it as SVG or PNG.
-- **Hand drawing in notes:** draw with a pen and highlighter, add shapes, arrows and words, and erase, move or undo. Agents see that a note has a drawing and the words in it, and cannot change it.
+- **Hand drawing in notes:** draw with a thin or thick pen in four colours, add boxes, lines, arrows and words, and erase, move or undo. Agents can read the drawing's name and the words in it, and cannot change or remove it.
 - **Add to notes:** keep a diagram from a chat in one of your notes.
 
 ### Changed
