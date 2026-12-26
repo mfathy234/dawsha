@@ -101,6 +101,7 @@ fn setting_label(key: &str) -> &str {
         "keybindings" => "Keyboard shortcuts",
         "paletteShortcut" => "Command palette shortcut",
         "appearance" => "Appearance",
+        "hiddenPages" => "Pages hidden from the bar",
         "showRecap" => "Session recap",
         "keepAwake" => "Keep the PC awake while agents work",
         "liveActivityMotion" => "Live activity motion",

@@ -305,6 +305,19 @@ pub fn nav_row<'a, M: Clone + 'a>(
     current: bool,
     on_press: M,
 ) -> Element<'a, M> {
+    let trailing = hint.map(|hint| line(look, Role::Caption, Ink::Text3, hint).into());
+    nav_row_ending(look, lead, label, trailing, current, on_press)
+}
+
+/// A [`nav_row`] that ends in an element: a count, a chevron.
+pub fn nav_row_ending<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Element<'a, M>,
+    label: impl Into<String>,
+    trailing: Option<Element<'a, M>>,
+    current: bool,
+    on_press: M,
+) -> Element<'a, M> {
     let look = *look;
     let ink = if current { Ink::Text } else { Ink::Text2 };
     let mut content = row![
@@ -315,8 +328,8 @@ pub fn nav_row<'a, M: Clone + 'a>(
     ]
     .spacing(SP2)
     .align_y(Vertical::Center);
-    if let Some(hint) = hint {
-        content = content.push(line(&look, Role::Caption, Ink::Text3, hint));
+    if let Some(trailing) = trailing {
+        content = content.push(trailing);
     }
     super::press::press(
         container(content)

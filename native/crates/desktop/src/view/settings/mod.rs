@@ -15,6 +15,7 @@ mod import;
 mod instructions;
 mod menu;
 mod notifications;
+mod pages;
 mod project_setup;
 mod remote;
 mod search;
@@ -345,6 +346,9 @@ pub(super) fn settings_page(app: &App, p: Palette) -> Element<'_, Msg> {
         .height(Length::Fill)
         .into()
 }
+
+/// The Pages card, as "Choose pages…" scrolls to it.
+pub const PAGES_CARD: &str = "settings-pages";
 
 /// The Settings page's scroll area.
 pub fn scroll_id() -> iced::widget::Id {

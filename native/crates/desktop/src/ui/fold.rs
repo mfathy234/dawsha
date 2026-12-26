@@ -14,6 +14,9 @@ pub struct Fold<'a, M> {
     parts: Vec<Element<'a, M>>,
     since: Option<Instant>,
     open: bool,
+    /// Opens by its width instead.
+    across: bool,
+    time: std::time::Duration,
 }
 
 /// `content`, opening or (not `open`) closing since `since`. Closed, it is as tall as `rest`, which is only
@@ -26,7 +29,42 @@ pub fn fold<'a, M: 'a>(
 ) -> Element<'a, M> {
     let mut parts = vec![content.into()];
     parts.extend(rest);
-    Element::new(Fold { parts, since, open })
+    Element::new(Fold {
+        parts,
+        since,
+        open,
+        across: false,
+        time: motion::FOLD,
+    })
+}
+
+/// [`fold`] for a panel that changes its height.
+pub fn fold_panel<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    since: Option<Instant>,
+) -> Element<'a, M> {
+    Element::new(Fold {
+        parts: vec![content.into()],
+        since,
+        open: true,
+        across: false,
+        time: motion::PANEL,
+    })
+}
+
+/// [`fold`] sideways: `content` widens into a row, or (not `open`) narrows out of it.
+pub fn fold_across<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    since: Option<Instant>,
+    open: bool,
+) -> Element<'a, M> {
+    Element::new(Fold {
+        parts: vec![content.into()],
+        since,
+        open,
+        across: true,
+        time: motion::PILL,
+    })
 }
 
 /// Whether the last layout stopped part of the way, so another one is due.
@@ -67,11 +105,15 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Fold<'a, M> {
         let full = nodes[0].size();
         let moved = self
             .since
-            .map_or(1.0, |since| motion::eased(since, motion::FOLD));
+            .map_or(1.0, |since| motion::eased(since, self.time));
         let share = if self.open { moved } else { 1.0 - moved };
         tree.state.downcast_mut::<State>().part = moved < 1.0;
-        let height = rest + (full.height - rest).max(0.0) * share;
-        layout::Node::with_children(Size::new(full.width, height), nodes)
+        let size = if self.across {
+            Size::new(full.width * share, full.height)
+        } else {
+            Size::new(full.width, rest + (full.height - rest).max(0.0) * share)
+        };
+        layout::Node::with_children(size, nodes)
     }
     fn operate(
         &mut self,
@@ -147,7 +189,8 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Fold<'a, M> {
                 viewport,
             );
         };
-        if bounds.height < child.bounds().height {
+        let whole = child.bounds();
+        if bounds.height < whole.height || bounds.width < whole.width {
             renderer.with_layer(seen, |renderer| draw(renderer, &seen));
         } else {
             draw(renderer, viewport);

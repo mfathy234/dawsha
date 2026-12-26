@@ -445,6 +445,12 @@ pub const EYE: Icon = Icon {
     body: r#"<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>"#,
     stroke: 1.75,
 };
+/// Takes a page off the bar.
+pub const EYE_OFF: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M9.9 6.2A9.6 9.6 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-2.6 3.3M6.6 7.6A16.6 16.6 0 0 0 2 12s3.5 6 10 6c1.6 0 3-.4 4.3-1"/><path d="M10.2 10.2a2.5 2.5 0 0 0 3.6 3.6M4 4l16 16"/>"#,
+    stroke: 1.75,
+};
 /// The icon for environments.
 pub const ENV: Icon = Icon {
     size: 16,
@@ -792,6 +798,7 @@ pub const ALL: &[(&str, Icon)] = &[
     ("compare", COMPARE),
     ("dim", DIM),
     ("eye", EYE),
+    ("eye-off", EYE_OFF),
     ("env", ENV),
     ("server", SERVER),
     ("save", SAVE),

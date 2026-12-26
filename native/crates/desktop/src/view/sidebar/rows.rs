@@ -83,11 +83,16 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
                 no_sessions(look, id, data.missing.contains(id), own)
             }
         },
-        Row::QuietLabel => column![
-            Space::new().height(Length::Fixed(ui::tokens::SP2)),
-            ui::seam(look),
-            container(ui::line(look, Role::Secondary, Ink::Text3, "No sessions"))
-                .padding(Padding::from([ui::tokens::SP1, ui::tokens::SP1]))
+        Row::QuietLabel(count) => column![
+            Space::new().height(Length::Fixed(14.0)),
+            container(
+                row![
+                    ui::line(look, Role::Secondary, Ink::Text3, "Not open"),
+                    ui::line(look, Role::Secondary, Ink::Text3, count.to_string()),
+                ]
+                .spacing(6)
+            )
+            .padding(Padding::from([4.0, 6.0]))
         ]
         .into(),
         Row::Empty => empty(app, look, data),

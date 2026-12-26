@@ -132,6 +132,7 @@ pub mod ops_feed;
 pub mod orch;
 pub mod orchestrator_settings;
 pub mod outline;
+pub mod page_bar;
 pub mod paint;
 pub mod palette;
 pub mod pane;

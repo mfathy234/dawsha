@@ -120,8 +120,10 @@ pub(crate) fn under_corner(app: &App) -> f32 {
 
 /// Whether a card or a row of the chat stands where Pip would, so Pip is not drawn.
 pub(crate) fn hides_pip(app: &App) -> bool {
-    let corner =
-        matches!(app.layout, Layout::Grid | Layout::Focus) && app.settings.pip.spot.is_none();
+    // In its seat Pip stands on the pane's foot, under anything the chat shows.
+    let corner = matches!(app.layout, Layout::Grid | Layout::Focus)
+        && app.settings.pip.spot.is_none()
+        && crate::app::pip_seat::seat(app).is_none();
     let Some((session, rect)) = under_pip(app).filter(|_| corner) else {
         return false;
     };

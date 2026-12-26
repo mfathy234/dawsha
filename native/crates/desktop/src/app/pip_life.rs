@@ -294,6 +294,15 @@ fn make_way(app: &mut App, now: Instant) {
 
 /// Pip's place: where it was left, or the bottom right corner; never over the page's corner button.
 pub(crate) fn corner(app: &App) -> (f32, f32) {
+    if let Some(seat) = super::pip_seat::seat(app) {
+        let (left, mut top) = seat.at;
+        let notice = app.pip_life.over_notice;
+        if notice > 0.0 && left + seat.size > app.window.width - app.db_pane_right() - NOTICE_WIDTH
+        {
+            top = top.min(app.window.height - notice - 8.0 - seat.size);
+        }
+        return (left, top);
+    }
     let size = app.settings.pip.size.pixels();
     let panel = app.drawer_span() + app.db_pane_right();
     let keep = button_room(app);
