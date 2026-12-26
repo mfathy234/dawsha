@@ -9,7 +9,7 @@ use iced::Task;
 use std::sync::Arc;
 
 /// The name a saved file starts with.
-fn stem(title: &str) -> String {
+pub(in crate::app) fn stem(title: &str) -> String {
     let mut name = String::new();
     for c in title.chars() {
         if c.is_alphanumeric() {
@@ -28,7 +28,10 @@ fn stem(title: &str) -> String {
 }
 
 /// Puts the drawing on the clipboard as a picture. Only a press reaches this.
-async fn copy_picture(svg: Arc<str>, ground: [u8; 3]) -> Result<Option<String>, String> {
+pub(in crate::app) async fn copy_picture(
+    svg: Arc<str>,
+    ground: [u8; 3],
+) -> Result<Option<String>, String> {
     const FAILED: &str = "Could not copy the picture.";
     let pixels = draw::raster(&svg, ground).ok_or(FAILED)?;
     let image = arboard::ImageData {
@@ -42,7 +45,7 @@ async fn copy_picture(svg: Arc<str>, ground: [u8; 3]) -> Result<Option<String>, 
     Ok(None)
 }
 
-fn said(result: Result<Option<String>, String>, copied: bool) -> Option<String> {
+pub(in crate::app) fn said(result: Result<Option<String>, String>, copied: bool) -> Option<String> {
     match result {
         Ok(Some(name)) => Some(format!("Saved as {name}")),
         Ok(None) => copied.then(|| "Copied as a picture".to_string()),

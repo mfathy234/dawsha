@@ -1,6 +1,7 @@
 //! One task or note in a list: closed as a line with its links, or open for editing; and the chips and lists both use.
 
-use super::diagram_card::{self, count_words};
+use super::diagram_card;
+use super::drawing_card::{self, held_words};
 use super::{folders, project_name, send, send_target};
 use crate::app::notebook::diagrams::{DiagramMsg, Goal};
 use crate::app::notebook::{Editing, Menu, NotebookMsg};
@@ -173,6 +174,9 @@ fn editors<'a>(
                 nth += 1;
                 diagram_card::card(app, look, place, fence.text(), PICTURE)
             }
+            Block::Drawing(sketch) => {
+                drawing_card::card(app, look, &item.id, &sketch.named, PICTURE)
+            }
         });
     }
     fields
@@ -317,18 +321,16 @@ pub(super) fn item_row<'a>(
             }
             body = body.push(ui::opens(words, send(NotebookMsg::Open(item.id.clone()))));
             // The session's own notes show their pictures; the others say how many they hold.
-            let sources = note_blocks::diagrams(&item.body);
+            let held = held_words(&item.body);
             let shown = !page && links::links_pane(app, item, app.focused);
             if shown {
-                for (nth, source) in sources.iter().enumerate() {
-                    let place = (item.id.clone(), nth);
-                    body = body.push(diagram_card::picture(app, &look, &place, source, PICTURE));
+                for picture in pictures(app, &look, item) {
+                    body = body.push(picture);
                 }
             }
             let mut after = words_after(app, &look, item, page);
-            if !shown && !sources.is_empty() {
+            if let Some(count) = held.filter(|_| !shown) {
                 let mark = ui::icon_sized(icons::DIAGRAM, 12.0, look.p.text3);
-                let count = count_words(sources.len());
                 let count = ui::line(&look, Role::Secondary, Ink::Text3, count);
                 let held = row![mark, count].spacing(SP1).align_y(Vertical::Center);
                 after.push(held.into());
@@ -346,6 +348,27 @@ pub(super) fn item_row<'a>(
         }
     }
     ui::note_item(&look, editing.is_some(), row![lead, body].spacing(10))
+}
+
+/// The diagrams and drawings of a note, in the order it holds them.
+fn pictures(app: &App, look: &Look, item: &HomeTodo) -> Vec<Element<'static, Msg>> {
+    let mut nth = 0;
+    note_blocks::split(&item.body)
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Text(_) => None,
+            Block::Diagram(fence) => {
+                let place = (item.id.clone(), nth);
+                nth += 1;
+                let source = fence.text();
+                Some(diagram_card::picture(app, look, &place, source, PICTURE))
+            }
+            Block::Drawing(sketch) => {
+                let id = &sketch.named.id;
+                Some(drawing_card::picture(app, look, &item.id, id, PICTURE))
+            }
+        })
+        .collect()
 }
 
 /// The rows of `items` in a column.

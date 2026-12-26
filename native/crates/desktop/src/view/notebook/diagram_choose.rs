@@ -11,7 +11,9 @@ use iced::alignment::Vertical;
 use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
-const WIDTH: f32 = 800.0;
+const WIDTH: f32 = 960.0;
+/// The window kept free beside the dialog.
+const AROUND: f32 = 80.0;
 const PREVIEW: f32 = 190.0;
 const AS_TEXT: &str =
     "stateDiagram-v2\n  [*] --> New\n  New --> Paid\n  Paid --> Ready\n  Ready --> [*]";
@@ -21,6 +23,9 @@ fn send(message: DiagramMsg) -> Msg {
 }
 
 fn preview(app: &App, look: &Look, start: Start) -> Element<'static, Msg> {
+    if start == Start::Drawing {
+        return super::drawing_card::sample(look, PREVIEW);
+    }
     let Some(source) = start.tile() else {
         return ui::t(look, Role::MonoSm, AS_TEXT).into();
     };
@@ -33,7 +38,7 @@ fn preview(app: &App, look: &Look, start: Start) -> Element<'static, Msg> {
 
 /// Where the diagram will go, in words.
 fn line(app: &App, goal: &Goal) -> String {
-    let kept = "Drawn on this PC, kept as text in the note.";
+    let kept = "Made on this PC, kept with the note.";
     match goal {
         Goal::Into(id) => {
             let title = notebook::find(app, id).map_or("", |item| item.text.as_str());
@@ -78,7 +83,7 @@ pub(super) fn dialog(app: &App, look: &Look, goal: &Goal) -> Element<'static, Ms
     ui::modal(
         look,
         Space::new(),
-        ui::dialog_card(look, WIDTH, body),
+        ui::dialog_card(look, WIDTH.min(app.window.width - AROUND), body),
         close,
     )
 }

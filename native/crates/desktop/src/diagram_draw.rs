@@ -293,7 +293,7 @@ pub async fn save(
 ) -> Result<Option<String>, String> {
     let first = format.filters()[0].1;
     let mut dialog = rfd::AsyncFileDialog::new()
-        .set_title("Save diagram as…")
+        .set_title("Save picture as…")
         .set_file_name(format!("{stem}.{first}"));
     for (name, extension) in format.filters() {
         dialog = dialog.add_filter(*name, &[*extension]);
@@ -308,13 +308,13 @@ pub async fn save(
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("png"));
     let bytes = if as_png {
-        png(&svg, ground).ok_or("This diagram could not be converted to PNG.")?
+        png(&svg, ground).ok_or("This picture could not be converted to PNG.")?
     } else {
         svg.as_bytes().to_vec()
     };
     file.write(&bytes)
         .await
-        .map_err(|_| "Could not save this diagram.".to_string())?;
+        .map_err(|_| "Could not save this picture.".to_string())?;
     Ok(Some(file.file_name()))
 }
 

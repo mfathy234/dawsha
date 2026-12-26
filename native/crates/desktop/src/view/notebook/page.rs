@@ -1,6 +1,7 @@
 //! The "Notes and tasks" page: the tasks with their Done group, or the notes beside the one being read and written.
 
-use super::diagram_card::{self, count_words};
+use super::diagram_card;
+use super::drawing_card::{self, held_words};
 use super::item::{
     delete_button, heading, keep_button, link_line, may_read, project_menu, rows, send_button,
 };
@@ -248,7 +249,7 @@ pub(super) fn when(at: i64) -> String {
 fn note_card(app: &App, look: &Look, item: &HomeTodo, chosen: bool) -> Element<'static, Msg> {
     let look = *look;
     // Only the start is shown, and a note can be long.
-    let count = note_blocks::diagrams(&item.body).len();
+    let held = held_words(&item.body);
     let start: String = note_blocks::words(&item.body).chars().take(200).collect();
     let preview = start.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut words = column![row![
@@ -269,11 +270,11 @@ fn note_card(app: &App, look: &Look, item: &HomeTodo, chosen: bool) -> Element<'
     let mut under = row![quiet(project_name(app, item.project.as_deref()))]
         .spacing(SP1 + SP_H)
         .align_y(Vertical::Center);
-    if count > 0 {
+    if let Some(held) = held {
         under = under
             .push(quiet("·".into()))
             .push(ui::icon_sized(icons::DIAGRAM, 12.0, look.p.text3))
-            .push(quiet(count_words(count)));
+            .push(quiet(held));
     }
     words = words.push(under);
     ui::note_card(
@@ -302,6 +303,9 @@ fn body_of<'a>(app: &'a App, look: &Look, editing: &'a Editing) -> Element<'a, M
                 let place = (editing.id.clone(), nth);
                 nth += 1;
                 diagram_card::card(app, look, place, fence.text(), PICTURE)
+            }
+            Block::Drawing(sketch) => {
+                drawing_card::card(app, look, &editing.id, &sketch.named, PICTURE)
             }
         });
     }

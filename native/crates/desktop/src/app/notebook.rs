@@ -99,7 +99,17 @@ impl Editing {
             .iter()
             .filter_map(|part| match &part.block {
                 Block::Diagram(fence) => Some(fence.text().to_string()),
-                Block::Text(_) => None,
+                Block::Text(_) | Block::Drawing(_) => None,
+            })
+            .collect()
+    }
+
+    pub fn drawings(&self) -> Vec<String> {
+        self.parts
+            .iter()
+            .filter_map(|part| match &part.block {
+                Block::Drawing(sketch) => Some(sketch.named.id.clone()),
+                Block::Text(_) | Block::Diagram(_) => None,
             })
             .collect()
     }
@@ -111,7 +121,7 @@ fn parts(body: &str) -> Vec<Part> {
         .map(|at| Part {
             content: match &blocks[at] {
                 Block::Text(_) => Content::with_text(note_blocks::shown(&blocks, at)),
-                Block::Diagram(_) => Content::new(),
+                Block::Diagram(_) | Block::Drawing(_) => Content::new(),
             },
             block: blocks[at].clone(),
         })
@@ -141,7 +151,7 @@ pub struct Notebook {
     pub asking: Option<String>,
     pub diagrams: diagrams::Diagrams,
     /// When the first and the last unsaved change were made.
-    unsaved: Option<(Instant, Instant)>,
+    pub(super) unsaved: Option<(Instant, Instant)>,
     /// Whether this run changed the list, so that quitting writes it once more.
     touched: bool,
 }
@@ -272,7 +282,7 @@ pub(super) fn settle(app: &mut App) {
     }
 }
 
-fn open(app: &mut App, id: Option<&str>) {
+pub(super) fn open(app: &mut App, id: Option<&str>) {
     app.notebook.editing = id.and_then(|id| find(app, id)).map(Editing::of);
     app.notebook.menu = None;
 }
@@ -396,7 +406,7 @@ fn blank_note(app: &mut App, project: Option<String>, links: Vec<Linked>) -> Tas
 }
 
 /// Narrows the page to where the item is, when it would not be shown.
-fn reveal(app: &mut App, id: &str) {
+pub(super) fn reveal(app: &mut App, id: &str) {
     let Some(item) = find(app, id) else {
         return;
     };
@@ -604,6 +614,11 @@ fn body(app: &mut App, at: usize, action: Action) -> Task<Msg> {
         app.status = "A note holds 20,000 characters; the rest is not saved.".to_string();
     }
     let body = notebook::clean_body(&note_blocks::join(&next));
+    if let Some(item) = find(app, &id) {
+        let agent = item.author.is_some();
+        let gone = crate::drawing::lifecycle::dropped(&item.body, &body, &id, agent);
+        app.drawing.dropped.extend(gone);
+    }
     let next = notebook::changed(&app.settings.home_todos, &id, now(), |item| HomeTodo {
         body: body.clone(),
         ..item.clone()
@@ -618,7 +633,9 @@ fn delete(app: &mut App, id: &str) -> Task<Msg> {
         app.notebook.editing = None;
     }
     let next = todos::removed(&app.settings.home_todos, id);
-    commit(app, next)
+    let gone = crate::drawing::lifecycle::gone(&app.settings.home_todos, &next);
+    let saved = commit(app, next);
+    Task::batch([saved, super::drawing::release(app, gone)])
 }
 
 pub(super) fn update(app: &mut App, message: NotebookMsg) -> Task<Msg> {

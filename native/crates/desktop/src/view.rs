@@ -43,6 +43,7 @@ mod dialogs;
 mod dialogs_import;
 mod dialogs_transfer;
 mod drawer_commands;
+mod drawing;
 mod files_bottom_panel;
 mod files_breakpoints;
 mod files_browser;
@@ -356,6 +357,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(notebook::dialog(app, p));
     slots.push(group(notebook::diagram_layers(app, p)));
     slots.push(notebook::fact_dialog(app, p));
+    slots.push(drawing::dialog(app, p));
     slots.push(group(chat_thread::overlays(app, p)));
     slots.push(group(sessions::overlays(app, p)));
     slots.push(db::beside::dialog(app, p));

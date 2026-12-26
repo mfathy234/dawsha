@@ -5,6 +5,7 @@ mod diagram_choose;
 mod diagram_editor;
 mod diagram_fields;
 mod diagram_layers;
+mod drawing_card;
 mod fact;
 mod fact_form;
 mod facts;

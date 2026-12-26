@@ -14,14 +14,6 @@ fn send(message: DiagramMsg) -> Msg {
     Msg::Notebook(NotebookMsg::Diagram(message))
 }
 
-/// "1 diagram", "3 diagrams".
-pub(super) fn count_words(count: usize) -> String {
-    match count {
-        1 => "1 diagram".to_string(),
-        count => format!("{count} diagrams"),
-    }
-}
-
 /// The picture, or the text and why it is not drawn. A press opens the editor.
 pub(super) fn picture(
     app: &App,

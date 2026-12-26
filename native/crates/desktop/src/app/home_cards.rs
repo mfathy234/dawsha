@@ -8,6 +8,7 @@ use super::{update, App, Msg};
 use crate::home::{card_state, CardState};
 use crate::home_summary::{self as summary, DayFacts};
 use crate::home_todos as todos;
+use crate::home_todos::HomeTodo;
 use crate::services::now_millis;
 use dawsha_recap::work_dashboard::active_ms;
 use iced::widget::text_editor;
@@ -73,12 +74,10 @@ pub(super) fn update_cards(app: &mut App, message: HomeCardMsg) -> Task<Msg> {
         HomeCardMsg::TodoToggle(id) => change_settings(app, |settings| {
             settings.home_todos = todos::toggled(&settings.home_todos, &id);
         }),
-        HomeCardMsg::TodoRemove(id) => change_settings(app, |settings| {
-            settings.home_todos = todos::removed(&settings.home_todos, &id);
-        }),
-        HomeCardMsg::TodoClearDone => change_settings(app, |settings| {
-            settings.home_todos = todos::without_done(&settings.home_todos);
-        }),
+        HomeCardMsg::TodoRemove(id) => {
+            return remove_todos(app, |held| todos::removed(held, &id));
+        }
+        HomeCardMsg::TodoClearDone => return remove_todos(app, todos::without_done),
         HomeCardMsg::Note(action) => note_edit(app, action),
         HomeCardMsg::CopySummary => return copy(summary_text(app)),
         HomeCardMsg::CopyStandup => return copy(standup_text(app)),
@@ -112,6 +111,14 @@ pub(super) fn update_cards(app: &mut App, message: HomeCardMsg) -> Task<Msg> {
         }
     }
     Task::none()
+}
+
+/// Takes items off the list and releases the drawings they leave behind.
+fn remove_todos(app: &mut App, change: impl FnOnce(&[HomeTodo]) -> Vec<HomeTodo>) -> Task<Msg> {
+    let next = change(&app.settings.home_todos);
+    let gone = crate::drawing::lifecycle::gone(&app.settings.home_todos, &next);
+    change_settings(app, |settings| settings.home_todos = next);
+    super::drawing::release(app, gone)
 }
 
 fn copy(text: String) -> Task<Msg> {

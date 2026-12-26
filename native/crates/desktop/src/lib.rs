@@ -65,6 +65,7 @@ pub mod delivery_ui;
 pub mod diagram_draw;
 pub mod diagram_edit;
 pub mod diagram_rows;
+pub mod drawing;
 pub mod explorer;
 pub mod external;
 pub mod file_actions;
