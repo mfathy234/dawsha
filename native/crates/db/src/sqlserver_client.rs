@@ -21,7 +21,7 @@ use std::{
     },
     time::Instant,
 };
-use tiberius::{AuthMethod, Client, Config, EncryptionLevel, Query};
+use tiberius::{AuthMethod, Client, Config, EncryptionLevel, Query, QueryItem};
 use tokio::{
     net::TcpStream,
     runtime::Runtime,
@@ -114,7 +114,7 @@ impl SqlServerClient {
         let mut live = live;
         let session = runtime.block_on(async {
             let rows = live
-                .simple_query("SELECT @@SPID")
+                .simple_query("SELECT CAST(@@SPID AS int)")
                 .await
                 .map_err(|e| e.to_string())?
                 .into_first_result()
@@ -203,7 +203,7 @@ impl SqlServerClient {
                 name: json_text(r, 0),
                 kind: json_text(r, 1),
                 nullable: json_text(r, 2).eq_ignore_ascii_case("yes"),
-                primary: json_value(r, 3).as_bool().unwrap_or(false),
+                primary: json_value(r, 3).as_i64() == Some(1),
             })
             .collect())
     }
@@ -311,7 +311,7 @@ impl Driver for SqlServerClient {
                 client.simple_query("BEGIN TRANSACTION").await.map_err(|e| e.to_string())?.into_results().await.map_err(|e| e.to_string())?;
             }
             let outcome: Result<QueryResult, String> = async {
-            let mut stream = Query::new(safe).query(client).await.map_err(|e| e.to_string())?.into_row_stream();
+            let mut stream = Query::new(safe).query(client).await.map_err(|e| e.to_string())?;
             let mut rows = Vec::new();
             let mut columns = Vec::new();
             let cap = options.max_rows.clamp(1, MAX_RESULT_ROWS);
@@ -328,9 +328,13 @@ impl Driver for SqlServerClient {
                         continue;
                     }
                 };
-                let Some(row) = next else { break; };
-                let row = row.map_err(|e| e.to_string())?;
-                if columns.is_empty() { columns = row.columns().iter().map(|c| c.name().to_owned()).collect(); }
+                let Some(item) = next else { break; };
+                let item = item.map_err(|e| e.to_string())?;
+                // Only the first result is shown. Its columns come before its rows, so an empty table keeps its header.
+                if let QueryItem::Metadata(meta) = &item {
+                    if meta.result_index() == 0 { columns = meta.columns().iter().map(|c| c.name().to_owned()).collect(); }
+                }
+                let Some(row) = item.into_row().filter(|row| row.result_index() == 0) else { continue; };
                 if rows.len() == cap { truncated = true; } else { rows.push(row_values(&row)); }
             }
             Ok(QueryResult { row_count: rows.len(), columns, rows, truncated, ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX), affected: None, origin: None })
