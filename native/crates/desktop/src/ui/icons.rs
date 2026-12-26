@@ -692,8 +692,44 @@ pub const TOOL_QUESTION: Icon = Icon {
     stroke: 1.75,
 };
 
+/// Two boxes joined by a line: a diagram.
+pub const DIAGRAM: Icon = Icon {
+    size: 14,
+    body: r#"<path d="M4.5 5h6v5.5h-6z M13.5 13.5h6v5.5h-6z M7.5 10.5v5.75h6"/>"#,
+    stroke: 1.75,
+};
+/// Head and shoulders.
+pub const PERSON: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M12 4.5a3.25 3.25 0 1 0 0 6.5a3.25 3.25 0 1 0 0-6.5z M5.5 20c0-3.75 2.75-5.75 6.5-5.75s6.5 2 6.5 5.75"/>"#,
+    stroke: 1.75,
+};
+/// A plain box.
+pub const BOX: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M4 7h16v10H4z"/>"#,
+    stroke: 1.75,
+};
+/// An arrow to the right.
+pub const ARROW: Icon = Icon {
+    size: 14,
+    body: r#"<path d="M4 12h15 M14 7l5 5-5 5"/>"#,
+    stroke: 1.75,
+};
+/// A dashed arrow to the right.
+pub const ARROW_DASHED: Icon = Icon {
+    size: 14,
+    body: r#"<path d="M3 12h3 M9.5 12h3 M16 12h3 M14 7l5 5-5 5"/>"#,
+    stroke: 1.75,
+};
+
 /// Every icon with its name, for the gallery and tests.
 pub const ALL: &[(&str, Icon)] = &[
+    ("arrow", ARROW),
+    ("arrowDashed", ARROW_DASHED),
+    ("box", BOX),
+    ("diagram", DIAGRAM),
+    ("person", PERSON),
     ("circle", CIRCLE),
     ("circleHalf", CIRCLE_HALF),
     ("clock", CLOCK),

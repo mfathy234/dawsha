@@ -1,14 +1,17 @@
 //! The "Notes and tasks" page: the tasks with their Done group, or the notes beside the one being read and written.
 
+use super::diagram_card::{self, count_words};
 use super::item::{
     delete_button, heading, keep_button, link_line, may_read, project_menu, rows, send_button,
 };
 use super::{folders, project_name, send};
-use crate::app::notebook::{Menu, NotebookMsg, Scope, Shown, ADD_FIELD};
+use crate::app::notebook::diagrams::{self, DiagramMsg, Goal};
+use crate::app::notebook::{Editing, Menu, NotebookMsg, Scope, Shown, ADD_FIELD};
 use crate::app::{notebook, App, Msg};
 use crate::home_todos::HomeTodo;
+use crate::note_blocks::{self, Block};
 use crate::theme::Palette;
-use crate::ui::tokens::{SP1, SP2, SP4, SP5, SP6, SP_H};
+use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP5, SP6, SP_H};
 use crate::ui::{self, icons, Ink, Kind, Look, Role, Size};
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row, Column, Id, Space};
@@ -178,7 +181,7 @@ fn add_line(app: &App, look: &Look) -> Element<'static, Msg> {
         .on_press(send(NotebookMsg::Menu(
             (!shown).then_some(Menu::DraftProject),
         )));
-    row![
+    let mut line = row![
         ui::field(look, hint, app.notebook.draft.clone())
             .id(Id::new(ADD_FIELD))
             .on_input(|words| send(NotebookMsg::Draft(words)))
@@ -192,11 +195,19 @@ fn add_line(app: &App, look: &Look) -> Element<'static, Msg> {
             }),
             send(NotebookMsg::Menu(None)),
         ),
-        ui::btn(look, Kind::Primary, "Add").on_press(send(NotebookMsg::Add)),
     ]
     .spacing(SP2)
-    .align_y(Vertical::Center)
-    .into()
+    .align_y(Vertical::Center);
+    if app.notebook.shown == Shown::Notes {
+        let choose = send(NotebookMsg::Diagram(DiagramMsg::Choose(Goal::Fresh)));
+        line = line.push(
+            ui::btn(look, Kind::Default, "Diagram")
+                .icon(icons::DIAGRAM)
+                .on_press(choose),
+        );
+    }
+    line.push(ui::btn(look, Kind::Primary, "Add").on_press(send(NotebookMsg::Add)))
+        .into()
 }
 
 fn tasks<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
@@ -237,7 +248,8 @@ pub(super) fn when(at: i64) -> String {
 fn note_card(app: &App, look: &Look, item: &HomeTodo, chosen: bool) -> Element<'static, Msg> {
     let look = *look;
     // Only the start is shown, and a note can be long.
-    let start: String = item.body.chars().take(200).collect();
+    let count = note_blocks::diagrams(&item.body).len();
+    let start: String = note_blocks::words(&item.body).chars().take(200).collect();
     let preview = start.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut words = column![row![
         ui::fill_line(&look, Role::CardTitle, Ink::Text, item.text.clone()),
@@ -253,18 +265,48 @@ fn note_card(app: &App, look: &Look, item: &HomeTodo, chosen: bool) -> Element<'
             ui::fit_text(&preview, 90),
         ));
     }
-    words = words.push(ui::line(
-        &look,
-        Role::Secondary,
-        Ink::Text3,
-        project_name(app, item.project.as_deref()),
-    ));
+    let quiet = |text: String| ui::line(&look, Role::Secondary, Ink::Text3, text);
+    let mut under = row![quiet(project_name(app, item.project.as_deref()))]
+        .spacing(SP1 + SP_H)
+        .align_y(Vertical::Center);
+    if count > 0 {
+        under = under
+            .push(quiet("·".into()))
+            .push(ui::icon_sized(icons::DIAGRAM, 12.0, look.p.text3))
+            .push(quiet(count_words(count)));
+    }
+    words = words.push(under);
     ui::note_card(
         &look,
         chosen,
         words,
         send(NotebookMsg::Open(item.id.clone())),
     )
+}
+
+/// The most height of a picture inside a note.
+const PICTURE: f32 = 366.0;
+
+/// The words of the note alone, or its blocks one under another when it holds pictures.
+fn body_of<'a>(app: &'a App, look: &Look, editing: &'a Editing) -> Element<'a, Msg> {
+    let typed = |at: usize| move |action| send(NotebookMsg::Body(at, action));
+    if let [only] = editing.parts.as_slice() {
+        return ui::sheet_body(look, &only.content, typed(0));
+    }
+    let mut body = Column::new().spacing(SP3);
+    let mut nth = 0;
+    for (at, part) in editing.parts.iter().enumerate() {
+        body = body.push(match &part.block {
+            Block::Text(_) => ui::sheet_words(look, &part.content, typed(at)),
+            Block::Diagram(fence) => {
+                let place = (editing.id.clone(), nth);
+                nth += 1;
+                diagram_card::card(app, look, place, fence.text(), PICTURE)
+            }
+        });
+    }
+    let body = container(body).padding(Padding::ZERO.right(SP3).bottom(SP2));
+    ui::scroll_named(look, diagrams::SHEET, body)
 }
 
 /// The note being read and written.
@@ -276,9 +318,7 @@ fn editor<'a>(app: &'a App, look: &Look, item: &'a HomeTodo) -> Element<'a, Msg>
     let title = ui::sheet_title(&look, &editing.title, |action| {
         send(NotebookMsg::Title(action))
     });
-    let body = ui::sheet_body(&look, &editing.body, |action| {
-        send(NotebookMsg::Body(action))
-    });
+    let body = body_of(app, &look, editing);
     let mut meta = row![ui::line(
         &look,
         Role::Secondary,

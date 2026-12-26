@@ -3077,6 +3077,7 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
     };
     let pictures = icons::follow(app);
     let panel = session::follow_focus(app);
+    let diagrams = notebook::diagrams::settle(app);
     let task = Task::batch([
         task,
         panel,
@@ -3086,6 +3087,7 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
         preview,
         keys,
         pictures,
+        diagrams,
     ]);
     Task::batch([moved, chat_panes::settle(app, routed, task)])
 }
