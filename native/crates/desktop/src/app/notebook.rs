@@ -550,7 +550,9 @@ fn delete(app: &mut App, id: &str) -> Task<Msg> {
         app.notebook.editing = None;
     }
     let next = todos::removed(&app.settings.home_todos, id);
-    commit(app, next)
+    let gone = crate::drawing::lifecycle::gone(&app.settings.home_todos, &next);
+    let saved = commit(app, next);
+    Task::batch([saved, super::drawing::release(app, gone)])
 }
 
 pub(super) fn update(app: &mut App, message: NotebookMsg) -> Task<Msg> {
