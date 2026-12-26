@@ -6,7 +6,9 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::tree::{self, Tree};
 use iced::advanced::widget::{Operation, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
-use iced::{touch, window, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{
+    touch, window, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector,
+};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

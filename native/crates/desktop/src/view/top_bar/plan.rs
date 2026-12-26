@@ -109,7 +109,7 @@ fn view_button_width(word: bool) -> f32 {
 fn need(app: &App, plan: &Plan) -> f32 {
     let mut sum = 2.0 * SP4 + logo_width(plan.title) + plan.nav + tools_width(app, plan);
     sum += new_width(plan) + 6.0 * SP2;
-    if is_sessions(app.layout) {
+    if is_sessions(app.layout) && !app.show_settings {
         sum += ui::nav::layout_switch_width(LAYOUTS.len()) + SEAM;
     }
     if plan.view_button {
@@ -150,7 +150,7 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
             words: true,
             both: true,
         },
-        view_button: is_sessions(app.layout),
+        view_button: is_sessions(app.layout) && !app.show_settings,
         view_word: width > BARE_UP_TO,
         rings: !limits::usage(app).is_empty(),
         update: Update::Full,

@@ -92,7 +92,7 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
                 ]
                 .spacing(6)
             )
-            .padding(Padding::from([4.0, 6.0]))
+            .padding(Padding::from([4.0, ui::tokens::SP3]))
         ]
         .into(),
         Row::Empty => empty(app, look, data),
@@ -274,11 +274,7 @@ fn project<'a>(
         RowSpec {
             foot: ui::tokens::R_CONTROL,
             height: data.rows[at].height(),
-            indent: if quiet {
-                ui::tokens::SP5
-            } else {
-                ui::tokens::SP3
-            },
+            indent: ui::tokens::SP3,
             selected: false,
             on_press: send(press),
             on_enter: send(SidebarMsg::Enter(hover.clone())),

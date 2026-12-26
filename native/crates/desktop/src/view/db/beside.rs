@@ -135,6 +135,7 @@ fn why(engine: &str, error: &str) -> &'static str {
     ]) {
         "The sign-in was refused."
     } else if any(&[
+        "nothing answers",
         "timed out",
         "timeout",
         "refused",

@@ -236,10 +236,12 @@ impl App {
         let row = self.db_pane_row();
         if row > 0.0 {
             let area = self.grid_area();
+            let room = self.sessions_room();
             return Some(Rect {
                 x: 0.0,
                 y: area.y + area.h + GAP,
-                w: self.sessions_room(),
+                // The Side panel layout's own panel stands in the same room, down to its foot.
+                w: (room - self.beside_width(room)).max(1.0),
                 h: row,
             });
         }

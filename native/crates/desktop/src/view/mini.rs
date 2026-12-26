@@ -360,7 +360,15 @@ fn list_name(
 
 fn options(app: &App, look: &Look, hidden: usize) -> Element<'static, Msg> {
     let toggle = |label: &'static str, on: bool, message: Msg| {
-        ui::menu_item(look, ui::Lead::None, label, None, on, Some(message))
+        let state = if on { "On" } else { "Off" }.to_string();
+        ui::menu_item(
+            look,
+            ui::Lead::None,
+            label,
+            Some(state),
+            false,
+            Some(message),
+        )
     };
     let mut entries = vec![
         ui::menu_group(look, "Window options"),
@@ -688,12 +696,16 @@ fn full_card(
                     .padding(Padding::ZERO.top(ui::tokens::SP1)),
             );
     }
-    let top = row![
+    let mut top = row![
         session_mark(look, session.kind, app.settings.theme, MARK),
         words,
-        open_button(look, session.pane),
     ]
     .spacing(MARK_GAP);
+    if !needs {
+        // The room of the button that comes with the pointer, so it never covers the name.
+        top = top.push(Space::new().width(Length::Fixed(ui::tokens::H_SM)));
+    }
+    let top = top.push(open_button(look, session.pane));
     let mut body = column![top];
     if let Some(prompt) = prompt {
         let command = asked_command(pane, &prompt);

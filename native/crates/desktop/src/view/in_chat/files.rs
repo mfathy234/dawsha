@@ -93,7 +93,7 @@ fn filters(look: Look, chosen: FileFilter, all: usize, changed: usize) -> Elemen
         };
         ui::segmented(
             &look,
-            ui::SegStyle::Quiet,
+            ui::SegStyle::Soft,
             true,
             vec![
                 segment(format!("All {all}"), FileFilter::All),
