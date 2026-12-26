@@ -26,7 +26,9 @@ pub(super) fn picture(
     let colors = Colors::now(&app.settings);
     let inside: Element<'static, Msg> = match app.notebook.diagrams.art.get(colors, source) {
         None => ui::t(look, Role::Secondary, "Drawing…").into(),
-        Some(Ok(drawn)) => diagram_kit::picture(drawn.handle.clone(), drawn.height, most),
+        Some(Ok(drawn)) => {
+            diagram_kit::picture(drawn.handle.clone(), (drawn.width, drawn.height), most)
+        }
         Some(Err(fault)) => {
             let line = fault
                 .line

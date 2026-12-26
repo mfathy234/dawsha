@@ -3,7 +3,6 @@
 use crate::chat::Stretch;
 use dawsha_chat::markdown::{parse, Block};
 use dawsha_chat::ToolCard;
-use iced::widget::svg;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -18,7 +17,7 @@ pub const WATCH_CONFIRM_MS: i64 = 1_500;
 #[derive(Debug, Clone)]
 pub enum Diagram {
     Drawing,
-    Drawn(svg::Handle, f32),
+    Drawn(crate::diagram_draw::Picture),
     Failed(String),
 }
 

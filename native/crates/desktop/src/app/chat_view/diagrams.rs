@@ -3,12 +3,10 @@
 use super::{msg, turns_by_row, ChatViewMsg, Msg};
 use crate::app::App;
 use crate::chat_view_state::{Diagram, DIAGRAM_MAX};
-use crate::diagram_draw::{self, Colors, Format};
+use crate::diagram_draw::{self, Colors, Format, Picture};
 use dawsha_chat::markdown::Block;
 use dawsha_chat::ToolCard;
-use iced::advanced::svg::Data;
 use iced::Task;
-use std::sync::Arc;
 
 /// The two diagram languages a fence can ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,9 +77,9 @@ pub fn draw(app: &mut App) -> Task<Msg> {
         let text = source.clone();
         let drawn = async move {
             match language {
-                Language::Mermaid => diagram_draw::paint(&text, colors)
-                    .map(|picture| (picture.svg, picture.width))
-                    .map_err(|fault| fault.full()),
+                Language::Mermaid => {
+                    diagram_draw::paint(&text, colors).map_err(|fault| fault.full())
+                }
                 Language::PlantUml => plantuml(jar, text).await,
             }
         };
@@ -107,7 +105,7 @@ pub fn recolor(app: &mut App, colors: Colors) -> Task<Msg> {
 }
 
 /// Java draws in a folder of its own that holds nothing, so a reply's text can include no file of a project.
-async fn plantuml(jar: String, source: String) -> Result<(Arc<str>, f32), String> {
+async fn plantuml(jar: String, source: String) -> Result<Picture, String> {
     let (done, drawn) = iced::futures::channel::oneshot::channel();
     std::thread::spawn(move || {
         let folder = dawsha_recordings::paths::user_data_dir().join("chat-diagrams");
@@ -119,9 +117,9 @@ async fn plantuml(jar: String, source: String) -> Result<(Arc<str>, f32), String
     let bytes = drawn
         .await
         .map_err(|_| "PlantUML could not draw this diagram.".to_string())??;
-    let picture = on_paper(&String::from_utf8_lossy(&bytes));
-    let width = width_of(&picture);
-    Ok((picture.into(), width))
+    Ok(diagram_draw::picture(&on_paper(&String::from_utf8_lossy(
+        &bytes,
+    ))))
 }
 
 /// PlantUML asks for its white background in CSS, which the window's renderer leaves out.
@@ -139,13 +137,10 @@ fn on_paper(svg: &str) -> String {
     }
 }
 
-fn width_of(picture: &str) -> f32 {
-    picture
-        .split_once("viewBox=\"")
-        .and_then(|(_, rest)| rest.split('"').next())
-        .and_then(|view| view.split_whitespace().nth(2))
-        .and_then(|width| width.parse().ok())
-        .unwrap_or(640.0)
+/// Whether a message ends with a diagram, whose links stand at the right under it.
+pub fn ends_with_diagram(app: &App, text: &str) -> bool {
+    let last = app.chat.view.docs.get(text).and_then(|doc| doc.last());
+    matches!(last, Some(Block::Code { lang, .. }) if language(lang).is_some())
 }
 
 /// The kept drawing of a block: the one of these colours, or the theme-less one, or an older theme's while the new
@@ -167,14 +162,11 @@ pub fn drawn<'a>(app: &'a App, source: &str) -> Option<&'a Diagram> {
 }
 
 pub(super) fn save(app: &App, source: String) -> Task<Msg> {
-    let Some(Diagram::Drawn(picture, _)) = drawn(app, &source) else {
-        return Task::none();
-    };
-    let Data::Bytes(picture) = picture.data().clone() else {
+    let Some(Diagram::Drawn(picture)) = drawn(app, &source) else {
         return Task::none();
     };
     let ground = Colors::now(&app.settings).stage;
-    let svg = String::from_utf8_lossy(&picture).into_owned();
+    let svg = picture.svg.to_string();
     // A PlantUML picture brings its own paper.
     let svg = match svg.contains("fill=\"#FFFFFF\"") {
         true => svg,

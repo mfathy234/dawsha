@@ -29,8 +29,9 @@ pub(super) fn block(draw: &Draw<'_>, lang: &str, source: &str) -> Option<Element
                     .into(),
             )
         }
-        Diagram::Drawn(picture, width) => {
-            let picture = ui::chat_rows::picture(picture.clone(), width.min(STAGE_WIDTH));
+        Diagram::Drawn(picture) => {
+            let width = picture.width;
+            let picture = ui::chat_rows::picture(picture.handle.clone(), width.min(STAGE_WIDTH));
             let notes = (language == Language::Mermaid).then(|| to_notes(draw, source));
             Some(shown(draw, source, picture, notes))
         }
@@ -127,10 +128,10 @@ fn source_block(look: &Look, source: &str) -> Element<'static, Msg> {
 /// The diagram large over the window; Esc or a click outside closes it.
 pub(super) fn large<'a>(app: &App, look: Look) -> Option<Element<'a, Msg>> {
     let source = app.chat.view.large_diagram.as_ref()?;
-    let Some(Diagram::Drawn(picture, width)) = drawn_diagram(app, source) else {
+    let Some(Diagram::Drawn(picture)) = drawn_diagram(app, source) else {
         return None;
     };
-    let (picture, width) = (picture.clone(), *width);
+    let (picture, width) = (picture.handle.clone(), picture.width);
     Some(
         iced::widget::responsive(move |window: Size| {
             let wide = (window.width - ui::tokens::SP8 * 2.0).min(LARGE_WIDTH);

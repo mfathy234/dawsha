@@ -31,7 +31,9 @@ fn preview(app: &App, look: &Look, start: Start) -> Element<'static, Msg> {
     };
     let colors = Colors::now(&app.settings);
     match app.notebook.diagrams.art.get(colors, source) {
-        Some(Ok(drawn)) => diagram_kit::picture(drawn.handle.clone(), drawn.height, PREVIEW),
+        Some(Ok(drawn)) => {
+            diagram_kit::picture(drawn.handle.clone(), (drawn.width, drawn.height), PREVIEW)
+        }
         _ => Space::new().into(),
     }
 }

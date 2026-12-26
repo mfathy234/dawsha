@@ -28,11 +28,15 @@ fn filled(fill: Color) -> container::Style {
     }
 }
 
-/// A picture that fills the width, scaled down to fit, never taller than it was drawn nor than `most`.
-pub fn picture<'a, M: 'a>(handle: svg::Handle, high: f32, most: f32) -> Element<'a, M> {
-    svg(handle)
-        .width(Length::Fill)
-        .height(Length::Fixed(high.min(most)))
+/// A picture that fills the width, in its own shape, never larger than it was drawn nor taller than `most`.
+pub fn picture<'a, M: 'a>(
+    handle: svg::Handle,
+    (width, high): (f32, f32),
+    most: f32,
+) -> Element<'a, M> {
+    let scale = (most / high).min(1.0);
+    container(svg(handle).width(Length::Fill).height(Length::Shrink))
+        .max_width(width * scale)
         .into()
 }
 

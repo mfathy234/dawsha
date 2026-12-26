@@ -36,7 +36,7 @@ pub(super) fn held_words(body: &str) -> Option<String> {
 /// The sketch of the chooser's card.
 pub(super) fn sample(look: &Look, most: f32) -> Element<'static, Msg> {
     let drawn = draw::picture(&sample::document(&Inks::of(&look.p)));
-    diagram_kit::picture(drawn.handle, drawn.height, most)
+    diagram_kit::picture(drawn.handle, (drawn.width, drawn.height), most)
 }
 
 /// The picture of the drawing, or why there is none. A press opens the editor.
@@ -57,7 +57,7 @@ pub(super) fn picture(
     let (inside, press): (Element<'static, Msg>, _) = match drawn {
         None => (ui::t(look, Role::Secondary, "Loading…").into(), Some(open)),
         Some(Ok(drawn)) => (
-            diagram_kit::picture(drawn.handle.clone(), drawn.height, most),
+            diagram_kit::picture(drawn.handle.clone(), (drawn.width, drawn.height), most),
             Some(open),
         ),
         Some(Err(fault)) => {

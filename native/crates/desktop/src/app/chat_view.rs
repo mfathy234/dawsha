@@ -4,14 +4,13 @@ use super::{App, Msg};
 use crate::chat_compose::{detect_terminal_menu, screen_tail, SCREEN_ROWS};
 use crate::chat_thread::{self, matches};
 use crate::chat_view_state::{Diagram, Find};
-use crate::diagram_draw::Colors;
+use crate::diagram_draw::{Colors, Picture};
 use dawsha_chat::Turn;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_status::rules::RuleState;
-use iced::widget::{operation, svg, Id};
+use iced::widget::{operation, Id};
 use iced::Task;
-use std::sync::Arc;
 
 pub mod comments;
 pub mod confirm;
@@ -39,7 +38,7 @@ pub enum ChatViewMsg {
     FindStep(i8),
     FindClose,
     Bell(String),
-    DiagramDrawn(Colors, String, Result<(Arc<str>, f32), String>),
+    DiagramDrawn(Colors, String, Result<Picture, String>),
     /// The list "Add to notes" opens under a diagram.
     NoteMenu(Option<String>),
     /// Keep a diagram in a new note, or at the end of the note with this id.
@@ -155,9 +154,7 @@ pub(super) fn update(app: &mut App, message: ChatViewMsg) -> Task<Msg> {
         }
         ChatViewMsg::DiagramDrawn(colors, source, result) => {
             let drawn = match result {
-                Ok((picture, width)) => {
-                    Diagram::Drawn(svg::Handle::from_memory(picture.as_bytes().to_vec()), width)
-                }
+                Ok(picture) => Diagram::Drawn(picture),
                 Err(error) => Diagram::Failed(error),
             };
             // The drawings of earlier themes are not shown again.

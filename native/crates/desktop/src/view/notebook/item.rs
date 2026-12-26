@@ -146,7 +146,7 @@ pub(super) fn link_line(
 }
 
 /// The most height of a picture beside a session.
-const PICTURE: f32 = 250.0;
+const PICTURE: f32 = 480.0;
 
 fn editors<'a>(
     app: &'a App,
