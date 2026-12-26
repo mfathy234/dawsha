@@ -13,6 +13,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Changed
 
+- **Faster:** Dawsha starts a little sooner, what you type shows sooner in a terminal, and a long chat opens sooner the first time.
 - **Mini window:** a card for each session, with what it is doing, its progress, and the question with **Allow** and **Deny** inside the card. Sound is now in its options menu.
 - **In this chat:** tabs in one row, one line of counts, plain sections, and one line for what is still empty.
 - **Your companion** has its own seat at the foot of a pane and no longer covers links or the message box.
