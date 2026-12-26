@@ -1,6 +1,6 @@
 //! The diagram editor dialog: the simple rows or the text on the left, the drawing on the right.
 
-use crate::app::notebook::diagrams::{DiagramMsg, Draft, EditorMenu, CODE};
+use crate::app::notebook::diagrams::{DiagramMsg, Draft, EditorMenu, CODE, ROWS};
 use crate::app::notebook::{self, NotebookMsg};
 use crate::app::{notebook_links as links, App, Msg};
 use crate::diagram_draw::Format;
@@ -91,6 +91,12 @@ fn head<'a>(look: &Look, draft: &Draft, shown: f32) -> Element<'a, Msg> {
     .into()
 }
 
+/// Whether this kind of diagram has a simple editor at all.
+fn has_simple(draft: &Draft) -> bool {
+    let title = diagram_edit::title(&draft.source());
+    matches!(title, "Sequence diagram" | "Flow diagram")
+}
+
 /// What is said under the text: the wrong line, or why the simple editor is off.
 fn message<'a>(look: &Look, draft: &Draft) -> Element<'a, Msg> {
     let words = |ink, text: String| ui::tc(look, Role::Secondary, ink, text);
@@ -112,7 +118,7 @@ fn message<'a>(look: &Look, draft: &Draft) -> Element<'a, Msg> {
             ]
             .into()
         }
-        (None, Err(why)) if draft.simple => words(
+        (None, Err(why)) if draft.simple || has_simple(draft) => words(
             Ink::Text3,
             format!(
                 "The simple editor cannot show {} (line {}), so this diagram is edited as text. \
@@ -133,7 +139,7 @@ fn message<'a>(look: &Look, draft: &Draft) -> Element<'a, Msg> {
 fn left<'a>(look: &Look, draft: &'a Draft, width: f32, height: f32) -> Element<'a, Msg> {
     if let Some(rows) = draft.shown_rows() {
         let body = super::diagram_fields::pane(look, rows, draft.menu);
-        return container(ui::scroll(look, body))
+        return container(ui::scroll_named(look, ROWS, body))
             .width(width)
             .height(height)
             .into();

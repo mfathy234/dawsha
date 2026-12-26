@@ -167,7 +167,7 @@ fn editors<'a>(
     let mut nth = 0;
     for (at, part) in editing.parts.iter().enumerate() {
         fields = fields.push(match &part.block {
-            Block::Text(_) => ui::sheet_words(look, &part.content, typed(at)),
+            Block::Text(_) => ui::sheet_words(look, &part.content, at == 0, typed(at)),
             Block::Diagram(fence) => {
                 let place = (item.id.clone(), nth);
                 nth += 1;

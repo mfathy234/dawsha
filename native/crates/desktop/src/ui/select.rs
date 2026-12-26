@@ -81,6 +81,40 @@ pub fn chooser<'a, M: Clone + 'a>(
     expanded: bool,
     on_press: M,
 ) -> Element<'a, M> {
+    trigger(look, chosen, expanded, on_press, trigger_style)
+}
+
+/// The same trigger inside a row card: a soft fill and no edge.
+pub fn card_chooser<'a, M: Clone + 'a>(
+    look: &Look,
+    chosen: String,
+    expanded: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    trigger(look, chosen, expanded, on_press, |look, status| {
+        let mut style = trigger_style(look, status);
+        style.border.width = 0.0;
+        if !matches!(status, iced::widget::button::Status::Hovered) {
+            style.background = Some(Background::Color(card_fill(look)));
+        } else {
+            style.background = Some(Background::Color(mix(look.p.text, look.p.well, 12.0)));
+        }
+        style
+    })
+}
+
+/// What a field inside a row card stands on.
+pub(super) fn card_fill(look: &Look) -> iced::Color {
+    mix(look.p.text, look.p.well, 7.0)
+}
+
+fn trigger<'a, M: Clone + 'a>(
+    look: &Look,
+    chosen: String,
+    expanded: bool,
+    on_press: M,
+    style: fn(&Look, iced::widget::button::Status) -> iced::widget::button::Style,
+) -> Element<'a, M> {
     let chevron = if expanded {
         super::icons::CHEVRON_UP
     } else {
@@ -102,7 +136,7 @@ pub fn chooser<'a, M: Clone + 'a>(
     .height(Length::Fixed(H_LG))
     .padding(Padding::from([0.0, SP3]))
     .on_press(on_press)
-    .style(move |_, status| trigger_style(&look, status))
+    .style(move |_, status| style(&look, status))
     .into()
 }
 

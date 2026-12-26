@@ -1,6 +1,6 @@
 //! The rows of the simple editors: who says what to whom, or the steps and their arrows.
 
-use crate::app::notebook::diagrams::{DiagramMsg, EditorMenu, Pick};
+use crate::app::notebook::diagrams::{self, DiagramMsg, EditorMenu, Pick};
 use crate::app::notebook::NotebookMsg;
 use crate::app::Msg;
 use crate::diagram_edit::{pointing_at, used, RowChange};
@@ -38,10 +38,13 @@ fn small(look: &Look, icon: icons::Icon, tip: &'static str, press: Option<RowCha
     tool(look, icon, tip, press.map(change))
 }
 
-fn words(look: &Look, hint: &str, value: &str, on: impl Fn(String) -> RowChange + 'static) -> El {
-    ui::field(look, hint.to_string(), value.to_string())
-        .on_input(move |text| change(on(text)))
-        .into()
+fn words(
+    look: &Look,
+    hint: &str,
+    value: &str,
+    on: impl Fn(String) -> RowChange + 'static,
+) -> ui::field::Field<'static, Msg> {
+    ui::field(look, hint.to_string(), value.to_string()).on_input(move |text| change(on(text)))
 }
 
 /// A field whose value is picked from a list.
@@ -54,7 +57,7 @@ fn picker(
 ) -> El {
     let open = menu == Some(EditorMenu::Pick(pick));
     let toggle = send(DiagramMsg::Menu((!open).then_some(EditorMenu::Pick(pick))));
-    let anchor = ui::select::chooser(look, ui::fit_text(&chosen, 18), open, toggle);
+    let anchor = ui::select::card_chooser(look, ui::fit_text(&chosen, 18), open, toggle);
     let list = open.then(|| {
         let rows = options
             .into_iter()
@@ -109,7 +112,9 @@ fn person(look: &Look, rows: &Sequence, at: usize, person: &Person) -> El {
     let [up, down, remove] = moves(look, at, rows.people.len(), RowChange::PersonMove, free);
     let name = words(look, "Name", &person.name, move |name| {
         RowChange::PersonName(at, name)
-    });
+    })
+    .bare()
+    .id(diagrams::row_id(diagrams::PERSON, at));
     row![
         small(look, icon, tip, Some(RowChange::PersonKind(at))),
         name,
@@ -191,7 +196,9 @@ fn step(look: &Look, rows: &Sequence, menu: Option<EditorMenu>, at: usize, step:
     };
     let remove = Some(RowChange::StepRemove(at));
     let [up, down, remove] = moves(look, at, rows.steps.len(), RowChange::StepMove, remove);
-    let field = words(look, hint, text, move |text| RowChange::StepText(at, text));
+    let field = words(look, hint, text, move |text| RowChange::StepText(at, text))
+        .on_card()
+        .id(diagrams::row_id(diagrams::STEP, at));
     let under = row![field, up, down, remove]
         .spacing(SP1)
         .align_y(Vertical::Center);
@@ -249,7 +256,8 @@ fn arrows(look: &Look, rows: &Flow, menu: Option<EditorMenu>, at: usize, node: &
             let chosen = goes.map_or_else(String::new, node_name);
             let label = words(look, "Label", &held.label, move |label| {
                 RowChange::ArrowLabel(at, arrow, label)
-            });
+            })
+            .on_card();
             row![
                 ui::icon_sized(icons::ARROW, 14.0, look.p.text3),
                 picker(look, menu, Pick::ArrowTo(at, arrow), chosen, options),
@@ -285,7 +293,9 @@ fn node(look: &Look, rows: &Flow, menu: Option<EditorMenu>, at: usize, node: &No
         .collect();
     let field = words(look, "Step", &node.text, move |text| {
         RowChange::NodeText(at, text)
-    });
+    })
+    .on_card()
+    .id(diagrams::row_id(diagrams::NODE, at));
     let first = row![
         container(picker(look, menu, Pick::Shape(at), chosen, options)).width(SHAPE),
         field,

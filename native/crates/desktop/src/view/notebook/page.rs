@@ -297,7 +297,7 @@ fn body_of<'a>(app: &'a App, look: &Look, editing: &'a Editing) -> Element<'a, M
     let mut nth = 0;
     for (at, part) in editing.parts.iter().enumerate() {
         body = body.push(match &part.block {
-            Block::Text(_) => ui::sheet_words(look, &part.content, typed(at)),
+            Block::Text(_) => ui::sheet_words(look, &part.content, at == 0, typed(at)),
             Block::Diagram(fence) => {
                 let place = (editing.id.clone(), nth);
                 nth += 1;

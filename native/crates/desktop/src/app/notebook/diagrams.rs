@@ -14,6 +14,7 @@ use super::{add, change, draft_project, find, now, open, reread, reveal, Shown, 
 use crate::app::{notebook_links as links, App, Layout, Msg};
 use crate::diagram_draw::{self as draw, Colors, Fault, Format, Picture};
 use crate::diagram_edit::{RowChange, Start};
+use crate::diagram_rows::Rows;
 use crate::home_todos::HomeTodo;
 use crate::sessions_prefs::SideTab;
 use crate::{note_blocks as blocks, notebook};
@@ -25,6 +26,11 @@ use iced::Task;
 /// The scroll area of a note's sheet, and of the editor's text.
 pub const SHEET: &str = "note-sheet";
 pub const CODE: &str = "diagram-code";
+/// The scroll area of the simple editor, and what its text fields are named after.
+pub const ROWS: &str = "diagram-rows";
+pub const PERSON: &str = "person";
+pub const STEP: &str = "step";
+pub const NODE: &str = "node";
 const LINE: f32 = 20.0;
 const NO_ROOM: &str = "A note holds 20,000 characters; this diagram does not fit.";
 const GONE: &str = "That diagram is not in the note any more.";
@@ -302,6 +308,31 @@ fn redraw(app: &mut App, how: impl FnOnce(&mut Draft) -> bool) -> Task<Msg> {
     }
 }
 
+/// The name of the text field of row `at`.
+pub fn row_id(kind: &str, at: usize) -> Id {
+    Id::from(format!("diagram-{kind}-{at}"))
+}
+
+/// After a row was added: puts the cursor in it, and brings it on screen.
+fn to_added(app: &App, change: &RowChange) -> Task<Msg> {
+    let held = app.notebook.diagrams.editor.as_ref();
+    let Some(Ok(rows)) = held.map(|editor| &editor.rows) else {
+        return Task::none();
+    };
+    let last = |count: usize| count.saturating_sub(1);
+    let id = match (rows, change) {
+        (Rows::Sequence(rows), RowChange::AddPerson) => {
+            return operation::focus(row_id(PERSON, last(rows.people.len())));
+        }
+        (Rows::Sequence(rows), RowChange::AddMessage | RowChange::AddNote) => {
+            row_id(STEP, last(rows.steps.len()))
+        }
+        (Rows::Flow(rows), RowChange::AddNode) => row_id(NODE, last(rows.nodes.len())),
+        _ => return Task::none(),
+    };
+    Task::batch([operation::focus(id), operation::snap_to_end(Id::new(ROWS))])
+}
+
 pub(super) fn update(app: &mut App, message: DiagramMsg) -> Task<Msg> {
     match message {
         DiagramMsg::Choose(goal) => app.notebook.diagrams.chooser = Some(goal),
@@ -325,7 +356,10 @@ pub(super) fn update(app: &mut App, message: DiagramMsg) -> Task<Msg> {
             let scrolled = scroll_around(CODE, &action);
             return scrolled.unwrap_or_else(|| redraw(app, |editor| editor.typed(action)));
         }
-        DiagramMsg::Row(change) => return redraw(app, |editor| editor.row(&change)),
+        DiagramMsg::Row(change) => {
+            let drawing = redraw(app, |editor| editor.row(&change));
+            return Task::batch([drawing, to_added(app, &change)]);
+        }
         DiagramMsg::AskBox(at) => editing(app, |editor| editor.removing = at),
         DiagramMsg::Simple(on) => editing(app, |editor| {
             editor.simple = on;

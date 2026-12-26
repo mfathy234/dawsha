@@ -397,11 +397,12 @@ pub fn sheet_body<'a, M: Clone + 'a>(
 pub fn sheet_words<'a, M: Clone + 'a>(
     look: &Look,
     content: &'a text_editor::Content,
+    first: bool,
     on_action: impl Fn(text_editor::Action) -> M + 'a,
 ) -> Element<'a, M> {
     let look = *look;
     text_editor(content)
-        .placeholder("Write the note")
+        .placeholder(if first { "Write the note" } else { "" })
         .on_action(on_action)
         .size(NOTE_BODY)
         .line_height(iced::widget::text::LineHeight::Relative(1.7))

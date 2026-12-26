@@ -6,7 +6,7 @@ use crate::ui::look::mix;
 use iced::widget::svg;
 use iced::Color;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// A diagram longer than this is not drawn.
 pub const SOURCE_MAX: usize = crate::chat_view_state::DIAGRAM_MAX;
@@ -67,7 +67,6 @@ fn theme(colors: Colors) -> mermaid_svg::Theme {
     theme.bg = stage.clone().into();
     for fill in [
         &mut theme.actor_fill,
-        &mut theme.actor_stroke,
         &mut theme.activation_fill,
         &mut theme.frame_label_fill,
         &mut theme.flow_node_fill,
@@ -78,6 +77,7 @@ fn theme(colors: Colors) -> mermaid_svg::Theme {
     }
     for stroke in [
         &mut theme.lifeline,
+        &mut theme.actor_stroke,
         &mut theme.arrow_stroke,
         &mut theme.activation_stroke,
         &mut theme.flow_edge_stroke,
@@ -139,10 +139,50 @@ fn view_box(svg: &str) -> [f32; 4] {
     }
 }
 
+/// People are drawn in lines, but the boxes beside them have no edge.
+fn plain_boxes(svg: &str, colors: Colors) -> String {
+    let fill = hex(colors.boxes);
+    svg.replace(
+        &format!(
+            "fill=\"{fill}\" stroke=\"{}\" stroke-width=\"1.5\" rx=\"4\"",
+            hex(colors.line)
+        ),
+        &format!("fill=\"{fill}\" stroke=\"none\" rx=\"8\""),
+    )
+}
+
+/// How drawings are read: with the app's own fonts, and never loading anything.
+fn reading() -> resvg::usvg::Options<'static> {
+    use resvg::usvg::{fontdb::Database, Options};
+    static FONTS: OnceLock<Arc<Database>> = OnceLock::new();
+    let fonts = FONTS.get_or_init(|| {
+        let mut fonts = Database::new();
+        fonts.load_system_fonts();
+        for file in crate::ui::fonts::FILES {
+            fonts.load_font_data(file.to_vec());
+        }
+        Arc::new(fonts)
+    });
+    let mut options = Options {
+        fontdb: fonts.clone(),
+        ..Options::default()
+    };
+    options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    options
+}
+
+/// The drawing with its words as shapes: the window's own reader knows only the fonts Windows has.
+fn shaped(svg: &str) -> Option<String> {
+    let tree = resvg::usvg::Tree::from_str(svg, &reading()).ok()?;
+    Some(tree.to_string(&resvg::usvg::WriteOptions::default()))
+}
+
 pub fn picture(svg: &str) -> Picture {
     let [_, _, width, height] = view_box(svg);
     Picture {
-        handle: svg::Handle::from_memory(svg.as_bytes().to_vec()),
+        handle: svg::Handle::from_memory(
+            shaped(svg).unwrap_or_else(|| svg.to_string()).into_bytes(),
+        ),
         svg: svg.into(),
         width,
         height,
@@ -173,7 +213,7 @@ pub fn paint(source: &str, colors: Colors) -> Result<Picture, Fault> {
     if drawn.contains("<image") || drawn.contains("<script") {
         return Err(Fault::plain("The diagram asks to load another file."));
     }
-    Ok(picture(&drawn))
+    Ok(picture(&plain_boxes(&drawn, colors)))
 }
 
 /// The drawing with its ground under it, for a file that stands on its own.
@@ -196,14 +236,7 @@ pub fn with_ground(svg: &str, ground: [u8; 3]) -> String {
 /// The diagram as pixels on its ground colour, held to the released size limits.
 pub fn raster(source: &str, ground: [u8; 3]) -> Option<resvg::tiny_skia::Pixmap> {
     use resvg::{tiny_skia, usvg};
-    let mut options = usvg::Options::default();
-    options.image_href_resolver.resolve_string = Box::new(|_, _| None);
-    let fonts = options.fontdb_mut();
-    fonts.load_system_fonts();
-    for file in crate::ui::fonts::FILES {
-        fonts.load_font_data(file.to_vec());
-    }
-    let tree = usvg::Tree::from_str(source, &options).ok()?;
+    let tree = usvg::Tree::from_str(source, &reading()).ok()?;
     let size = tree.size();
     let shrink = (PNG_SIDE_MAX / size.width())
         .min(PNG_SIDE_MAX / size.height())
@@ -290,5 +323,20 @@ mod tests {
         let fault = paint(broken, Colors::default()).unwrap_err();
         assert_eq!(fault.line, Some(3));
         assert!(paint("sequenceDiagram\n    A->>B: hi", Colors::default()).is_ok());
+    }
+
+    #[test]
+    fn a_drawing_is_shown_in_the_apps_font_and_its_boxes_have_no_edge() {
+        let colors = Colors {
+            boxes: [1, 2, 3],
+            line: [4, 5, 6],
+            ..Colors::default()
+        };
+        let source = "sequenceDiagram\n    actor A\n    participant B\n    A->>B: hi";
+        let drawn = paint(source, colors).unwrap();
+        assert!(drawn.svg.contains("stroke=\"none\" rx=\"8\""));
+        assert!(drawn.svg.contains("stroke=\"#040506\""));
+        let shown = shaped(&drawn.svg).unwrap();
+        assert!(!shown.contains("<text") && shown.contains("<path"));
     }
 }
