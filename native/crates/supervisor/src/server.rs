@@ -64,6 +64,8 @@ enum Event {
     Client(u64, Conn<io::Empty, Half>),
     Msg(u64, Message),
     Gone(u64),
+    /// A session printed just after it was typed into: the tick that follows passes it on.
+    Echo,
 }
 
 /// Runs the supervisor until every session has exited and no window has been connected for `idle_exit`.
@@ -93,8 +95,10 @@ fn run(
     version: u16,
 ) {
     let (tx, rx) = mpsc::channel();
+    let mut supervisor = Supervisor::new();
+    supervisor.events = Some(tx.clone());
     std::thread::spawn(move || accept_loop(listener, Gate::new(credential, version), tx));
-    Supervisor::new().run(rx, idle_exit);
+    supervisor.run(rx, idle_exit);
 }
 
 /// Runs a supervisor using the supplied protocol version.
@@ -160,6 +164,8 @@ fn read_loop(generation: u64, mut reader: Conn<Half, io::Sink>, tx: Sender<Event
 }
 
 struct Supervisor {
+    /// Where a session says it has printed an echo.
+    events: Option<mpsc::Sender<Event>>,
     sessions: BTreeMap<SessionId, Session>,
     commands: BTreeMap<SessionId, String>,
     terminal_progress: BTreeMap<SessionId, (u8, u8)>,
@@ -211,6 +217,7 @@ impl Supervisor {
     fn new() -> Self {
         let folder = recording::default_folder();
         Self {
+            events: None,
             sessions: BTreeMap::new(),
             commands: BTreeMap::new(),
             terminal_progress: BTreeMap::new(),
@@ -263,6 +270,7 @@ impl Supervisor {
                 self.on_message(message)
             }
             Event::Msg(..) => {}
+            Event::Echo => {}
         }
     }
 
@@ -625,6 +633,11 @@ impl Supervisor {
             Ok(mut session) => {
                 session.set_images(self.cell_pixels);
                 session.set_colors(self.colors);
+                if let Some(events) = self.events.clone() {
+                    session.on_echo(move || {
+                        let _ = events.send(Event::Echo);
+                    });
+                }
                 let snapshot = session.snapshot(generation);
                 let cwd_text = cwd.to_string();
                 recording::start(&mut self.recorder, id, &spec, &cwd_text);

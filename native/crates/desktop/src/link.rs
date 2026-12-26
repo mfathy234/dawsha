@@ -10,6 +10,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// How often a starting supervisor is tried. The window is not open yet, so this wait is part of the start.
+const STARTING_POLL: Duration = Duration::from_millis(10);
+
 /// A live connection: messages arrive on `inbox`, `send` writes to the supervisor.
 pub struct Link {
     /// Messages from the supervisor, read on a background thread.
@@ -37,7 +40,7 @@ impl Link {
                 link.started_by_window = true;
                 return Ok(link);
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(STARTING_POLL);
         }
         Err(io::Error::new(
             io::ErrorKind::TimedOut,
