@@ -72,13 +72,15 @@ fn bind(app: &mut App, keys: &HashMap<String, SessionId>) {
     }
 }
 
-/// After a restart: sessions still open are found again, the others' tasks are stopped with Retry. Nothing starts
-/// here; an approved run goes on by itself from the next scan.
-fn recover(app: &mut App) {
+/// After a restart: sessions still open are found again, the others' tasks are stopped with Retry. An approved run goes
+/// on by itself from the next scan, so its Orchestrator is started again here: without it, finished work would be taken
+/// unread.
+fn recover(app: &mut App) -> Task<Msg> {
     let keys = keys(app);
     bind(app, &keys);
     let runs: Vec<_> = app.orchestrator.runs.clone();
     let now = now_ms();
+    let mut starts = Vec::new();
     for run in runs.iter().filter(|run| run.is_open()) {
         let next = flow::recover(run, |key| keys.contains_key(key), now);
         let planner = next.session.as_ref().is_some_and(|k| keys.contains_key(k));
@@ -88,9 +90,14 @@ fn recover(app: &mut App) {
         } else {
             next
         };
+        let alone = next.state == RunState::Working && !planner;
         put(app, next);
+        if alone {
+            starts.push(launch::start_planner(app, &run.id, None));
+        }
     }
     app.orchestrator.engine.recovered = true;
+    Task::batch(starts)
 }
 
 /// A plan that was never written waits for Carry on.
@@ -179,9 +186,11 @@ fn follow_all(app: &mut App, now: Instant) -> Task<Msg> {
         return Task::none();
     }
     app.orchestrator.engine.scanned = Some(now);
-    if !app.orchestrator.engine.recovered {
-        recover(app);
-    }
+    let recovered = if app.orchestrator.engine.recovered {
+        Task::none()
+    } else {
+        recover(app)
+    };
     if let Some(error) = app
         .orchestrator
         .engine
@@ -204,7 +213,7 @@ fn follow_all(app: &mut App, now: Instant) -> Task<Msg> {
         .filter(|run| run.is_open())
         .map(|run| run.id.clone())
         .collect();
-    let mut tasks = Vec::new();
+    let mut tasks = vec![recovered];
     for id in ids {
         launch::keep_hours(app, &id);
         tasks.extend(follow(app, &id, now));
