@@ -11,6 +11,14 @@ use crate::theme::{GAP, PANEL_WIDTH, RAIL};
 /// The height the switch of a shared column takes above what it shows, its gap included.
 pub const SWITCH: f32 = 32.0 + GAP;
 
+/// The row of a pane whose database did not connect, its header and frame included, and what Details adds.
+const DOWN: f32 = crate::ui::pane::PANE_HEADER + 40.0 + 2.0;
+const DOWN_ERROR_SHORT: f32 = 48.0;
+/// The longest error, in bytes, that takes the short room.
+const SHORT_ERROR: usize = 200;
+/// The room under the line for a longer error, which scrolls.
+const DOWN_ERROR: f32 = 128.0;
+
 /// The width of the timeline's card: its panel never changes width.
 const TIMELINE: f32 = PANEL_WIDTH - 2.0 * GAP;
 
@@ -63,15 +71,24 @@ impl App {
     /// How the right side is shared while the projects list is `sidebar` wide.
     pub(crate) fn columns_at(&self, sidebar: f32) -> Columns {
         let drawer = self.drawer_open();
-        let Some(pane) = self.db_beside.as_ref().filter(|_| open_here(self)) else {
+        let here = self.db_beside.as_ref().filter(|_| open_here(self));
+        // A pane that is only a row under the terminals takes no column.
+        let Some(pane) = here.filter(|_| self.db.pane.down.is_none()) else {
+            let db = if here.is_some() {
+                (self.window.width - sidebar - 2.0 * GAP).max(1.0)
+            } else {
+                0.0
+            };
             let panel = if drawer { self.panel_alone() } else { 0.0 };
             return Columns {
+                db,
                 panel,
                 panel_span: if drawer {
                     self.panel_span_of(panel)
                 } else {
                     0.0
                 },
+                db_front: here.is_some(),
                 ..Columns::default()
             };
         };
@@ -178,7 +195,24 @@ impl App {
 
     /// Whether the pane stands left of the terminals now: in a shared column it is at the panel's side.
     pub fn db_pane_left(&self) -> bool {
-        self.db_beside.as_ref().is_some_and(|pane| pane.left) && !self.columns().shared
+        self.db_beside.as_ref().is_some_and(|pane| pane.left)
+            && self.db.pane.down.is_none()
+            && !self.columns().shared
+    }
+
+    /// The height the pane takes as a row under the terminals; nothing while it is a column or not on screen.
+    pub(crate) fn db_pane_row(&self) -> f32 {
+        let Some(down) = self.db.pane.down.as_ref().filter(|_| open_here(self)) else {
+            return 0.0;
+        };
+        let error = down.error.as_str();
+        if !self.db.pane.details {
+            DOWN
+        } else if error.len() <= SHORT_ERROR && !error.contains('\n') {
+            DOWN + DOWN_ERROR_SHORT
+        } else {
+            DOWN + DOWN_ERROR
+        }
     }
 
     /// The same room when the pane stands at the window's right, for what keeps to that corner, with the Side panel
@@ -205,6 +239,18 @@ impl App {
     pub fn db_pane_rect(&self) -> Option<Rect> {
         if !super::beside::shown(self) {
             return None;
+        }
+        let row = self.db_pane_row();
+        if row > 0.0 {
+            let area = self.grid_area();
+            let room = self.sessions_room();
+            return Some(Rect {
+                x: 0.0,
+                y: area.y + area.h + GAP,
+                // The Side panel layout's own panel stands in the same room, down to its foot.
+                w: (room - self.beside_width(room)).max(1.0),
+                h: row,
+            });
         }
         let columns = self.columns();
         // In the Side panel layout the panel stands at its right, inside the same room.

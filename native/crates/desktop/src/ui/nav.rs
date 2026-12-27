@@ -27,15 +27,19 @@ pub struct NavEntry<M> {
 const COUNT: f32 = 14.0;
 
 /// The view switch. `icons` shows every view but the current one as its icon, with a tooltip.
+///
+/// `wrap` takes each view's pill and its place in `entries`; `after` stands at the end of the strip.
 pub fn nav<'a, M: Clone + 'a>(
     look: &Look,
     entries: Vec<NavEntry<M>>,
     icons: bool,
+    mut wrap: impl FnMut(usize, Element<'a, M>) -> Element<'a, M>,
+    after: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
     let look = *look;
     let chosen = entries.iter().position(|entry| entry.current);
     let mut strip = row![].spacing(SP_H).align_y(Vertical::Center);
-    for entry in entries {
+    for (at, entry) in entries.into_iter().enumerate() {
         let current = entry.current;
         let words = !icons || current;
         let ink = if current {
@@ -94,7 +98,10 @@ pub fn nav<'a, M: Clone + 'a>(
         } else {
             super::tip_on(&look, button, entry.label)
         };
-        strip = strip.push(super::spotlight::mark_view(entry.label, face));
+        strip = strip.push(wrap(at, super::spotlight::mark_view(entry.label, face)));
+    }
+    if let Some(after) = after {
+        strip = strip.push(after);
     }
     let pill = super::slide::Mark::Pill {
         // Soft, so the solid accent is left to the page's main button.

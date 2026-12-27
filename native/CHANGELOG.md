@@ -2,6 +2,39 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.4] - 2026-12-26
+
+### Added
+
+- **Diagrams in notes:** add a sequence or flow diagram from simple rows, and the picture follows as you type. Or write it as Mermaid text, which also draws state, table and class diagrams. Copy the picture or save it as SVG or PNG.
+- **Hand drawing in notes:** draw with a thin or thick pen in four colours, add boxes, lines, arrows and words, and erase, move or undo. Agents can read the drawing's name and the words in it, and cannot change or remove it.
+- **Add to notes:** keep a diagram from a chat in one of your notes.
+- **Hide the pages you do not use:** right-click a page, or open **Settings**, **Appearance**, **Pages**. Hidden pages wait under **More**, keep working and still open from search. A new install starts with Home, Sessions, Notes, Files and Work; you keep every page until you hide one.
+
+### Changed
+
+- **Faster:** Dawsha starts a little sooner, what you type shows sooner in a terminal, and a long chat opens sooner the first time.
+- **Mini window:** a card for each session, with what it is doing, its progress, and the question with **Allow** and **Deny** inside the card. Sound is now in its options menu.
+- **In this chat:** tabs in one row, one line of counts, plain sections, and one line for what is still empty.
+- **Your companion** has its own seat at the foot of a pane and no longer covers links or the message box.
+- **A database that cannot connect** takes one row with **Retry** and **Details**, not a whole column.
+- **Names of sessions** have more room in narrow panes: the to-do and expand buttons are in the **⋯** menu there.
+- **Sessions** comes before **Notes** in the top bar.
+- **Diagrams** in chats and file previews use your theme's colours and font.
+
+### Fixed
+
+- **Add** on the Notes page works with an empty box, and opens a new note or task to fill in.
+- **Every project** you added can be chosen on the Notes page, not only the eight most recent.
+- **SQL Server** connects through `localhost`, and tables show every kind of value. When a server refuses the connection, the message says what to check.
+- **PostgreSQL and MySQL** tables show more kinds of values.
+- **A question from Claude Code** shows as **Needs you** again. Its newest version words the question screen differently, and the session looked finished.
+- **Allow and Deny cards** show the command itself again, with every line of it, and not only the agent's description. When a command is too long to show whole, the card offers **Deny** and you open the session to allow it. The same goes for the notification on your phone.
+- **Highlighted lines:** "no error" and "0 failed" are no longer marked in red.
+- **Remote access** opens its tunnel again. It could not read the address that newer versions of Cloudflare's program print. With a PIN email set, the link now also stays the same instead of being replaced again and again. The link is ready in a few seconds, and your phone lists running sessions by their names.
+- **The PC no longer goes to sleep** while an agent waits for a command it left running in the background, for up to two hours.
+- **Diagrams** no longer have dark specks at the corners of their boxes, and their words are easier to read in dark themes.
+
 ## [2.0.3] - 2026-12-26
 
 ### Added

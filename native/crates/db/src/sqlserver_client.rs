@@ -11,17 +11,17 @@ use crate::{
         MAX_RESULT_ROWS,
     },
 };
-use futures_util::StreamExt;
+use futures_util::{future::select_ok, StreamExt};
 use serde_json::Value;
 use std::{
-    net::ToSocketAddrs,
+    net::{SocketAddr, ToSocketAddrs},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
     time::Instant,
 };
-use tiberius::{AuthMethod, Client, Config, EncryptionLevel, Query};
+use tiberius::{AuthMethod, Client, Config, EncryptionLevel, Query, QueryItem};
 use tokio::{
     net::TcpStream,
     runtime::Runtime,
@@ -30,6 +30,13 @@ use tokio::{
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
 type TdsClient = Client<Compat<TcpStream>>;
+
+fn unreachable_text(error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::ConnectionRefused {
+        return "Nothing answers at this host and port. Check that SQL Server is running, that TCP/IP is turned on for it, and that the port is right.".to_owned();
+    }
+    error.to_string()
+}
 
 /// Connected SQL Server client. Network work runs on a private Tokio runtime.
 pub struct SqlServerClient {
@@ -88,33 +95,36 @@ impl SqlServerClient {
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?;
-        let address = config
+        let addresses: Vec<SocketAddr> = config
             .get_addr()
             .to_socket_addrs()
             .map_err(|e| e.to_string())?
-            .next()
-            .ok_or_else(|| "The SQL Server address could not be resolved.".to_owned())?;
+            .collect();
+        if addresses.is_empty() {
+            return Err("The SQL Server address could not be resolved.".to_owned());
+        }
         let control_config = config.clone();
-        let live = runtime.block_on(async {
-            let socket = timeout(
-                Duration::from_millis(timeout_ms),
-                TcpStream::connect(address),
-            )
-            .await
-            .map_err(|_| "The SQL Server connection timed out.".to_owned())?
-            .map_err(|e| e.to_string())?;
-            timeout(
+        let (address, mut live) = runtime.block_on(async {
+            // A name such as localhost has more than one address and the server may listen on any.
+            // They are tried together, since Windows takes seconds to give up on a wrong one.
+            let tries = addresses.iter().map(|at| Box::pin(TcpStream::connect(*at)));
+            let (socket, _) = timeout(Duration::from_millis(timeout_ms), select_ok(tries))
+                .await
+                .map_err(|_| "The SQL Server connection timed out.".to_owned())?
+                .map_err(|e| unreachable_text(&e))?;
+            let address = socket.peer_addr().map_err(|e| e.to_string())?;
+            let live = timeout(
                 Duration::from_millis(timeout_ms),
                 Client::connect(config, socket.compat_write()),
             )
             .await
             .map_err(|_| "The SQL Server connection timed out.".to_owned())?
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>((address, live))
         })?;
-        let mut live = live;
         let session = runtime.block_on(async {
             let rows = live
-                .simple_query("SELECT @@SPID")
+                .simple_query("SELECT CAST(@@SPID AS int)")
                 .await
                 .map_err(|e| e.to_string())?
                 .into_first_result()
@@ -203,7 +213,7 @@ impl SqlServerClient {
                 name: json_text(r, 0),
                 kind: json_text(r, 1),
                 nullable: json_text(r, 2).eq_ignore_ascii_case("yes"),
-                primary: json_value(r, 3).as_bool().unwrap_or(false),
+                primary: json_value(r, 3).as_i64() == Some(1),
             })
             .collect())
     }
@@ -311,7 +321,7 @@ impl Driver for SqlServerClient {
                 client.simple_query("BEGIN TRANSACTION").await.map_err(|e| e.to_string())?.into_results().await.map_err(|e| e.to_string())?;
             }
             let outcome: Result<QueryResult, String> = async {
-            let mut stream = Query::new(safe).query(client).await.map_err(|e| e.to_string())?.into_row_stream();
+            let mut stream = Query::new(safe).query(client).await.map_err(|e| e.to_string())?;
             let mut rows = Vec::new();
             let mut columns = Vec::new();
             let cap = options.max_rows.clamp(1, MAX_RESULT_ROWS);
@@ -328,9 +338,13 @@ impl Driver for SqlServerClient {
                         continue;
                     }
                 };
-                let Some(row) = next else { break; };
-                let row = row.map_err(|e| e.to_string())?;
-                if columns.is_empty() { columns = row.columns().iter().map(|c| c.name().to_owned()).collect(); }
+                let Some(item) = next else { break; };
+                let item = item.map_err(|e| e.to_string())?;
+                // Only the first result is shown. Its columns come before its rows, so an empty table keeps its header.
+                if let QueryItem::Metadata(meta) = &item {
+                    if meta.result_index() == 0 { columns = meta.columns().iter().map(|c| c.name().to_owned()).collect(); }
+                }
+                let Some(row) = item.into_row().filter(|row| row.result_index() == 0) else { continue; };
                 if rows.len() == cap { truncated = true; } else { rows.push(row_values(&row)); }
             }
             Ok(QueryResult { row_count: rows.len(), columns, rows, truncated, ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX), affected: None, origin: None })

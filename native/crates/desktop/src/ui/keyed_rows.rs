@@ -37,7 +37,7 @@ pub fn keyed_rows<'a, M: 'a>(
 }
 
 /// Puts the state of each row where its key now stands; a row with no match takes the one that stood at its place.
-fn reorder(states: &mut Vec<Tree>, old: &[u64], new: &[u64]) {
+pub(super) fn reorder(states: &mut Vec<Tree>, old: &[u64], new: &[u64]) {
     let mut held: Vec<Option<Tree>> = states.drain(..).map(Some).collect();
     let mut places: HashMap<u64, VecDeque<usize>> = HashMap::new();
     for (at, key) in old.iter().enumerate() {

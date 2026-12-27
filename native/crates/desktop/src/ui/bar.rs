@@ -100,6 +100,98 @@ pub fn bar<'a, M: 'a>(
         .into()
 }
 
+const THIN: f32 = 4.0;
+const GROW: std::time::Duration = std::time::Duration::from_millis(240);
+
+#[derive(Debug, Clone, Copy)]
+struct Thin {
+    value: f32,
+    track: Color,
+    fill: Color,
+}
+
+#[derive(Default)]
+struct Growing {
+    target: Option<f32>,
+    from: f32,
+    since: Option<std::time::Instant>,
+}
+
+impl Growing {
+    fn at(&self, target: f32) -> f32 {
+        let Some(since) = self.since else {
+            return target;
+        };
+        self.from + (target - self.from) * super::motion::eased(since, GROW)
+    }
+}
+
+/// A plain 4 px bar of `value` (0 to 1), which grows to a new value instead of jumping.
+pub fn thin<'a, M: 'a>(look: &Look, value: f32) -> Element<'a, M> {
+    Canvas::new(Thin {
+        value: value.clamp(0.0, 1.0),
+        track: look.fill_neutral,
+        fill: look.p.accent,
+    })
+    .width(Length::Fill)
+    .height(Length::Fixed(THIN))
+    .into()
+}
+
+impl<M> canvas::Program<M> for Thin {
+    type State = Growing;
+
+    fn update(
+        &self,
+        state: &mut Growing,
+        event: &iced::Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<M>> {
+        let iced::Event::Window(iced::window::Event::RedrawRequested(_)) = event else {
+            return None;
+        };
+        if state.target != Some(self.value) {
+            state.from = state.target.map_or(self.value, |was| state.at(was));
+            state.since = (!super::motion::reduced() && state.from != self.value)
+                .then(std::time::Instant::now);
+            state.target = Some(self.value);
+        }
+        if state
+            .since
+            .is_some_and(|since| super::motion::moving(since, GROW))
+        {
+            return Some(canvas::Action::request_redraw());
+        }
+        state.since = None;
+        None
+    }
+
+    fn draw(
+        &self,
+        state: &Growing,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let round = |width: f32| {
+            Path::rounded_rectangle(
+                Point::ORIGIN,
+                Size::new(width, bounds.height),
+                (bounds.height / 2.0).into(),
+            )
+        };
+        frame.fill(&round(bounds.width), self.track);
+        let part = bounds.width * state.at(self.value);
+        if part > 0.0 {
+            frame.fill(&round(part.max(bounds.height)), self.fill);
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
 impl<M> canvas::Program<M> for Stripes {
     type State = ();
 

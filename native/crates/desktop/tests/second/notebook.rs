@@ -5,7 +5,7 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::pane_token::PaneToken;
 use dawsha_core::snapshot::{Cursor, Snapshot};
-use dawsha_desktop::app::notebook::NotebookMsg;
+use dawsha_desktop::app::notebook::{NotebookMsg, Scope, Shown};
 use dawsha_desktop::app::{apply, update, App, Msg};
 use dawsha_desktop::cli::handle;
 use dawsha_desktop::home_todos::{parse, to_value, HomeTodo};
@@ -246,4 +246,45 @@ fn typing_survives_an_agents_change_and_is_written_when_the_window_closes() {
     );
     assert!(read.home_todos.iter().any(|i| i.text == "Other"));
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn every_added_project_is_offered_once_recently_used_first() {
+    let mut settings = Settings {
+        recent_folders: vec![OTHER.into()],
+        ..Settings::default()
+    };
+    let preset = format!("{SHOP}-preset-1a2b3c4d");
+    for folder in [SHOP, &OTHER.to_uppercase(), &preset] {
+        settings.sidebar.add_folder(folder);
+    }
+    assert_eq!(settings.project_folders(), [OTHER, SHOP]);
+}
+
+#[test]
+fn add_with_an_empty_box_starts_one_note_and_no_blank_task() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    press(&mut app, NotebookMsg::Add);
+    assert!(app.settings.home_todos.is_empty() && app.status.is_empty());
+
+    press(&mut app, NotebookMsg::Show(Shown::Notes));
+    press(&mut app, NotebookMsg::Add);
+    press(&mut app, NotebookMsg::Add);
+    let [note] = app.settings.home_todos.as_slice() else {
+        panic!("one note, got {}", app.settings.home_todos.len());
+    };
+    assert!(note.note && note.text == "New note");
+    let editing = app.notebook.editing.as_ref().expect("open");
+    assert_eq!(editing.title.selection().as_deref(), Some("New note"));
+}
+
+#[test]
+fn the_page_moves_to_where_the_new_item_is() {
+    let mut app = app();
+    press(&mut app, NotebookMsg::Narrow(Scope::Project(SHOP.into())));
+    press(&mut app, NotebookMsg::DraftProject(None));
+    press(&mut app, NotebookMsg::Draft("Buy beans".into()));
+    press(&mut app, NotebookMsg::Add);
+    assert_eq!(app.notebook.scope, Scope::General);
+    assert_eq!(app.settings.home_todos[0].text, "Buy beans");
 }

@@ -72,7 +72,7 @@ pub(super) fn picker<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
 }
 
 fn folders(app: &App) -> Vec<String> {
-    let mut folders = app.settings.recent_folders.clone();
+    let mut folders = app.settings.project_folders();
     if let Some(current) = app.settings.folder.as_ref() {
         if !folders.iter().any(|f| crate::recent::same(f, current)) {
             folders.insert(0, current.clone());
@@ -85,7 +85,7 @@ fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let chosen = app.resume_project.clone().unwrap_or_default();
     let mut projects = vec![ui::picker::Choice::new("", "All projects")];
     projects.extend(folders(app).into_iter().map(|folder| {
-        let label = ui::fit_text(&crate::recent::label(&folder), 26);
+        let label = ui::fit_text(&crate::cli::project_name(app, &folder), 26);
         // The one that is chosen is found by its text, and a folder may be written in more than one way.
         if crate::recent::same(&folder, &chosen) {
             ui::picker::Choice::new(chosen.clone(), label)

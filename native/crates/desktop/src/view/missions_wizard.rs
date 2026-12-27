@@ -5,7 +5,6 @@ use super::missions_wizard_plan as plan;
 use crate::app::{App, Msg, WizardMsg, MISSION_BODY};
 use crate::missions_ui::steps::repo_name;
 use crate::missions_ui::wizard::{ImportMode, Summary, WizardState, STEPS};
-use crate::recent;
 use crate::services::usage_projects;
 use crate::theme::Palette;
 use crate::ui::{self, wizard as page, Ink, Look, Role};
@@ -150,9 +149,12 @@ fn document_row<'a>(state: &WizardState, look: &Look) -> Element<'a, Msg> {
 }
 
 fn issue_row<'a>(app: &'a App, state: &'a WizardState, look: &Look) -> Element<'a, Msg> {
-    let projects = usage_projects(&app.settings.recent_folders)
+    let projects = usage_projects(&app.settings.project_folders())
         .into_iter()
-        .map(|project| ui::Choice::new(project.id, project.name))
+        .map(|project| {
+            let name = crate::cli::project_name(app, &project.id);
+            ui::Choice::new(project.id, name)
+        })
         .collect();
     row![
         page::labelled(
@@ -229,18 +231,18 @@ fn summary_box<'a>(summary: &Summary, look: &Look) -> Element<'a, Msg> {
 
 fn repositories<'a>(app: &'a App, state: &'a WizardState, look: &Look) -> Vec<Element<'a, Msg>> {
     let filter = state.filter.to_lowercase();
-    let recent = &app.settings.recent_folders;
+    let recent = app.settings.project_folders();
     let mut rows: Vec<Element<'a, Msg>> = recent
         .iter()
         .filter(|folder| {
-            format!("{} {folder}", recent::label(folder))
+            format!("{} {folder}", crate::cli::project_name(app, folder))
                 .to_lowercase()
                 .contains(&filter)
         })
         .map(|folder| {
             page::choice_row(
                 look,
-                recent::label(folder),
+                crate::cli::project_name(app, folder),
                 Some(folder.clone()),
                 state.selected.contains(folder),
                 Msg::MissionFolder(folder.clone()),

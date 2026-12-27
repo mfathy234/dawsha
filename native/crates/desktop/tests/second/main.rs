@@ -1,5 +1,6 @@
 //! The second half of the desktop tests, built as one program.
 mod agent_program;
+mod diagram_rows;
 mod file_holders;
 mod file_rank;
 mod fit_text;
@@ -66,6 +67,7 @@ mod pane_secrets;
 mod pane_session;
 mod pane_tabs;
 mod panel;
+mod panel_polish;
 mod panel_tabs;
 mod plan_file;
 mod pr_notify_merge;

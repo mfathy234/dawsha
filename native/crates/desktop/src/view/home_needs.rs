@@ -146,7 +146,10 @@ fn needs_item(
             agent_mark(look, item.kind, theme),
             column![
                 ui::fill_line(look, Role::CardTitle, Ink::Text, item.title.clone()),
-                ui::fill_line(look, Role::Secondary, Ink::Text3, item.prompt.clone()),
+                // In full: a command is never cut beside its Allow.
+                ui::tc(look, Role::Secondary, Ink::Text3, item.prompt.clone())
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+                    .width(Length::Fill),
             ]
             .width(Length::Fill),
         ]

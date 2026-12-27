@@ -194,15 +194,16 @@ fn tabs_with_width<'a, M: Clone + 'a>(
     super::slide::slide(strip.width(strip_width), chosen, mark).into()
 }
 
-/// The least room between two words of the side panel's tabs.
-const LABEL_GAP: f32 = 6.0;
+const PANEL_TAB_PAD: f32 = 6.0;
+const PANEL_TAB_GAP: f32 = SP1;
+/// The row's room at each side; the card's own edge takes the tenth pixel.
+const PANEL_STRIP_SIDE: f32 = 9.0;
+/// The arrow on More and the gap before it.
+const MORE_ARROW: f32 = 14.0;
 
-/// One tab of the side panel: an icon over a short word.
+/// One tab of the side panel: a word, with its count beside it.
 #[derive(Clone)]
 pub struct PanelTabItem<M> {
-    /// The picture above the word.
-    pub icon: super::icons::Icon,
-    /// One word.
     pub label: &'static str,
     /// Whether this is the open tab.
     pub selected: bool,
@@ -212,91 +213,185 @@ pub struct PanelTabItem<M> {
     pub on_press: M,
 }
 
-/// The side panel's tabs: equal shares of the width, so none is ever cut off. When two words would
-/// touch, only the open tab keeps its word and the others say theirs in a tooltip.
-pub fn panel_tabs<'a, M: Clone + 'a>(look: &Look, items: Vec<PanelTabItem<M>>) -> Element<'a, M> {
+/// Which tabs stay in the row when they are `widths` wide and More is `more` wide: all of them when they fit,
+/// else they fold from the end until the rest and More do. The open tab always stays.
+pub fn kept_tabs(widths: &[f32], more: f32, room: f32, open: usize) -> Vec<bool> {
+    let mut kept = vec![true; widths.len()];
+    let mut used: f32 = widths.iter().sum();
+    if used <= room {
+        return kept;
+    }
+    used += more;
+    for at in (0..widths.len()).rev() {
+        if used <= room {
+            break;
+        }
+        if at != open {
+            kept[at] = false;
+            used -= widths[at];
+        }
+    }
+    kept
+}
+
+fn words_width(label: &str, count: &str) -> f32 {
+    let mut width =
+        super::typo::text_width(label, Role::Secondary, Some(super::fonts::ui_medium()))
+            + 2.0 * PANEL_TAB_PAD;
+    if !count.is_empty() {
+        width += PANEL_TAB_GAP + super::typo::text_width(count, Role::Secondary, None);
+    }
+    width
+}
+
+/// The side panel's tabs in one row of words. Those that do not fit fold into More, whose list shows while
+/// `open` is true; `toggle` opens and closes it.
+pub fn panel_tabs<'a, M: Clone + 'a>(
+    look: &Look,
+    items: Vec<PanelTabItem<M>>,
+    open: bool,
+    toggle: M,
+) -> Element<'a, M> {
     let look = *look;
-    container(iced::widget::responsive(move |size| {
-        let share = (size.width - 2.0 * SP_H) / items.len().max(1) as f32;
-        let wide =
-            |item: &PanelTabItem<M>| super::typo::text_width(item.label, Role::Caption, None);
-        let words = items
-            .windows(2)
-            .all(|pair| share - (wide(&pair[0]) + wide(&pair[1])) / 2.0 >= LABEL_GAP);
-        panel_strip(look, items.clone(), words)
-    }))
-    .height(Length::Fixed(PANEL_TAB))
-    .into()
+    let strip =
+        iced::widget::responsive(move |size| panel_strip(look, &items, size.width, open, &toggle))
+            .height(Length::Fixed(H_MD));
+    container(strip)
+        .padding(Padding {
+            top: 0.0,
+            right: PANEL_STRIP_SIDE,
+            bottom: SP2,
+            left: PANEL_STRIP_SIDE,
+        })
+        .into()
 }
 
 fn panel_strip<'a, M: Clone + 'a>(
     look: Look,
-    items: Vec<PanelTabItem<M>>,
-    words: bool,
+    items: &[PanelTabItem<M>],
+    room: f32,
+    open: bool,
+    toggle: &M,
 ) -> Element<'a, M> {
-    let chosen = items.iter().position(|item| item.selected);
-    let mut strip = row![].width(Length::Fill);
-    for item in items {
-        let selected = item.selected;
-        let ink = if selected { look.p.text } else { look.p.text2 };
-        let mut top = row![super::icon_sized(item.icon, ICON_MD, ink)]
-            .spacing(SP_H)
-            .align_y(iced::alignment::Vertical::Center);
-        if !item.count.is_empty() {
-            let count = super::typo::plain(Role::Caption, item.count).color(look.accent_ink);
-            top = top.push(count);
+    let widths = items
+        .iter()
+        .map(|item| words_width(item.label, &item.count))
+        .collect::<Vec<_>>();
+    let selected = items.iter().position(|item| item.selected).unwrap_or(0);
+    // Room for a count beside More, whichever folded tab it comes from.
+    let widest_count = items
+        .iter()
+        .map(|item| item.count.as_str())
+        .max_by_key(|count| count.len());
+    let more = words_width("More", widest_count.unwrap_or("")) + MORE_ARROW;
+    let kept = kept_tabs(&widths, more, room, selected);
+    let mut strip = row![];
+    let mut chosen = None;
+    let shown = items.iter().zip(&kept).filter(|(_, kept)| **kept);
+    for (at, (item, _)) in shown.enumerate() {
+        if item.selected {
+            chosen = Some(at);
         }
-        let mut face = iced::widget::column![top]
-            .spacing(SP1)
-            .align_x(Horizontal::Center);
-        face = if words || selected {
-            face.push(super::typo::plain(Role::Caption, item.label))
-        } else {
-            // Keeps the icons of all tabs on one line.
-            face.push(iced::widget::Space::new().height(Length::Fixed(Role::Caption.metrics().1)))
-        };
-        let face = container(face).center(Length::Fill);
-        let tab: Element<'a, M> = super::press::press(face)
-            .inset()
-            .width(Length::FillPortion(1))
-            .height(Length::Fixed(PANEL_TAB))
-            .padding(0)
-            .on_press(item.on_press)
-            .style(move |_, status| {
-                use iced::widget::button::Status::{Hovered, Pressed};
-                iced::widget::button::Style {
-                    background: Some(Background::Color(match status {
-                        Hovered => look.hover,
-                        Pressed => look.press,
-                        _ => Color::TRANSPARENT,
-                    })),
-                    text_color: if selected || matches!(status, Hovered | Pressed) {
-                        look.p.text
-                    } else {
-                        look.p.text2
-                    },
-                    border: Border {
-                        radius: R_CONTROL.into(),
-                        ..Border::default()
-                    },
-                    ..iced::widget::button::Style::default()
-                }
-            })
-            .into();
-        strip = strip.push(if words || selected {
-            tab
-        } else {
-            container(super::tip_on(&look, tab, item.label))
-                .width(Length::FillPortion(1))
-                .into()
-        });
+        strip = strip.push(panel_tab(
+            look,
+            item.label,
+            &item.count,
+            item.selected,
+            false,
+            item.on_press.clone(),
+        ));
     }
-    let mark = super::slide::Mark::Tab {
+    let folded = items
+        .iter()
+        .zip(&kept)
+        .filter(|(_, kept)| !**kept)
+        .map(|(item, _)| item)
+        .collect::<Vec<_>>();
+    if !folded.is_empty() {
+        let count = folded
+            .iter()
+            .find(|item| !item.count.is_empty())
+            .map_or("", |item| item.count.as_str());
+        let button = panel_tab(look, "More", count, false, true, toggle.clone());
+        let menu = open.then(|| {
+            let entries = folded
+                .iter()
+                .map(|item| {
+                    let count = (!item.count.is_empty()).then(|| item.count.clone());
+                    super::menu_item(
+                        &look,
+                        super::Lead::None,
+                        item.label,
+                        count,
+                        false,
+                        Some(item.on_press.clone()),
+                    )
+                })
+                .collect();
+            super::menu(&look, 180.0, entries)
+        });
+        strip = strip.push(super::anchored(button, menu, toggle.clone()));
+    }
+    let mark = super::slide::Mark::Pill {
         fill: look.tab_fill,
-        inset: SP_H,
+        edge: Color::TRANSPARENT,
+        radius: R_CONTROL,
     };
-    container(super::slide::slide(strip, chosen, mark))
-        .padding(iced::Padding::from([0.0, SP_H]))
+    super::slide::slide(strip, chosen, mark).into()
+}
+
+fn panel_tab<'a, M: Clone + 'a>(
+    look: Look,
+    label: &'static str,
+    count: &str,
+    selected: bool,
+    arrow: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let mut words =
+        row![super::typo::plain(Role::Secondary, label).font(super::fonts::ui_medium())]
+            .spacing(PANEL_TAB_GAP)
+            .align_y(Vertical::Center);
+    if !count.is_empty() {
+        words =
+            words.push(super::typo::plain(Role::Secondary, count.to_string()).color(look.p.text3));
+    }
+    if arrow {
+        words = words.push(super::icon_sized(
+            super::icons::CHEVRON_DOWN,
+            12.0,
+            look.p.text2,
+        ));
+    }
+    let face = container(words)
+        .center_y(Length::Fill)
+        .padding(Padding::from([0.0, PANEL_TAB_PAD]));
+    super::press::press(face)
+        .inset()
+        .height(Length::Fixed(H_MD))
+        .padding(0)
+        .key(("panel-tab", label))
+        .on_press(on_press)
+        .style(move |_, status| {
+            use iced::widget::button::Status::{Hovered, Pressed};
+            iced::widget::button::Style {
+                background: Some(Background::Color(match status {
+                    Hovered if !selected => look.hover,
+                    Pressed => look.press,
+                    _ => Color::TRANSPARENT,
+                })),
+                text_color: if selected || matches!(status, Hovered | Pressed) {
+                    look.p.text
+                } else {
+                    look.p.text2
+                },
+                border: Border {
+                    radius: R_CONTROL.into(),
+                    ..Border::default()
+                },
+                ..iced::widget::button::Style::default()
+            }
+        })
         .into()
 }
 

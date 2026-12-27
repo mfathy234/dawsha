@@ -106,7 +106,7 @@ fn wrap(message: PreviewMsg) -> Msg {
 
 /// Starts a new page for the tab in front when its text or the theme changed.
 pub fn follow(app: &mut App) -> Task<Msg> {
-    let dark = !crate::ui::Look::new(crate::theme::palette_of(&app.settings)).light;
+    let colors = crate::diagram_draw::Colors::now(&app.settings);
     let state = &mut app.files;
     let tabs = &state.tabs;
     let open = |path: &String| tabs.iter().any(|tab| &tab.path == path);
@@ -130,13 +130,13 @@ pub fn follow(app: &mut App) -> Task<Msg> {
         let document = state.editors.get(&path);
         document.is_some_and(|document| document.editor.buffer().is(&page.source))
     });
-    if same && old.is_some_and(|page| !page.stale && page.dark == dark) {
+    if same && old.is_some_and(|page| !page.stale && page.colors == colors) {
         return Task::none();
     }
     let Some(text) = source_of(state, &path) else {
         return Task::none();
     };
-    if old.is_some_and(|page| !page.stale && page.dark == dark && *page.source == *text) {
+    if old.is_some_and(|page| !page.stale && page.colors == colors && *page.source == *text) {
         return Task::none();
     }
     state.previews.run += 1;
@@ -144,7 +144,7 @@ pub fn follow(app: &mut App) -> Task<Msg> {
     let source: Arc<str> = text.into();
     let page = state.previews.pages.entry(path.clone()).or_default();
     page.source = source.clone();
-    page.dark = dark;
+    page.colors = colors;
     page.stale = false;
     page.run = run;
     let key = path.clone();

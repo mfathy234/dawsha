@@ -392,6 +392,13 @@ fn add_command(app: &mut App, cwd: &str, path: String, name: Option<String>) -> 
 }
 
 pub(crate) fn project_name(app: &App, folder: &str) -> String {
+    let mut added = app.settings.sidebar.projects.iter();
+    let renamed = added
+        .find(|project| crate::recent::same(&project.folder, folder))
+        .filter(|project| project.name != crate::frame::project::Project::new(folder).name);
+    if let Some(project) = renamed {
+        return project.name.clone();
+    }
     match app
         .settings
         .project_names

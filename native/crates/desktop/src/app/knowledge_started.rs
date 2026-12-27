@@ -46,8 +46,8 @@ fn key_of(app: &App, cwd: &str) -> String {
     if let Some(at) = app.knowledge.launched.get(&place::key(cwd)) {
         return at.key.clone();
     }
-    let projects = &app.settings.recent_folders;
-    let project = crate::agent_control::rules::project_for_folder(projects, cwd).unwrap_or(cwd);
+    let projects = app.settings.project_folders();
+    let project = crate::agent_control::rules::project_for_folder(&projects, cwd).unwrap_or(cwd);
     app.knowledge.key_of(project)
 }
 

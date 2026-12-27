@@ -1,7 +1,7 @@
 //! One message of the thread: the bubble of the person, the agent's reply, a divider and the log's quiet notices.
 
 use super::{diagram, msg, Draw};
-use crate::app::chat_view::ChatViewMsg;
+use crate::app::chat_view::{diagrams::ends_with_diagram, ChatViewMsg};
 use crate::app::sessions::SessionsMsg;
 use crate::app::Msg;
 use crate::chat::{RowKind, ShownRow as ThreadRow};
@@ -375,11 +375,11 @@ fn with_copy(
     let mut over = column![container(copy).align_right(Length::Fill)].height(Length::Fill);
     if let Some(time) = turn.and_then(|turn| turn.at).and_then(time_label) {
         let time = ui::line(look, Role::Caption, Ink::Text3, time);
-        over = over.push(
-            container(time)
-                .align_right(Length::Fill)
-                .align_bottom(Length::Fill),
-        );
+        let time = container(time).align_bottom(Length::Fill);
+        over = over.push(match ends_with_diagram(draw.app, row_.text) {
+            true => time.align_left(Length::Fill),
+            false => time.align_right(Length::Fill),
+        });
     }
     iced::widget::hover(body, over)
 }

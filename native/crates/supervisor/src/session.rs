@@ -4,10 +4,11 @@ use std::error::Error;
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::echo::Echo;
 use crate::pane_env::INHERITED_SESSION_VARS;
 use dawsha_core::{
     diff::diff_styled,
@@ -80,6 +81,7 @@ pub struct Session {
     writer: Box<dyn Write + Send>,
     child: Box<dyn Child + Send + Sync>,
     output: mpsc::Receiver<Vec<u8>>,
+    echo: Arc<Echo>,
     last_lines: Vec<String>,
     last_styles: Vec<Vec<dawsha_core::style::Run>>,
     last_cursor: Option<dawsha_core::snapshot::Cursor>,
@@ -211,6 +213,8 @@ impl Session {
             .map_err(|e| SessionError::Pty(e.to_string()))?;
 
         let (tx, rx) = mpsc::channel();
+        let echo = Arc::new(Echo::default());
+        let heard = echo.clone();
         thread::spawn(move || {
             let mut buf = [0u8; 8192];
             loop {
@@ -220,6 +224,7 @@ impl Session {
                         if tx.send(buf[..n].to_vec()).is_err() {
                             break;
                         }
+                        heard.printed(Instant::now());
                     }
                     Err(_) => break,
                 }
@@ -233,6 +238,7 @@ impl Session {
             writer,
             child,
             output: rx,
+            echo,
             last_lines: Vec::new(),
             last_styles: Vec::new(),
             last_cursor: None,
@@ -304,6 +310,7 @@ impl Session {
     /// Sends typed input to the program; the view returns to the live screen first.
     pub fn type_input(&mut self, bytes: &[u8]) -> Result<(), SessionError> {
         self.screen.scroll_to_bottom();
+        self.echo.typed(Instant::now());
         self.write_input(bytes)
     }
 
@@ -371,6 +378,11 @@ impl Session {
             self.take_size();
             self.screen.feed(repaint);
         }
+    }
+
+    /// Calls `wake` when this session prints just after it was typed into, so the echo does not wait for the next tick.
+    pub fn on_echo(&mut self, wake: impl Fn() + Send + Sync + 'static) {
+        let _ = self.echo.wake.set(Box::new(wake));
     }
 
     /// Feeds the output waiting on the pty into the screen and returns those bytes, so a recording gets

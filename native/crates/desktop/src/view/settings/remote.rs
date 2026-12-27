@@ -88,7 +88,7 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         ),
         RemotePhase::Connecting => (
             "Opening the tunnel",
-            "Cloudflare is publishing your tunnel address. This can take up to a minute; this page updates on its own.".to_owned(),
+            "Cloudflare is publishing your tunnel address. This takes a few seconds, sometimes up to a minute.".to_owned(),
             vec![off()],
         ),
         RemotePhase::Reachable => (
@@ -122,7 +122,10 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         ),
     };
     let installing = app.remote_install.running.is_some();
-    let offer = missing || app.remote_phase == RemotePhase::Off && !app.remote_install.installed;
+    let offer = missing
+        || app.remote_phase == RemotePhase::Off
+            && crate::tunnel::is_missing()
+            && !app.remote_install.installed;
     if offer && !installing {
         actions.insert(0, install_button(look));
     }
@@ -139,6 +142,13 @@ fn connect<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     let Some(url) = app.remote_public_url.as_ref() else {
         let why = if app.remote_phase == RemotePhase::Off {
             "Turn on Remote Access to get a link and a pairing code."
+        } else if matches!(
+            app.remote_phase,
+            RemotePhase::Connecting | RemotePhase::Reconnecting
+        ) {
+            "Your link and pairing code appear here when the tunnel is open."
+        } else if app.remote_phase == RemotePhase::Failed {
+            "The link and pairing code appear here once Remote Access starts."
         } else {
             "The link is paused. Reconnect to get a new one."
         };

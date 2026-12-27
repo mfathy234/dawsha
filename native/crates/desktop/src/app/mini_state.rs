@@ -252,7 +252,7 @@ fn new_form(app: &App) -> StartForm {
             .settings
             .folder
             .clone()
-            .or_else(|| app.settings.recent_folders.first().cloned()),
+            .or_else(|| app.settings.project_folders().into_iter().next()),
         agent: agents().first().copied().unwrap_or(Kind::Claude),
         text: String::new(),
         projects_open: false,

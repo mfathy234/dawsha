@@ -1,9 +1,57 @@
 //! MySQL value conversion and driver helpers.
 use crate::types::MAX_CELL_CHARS;
-use mysql::Value as MysqlValue;
+use mysql::{consts::ColumnType, Column, Value as MysqlValue};
 use serde_json::Value;
 use std::time::Instant;
-pub(super) fn mysql_value(value: MysqlValue, binary: bool) -> Value {
+/// The character set number of columns that hold bytes. Numbers, dates and JSON carry it too.
+const BYTES: u16 = 63;
+
+/// How the bytes the server sends for a column are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Shape {
+    Text,
+    Number,
+    Binary,
+}
+
+impl Shape {
+    pub(super) fn of(column: &Column) -> Self {
+        use ColumnType as T;
+        match column.column_type() {
+            T::MYSQL_TYPE_TINY
+            | T::MYSQL_TYPE_SHORT
+            | T::MYSQL_TYPE_INT24
+            | T::MYSQL_TYPE_LONG
+            | T::MYSQL_TYPE_LONGLONG
+            | T::MYSQL_TYPE_YEAR
+            | T::MYSQL_TYPE_FLOAT
+            | T::MYSQL_TYPE_DOUBLE => Self::Number,
+            T::MYSQL_TYPE_BIT | T::MYSQL_TYPE_GEOMETRY => Self::Binary,
+            T::MYSQL_TYPE_STRING
+            | T::MYSQL_TYPE_VAR_STRING
+            | T::MYSQL_TYPE_VARCHAR
+            | T::MYSQL_TYPE_TINY_BLOB
+            | T::MYSQL_TYPE_MEDIUM_BLOB
+            | T::MYSQL_TYPE_LONG_BLOB
+            | T::MYSQL_TYPE_BLOB
+                if column.character_set() == BYTES =>
+            {
+                Self::Binary
+            }
+            _ => Self::Text,
+        }
+    }
+}
+
+/// The number the text says, exactly as the server wrote it; other text stays text.
+fn number(text: String) -> Value {
+    match serde_json::from_str::<Value>(&text) {
+        Ok(value) if value.is_number() => value,
+        _ => Value::String(text),
+    }
+}
+
+pub(super) fn mysql_value(value: MysqlValue, shape: Shape) -> Value {
     match value {
         MysqlValue::NULL => Value::Null,
         MysqlValue::Int(v) => Value::from(v),
@@ -14,7 +62,12 @@ pub(super) fn mysql_value(value: MysqlValue, binary: bool) -> Value {
         MysqlValue::Double(v) => serde_json::Number::from_f64(v)
             .map(Value::Number)
             .unwrap_or(Value::Null),
-        MysqlValue::Bytes(v) if binary => Value::String(format!("<binary {} bytes>", v.len())),
+        MysqlValue::Bytes(v) if shape == Shape::Number => {
+            number(String::from_utf8_lossy(&v).into_owned())
+        }
+        MysqlValue::Bytes(v) if shape == Shape::Binary => {
+            Value::String(format!("<binary {} bytes>", v.len()))
+        }
         MysqlValue::Bytes(v) => clipped(Value::String(String::from_utf8_lossy(&v).into_owned())),
         MysqlValue::Date(y, m, d, h, mi, s, us) => Value::String(format!(
             "{y:04}-{m:02}-{d:02} {h:02}:{mi:02}:{s:02}.{us:06}"
@@ -26,9 +79,9 @@ pub(super) fn mysql_value(value: MysqlValue, binary: bool) -> Value {
         )),
     }
 }
-pub(super) fn mysql_optional_value(value: Option<MysqlValue>, binary: bool) -> Value {
+pub(super) fn mysql_optional_value(value: Option<MysqlValue>, shape: Shape) -> Value {
     value
-        .map(|item| mysql_value(item, binary))
+        .map(|item| mysql_value(item, shape))
         .unwrap_or(Value::Null)
 }
 pub(super) fn clipped(value: Value) -> Value {

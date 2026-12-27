@@ -70,7 +70,7 @@ fn boot() -> (App, Task<Msg>) {
         });
     });
     let resumed = dawsha_desktop::app::resume_data_import(&dawsha_supervisor::paths::data_dir());
-    let (settings, warnings) = load_settings();
+    let (mut settings, warnings) = load_settings();
     let may_save = !dawsha_desktop::app::settings_are_locked(&warnings);
     let (link, mut status) = match Link::open() {
         Ok(link) => (Some(link), String::new()),
@@ -144,6 +144,10 @@ fn boot() -> (App, Task<Msg>) {
             dawsha_desktop::data_import::ImportMsg::Greet,
         )));
     } else if dawsha_desktop::app::start_flow::first_run(&settings, &warnings) {
+        // Only with no settings file yet: whoever has saved settings keeps every page.
+        if !dawsha_desktop::app::settings_path().exists() {
+            settings.pages = dawsha_desktop::page_bar::PagePrefs::first_run();
+        }
         starts.push(Msg::StartUi(
             dawsha_desktop::app::start_flow::StartMsg::FirstRun,
         ));
@@ -406,6 +410,22 @@ fn keys(app: &App) -> Subscription<Msg> {
                 let used = status == iced::event::Status::Captured
                     && dawsha_desktop::ui::focus::took_key();
                 (!used).then(|| Msg::Key(dawsha_desktop::input::meant(event)))
+            }
+            _ => None,
+        })
+    } else if app.drawing.open.is_some() {
+        // A focused field keeps its own keys; Escape still reaches the drawing.
+        iced::event::listen_with(|event, status, _| match event {
+            iced::Event::Keyboard(event) => {
+                let escape = matches!(
+                    event,
+                    keyboard::Event::KeyPressed {
+                        key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                        ..
+                    }
+                );
+                (status == iced::event::Status::Ignored || escape)
+                    .then(|| Msg::Key(dawsha_desktop::input::meant(event)))
             }
             _ => None,
         })

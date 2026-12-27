@@ -25,6 +25,28 @@ pub struct StatusRead {
     codex_cache: CodexCache,
 }
 
+/// What the Git reading already held says changed in a pane's repository, when anything did.
+pub fn pane_changes(app: &App, pane: &Pane) -> Option<(usize, u64, u64)> {
+    use crate::app::PaneGitStatus;
+    let launch = pane.launch.as_ref()?;
+    let status = app
+        .pane_git_roots
+        .get(&launch.cwd)
+        .and_then(|root| app.pane_git_status.get(root))
+        .or_else(|| app.pane_git_status.get(&launch.cwd))?;
+    let PaneGitStatus::Ready(repository) = status else {
+        return None;
+    };
+    let files = &repository.info.files;
+    (!files.is_empty()).then(|| {
+        (
+            files.len(),
+            files.iter().filter_map(|file| file.added).sum(),
+            files.iter().filter_map(|file| file.removed).sum(),
+        )
+    })
+}
+
 /// The footer of one pane, from what the window holds now.
 pub fn pane_foot(app: &App, pane: &Pane) -> Option<Foot> {
     let status = pane

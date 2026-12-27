@@ -95,7 +95,7 @@ fn search(app: &mut App, generation: u64, cancel: Arc<AtomicBool>) -> Task<Msg> 
 }
 
 fn projects(app: &App) -> Vec<Project> {
-    let mut folders = app.settings.recent_folders.clone();
+    let mut folders = app.settings.project_folders();
     if let Some(folder) = &app.files.folder {
         folders.insert(0, folder.clone());
     }

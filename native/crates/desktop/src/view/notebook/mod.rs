@@ -1,5 +1,11 @@
 //! The "Notes and tasks" page, the delete question, and what the page shares with the Notes tab.
 
+mod diagram_card;
+mod diagram_choose;
+mod diagram_editor;
+mod diagram_fields;
+mod diagram_layers;
+mod drawing_card;
 mod fact;
 mod fact_form;
 mod facts;
@@ -8,6 +14,7 @@ mod page;
 mod tab;
 mod tab_facts;
 
+pub(super) use diagram_layers::layers as diagram_layers;
 pub(super) use fact_form::dialog as fact_dialog;
 
 pub(super) use page::page;
@@ -33,7 +40,7 @@ fn project_name(app: &App, folder: Option<&str>) -> String {
 
 /// The added projects, then any other folder an item belongs to.
 fn folders(app: &App) -> Vec<String> {
-    let mut folders = app.settings.recent_folders.clone();
+    let mut folders = app.settings.project_folders();
     for project in app
         .settings
         .home_todos

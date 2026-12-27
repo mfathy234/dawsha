@@ -1,28 +1,33 @@
 //! The Files card: the files the session read or changed, as a tree under its folder.
 
-use super::{card, empty};
+use super::section;
 use crate::app::Msg;
 use crate::chat_files::{Row, Shown, PAGE};
 use crate::panel::{ChatCard, FileFilter, InChatMsg, RowAction, SessionState};
-use crate::ui::{self, icons, Lead, Look, Tone};
+use crate::ui::{self, icons, Ink, Lead, Look, Role, Tone};
 use dawsha_agents::inventory::FileTouch;
 use iced::widget::{container, responsive, Column};
 use iced::{Element, Length, Padding};
 
-pub(super) fn files_card(look: &Look, state: &SessionState, folder: &str) -> Element<'static, Msg> {
+pub(super) fn files_section(
+    look: &Look,
+    state: &SessionState,
+    folder: &str,
+) -> Element<'static, Msg> {
     let all = &state.inventory.files;
-    let mut content = Column::new().spacing(ui::tokens::SP1);
-    if all.is_empty() {
-        content = content.push(empty(look, "No files read or changed yet."));
-        return card(look, state, ChatCard::Files, String::new(), false, content);
-    }
+    let mut content = Column::new().spacing(super::ROW_GAP);
     let count = all.len().to_string();
-    // A folded card draws none of its rows, so none are made.
-    if state.ui.folded.contains(&ChatCard::Files) {
-        return card(look, state, ChatCard::Files, count, false, content);
+    // A folded section draws none of its rows, so none are made.
+    if state.ui.folded.contains(&ChatCard::Files) && !state.ui.closing(ChatCard::Files) {
+        return section(look, state, ChatCard::Files, count, false, content);
     }
     let changed = state.file_tree.changed;
-    content = content.push(filters(*look, state.ui.filter, all.len(), changed));
+    content = content.push(super::inset(filters(
+        *look,
+        state.ui.filter,
+        all.len(),
+        changed,
+    )));
     let shown = Shown {
         filter: state.ui.filter,
         closed: &state.ui.closed_folders,
@@ -44,8 +49,8 @@ pub(super) fn files_card(look: &Look, state: &SessionState, folder: &str) -> Ele
                     icons::CHEVRON_DOWN
                 };
                 let row = ui::list_row(look, name)
-                    .light()
-                    .dense(state.ui.compact)
+                    .plain(Ink::Text)
+                    .slim(state.ui.compact)
                     .lead(Lead::Icon(chevron))
                     .meta(count.to_string())
                     .on_press(Msg::InChat(InChatMsg::Folder(key)));
@@ -59,23 +64,19 @@ pub(super) fn files_card(look: &Look, state: &SessionState, folder: &str) -> Ele
         content = content.push(drawn);
     }
     if listed.hidden > 0 {
-        content = content.push(
-            ui::btn(
-                look,
-                ui::Kind::Ghost,
-                format!("Show more ({} left)", listed.hidden),
-            )
-            .size(ui::Size::Sm)
-            .on_press(Msg::InChat(InChatMsg::MoreFiles)),
-        );
+        content = content.push(super::link_line(
+            look,
+            format!("Show more ({} left)", listed.hidden),
+            Msg::InChat(InChatMsg::MoreFiles),
+        ));
     }
-    card(look, state, ChatCard::Files, count, false, content)
+    section(look, state, ChatCard::Files, count, false, content)
 }
 
-/// The narrowest card that holds "Read only" written out.
+/// The narrowest panel that holds "Read only" written out.
 const FILTER_FULL: f32 = 250.0;
 
-/// Which files are listed; a narrow panel says "Read" so the three stay inside the card.
+/// Which files are listed; a narrow panel says "Read" so the three stay inside the panel.
 fn filters(look: Look, chosen: FileFilter, all: usize, changed: usize) -> Element<'static, Msg> {
     container(responsive(move |size| {
         let segment = |label: String, filter: FileFilter| {
@@ -92,7 +93,7 @@ fn filters(look: Look, chosen: FileFilter, all: usize, changed: usize) -> Elemen
         };
         ui::segmented(
             &look,
-            ui::SegStyle::Quiet,
+            ui::SegStyle::Soft,
             true,
             vec![
                 segment(format!("All {all}"), FileFilter::All),
@@ -106,7 +107,7 @@ fn filters(look: Look, chosen: FileFilter, all: usize, changed: usize) -> Elemen
 }
 
 fn indented(depth: u16, row: impl Into<Element<'static, Msg>>) -> Element<'static, Msg> {
-    let left = f32::from(depth.min(6)) * ui::tokens::SP3;
+    let left = f32::from(depth.min(6)) * ui::tokens::SP5;
     container(row)
         .padding(Padding {
             left,
@@ -123,8 +124,8 @@ fn file_row(
     root: &str,
 ) -> Element<'static, Msg> {
     let mut row = ui::list_row(look, name.to_string())
-        .light()
-        .dense(state.ui.compact)
+        .plain(Ink::Text)
+        .slim(state.ui.compact)
         .lead(Lead::Icon(icons::FILE));
     let tags = [
         (file.by_helper, "helper"),
@@ -134,21 +135,24 @@ fn file_row(
     .into_iter()
     .filter_map(|(on, tag)| on.then_some(tag))
     .collect::<Vec<_>>();
-    let mut meta = tags.join(" · ");
-    for (count, sign) in [(file.added, '+'), (file.removed, '−')] {
+    let meta = tags.join(" · ");
+    if !meta.is_empty() {
+        row = row.meta(meta);
+    }
+    for (count, sign, ink) in [
+        (file.added, '+', Ink::Accent),
+        (file.removed, '−', Ink::Danger),
+    ] {
         if count > 0 {
-            meta = format!("{meta} {sign}{count}");
+            row = row.trailing(ui::line(look, Role::MonoSm, ink, format!("{sign}{count}")));
         }
     }
-    if !meta.is_empty() {
-        row = row.meta(meta.trim().to_string());
-    }
-    let (tone, mark) = if file.created {
-        (Tone::Accent, "C")
+    let mark = if file.created {
+        "C"
     } else if file.edits > 0 {
-        (Tone::Needs, "E")
+        "E"
     } else {
-        (Tone::Muted, "R")
+        "R"
     };
     let inside = super::inside(root, &file.path);
     let changed = file.created || file.edits > 0;
@@ -172,7 +176,7 @@ fn file_row(
         ("Add to prompt".into(), RowAction::AddToPrompt(typed)),
         ("Copy path".into(), RowAction::Copy(file.path.clone())),
     ];
-    row = row.trailing(ui::chip(look, tone, mark).size(ui::ChipSize::Sm));
+    row = row.trailing(ui::chip(look, Tone::Muted, mark).size(ui::ChipSize::Sm));
     if let Some(open) = &open {
         row = row.trailing(ui::icon_btn(
             look,

@@ -204,11 +204,11 @@ fn workspace_picker<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             current.is_none(),
             Some(Msg::Http(HttpMsg::SwitchWorkspace(None))),
         )];
-        for folder in &app.settings.recent_folders {
+        for folder in &app.settings.project_folders() {
             items.push(ui::menu_item(
                 look,
                 ui::Lead::None,
-                folder_name(folder),
+                crate::cli::project_name(app, folder),
                 None,
                 current == Some(folder.as_str()),
                 Some(Msg::Http(HttpMsg::SwitchWorkspace(Some(folder.clone())))),
@@ -223,7 +223,7 @@ fn workspace_picker<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             state_shows_all,
             Some(Msg::Http(HttpMsg::Projects(ProjectsMsg::Show(true)))),
         ));
-        ui::menu(look, 240.0, items)
+        ui::dropdown_panel(look, 240.0, items)
     });
     let anchor = http_buttons::quiet(
         look,

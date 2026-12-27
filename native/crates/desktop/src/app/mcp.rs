@@ -15,19 +15,12 @@ use std::path::PathBuf;
 /// The locations and projects a busy-guarded action needs.
 type Start = (Option<McpLocations>, Projects);
 
-/// The recent folders as the MCP section reads them: each with the name it is listed under (its last folder name).
+/// The added projects as the MCP section reads them: each with the name it is listed under.
 pub(crate) fn projects_of(app: &App) -> Projects {
     app.settings
-        .recent_folders
+        .project_folders()
         .iter()
-        .map(|folder| {
-            let path = PathBuf::from(folder);
-            let name = path.file_name().map_or_else(
-                || folder.clone(),
-                |name| name.to_string_lossy().into_owned(),
-            );
-            (name, path)
-        })
+        .map(|folder| (crate::cli::project_name(app, folder), PathBuf::from(folder)))
         .collect()
 }
 

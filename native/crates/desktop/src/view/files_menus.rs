@@ -98,7 +98,7 @@ pub(super) fn location(app: &App, look: &Look, menu: LocationMenu) -> Element<'s
                 items: Vec::new(),
             };
             project_menu(app, &mut items);
-            ui::menu(look, WIDTH, items.items)
+            ui::dropdown_panel(look, WIDTH, items.items)
         }
         LocationMenu::Branch => {
             ui::menu(look, BRANCH_WIDTH, files_scm_menus::branch_menu(app, look))
@@ -295,13 +295,14 @@ fn project_menu(app: &App, items: &mut Items<'static>) {
     let current = app.files.folder.clone().unwrap_or_default();
     let choose = |folder: &str| pick(FilesMsg::ChooseFolder(folder.to_string()));
     items.group("Projects");
-    let mut projects = app.settings.recent_folders.clone();
+    let mut projects = app.settings.project_folders();
     if !current.is_empty() && !projects.iter().any(|folder| app.files.is_folder(folder)) {
         projects.insert(0, current.clone());
     }
-    for folder in projects.iter().take(8) {
+    for folder in &projects {
         let here = app.files.is_folder(folder);
-        items.row(&folder_name(folder), None, here, Some(choose(folder)));
+        let name = crate::cli::project_name(app, folder);
+        items.row(&name, None, here, Some(choose(folder)));
     }
     items.group("Worktrees");
     let workspaces = &app.files.workspaces;

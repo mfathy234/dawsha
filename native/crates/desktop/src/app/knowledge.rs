@@ -267,7 +267,7 @@ fn scope(app: &App, project: String) -> Option<Scope> {
     Some(Scope {
         folder: app.knowledge.folder.clone()?,
         project,
-        projects: app.settings.recent_folders.clone(),
+        projects: app.settings.project_folders(),
         home: app.knowledge.home.clone(),
         settings: app.settings.knowledge.clone(),
         selected: app.knowledge.selected,
@@ -440,7 +440,11 @@ fn add_from_note(app: &mut App, id: &str) {
     let Some(note) = notebook::find(app, id) else {
         return;
     };
-    let (title, body) = split(&format!("{}\n{}", note.text, note.body));
+    let (title, body) = split(&format!(
+        "{}\n{}",
+        note.text,
+        crate::note_blocks::for_agents(&note.body)
+    ));
     let project = note.project.clone().or_else(|| default_project(app));
     if let Some(project) = project {
         open_form(app, blank(project, title, &body));
@@ -604,7 +608,7 @@ fn switched(app: &mut App, how: impl FnOnce(&mut crate::settings::Settings)) -> 
 
 fn enabled(app: &mut App, folder: &str, on: bool) -> Task<Msg> {
     let home = app.knowledge.home.as_deref();
-    let key = work::place_of(folder, &app.settings.recent_folders, home).key;
+    let key = work::place_of(folder, &app.settings.project_folders(), home).key;
     app.knowledge.keys.insert(folder.to_owned(), key.clone());
     switched(app, |s| s.knowledge = s.knowledge.with_project(&key, on))
 }

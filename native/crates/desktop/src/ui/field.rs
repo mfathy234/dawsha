@@ -29,6 +29,7 @@ pub struct Field<'a, M> {
     width: Length,
     height: Option<f32>,
     on_pane: bool,
+    on_card: bool,
 }
 
 /// A field showing `value`, with `placeholder` when empty. Labels are never placeholders: add one with [`Field::label`].
@@ -57,6 +58,7 @@ pub fn field<'a, M>(
         width: Length::Fill,
         height: None,
         on_pane: false,
+        on_card: false,
     }
 }
 
@@ -136,6 +138,12 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
         self.on_pane = true;
         self
     }
+    /// A soft fill and no edge, for a field standing inside a row card; the focus ring stays.
+    pub fn on_card(mut self) -> Self {
+        self.on_card = true;
+        self.bare = true;
+        self
+    }
     /// Sets the width (fields fill their row by default).
     pub fn width(mut self, width: Length) -> Self {
         self.width = width;
@@ -150,6 +158,7 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
         let search = f.search;
         let height = f.height.unwrap_or(if f.compact { H_MD } else { H_XL });
         let on_pane = f.on_pane;
+        let on_card = f.on_card;
         let bare = f.bare;
         let seamless = f.seamless;
         let (size, line_px, font) = if f.mono {
@@ -175,6 +184,9 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
                 let mut style = input_style(&look, status, search, invalid);
                 if on_pane {
                     style.background = Background::Color(look.p.surface);
+                }
+                if on_card {
+                    style.background = Background::Color(super::select::card_fill(&look));
                 }
                 if bare && !matches!(status, text_input::Status::Focused { .. }) {
                     style.border.width = 0.0;

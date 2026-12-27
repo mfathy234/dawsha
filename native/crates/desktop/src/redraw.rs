@@ -155,8 +155,8 @@ fn mini_print(app: &App, now: Instant) -> u64 {
         print.add((app.todo_feed.get(&session), app.todo_plans.get(&session)));
         print.add(app.pr_watch.states.get(&session.0.to_string()));
         print.add(mini::permission_prompt(pane));
-        print.add(crate::app::silence::silent_minutes(app, pane));
-        if selected == Some(session) {
+        print.add(crate::app::live_info::pane_changes(app, pane));
+        if selected == Some(session) || row.pill == mini::Pill::NeedsYou {
             print.add(crate::view::mini_screen(pane));
         }
     }

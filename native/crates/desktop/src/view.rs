@@ -6,10 +6,13 @@ use crate::theme::{Palette, GAP, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack};
 use iced::{window, Element, Length, Padding};
 
+pub(crate) use crate::ui::chat_rows::column_width as chat_column;
 pub(crate) use chat::under_corner as chat_under_corner;
 
 /// The height of a compared pair's header and footer, as Dawsha 1's.
 pub(crate) const COMPARE_HEAD: f32 = 40.0;
+
+pub(crate) use settings::{scroll_id as settings_scroll_id, PAGES_CARD};
 pub(crate) const COMPARE_FOOT: f32 = 48.0;
 
 mod account_card;
@@ -43,6 +46,7 @@ mod dialogs;
 mod dialogs_import;
 mod dialogs_transfer;
 mod drawer_commands;
+mod drawing;
 mod files_bottom_panel;
 mod files_breakpoints;
 mod files_browser;
@@ -316,6 +320,7 @@ fn one_layer(layers: Vec<Element<'_, Msg>>) -> Element<'_, Msg> {
 /// A notice in the bottom corner: Pip moves up over it. It waits while a menu is open, which it would cover.
 fn notice<'a>(app: &App, toast: Element<'a, Msg>) -> Option<Element<'a, Msg>> {
     let menu = app.sidebar.menu.is_some() || app.show_view_menu || app.show_more || app.show_new;
+    let menu = menu || app.pages_bar.menu.is_some();
     // An error stays until it is closed, so it must not stand on the page's own buttons.
     let raised =
         container(toast).padding(iced::Padding::ZERO.bottom(crate::app::pip_life::foot_room(app)));
@@ -354,7 +359,9 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(app.show_view_menu.then(|| top_bar::view_menu(app, p)));
     slots.push(group(pages::dialogs(app, p)));
     slots.push(notebook::dialog(app, p));
+    slots.push(group(notebook::diagram_layers(app, p)));
     slots.push(notebook::fact_dialog(app, p));
+    slots.push(drawing::dialog(app, p));
     slots.push(group(chat_thread::overlays(app, p)));
     slots.push(group(sessions::overlays(app, p)));
     slots.push(db::beside::dialog(app, p));
@@ -642,6 +649,7 @@ pub(crate) fn browser_in_front(app: &App) -> bool {
 fn window_clear(app: &App) -> bool {
     let p = crate::theme::palette_of(&app.settings);
     !app.show_settings
+        && app.pages_bar.menu.is_none()
         && app.recording_replay.is_none()
         && !(app.show_settings && app.panel.accounts.account_menu.is_some())
         && covering(app, p).iter().all(Option::is_none)
@@ -959,7 +967,7 @@ pub(crate) fn footer_room(app: &App) -> f32 {
 /// Pip where it stands: its corner, where it was left, on a walk or in the hand. The focus countdown sits over it.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
     let now = std::time::Instant::now();
-    let size = app.settings.pip.size.pixels();
+    let size = crate::app::pip_seat::size(app);
     let (mut left, mut top) = crate::app::pip_place(app, now);
     let mut body = column![floating(app, now)].align_x(iced::Alignment::Center);
     let until = app.settings.pip.focus_until;
@@ -1013,7 +1021,7 @@ fn companion_effects(app: &App) -> Element<'_, Msg> {
     let effects = crate::ui::pip_fx::effects(
         app.pip_life.fx.particles.clone(),
         iced::Point::new(x, y),
-        app.settings.pip.size.pixels(),
+        crate::app::pip_seat::size(app),
     );
     pip_follow::follow(app, effects)
 }

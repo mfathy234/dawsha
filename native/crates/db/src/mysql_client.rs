@@ -3,16 +3,14 @@ use crate::{
     connection::ResolvedConnection,
     edit_apply::{build_statements, Change, EditInfo, Engine as EditEngine},
     edit_meta::{read_mysql, CatalogRows},
-    mysql_values::{cell_size, loopback, millis, mysql_optional_value, string},
+    mysql_values::{cell_size, loopback, millis, mysql_optional_value, string, Shape},
     sql_policy::{explain_sql, is_write_statement},
     types::{
         DbColumn, DbTable, DbTableList, Driver, Engine, Origin, QueryResult, RunOptions,
         MAX_NODE_ITEMS, MAX_RESULT_ROWS,
     },
 };
-use mysql::{
-    consts::ColumnFlags, prelude::Queryable, Conn, Opts, OptsBuilder, SslOpts, Value as MysqlValue,
-};
+use mysql::{prelude::Queryable, Conn, Opts, OptsBuilder, SslOpts, Value as MysqlValue};
 use serde_json::Value;
 use std::{
     sync::{Arc, Mutex},
@@ -171,18 +169,14 @@ impl MysqlClient {
             let mut out = Vec::new();
             for row in result {
                 let row = row.map_err(|e| e.to_string())?;
-                let binary_columns = row
-                    .columns_ref()
-                    .iter()
-                    .map(|c| c.flags().contains(ColumnFlags::BINARY_FLAG))
-                    .collect::<Vec<_>>();
+                let shapes = row.columns_ref().iter().map(Shape::of).collect::<Vec<_>>();
                 out.push(
                     row.unwrap_raw()
                         .into_iter()
                         .enumerate()
                         .map(|(index, value)| {
-                            let binary = binary_columns.get(index).copied().unwrap_or(false);
-                            mysql_optional_value(value, binary)
+                            let shape = shapes.get(index).copied().unwrap_or(Shape::Text);
+                            mysql_optional_value(value, shape)
                         })
                         .collect(),
                 );
@@ -302,11 +296,11 @@ fn stream(
         .iter()
         .map(|c| c.name_str().into_owned())
         .collect::<Vec<_>>();
-    let binary_columns = result
+    let shapes = result
         .columns()
         .as_ref()
         .iter()
-        .map(|c| c.flags().contains(ColumnFlags::BINARY_FLAG))
+        .map(Shape::of)
         .collect::<Vec<_>>();
     let sources: Vec<_> = result
         .columns()
@@ -376,7 +370,7 @@ fn stream(
             .into_iter()
             .enumerate()
             .map(|(index, value)| {
-                mysql_optional_value(value, binary_columns.get(index).copied().unwrap_or(false))
+                mysql_optional_value(value, shapes.get(index).copied().unwrap_or(Shape::Text))
             })
             .collect::<Vec<_>>();
         let cost = values.iter().map(cell_size).sum::<usize>();

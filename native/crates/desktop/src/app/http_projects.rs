@@ -107,7 +107,7 @@ pub(super) fn update(app: &mut App, message: ProjectsMsg) -> Task<Msg> {
                 ..AllProjects::default()
             });
             let folders: Vec<Option<String>> = std::iter::once(None)
-                .chain(app.settings.recent_folders.iter().cloned().map(Some))
+                .chain(app.settings.project_folders().into_iter().map(Some))
                 .collect();
             return crate::work::perform(
                 async move {

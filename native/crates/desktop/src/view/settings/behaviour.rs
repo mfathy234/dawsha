@@ -238,7 +238,7 @@ pub(super) fn keep_awake<'a>(app: &App, look: &Look) -> Item<'a> {
     toggle(
         look,
         "Keep the PC awake while agents work",
-        Some("Only on mains power. The screen can still turn off.".into()),
+        Some("Also while a command they left running goes on, for up to 2 hours. Only on mains power. The screen can still turn off.".into()),
         on,
         Some(send(MoreMsg::KeepAwake(!on))),
     )

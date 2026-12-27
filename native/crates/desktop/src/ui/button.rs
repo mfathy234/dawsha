@@ -65,6 +65,20 @@ pub(crate) fn paint(look: &Look, kind: Kind, status: iced::widget::button::Statu
     let p = look.p;
     let clear = Color::TRANSPARENT;
     let base = match kind {
+        // On a light theme the fill alone carries the button: an edge there reads as a box.
+        Kind::Default if look.light => Paint {
+            bg: mix(
+                p.text,
+                p.surface,
+                match status {
+                    Hovered => 12.0,
+                    Pressed => 18.0,
+                    _ => 8.0,
+                },
+            ),
+            ink: p.text,
+            border: clear,
+        },
         Kind::Default => match status {
             Hovered => Paint {
                 bg: mix(p.text, p.raised, 5.0),
@@ -554,37 +568,55 @@ pub fn icon_btn_above<'a, M: Clone + 'a>(
     tip_placed(&look, button, tip, tooltip::Position::Top)
 }
 
-/// An icon button with its unread count beside it in quiet mono text; "9+" above nine.
-pub fn icon_btn_counted<'a, M: Clone + 'a>(
+/// The least width and the height of the bell's count.
+const BADGE: f32 = 14.0;
+
+/// An icon button with its unread count on its corner, "9+" above nine; `tip` says the count in full.
+pub fn icon_btn_unread<'a, M: Clone + 'a>(
     look: &Look,
     icon: Icon,
     tip: impl Into<String>,
+    size: IconSize,
     on: bool,
     on_press: Option<M>,
     count: usize,
 ) -> Element<'a, M> {
-    let look = *look;
-    let ink = if on { look.accent_ink } else { look.p.text2 };
+    let button = icon_btn_tipped(look, icon, "", size, (on, false), on_press);
+    let button = tip_on(look, button, tip);
+    if count == 0 {
+        return button;
+    }
     let count = if count > 9 {
         "9+".to_string()
     } else {
         count.to_string()
     };
-    let face = container(
-        row![
-            super::icon_sized(icon, ICON_MD, ink),
-            line(&look, Role::MonoSm, Ink::Text3, count),
-        ]
-        .spacing(SP1)
-        .align_y(Vertical::Center),
+    let fill = look.p.needs;
+    let ink = if look.light {
+        Color::WHITE
+    } else {
+        Color::from_rgb8(0x1b, 0x0d, 0x06)
+    };
+    // Two digits and the plus need a little more than the round badge.
+    let width = if count.len() > 1 { 18.0 } else { BADGE };
+    let badge = container(
+        iced::widget::text(count)
+            .size(9)
+            .line_height(iced::Pixels(BADGE))
+            .font(super::fonts::ui_semi())
+            .color(ink),
     )
-    .center_y(Length::Fill);
-    let button = super::press::press(face)
-        .height(Length::Fixed(H_MD))
-        .padding(Padding::from([0.0, SP2]))
-        .on_press_maybe(on_press)
-        .style(move |_, status| icon_style(&look, on, status));
-    tip_on(&look, button, tip)
+    .center_x(Length::Fixed(width))
+    .height(Length::Fixed(BADGE))
+    .style(move |_| container::Style {
+        background: Some(Background::Color(fill)),
+        border: Border {
+            radius: R_PILL.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    });
+    super::badge::badged(button, badge)
 }
 
 /// An icon button with a small count badge in its top right corner.

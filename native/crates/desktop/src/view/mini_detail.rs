@@ -4,12 +4,12 @@
 use crate::app::{mini_send_blocked, App, MiniMsg, Msg, SENT_FOR};
 use crate::mini::{self, Pill};
 use crate::pane::Pane;
-use crate::ui::{self, icons, BarSize, Ink, Kind, Level, Look, Role};
+use crate::ui::{self, icons, Ink, Kind, Look, Role};
 use dawsha_core::ids::SessionId;
 use iced::widget::{column, container, mouse_area, row, Column};
 use iced::{Element, Length};
 
-use super::home_marks::agent_mark;
+use super::mini_rows::{answers, changes_words, review, session_mark};
 
 const TAIL_LINES: usize = 3;
 
@@ -56,32 +56,13 @@ fn now_line(app: &App, pane: &Pane, pill: Pill, question: &str) -> String {
     }
 }
 
-fn answer_buttons(
-    look: &Look,
-    session: SessionId,
-    pane: usize,
-    prompt: String,
-) -> Element<'static, Msg> {
-    let answer = |allow: bool, prompt: String| {
-        Msg::NotifyActivated(crate::notify_toast::Activation {
-            session: session.0,
-            answer: Some(allow),
-            prompt: Some(prompt),
-        })
-    };
-    row![
-        ui::btn(look, Kind::Primary, "Allow")
-            .consent((session.0, prompt.as_str()))
-            .size(ui::Size::Sm)
-            .on_press(answer(true, prompt.clone())),
-        ui::btn(look, Kind::Default, "Deny")
-            .size(ui::Size::Sm)
-            .on_press(answer(false, prompt)),
-        ui::btn(look, Kind::Ghost, "Open in Dawsha")
-            .size(ui::Size::Sm)
-            .on_press(Msg::MiniFocus(pane)),
+/// A small heading over the words it names.
+fn said(look: &Look, label: &'static str, words: String) -> Element<'static, Msg> {
+    column![
+        ui::tc(look, Role::Secondary, Ink::Text2, label),
+        ui::tc(look, Role::Body, Ink::Text, words),
     ]
-    .spacing(ui::tokens::SP2)
+    .spacing(ui::tokens::SP_H)
     .into()
 }
 
@@ -106,34 +87,52 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
     let project = project_of(app, pane);
     let mut name = column![ui::fill_line(
         look,
-        Role::CardTitle,
+        Role::SectionTitle,
         Ink::Text,
         app.shown_name(pane).into_owned()
     )]
     .width(Length::Fill);
     if !project.is_empty() {
-        name = name.push(ui::fill_line(look, Role::Secondary, Ink::Text3, project));
+        name = name.push(ui::fill_line(look, Role::Secondary, Ink::Text2, project));
     }
-    let title = row![agent_mark(look, pane.kind, app.settings.theme), name]
+    let title = row![
+        session_mark(look, pane.kind, app.settings.theme, 40.0),
+        name
+    ]
+    .spacing(ui::tokens::SP3)
+    .align_y(iced::Alignment::Center);
+    let mut body: Column<'static, Msg> =
+        column![column![title, ui::seam(look)].spacing(ui::tokens::SP3)].spacing(ui::tokens::SP3);
+    let mut now = row![]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
-    let mut body: Column<'static, Msg> = column![title].spacing(ui::tokens::SP3);
-    body = body.push(ui::tc(
-        look,
-        Role::Secondary,
-        if pill == Pill::NeedsYou {
-            Ink::Needs
-        } else {
-            Ink::Text2
-        },
-        now_line(app, pane, pill, &asked),
+    if pill == Pill::Working {
+        now = now.push(ui::spinner::working(look));
+    }
+    let ink = match pill {
+        Pill::NeedsYou => Ink::Needs,
+        Pill::Working => Ink::Text,
+        Pill::Idle | Pill::Ended => Ink::Text2,
+    };
+    body = body.push(now.push(
+        ui::tc(look, Role::Body, ink, now_line(app, pane, pill, &asked)).width(Length::Fill),
     ));
     if let Some(prompt) = prompt {
         body = body.push(well(
             look,
-            ui::mono_block::<Msg>(look, Ink::Text2, screen_tail(pane, 6)),
+            ui::mono_block::<Msg>(
+                look,
+                Ink::Text2,
+                super::mini_rows::asked_command(pane, &prompt),
+            ),
         ));
-        body = body.push(answer_buttons(look, session, index, prompt));
+        body = body.push(
+            answers(look, session.0, prompt).push(
+                ui::btn(look, Kind::Ghost, "Open in Dawsha")
+                    .size(ui::Size::Xs)
+                    .on_press(Msg::MiniFocus(index)),
+            ),
+        );
     } else if pill == Pill::NeedsYou {
         let mut waiting = column![ui::tc(
             look,
@@ -163,36 +162,17 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
         .map(|(_, exchange)| exchange);
     if let Some(exchange) = exchange {
         if !exchange.asked.is_empty() {
-            body = body.push(well(
-                look,
-                ui::tc(look, Role::Secondary, Ink::Text, exchange.asked.clone()),
-            ));
+            body = body.push(said(look, "You asked", exchange.asked.clone()));
         }
         if !exchange.reply.is_empty() {
-            body = body.push(ui::tc(
-                look,
-                Role::Secondary,
-                Ink::Text2,
-                exchange.reply.join("\n"),
-            ));
+            body = body.push(said(look, "Last reply", exchange.reply.join("\n")));
         }
         if exchange.files > 0 {
+            let words = changes_words(exchange.files, exchange.added, exchange.removed);
             body = body.push(
                 row![
-                    ui::fill_line(
-                        look,
-                        Role::Secondary,
-                        Ink::Text2,
-                        format!(
-                            "{} +{} -{}",
-                            crate::home_summary::many(exchange.files, "file"),
-                            exchange.added,
-                            exchange.removed
-                        )
-                    ),
-                    ui::btn(look, Kind::Default, "Review")
-                        .size(ui::Size::Sm)
-                        .on_press(Msg::MiniReview(session)),
+                    ui::fill_line(look, Role::Body, Ink::Text, words),
+                    review(look, session.0),
                 ]
                 .spacing(ui::tokens::SP2)
                 .align_y(iced::Alignment::Center),
@@ -204,22 +184,22 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
             .iter()
             .filter(|step| step.status == "completed")
             .count();
-        let mut list = column![
-            ui::tc(
-                look,
-                Role::Caption,
-                Ink::Text3,
-                format!("To-do {done} of {}", plan.len())
-            ),
-            ui::bar(
-                look,
-                Some(done as f32 / plan.len() as f32),
-                BarSize::Sm,
-                Level::Normal,
-                false
-            ),
+        let head = column![
+            row![
+                ui::line(
+                    look,
+                    Role::Secondary,
+                    Ink::Accent,
+                    format!("{done}/{}", plan.len())
+                )
+                .font(ui::fonts::ui_semi()),
+                ui::line(look, Role::Secondary, Ink::Text2, "Plan"),
+            ]
+            .spacing(ui::tokens::SP1),
+            ui::bar::thin(look, done as f32 / plan.len() as f32),
         ]
-        .spacing(ui::tokens::SP1);
+        .spacing(6);
+        let mut list = column![].spacing(ui::tokens::SP_H);
         let folded = crate::panel::folded_steps(plan.iter().map(|step| step.status.as_str()));
         let state = crate::app::todo_feed::state_of_session(app, session);
         for step in plan
@@ -228,22 +208,22 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
         {
             let (mark, ink, label) = match crate::todo_truth::mark(&step.status, state) {
                 crate::todo_truth::Mark::Done => (
-                    ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_MD, Ink::Accent),
+                    ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_SM, Ink::Accent),
                     Ink::Text3,
                     step.label.clone(),
                 ),
                 crate::todo_truth::Mark::Turning => (
-                    ui::spinner::spinner(look),
+                    ui::spinner::working(look),
                     Ink::Text,
                     step.active.clone().unwrap_or_else(|| step.label.clone()),
                 ),
                 crate::todo_truth::Mark::Paused => (
-                    ui::icon_ink(look, icons::CIRCLE_HALF, ui::tokens::ICON_MD, Ink::Text2),
+                    ui::icon_ink(look, icons::CIRCLE_HALF, ui::tokens::ICON_SM, Ink::Text2),
                     Ink::Text,
                     step.label.clone(),
                 ),
                 crate::todo_truth::Mark::Open => (
-                    ui::icon_ink(look, icons::CIRCLE, ui::tokens::ICON_MD, Ink::Text3),
+                    ui::icon_ink(look, icons::CIRCLE, ui::tokens::ICON_SM, Ink::Text3),
                     Ink::Text2,
                     step.label.clone(),
                 ),
@@ -251,45 +231,21 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
             list = list.push(
                 row![
                     mark,
-                    ui::tc(look, Role::Secondary, ink, label).width(Length::Fill)
+                    ui::tc(look, Role::Body, ink, label).width(Length::Fill)
                 ]
                 .spacing(ui::tokens::SP2)
+                .padding([1.0, 0.0])
                 .align_y(iced::Alignment::Center),
             );
         }
-        body = body.push(list);
+        body = body.push(column![head, list].spacing(ui::tokens::SP2));
+    }
+    if let Some(usage) = usage_line(app, pane) {
+        body = body.push(ui::tc(look, Role::Secondary, Ink::Text3, usage));
     }
     let tail = screen_tail(pane, TAIL_LINES);
     let last = tail.lines().last().unwrap_or("").trim().to_string();
-    let head = mouse_area(
-        row![
-            ui::icon_sized(
-                if app.mini.terminal_open {
-                    icons::CHEVRON_DOWN
-                } else {
-                    icons::CHEVRON_UP
-                },
-                14.0,
-                look.p.text3
-            ),
-            ui::tc(look, Role::Caption, Ink::Text3, "Terminal"),
-            ui::fill_line(
-                look,
-                Role::MonoSm,
-                Ink::Text3,
-                if app.mini.terminal_open {
-                    String::new()
-                } else {
-                    last
-                }
-            ),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center),
-    )
-    .on_press(Msg::Mini(MiniMsg::ToggleTerminal))
-    .interaction(iced::mouse::Interaction::Pointer);
-    body = body.push(ui::focus::stop(head).press(|| vec![Msg::Mini(MiniMsg::ToggleTerminal)]));
+    body = body.push(terminal_line(look, last, app.mini.terminal_open));
     if app.mini.terminal_open {
         let output = if tail.is_empty() {
             "No output yet".to_string()
@@ -298,10 +254,55 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
         };
         body = body.push(well(look, ui::mono_block::<Msg>(look, Ink::Text2, output)));
     }
-    if let Some(usage) = usage_line(app, pane) {
-        body = body.push(ui::tc(look, Role::Caption, Ink::Text3, usage));
-    }
     container(body).width(Length::Fill).into()
+}
+
+/// The folded terminal: its last line, and a press that shows the few before it.
+fn terminal_line(look: &Look, last: String, open: bool) -> Element<'static, Msg> {
+    let drawn = *look;
+    let shown = if open { String::new() } else { last };
+    let tail = iced::widget::responsive(move |size| {
+        let words = ui::fit_width(&shown, size.width, Role::MonoSm, None);
+        container(ui::line(&drawn, Role::MonoSm, Ink::Text3, words))
+            .align_right(Length::Fill)
+            .into()
+    })
+    .height(Length::Fixed(Role::MonoSm.metrics().1));
+    let line = row![
+        ui::icon_sized(icons::TERMINAL, ui::tokens::ICON_SM, look.p.text2),
+        ui::line(look, Role::Secondary, Ink::Text2, "Terminal"),
+        tail,
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    let head = mouse_area(
+        ui::well_card(look, line, ui::tokens::R_CONTROL).padding([ui::tokens::SP2, 10.0]),
+    )
+    .on_press(Msg::Mini(MiniMsg::ToggleTerminal))
+    .interaction(iced::mouse::Interaction::Pointer);
+    ui::focus::stop(head)
+        .press(|| vec![Msg::Mini(MiniMsg::ToggleTerminal)])
+        .into()
+}
+
+/// The send button: the accent while there is something to send.
+fn send_button(look: &Look, ready: bool) -> Element<'static, Msg> {
+    let (fill, ink) = if ready {
+        (look.p.accent, look.p.on_accent)
+    } else {
+        (look.fill_neutral, look.p.text3)
+    };
+    let face = container(ui::icon_sized(icons::ARROW_UP, ui::tokens::ICON_MD, ink))
+        .center_x(Length::Fill)
+        .center_y(Length::Fill);
+    let button = ui::press::press(face)
+        .width(Length::Fixed(ui::tokens::H_LG))
+        .height(Length::Fixed(ui::tokens::H_LG))
+        .padding(0)
+        .key("mini-send")
+        .on_press_maybe(ready.then_some(Msg::MiniSend))
+        .filled(Some(fill), fill, ink, ui::tokens::R_CONTROL);
+    ui::tip_on(look, button, "Send")
 }
 
 fn usage_line(app: &App, pane: &Pane) -> Option<String> {
@@ -322,6 +323,12 @@ fn usage_line(app: &App, pane: &Pane) -> Option<String> {
 
 /// The reply box under the detail; its draft stays with the session.
 pub(super) fn composer(app: &App, look: &Look, session: SessionId) -> Element<'static, Msg> {
+    let shell = |pane: &&crate::pane::Pane| pane.kind.agent().is_none();
+    let of = app.panes.iter().find(|p| p.snapshot.session == session);
+    if of.filter(shell).is_some() {
+        // A shell takes no message, so there is no box that cannot be used.
+        return iced::widget::Space::new().into();
+    }
     let blocked = mini_send_blocked(app, session);
     let draft = app.mini.draft().to_string();
     let ready = blocked.is_none() && !draft.trim().is_empty();
@@ -329,12 +336,9 @@ pub(super) fn composer(app: &App, look: &Look, session: SessionId) -> Element<'s
     if blocked.is_none() {
         input = input.on_input(Msg::MiniDraft).on_submit(Msg::MiniSend);
     }
-    let line = row![
-        input,
-        ui::btn(look, Kind::Primary, "Send").on_press_maybe(ready.then_some(Msg::MiniSend)),
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(iced::Alignment::Center);
+    let line = row![input, send_button(look, ready),]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
     let sent = app
         .mini
         .sent

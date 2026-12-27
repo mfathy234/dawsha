@@ -325,7 +325,7 @@ fn limit_menu_shown(app: &App, session: SessionId) -> bool {
         .is_some_and(|pane| is_limit_menu(&screen_tail(&pane.reading_lines(), SCREEN_ROWS)))
 }
 
-/// Holds the PC awake while an agent works, or is about to carry on.
+/// Holds the PC awake while an agent works, waits for what it left running, or is about to carry on.
 pub(super) fn keep_awake(app: &mut App, now: Instant) {
     let busy = app.panes.iter().any(|pane| !pane.ended() && working(pane))
         || app
@@ -333,7 +333,16 @@ pub(super) fn keep_awake(app: &mut App, now: Instant) {
             .limits
             .soon(chrono::Utc::now().timestamp_millis())
         || app.orchestrator.busy();
-    app.awake.tick(app.settings.more.keep_awake, busy, now);
+    let panes = &app.panes;
+    let background = || {
+        panes.iter().any(|pane| {
+            pane.kind == crate::pane::Kind::Claude
+                && !pane.ended()
+                && crate::awake::left_running(&crate::pane::status_tail(pane.live_lines()))
+        })
+    };
+    app.awake
+        .tick(app.settings.more.keep_awake, busy, background, now);
 }
 
 /// Anything typed into a session that was not Dawsha carrying it on.

@@ -120,10 +120,11 @@ pub(super) fn folder_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let current = app.settings.folder.as_deref();
     let mut items = vec![ui::menu_group(&look, "New sessions start in")];
-    for folder in &app.settings.recent_folders {
+    let folders = app.settings.project_folders();
+    for folder in &folders {
         let on = current.is_some_and(|c| crate::recent::same(c, folder));
         items.push(
-            ui::list_row(&look, crate::recent::label(folder))
+            ui::list_row(&look, crate::cli::project_name(app, folder))
                 .lead(super::sidebar::folder_lead(app, folder))
                 .secondary(folder.clone())
                 .selected(on)
@@ -131,7 +132,7 @@ pub(super) fn folder_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                 .into(),
         );
     }
-    if app.settings.recent_folders.is_empty() {
+    if folders.is_empty() {
         items.push(ui::menu_item(
             &look,
             Lead::None,
@@ -151,7 +152,7 @@ pub(super) fn folder_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         Some(Msg::PickFolder),
     ));
     ui::popup_layer(
-        ui::menu(&look, 320.0, items),
+        ui::dropdown_panel(&look, 320.0, items),
         new_anchor(app),
         Msg::ToggleFolders,
     )

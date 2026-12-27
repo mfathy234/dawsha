@@ -223,6 +223,9 @@ fn needs<'a>(
     let question = prompt.as_deref().map_or_else(
         || "Waiting for your permission".to_string(),
         |tail| {
+            if dawsha_status::prompt::command_box(tail).is_some() {
+                return crate::home_needs::card_ask(tail);
+            }
             let lines: Vec<&str> = tail
                 .lines()
                 .map(str::trim)
@@ -250,7 +253,7 @@ fn needs<'a>(
             .size(ui::Size::Xs)
             .on_press(answer(true));
         actions = actions
-            .push(allow)
+            .push(crate::home_needs::shows_all(&prompt).then_some(allow))
             .push(action(look, Kind::Default, "Deny", answer(false)));
     }
     let open = send(SessionsMsg::Click(session.id));

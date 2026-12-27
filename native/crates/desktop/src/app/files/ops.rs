@@ -128,7 +128,7 @@ pub(super) fn confirm(app: &mut App) -> Task<Msg> {
     let (Some(folder), Some(dialog)) = (app.files.folder.clone(), app.files.dialog.clone()) else {
         return Task::none();
     };
-    let mut projects = app.settings.recent_folders.clone();
+    let mut projects = app.settings.project_folders();
     if let Some(default) = &app.settings.folder {
         if !projects.iter().any(|known| known == default) {
             projects.push(default.clone());

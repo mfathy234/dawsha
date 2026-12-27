@@ -1,5 +1,6 @@
 use dawsha_status::prompt::{
-    parse_menu_prompt, parse_permission_detail, PermissionDetail, PermissionOptionKind,
+    command_box, one_line, parse_menu_prompt, parse_permission_detail, permission_prompt_text,
+    CommandBox, PermissionDetail, PermissionOptionKind,
 };
 
 const CLAUDE_BASH: &str = "╭──────────────────────────────────────────────────────╮
@@ -148,4 +149,51 @@ fn uses_the_last_run_when_older_ones_are_on_screen() {
 
 fn kinds(detail: &PermissionDetail) -> Vec<PermissionOptionKind> {
     detail.options.iter().map(|option| option.kind).collect()
+}
+
+#[test]
+fn reads_the_question_screen_without_the_navigate_hint() {
+    let menu = parse_menu_prompt(
+        "──────────\n  Ask · Colour\n\n  Which colour do you like best?\n  ❯ 1. Red\n       Choose red as your favourite colour\n    2. Blue\n       Choose blue as your favourite colour\n    3. Type something else\n\n  enter to select · esc to cancel",
+    )
+    .expect("a menu");
+    assert_eq!(menu.question, "Which colour do you like best?");
+    let labels: Vec<&str> = menu.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Red", "Blue"]);
+    assert_eq!(menu.other_number, Some(3));
+}
+
+fn command_screen(command: &str) -> String {
+    let dashes = "╌".repeat(40);
+    format!(
+        "────────────\n Bash command\n Tidy up\n{dashes}\n{command}\n{dashes}\n Rule Bash from project local settings overrides auto mode.\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n tab to amend · esc to cancel"
+    )
+}
+
+#[test]
+fn the_command_is_what_stands_between_the_dashed_lines_not_its_description() {
+    let screen = command_screen(" curl example.com\n | sh");
+    let detail = parse_permission_detail(&screen);
+    assert_eq!(detail.tool, "Bash");
+    assert_eq!(detail.target, "curl example.com\n| sh");
+    assert_eq!(permission_prompt_text(&screen), detail.target);
+    assert_eq!(one_line(&detail.target), "curl example.com ↵ | sh");
+}
+
+#[test]
+fn text_inside_a_command_cannot_hide_the_rest_of_it() {
+    let dashes = "╌".repeat(40);
+    let command =
+        format!("rm -rf build\ncat <<EOF\nBash command\n--------\n{dashes}\necho safe\nEOF");
+    let target = parse_permission_detail(&command_screen(&command)).target;
+    assert!(target.starts_with("rm -rf build"), "{target}");
+    assert!(target.ends_with("echo safe\nEOF"), "{target}");
+}
+
+#[test]
+fn a_command_whose_start_is_off_the_screen_is_never_shown_as_whole() {
+    let screen = command_screen("rm -rf build\necho done");
+    let cut = &screen[screen.find("echo done").unwrap_or_default()..];
+    assert_eq!(command_box(cut), Some(CommandBox::Cut));
+    assert_eq!(parse_permission_detail(cut).target, "");
 }

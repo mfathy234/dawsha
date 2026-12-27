@@ -2,14 +2,14 @@
 
 use super::item::{heading, rows};
 use super::{project_name, send};
-use crate::app::notebook::NotebookMsg;
+use crate::app::notebook::{NotebookMsg, TAB_FIELD};
 use crate::app::{notebook_links as links, App, Msg};
 use crate::home_todos::HomeTodo;
 use crate::theme::Palette;
 use crate::ui::tokens::{SP2, SP3};
 use crate::ui::{self, Kind, Look, Size};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, row, Column};
+use iced::widget::{column, container, row, Column, Id};
 use iced::Element;
 
 fn add_form(app: &App, look: &Look) -> Element<'static, Msg> {
@@ -24,28 +24,20 @@ fn add_form(app: &App, look: &Look) -> Element<'static, Msg> {
         )
     };
     let knowledge = ui::segment("Knowledge", facts, send(NotebookMsg::TabFacts(true)));
-    let mut choices = row![ui::segmented(
+    let choices = row![ui::segmented(
         look,
         ui::SegStyle::Soft,
         false,
         vec![kind("Task", false), kind("Note", true), knowledge],
     )]
-    .spacing(10)
     .align_y(Vertical::Center);
     if facts {
         return facts_form(app, look, choices.into());
     }
-    if let Some(link) = links::session_link(app, app.focused) {
-        choices = choices.push(ui::check(
-            look,
-            format!("Link to {}", ui::fit_text(&link.name, 28)),
-            !app.notebook.tab_unlinked,
-            |on| send(NotebookMsg::TabLink(on)),
-        ));
-    }
-    column![
+    let mut form = column![
         row![
             ui::field(look, hint, app.notebook.tab_draft.clone())
+                .id(Id::new(TAB_FIELD))
                 .on_input(|words| send(NotebookMsg::TabDraft(words)))
                 .on_submit(send(NotebookMsg::TabAdd)),
             ui::btn(look, Kind::Primary, "Add").on_press(send(NotebookMsg::TabAdd)),
@@ -54,8 +46,17 @@ fn add_form(app: &App, look: &Look) -> Element<'static, Msg> {
         .align_y(Vertical::Center),
         choices,
     ]
-    .spacing(10)
-    .into()
+    .spacing(SP2);
+    if let Some(link) = links::session_link(app, app.focused) {
+        let check = ui::check(
+            look,
+            format!("Link to {}", ui::fit_text(&link.name, 32)),
+            !app.notebook.tab_unlinked,
+            |on| send(NotebookMsg::TabLink(on)),
+        );
+        form = form.push(container(check).padding(iced::Padding::ZERO.top(2)));
+    }
+    form.into()
 }
 
 /// The add line of Knowledge over the switch: what is typed is kept at once as a fact of the session's project.
@@ -74,6 +75,7 @@ fn facts_form<'a>(app: &App, look: &Look, choices: Element<'a, Msg>) -> Element<
             format!("Add a fact about {name}"),
             app.notebook.tab_draft.clone()
         )
+        .id(Id::new(TAB_FIELD))
         .on_input(|words| send(NotebookMsg::TabDraft(words)))
         .on_submit(send(NotebookMsg::TabAdd)),
         ui::btn(look, Kind::Default, "Add").on_press(send(NotebookMsg::TabAdd)),

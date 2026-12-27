@@ -23,7 +23,7 @@ fn begin(app: &mut App) -> Option<Start> {
     app.panel.skills.message = None;
     let projects = app
         .settings
-        .recent_folders
+        .project_folders()
         .iter()
         .map(PathBuf::from)
         .collect::<Vec<PathBuf>>();

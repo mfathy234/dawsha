@@ -83,7 +83,7 @@ pub fn check<'a, M: Clone + 'a>(look: &Look, done: bool, press: M) -> Element<'a
         .into()
 }
 
-/// An outlined pill with an icon.
+/// A soft filled pill with an icon.
 pub fn pill<'a, M: Clone + 'a>(
     look: &Look,
     icon: super::icons::Icon,
@@ -92,19 +92,21 @@ pub fn pill<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let face = row![
-        super::icon_sized(icon, 12.0, look.p.text),
-        super::line(&look, Role::Caption, Ink::Text, words),
+        super::icon_sized(icon, 12.0, look.p.text2),
+        super::typo::plain(Role::Secondary, words)
+            .font(super::fonts::ui_medium())
+            .color(look.p.text),
     ]
     .spacing(SP1 + SP_H)
     .align_y(iced::alignment::Vertical::Center);
     super::press::press(container(face).center_y(Length::Fill))
         .height(CHIP)
-        .padding(Padding::from([0.0, 9.0]))
+        .padding(Padding::from([0.0, 10.0]))
         .ring(R_PILL)
         .on_press(press)
         .style(move |_, status| {
-            let fill = hovered(&look, status, Color::TRANSPARENT);
-            surface(&look, fill, look.line_strong, R_PILL)
+            let fill = hovered(&look, status, look.fill_neutral);
+            surface(&look, fill, Color::TRANSPARENT, R_PILL)
         })
         .into()
 }
@@ -315,6 +317,9 @@ fn bare(look: Look) -> text_editor::Style {
     }
 }
 
+/// The title of the open item, on the sheet or in a row.
+pub const TITLE_ID: &str = "note-title";
+
 /// The boxed title of an open row; a task's is two lines high from the start.
 pub fn title_box<'a, M: Clone + 'a>(
     look: &Look,
@@ -325,6 +330,7 @@ pub fn title_box<'a, M: Clone + 'a>(
     let look = *look;
     let (size, _, font) = Role::Body.metrics();
     text_editor(content)
+        .id(iced::widget::Id::new(TITLE_ID))
         .on_action(on_action)
         .size(size)
         .font(font)
@@ -361,6 +367,7 @@ pub fn sheet_title<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     text_editor(content)
+        .id(iced::widget::Id::new(TITLE_ID))
         .on_action(on_action)
         .size(NOTE_TITLE)
         .font(super::fonts::ui_semi())
@@ -383,6 +390,25 @@ pub fn sheet_body<'a, M: Clone + 'a>(
         .line_height(iced::widget::text::LineHeight::Relative(1.7))
         .font(super::fonts::ui())
         .height(Length::Fill)
+        .padding(0)
+        .style(move |_, _| bare(look))
+        .into()
+}
+
+/// A block of words of a note that also holds pictures: as tall as its words, so the sheet is what scrolls.
+pub fn sheet_words<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    first: bool,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    text_editor(content)
+        .placeholder(if first { "Write the note" } else { "" })
+        .on_action(on_action)
+        .size(NOTE_BODY)
+        .line_height(iced::widget::text::LineHeight::Relative(1.7))
+        .font(super::fonts::ui())
         .padding(0)
         .style(move |_, _| bare(look))
         .into()

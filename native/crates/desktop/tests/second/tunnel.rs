@@ -62,3 +62,33 @@ fn tunnel_output_parser_accepts_only_quick_tunnel_https_hosts() {
         None
     );
 }
+
+#[test]
+fn the_address_is_found_after_the_links_cloudflared_prints_first() {
+    // The start of a real run of cloudflared 2026.12.2, with another name for the tunnel.
+    let started = "INF Thank you for trying Cloudflare Tunnel. (https://www.cloudflare.com/website-terms/), use a \
+        named tunnel by following: https://developers.cloudflare.com/cloudflare-one/connections/connect-apps\n\
+        INF Requesting new quick Tunnel on trycloudflare.com...\n";
+    assert_eq!(parse_tunnel_origin(started), None);
+    let ready = format!("{started}INF |  https://quiet-tree.trycloudflare.com                |\n");
+    assert_eq!(
+        parse_tunnel_origin(&ready),
+        Some("https://quiet-tree.trycloudflare.com".into())
+    );
+    let refused =
+        r#"failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": timeout"#;
+    assert_eq!(parse_tunnel_origin(refused), None);
+}
+
+#[test]
+fn a_link_behind_the_email_pin_counts_as_up() {
+    use dawsha_desktop::remote_health::asks_for_pin;
+    let page = "https://login.trycloudflare.com/authorize?client=x";
+    assert!(asks_for_pin(302, Some(page)));
+    assert!(!asks_for_pin(200, Some(page)));
+    assert!(!asks_for_pin(
+        302,
+        Some("https://login.trycloudflare.com.example.com/")
+    ));
+    assert!(!asks_for_pin(302, None));
+}

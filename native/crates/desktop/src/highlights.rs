@@ -4,6 +4,7 @@ use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 pub const RULES_MAX: usize = 30;
 const PATTERN_MAX: usize = 120;
@@ -238,6 +239,28 @@ fn compile_all(rules: &[Rule]) -> Option<RegexSet> {
         .ok()
 }
 
+static DENIAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?:\b(?:no|zero|without(?: any)?)|(?:^|[^\w\s]|\b(?:passed|and|with))\s*\b0)\s+(?:errors?|fail(?:ed|ures?)?|exceptions?|warnings?)\b",
+    )
+    .ok()
+});
+
+/// The line in lower case without words such as "no error" and "0 failed", when it has any.
+fn without_denials(line: &str) -> Option<String> {
+    let denial = DENIAL.as_ref()?;
+    denial
+        .is_match(line)
+        .then(|| denial.replace_all(line, " ").to_lowercase())
+}
+
+/// Whether a matching rule still matches once the denials are gone. A single word is judged so; a regular expression or
+/// a phrase means exactly what the person typed.
+fn still_there(rule: &Rule, told: Option<&str>) -> bool {
+    let exact = rule.regex || rule.pattern.contains(char::is_whitespace);
+    told.is_none_or(|told| exact || told.contains(&rule.pattern.to_lowercase()))
+}
+
 /// The first rule that matches the line.
 pub fn first_match<'a>(rules: &'a [Rule], line: &str) -> Option<&'a Rule> {
     if line.trim().is_empty() {
@@ -252,7 +275,10 @@ pub fn first_match<'a>(rules: &'a [Rule], line: &str) -> Option<&'a Rule> {
         if cache.0 != rules {
             *cache = (rules.to_vec(), compile_all(rules));
         }
-        let at = cache.1.as_ref()?.matches(line).into_iter().next()?;
-        rules.get(at)
+        let hits = cache.1.as_ref()?.matches(line);
+        let told = without_denials(line);
+        hits.into_iter()
+            .filter_map(|at| rules.get(at))
+            .find(|rule| still_there(rule, told.as_deref()))
     })
 }

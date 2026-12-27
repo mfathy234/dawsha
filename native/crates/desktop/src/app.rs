@@ -112,6 +112,7 @@ mod notify;
 mod ops;
 mod orch_ui;
 pub mod orchestrator;
+pub mod page_bar;
 pub mod pages;
 pub mod palette;
 pub mod pane_menu;
@@ -121,6 +122,7 @@ mod pane_menu_transcript;
 mod pane_sessions;
 mod panel;
 mod panes;
+pub(crate) mod pip_seat;
 pub(crate) use panes::rows_window;
 pub mod moves;
 mod paste;
@@ -163,6 +165,7 @@ pub mod start_tour;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
+pub mod drawing;
 pub mod knowledge;
 pub mod knowledge_agents;
 pub mod knowledge_started;
@@ -377,7 +380,8 @@ pub(crate) fn start_here(app: &mut App, index: usize, project: &str) -> bool {
     else {
         return false;
     };
-    let owner = crate::agent_control::rules::project_for_folder(&app.settings.recent_folders, &cwd);
+    let projects = app.settings.project_folders();
+    let owner = crate::agent_control::rules::project_for_folder(&projects, &cwd);
     owner.is_some_and(|owner| crate::recent::same(owner, project))
         && tabs::add_tab(app, app.focused, index)
 }
@@ -719,6 +723,8 @@ pub struct App {
     pub ask: AskState,
     /// Whether the top bar's More menu of folded views is open.
     pub show_more: bool,
+    /// The bar's pages: the open menu, and what is joining or leaving.
+    pub pages_bar: page_bar::BarState,
     /// "Limits by agent" is open under the top bar.
     pub show_limits: bool,
     /// Whether the limits popover was opened from the sidebar's foot.
@@ -964,6 +970,7 @@ pub struct App {
     pub orchestrator: orchestrator::State,
     /// What is open on the Notes page and tab.
     pub notebook: notebook::Notebook,
+    pub drawing: drawing::Drawings,
     /// Run and debug services, created the first time the Files panel starts an app.
     pub(crate) debug_runtime: Option<Arc<files::debug_runtime::DebugRuntime>>,
     /// Whether the next agent starts in a new worktree of the chosen folder.
@@ -1261,6 +1268,7 @@ pub enum Msg {
     StartUi(start_flow::StartMsg),
     /// The pane header's "…" menu.
     PaneMenu(pane_menu::PaneMenuMsg),
+    Pages(page_bar::PagesMsg),
     Focus(usize),
     Key(keyboard::Event),
     /// Text composed with an input method, for the terminal.
@@ -1384,6 +1392,7 @@ pub enum Msg {
     SessionTools(session_tools::SessionToolMsg),
     Orchestrator(orchestrator::OrchestratorMsg),
     Notebook(notebook::NotebookMsg),
+    Drawing(drawing::DrawingMsg),
     Knowledge(knowledge::KnowledgeMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
@@ -2302,6 +2311,7 @@ impl App {
             new_other: None,
             ask: AskState::default(),
             show_more: false,
+            pages_bar: Default::default(),
             show_limits: false,
             limits_at_foot: false,
             agent_update: Default::default(),
@@ -2456,6 +2466,7 @@ impl App {
             knowledge: Default::default(),
             orchestrator: Default::default(),
             notebook: Default::default(),
+            drawing: Default::default(),
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
@@ -2606,6 +2617,8 @@ impl App {
         } else {
             0.0
         };
+        let row = self.db_pane_row();
+        let row = if row > 0.0 { row + GAP } else { 0.0 };
         Rect {
             x: if self.db_pane_left() {
                 self.db_pane_span()
@@ -2614,7 +2627,7 @@ impl App {
             },
             y: strip,
             w: (room - self.beside_width(room)).max(1.0),
-            h: (self.window.height - self.top_height() - 2.0 * GAP - strip).max(1.0),
+            h: (self.window.height - self.top_height() - 2.0 * GAP - strip - row).max(1.0),
         }
     }
 
@@ -3050,6 +3063,7 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
     files::review::settle(app);
     tabs::settle(app);
     moves::settle(app, shown);
+    page_bar::settle(app);
     if let Some(said) = said {
         notes_history::keep(app, said);
     }
@@ -3076,6 +3090,8 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
     };
     let pictures = icons::follow(app);
     let panel = session::follow_focus(app);
+    let diagrams = notebook::diagrams::settle(app);
+    let drawings = drawing::settle(app);
     let task = Task::batch([
         task,
         panel,
@@ -3085,6 +3101,8 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
         preview,
         keys,
         pictures,
+        diagrams,
+        drawings,
     ]);
     Task::batch([moved, chat_panes::settle(app, routed, task)])
 }
@@ -3106,6 +3124,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SessionTools(message) => return session_tools::update(app, message),
         Msg::Orchestrator(message) => return orchestrator::update(app, message),
         Msg::Notebook(message) => return notebook::update(app, message),
+        Msg::Drawing(message) => return drawing::update(app, message),
         Msg::Knowledge(message) => return knowledge::update(app, message),
         Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
@@ -3450,6 +3469,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::OpenAccountSwitcher => return update(app, Msg::ManageAccounts),
         Msg::PaneMenu(msg) => return pane_menu::update(app, msg),
+        Msg::Pages(msg) => return page_bar::apply(app, msg),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::Sessions(message) => return sessions::update(app, message),
         Msg::Layouts(message) => return layouts::update(app, message),
@@ -3460,7 +3480,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::IconsRead(found) => icons::read(app, found),
         Msg::PickProjectIcon(folder) => return home::pick_project_icon(app, folder),
         Msg::OpenProjectSettings(folder) => {
-            if app.settings.recent_folders.contains(&folder) {
+            if app.settings.project_folders().contains(&folder) {
                 app.home.project_settings = Some(folder);
             }
         }
@@ -3511,6 +3531,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SettingsSectionChanged(section) => {
             app.settings_section = section;
+            if section == SettingsSection::RemoteAccess {
+                crate::tunnel::look_for_program();
+            }
             app.settings_screen.focus = None;
             app.settings_screen.error = None;
             app.settings_screen.refresh_menu = false;

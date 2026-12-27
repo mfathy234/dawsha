@@ -10646,12 +10646,13 @@ async function notifyNew(items) {
   for (const item of items) {
     const body = item.canAllow ? `${item.kind === "command" ? "Wants to run" : item.kind === "edit" ? "Wants to edit" : "Asks"}: ${item.summary}` : `${item.summary}
 Open Dawsha to allow`;
+    const whole = item.canAllow && !item.summary.endsWith("…");
     const options = {
       body,
       tag: `approval:${item.id}:${item.fingerprint}`,
       data: { id: item.id, fingerprint: item.fingerprint, canAllow: item.canAllow },
       requireInteraction: true,
-      ...item.canAllow ? { actions: [{ action: "allow", title: "Allow" }, { action: "open", title: "Open" }] } : {}
+      ...whole ? { actions: [{ action: "allow", title: "Allow" }, { action: "open", title: "Open" }] } : {}
     };
     try {
       await registration.showNotification(`${item.title} · ${item.projectName}`, options);
@@ -11469,13 +11470,14 @@ function renderSessionOverview() {
     const project = projects.find((candidate) => candidate.id === item.projectId);
     const agentName = item.agent ? AGENT_NAMES[item.agent] : "Agent";
     const row = button("", `session-card running-card${item.id === activeTerminalId ? " active" : ""}`, () => openTerminal(item.id));
-    row.setAttribute("aria-label", `Open ${agentName} session in ${project?.name ?? "workspace"}`);
+    row.setAttribute("aria-label", `Open ${item.title || `${agentName} session`} in ${project?.name ?? "workspace"}`);
     const live = document.createElement("span");
     live.className = "live-pill";
     live.textContent = "Live";
     const steps = item.steps;
+    const where = project?.name ?? "Workspace";
     const detail = steps ? `${steps.done} of ${steps.total} steps${steps.paused ? ` · ${steps.paused} paused` : ""}` : `${agentName} · started ${relativeTime(item.startedAt)}`;
-    row.append(cardMeta(item.agent ?? "codex", project?.name ?? "Workspace", detail), live, chevron());
+    row.append(cardMeta(item.agent ?? "codex", item.title || where, `${where} · ${detail}`), live, chevron());
     return row;
   }));
   recentSessions.replaceChildren(...resumable.map(({ project, session }) => {
@@ -11567,7 +11569,7 @@ function renderTerminalSessions() {
     meta.append(makeAgentMark(item.agent));
     const copy = document.createElement("span");
     copy.className = "terminal-session-option-copy";
-    appendLabel(copy, "terminal-session-agent", AGENT_NAMES[item.agent]);
+    appendLabel(copy, "terminal-session-agent", item.title || AGENT_NAMES[item.agent]);
     appendLabel(copy, "terminal-session-project", project?.name ?? "Unknown project");
     meta.append(copy);
     option.append(meta);

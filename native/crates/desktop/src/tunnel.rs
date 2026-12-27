@@ -3,11 +3,15 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const START_TIMEOUT: Duration = Duration::from_secs(20);
+/// Cloudflare did not answer with a link. It often does a moment later, so this is worth another try.
+pub const NO_LINK: &str =
+    "Cloudflare did not give a link. Check the internet connection and try again.";
 const MAX_LOG_BYTES: usize = 64 * 1024;
 
 /// Interface used by the remote worker to start, inspect, and stop its tunnel.
@@ -143,6 +147,22 @@ pub fn valid_email(email: &str) -> bool {
         && !email.chars().any(char::is_whitespace)
 }
 
+/// The last look for the program: not looked yet, missing or found.
+static LOOKED: AtomicU8 = AtomicU8::new(0);
+
+/// Looks for the tunnel program off the window thread, since a folder on PATH can be slow to answer.
+pub fn look_for_program() {
+    thread::spawn(|| {
+        let found = find_cloudflared().is_some();
+        LOOKED.store(if found { 2 } else { 1 }, Ordering::Relaxed);
+    });
+}
+
+/// Whether the last look did not find the tunnel program.
+pub fn is_missing() -> bool {
+    LOOKED.load(Ordering::Relaxed) == 1
+}
+
 fn find_cloudflared() -> Option<PathBuf> {
     let filename = if cfg!(windows) {
         "cloudflared.exe"
@@ -229,6 +249,17 @@ fn read_output(mut input: impl Read + Send + 'static, sender: SyncSender<Vec<u8>
     });
 }
 
+/// Why the program ended without an address, in words that say what to do. Its own output is never shown.
+fn refusal(log: &str) -> &'static str {
+    if log.contains("429") {
+        "Cloudflare has given out too many links to this network. Wait a few minutes and try again."
+    } else if log.contains("api.trycloudflare.com") {
+        NO_LINK
+    } else {
+        "Cloudflare Tunnel stopped before it gave a link. Update cloudflared and try again."
+    }
+}
+
 fn read_tunnel_address(child: &mut Child, output: &Receiver<Vec<u8>>) -> Result<String, String> {
     let deadline = Instant::now() + START_TIMEOUT;
     let mut log = String::new();
@@ -244,33 +275,33 @@ fn read_tunnel_address(child: &mut Child, output: &Receiver<Vec<u8>>) -> Result<
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(
-                    "Cloudflare Tunnel closed its output before returning an address.".into(),
-                );
+                return Err(refusal(&log).into());
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if child.try_wait().ok().flatten().is_some() {
-                    return Err("Cloudflare Tunnel exited before returning an address.".into());
+                    return Err(refusal(&log).into());
                 }
             }
         }
     }
-    Err("Timed out waiting for the Cloudflare Tunnel address.".into())
+    Err(NO_LINK.into())
 }
 
-/// Extracts the first supported Quick Tunnel origin from bounded process output.
+/// The address of the new Quick Tunnel in the program's output. The program also prints links to its terms and its
+/// guide, and Cloudflare's own `api` address when it fails; none of those is the tunnel.
 pub fn parse_tunnel_origin(log: &str) -> Option<String> {
-    let suffix = log.split_once("https://")?.1;
-    let host = suffix
-        .chars()
-        .take_while(|character| {
-            character.is_ascii_alphanumeric() || *character == '-' || *character == '.'
-        })
-        .collect::<String>();
-    if host.len() > 253 || !host.ends_with(".trycloudflare.com") || host.starts_with('.') {
-        return None;
-    }
-    Some(format!("https://{}", host.to_ascii_lowercase()))
+    log.split("https://").skip(1).find_map(|rest| {
+        let host = rest
+            .chars()
+            .take_while(|character| {
+                character.is_ascii_alphanumeric() || *character == '-' || *character == '.'
+            })
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let name = host.strip_suffix(".trycloudflare.com")?;
+        let own = !name.is_empty() && !name.contains('.') && name != "api";
+        (own && host.len() <= 253).then(|| format!("https://{host}"))
+    })
 }
 
 /// Returns the validated hostname from a Cloudflare Quick Tunnel origin.

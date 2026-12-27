@@ -24,6 +24,7 @@ pub(crate) const KEYS: &[&str] = &[
     "showTerminalImages",
     "readingOnScroll",
     "appearance",
+    "hiddenPages",
     "autoUpdateCheck",
     "fontSize",
     "uiFont",

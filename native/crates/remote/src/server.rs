@@ -185,6 +185,7 @@ impl Drop for RemoteServer {
 
 fn router(context: Context) -> Router {
     Router::new()
+        .route("/", get(redirect))
         .route("/dawsha", get(redirect))
         .route("/dawsha/", get(page))
         .route("/dawsha/sw.js", get(service_worker))

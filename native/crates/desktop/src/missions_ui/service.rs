@@ -33,7 +33,7 @@ pub fn missions_dir() -> PathBuf {
     dawsha_supervisor::paths::data_dir().join(MISSIONS_FOLDER)
 }
 
-/// Lets a worker take a task only when its preset matches and the task's project is one of the recent folders.
+/// Lets a worker take a task only when its preset matches and the task's project is one of the added ones.
 pub struct RecentPermit {
     /// The recent folders, kept current by the window.
     pub folders: Arc<Mutex<Vec<String>>>,

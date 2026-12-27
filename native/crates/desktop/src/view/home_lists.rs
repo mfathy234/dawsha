@@ -28,11 +28,7 @@ pub(super) fn todo_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
 }
 
 fn project_name(app: &App, folder: &str) -> String {
-    app.settings
-        .project_names
-        .get(folder)
-        .cloned()
-        .unwrap_or_else(|| crate::recent::label(folder))
+    crate::cli::project_name(app, folder)
 }
 
 pub(super) fn todo_body(app: &App, p: Palette) -> Element<'static, Msg> {
@@ -61,10 +57,10 @@ pub(super) fn todo_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let mut body = column![form].spacing(ui::tokens::SP2);
     if app.home.cards.todo_menu {
         let options = std::iter::once((None, "No project".to_string())).chain(
-            app.settings
-                .recent_folders
-                .iter()
-                .map(|folder| (Some(folder.clone()), project_name(app, folder))),
+            app.settings.project_folders().into_iter().map(|folder| {
+                let name = project_name(app, &folder);
+                (Some(folder), name)
+            }),
         );
         body = body.push(options.fold(Column::new(), |menu, (folder, name)| {
             menu.push(

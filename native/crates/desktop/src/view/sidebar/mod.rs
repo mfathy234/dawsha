@@ -406,7 +406,7 @@ fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
 /// Where the sidebar's own head starts, under whatever stands above it.
 pub(super) fn list_top(app: &App) -> f32 {
     if app.settings.appearance.framed() {
-        frame::TOP
+        frame::top_height(app)
     } else {
         ui::tokens::TOP_BAR
     }

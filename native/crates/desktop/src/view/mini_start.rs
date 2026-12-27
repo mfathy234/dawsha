@@ -10,13 +10,8 @@ fn send(message: MiniMsg) -> Msg {
 }
 
 pub(super) fn start_form(app: &App, look: &Look, form: &StartForm) -> Element<'static, Msg> {
-    let name_of = |folder: &str| {
-        app.settings
-            .project_names
-            .get(folder)
-            .cloned()
-            .unwrap_or_else(|| crate::recent::label(folder))
-    };
+    let name_of = |folder: &str| crate::cli::project_name(app, folder);
+    let folders = app.settings.project_folders();
     let chosen = form
         .folder
         .as_deref()
@@ -31,20 +26,15 @@ pub(super) fn start_form(app: &App, look: &Look, form: &StartForm) -> Element<'s
     let mut body = column![ui::tc(look, Role::Caption, Ink::Text3, "Project"), project]
         .spacing(ui::tokens::SP2);
     if form.projects_open {
-        body = body.push(
-            app.settings
-                .recent_folders
-                .iter()
-                .fold(Column::new(), |list, folder| {
-                    list.push(
-                        ui::list_row(look, name_of(folder))
-                            .light()
-                            .compact()
-                            .selected(form.folder.as_ref() == Some(folder))
-                            .on_press(send(MiniMsg::StartFolder(folder.clone()))),
-                    )
-                }),
-        );
+        body = body.push(folders.iter().fold(Column::new(), |list, folder| {
+            list.push(
+                ui::list_row(look, name_of(folder))
+                    .light()
+                    .compact()
+                    .selected(form.folder.as_ref() == Some(folder))
+                    .on_press(send(MiniMsg::StartFolder(folder.clone()))),
+            )
+        }));
     }
     let picks = ui::segmented(
         look,
@@ -61,7 +51,7 @@ pub(super) fn start_form(app: &App, look: &Look, form: &StartForm) -> Element<'s
             })
             .collect(),
     );
-    let note = if app.settings.recent_folders.is_empty() && form.folder.is_none() {
+    let note = if folders.is_empty() && form.folder.is_none() {
         "Add a project in Dawsha first."
     } else if agents.is_empty() {
         "No agent is installed."

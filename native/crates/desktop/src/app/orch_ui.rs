@@ -377,7 +377,7 @@ fn example(app: &mut App, kind: &str) -> Task<Msg> {
         .settings
         .folder
         .clone()
-        .or_else(|| app.settings.recent_folders.first().cloned())
+        .or_else(|| app.settings.project_folders().into_iter().next())
         .unwrap_or_default();
     let now = crate::services::now_millis();
     let state = match kind {

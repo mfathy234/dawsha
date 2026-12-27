@@ -2,7 +2,7 @@
 use crate::types::{DbCell, Origin, QueryResult, RunOptions, MAX_CELL_CHARS, MAX_RESULT_ROWS};
 use fallible_iterator::FallibleIterator;
 use postgres::{
-    types::{FromSql, Json, ToSql, Type},
+    types::{FromSql, Json, Kind, ToSql, Type},
     Client, Row,
 };
 use serde_json::Value;
@@ -158,15 +158,6 @@ fn pg_cell(row: &Row, i: usize, kind: &Type) -> DbCell {
             .map(Value::from)
             .unwrap_or(Value::Null);
     }
-    if *kind == Type::FLOAT4 {
-        return row
-            .try_get::<_, Option<f32>>(i)
-            .ok()
-            .flatten()
-            .and_then(|v| serde_json::Number::from_f64(f64::from(v)))
-            .map(Value::Number)
-            .unwrap_or(Value::Null);
-    }
     if *kind == Type::FLOAT8 {
         return row
             .try_get::<_, Option<f64>>(i)
@@ -243,20 +234,180 @@ fn pg_cell(row: &Row, i: usize, kind: &Type) -> DbCell {
         }
         _ => {}
     }
-    let text = if *kind == Type::TEXT
-        || *kind == Type::VARCHAR
-        || *kind == Type::BPCHAR
-        || *kind == Type::NAME
-        || *kind == Type::UUID
-    {
-        row.try_get::<_, Option<String>>(i).ok().flatten()
-    } else {
-        None
+    match row.try_get::<_, Option<PgOther>>(i) {
+        Ok(Some(PgOther(value))) => clipped(value),
+        Ok(None) => Value::Null,
+        Err(_) => unreadable(kind),
+    }
+}
+/// What a cell of a type this app cannot read shows: never blank, which would look like an empty value.
+fn unreadable(kind: &Type) -> Value {
+    Value::String(format!("<{}>", kind.name()))
+}
+/// A value of any type without an arm of its own.
+struct PgOther(Value);
+impl<'a> FromSql<'a> for PgOther {
+    fn from_sql(
+        kind: &Type,
+        raw: &'a [u8],
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        Ok(Self(
+            other_value(kind, raw).unwrap_or_else(|| unreadable(kind)),
+        ))
+    }
+    fn accepts(_: &Type) -> bool {
+        true
+    }
+}
+fn other_value(kind: &Type, raw: &[u8]) -> Option<Value> {
+    match kind.kind() {
+        Kind::Array(_) => return list(kind, raw).map(Value::String),
+        Kind::Domain(inner) => return other_value(inner, raw),
+        Kind::Enum(_) => return utf8(raw),
+        _ => {}
+    }
+    Some(match kind.name() {
+        "bool" => Value::Bool(*raw.first()? != 0),
+        "int2" => Value::from(i16::from_be_bytes(raw.try_into().ok()?)),
+        "int4" => Value::from(i32::from_be_bytes(raw.try_into().ok()?)),
+        "int8" => Value::from(i64::from_be_bytes(raw.try_into().ok()?)),
+        "oid" | "xid" | "cid" => Value::from(u32::from_be_bytes(raw.try_into().ok()?)),
+        "float4" => {
+            let number = f32::from_be_bytes(raw.try_into().ok()?).to_string();
+            serde_json::from_str(&number).unwrap_or(Value::String(number))
+        }
+        "float8" => {
+            let number = f64::from_be_bytes(raw.try_into().ok()?);
+            serde_json::Number::from_f64(number)
+                .map_or_else(|| Value::String(number.to_string()), Value::Number)
+        }
+        "numeric" => Value::String(PgNumeric::from_sql(kind, raw).ok()?.0),
+        "uuid" => Value::String(PgUuid::from_sql(kind, raw).ok()?.0),
+        "date" => Value::String(chrono::NaiveDate::from_sql(kind, raw).ok()?.to_string()),
+        "time" => Value::String(chrono::NaiveTime::from_sql(kind, raw).ok()?.to_string()),
+        "timestamp" => stamp(chrono::NaiveDateTime::from_sql(kind, raw).ok()?),
+        "timestamptz" => {
+            let at = chrono::DateTime::<chrono::Utc>::from_sql(kind, raw).ok()?;
+            Value::String(at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        }
+        "timetz" => Value::String(zoned_time(raw)?),
+        "interval" => Value::String(interval(raw)?),
+        "inet" | "cidr" => Value::String(network(raw)?),
+        "macaddr" | "macaddr8" => Value::String(
+            raw.iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<Vec<_>>()
+                .join(":"),
+        ),
+        "money" => Value::String(money(i64::from_be_bytes(raw.try_into().ok()?))),
+        "bit" | "varbit" => Value::String(bits(raw)?),
+        "jsonb" => utf8(raw.strip_prefix(&[1])?)?,
+        "bytea" => Value::String(format!("<binary {} bytes>", raw.len())),
+        "text" | "varchar" | "bpchar" | "name" | "char" | "citext" | "xml" | "json" | "unknown" => {
+            utf8(raw)?
+        }
+        _ => return None,
+    })
+}
+fn utf8(raw: &[u8]) -> Option<Value> {
+    Some(Value::String(std::str::from_utf8(raw).ok()?.to_owned()))
+}
+fn stamp(at: chrono::NaiveDateTime) -> Value {
+    Value::String(at.format("%Y-%m-%dT%H:%M:%S%.3f").to_string())
+}
+/// A one-dimensional array as PostgreSQL writes it: `{1,2,NULL}`.
+fn list(kind: &Type, raw: &[u8]) -> Option<String> {
+    let items = Vec::<Option<PgOther>>::from_sql(kind, raw).ok()?;
+    let words = items.into_iter().map(|item| match item {
+        None => "NULL".to_owned(),
+        Some(PgOther(Value::String(text))) => quoted(text),
+        Some(PgOther(value)) => value.to_string(),
+    });
+    Some(format!("{{{}}}", words.collect::<Vec<_>>().join(",")))
+}
+fn quoted(text: String) -> String {
+    let plain = !text.is_empty()
+        && !text.eq_ignore_ascii_case("null")
+        && !text
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '{' | '}' | ',' | '"' | '\\'));
+    if plain {
+        return text;
+    }
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+/// `HH:MM:SS`, with the microseconds when there are any.
+fn clock(micros: u64) -> String {
+    let (seconds, part) = (micros / 1_000_000, micros % 1_000_000);
+    let whole = format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    );
+    match part {
+        0 => whole,
+        _ => format!("{whole}.{part:06}")
+            .trim_end_matches('0')
+            .to_owned(),
+    }
+}
+fn zoned_time(raw: &[u8]) -> Option<String> {
+    let micros = i64::from_be_bytes(raw.get(..8)?.try_into().ok()?);
+    // Seconds west of Greenwich.
+    let west = i32::from_be_bytes(raw.get(8..12)?.try_into().ok()?);
+    let (sign, size) = (if west > 0 { '-' } else { '+' }, west.unsigned_abs());
+    let zone = format!("{sign}{:02}:{:02}", size / 3600, size / 60 % 60);
+    Some(format!("{}{zone}", clock(micros.unsigned_abs())))
+}
+fn interval(raw: &[u8]) -> Option<String> {
+    let micros = i64::from_be_bytes(raw.get(..8)?.try_into().ok()?);
+    let days = i32::from_be_bytes(raw.get(8..12)?.try_into().ok()?);
+    let months = i32::from_be_bytes(raw.get(12..16)?.try_into().ok()?);
+    let part = |count: i32, one: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{count} {one}s")),
     };
-    let text = text
-        .or_else(|| row.try_get::<_, Option<String>>(i).ok().flatten())
-        .unwrap_or_default();
-    clipped(Value::String(text))
+    let sign = if micros < 0 { "-" } else { "" };
+    let time = format!("{sign}{}", clock(micros.unsigned_abs()));
+    let date = [
+        part(months / 12, "year"),
+        part(months % 12, "mon"),
+        part(days, "day"),
+    ];
+    let mut words: Vec<String> = date.into_iter().flatten().collect();
+    if micros != 0 || words.is_empty() {
+        words.push(time);
+    }
+    Some(words.join(" "))
+}
+fn network(raw: &[u8]) -> Option<String> {
+    let (bits, cidr, bytes) = (*raw.get(1)?, *raw.get(2)? != 0, raw.get(4..)?);
+    let (address, whole) = match bytes.len() {
+        4 => {
+            let four: [u8; 4] = bytes.try_into().ok()?;
+            (std::net::IpAddr::from(four), 32)
+        }
+        _ => {
+            let sixteen: [u8; 16] = bytes.try_into().ok()?;
+            (std::net::IpAddr::from(sixteen), 128)
+        }
+    };
+    Some(match cidr || bits != whole {
+        true => format!("{address}/{bits}"),
+        false => address.to_string(),
+    })
+}
+fn money(cents: i64) -> String {
+    let sign = if cents < 0 { "-" } else { "" };
+    let size = cents.unsigned_abs();
+    format!("{sign}{}.{:02}", size / 100, size % 100)
+}
+fn bits(raw: &[u8]) -> Option<String> {
+    let count = usize::try_from(i32::from_be_bytes(raw.get(..4)?.try_into().ok()?)).ok()?;
+    let all: String = raw[4..].iter().map(|byte| format!("{byte:08b}")).collect();
+    all.get(..count).map(str::to_owned)
 }
 struct PgNumeric(String);
 impl<'a> FromSql<'a> for PgNumeric {
