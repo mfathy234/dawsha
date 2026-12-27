@@ -538,9 +538,10 @@ fn read_limit(value: &Value) -> Option<Limit> {
 fn check(raw: &Map<String, Value>, warnings: &mut Vec<String>) {
     let mut warn = |what: &str| warnings.push(format!("{what} could not be read and was kept"));
     if let Some(workspace) = raw.get("workspace") {
-        match workspace.get("panes").and_then(Value::as_array) {
-            None => warn("workspace"),
-            Some(panes) => {
+        match (workspace.is_object(), workspace.get("panes")) {
+            // Most workspaces hold only the sizes of the split terminals.
+            (true, None) => {}
+            (true, Some(Value::Array(panes))) => {
                 let bad = panes.iter().any(|pane| {
                     let mine = read_mine(pane);
                     let tab = pane.get("tabs").and_then(|t| t.get(0));
@@ -556,6 +557,7 @@ fn check(raw: &Map<String, Value>, warnings: &mut Vec<String>) {
                     warn("Part of workspace");
                 }
             }
+            _ => warn("workspace"),
         }
     }
     if raw.get("keptSessions").is_some_and(|v| !v.is_array()) {
