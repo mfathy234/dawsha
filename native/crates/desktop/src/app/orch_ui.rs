@@ -231,6 +231,11 @@ fn model_for(app: &App, wanted: &str) -> dawsha_models::Model {
 
 pub(super) fn open_setup(app: &mut App, folder: String) -> Task<Msg> {
     app.sidebar.menu = None;
+    // Said before a goal is written, not after.
+    if app.orchestrator.has_open_run(&folder) {
+        app.status = super::orchestrator::BUSY.into();
+        return Task::none();
+    }
     let has_agent = [Kind::Claude, Kind::Codex, Kind::Antigravity]
         .into_iter()
         .any(|kind| super::start_chat::installed(app, kind));

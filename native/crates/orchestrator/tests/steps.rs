@@ -121,7 +121,8 @@ fn built_tried_broken_fixed_and_done_when_a_round_finds_nothing() {
     let fix = fixing.task("fix-f1").expect("a fix for what was shown");
     assert_eq!(
         (fix.role, fix.may_change.clone()),
-        (Role::Fix, vec!["src/a".to_string()])
+        (Role::Fix, vec!["src/a".to_string(), "src/b".to_string()]),
+        "every file of the agreed plan: its test may stand in another task's file"
     );
     assert_eq!(fixing.findings[0].state, Found::Fixing);
     assert_eq!(fixing.findings[1].state, Found::NotShown);

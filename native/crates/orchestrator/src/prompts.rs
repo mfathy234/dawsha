@@ -128,7 +128,7 @@ pub fn failures(checks: &[Check]) -> String {
 /// What a worker is told once its checks passed and the run tries each task in the app.
 pub fn try_it() -> String {
     "Your checks passed. Now open the app and try what you changed, the way a person would use it. Take a picture of \
-     the result, save it in your worktree or the temp folder, and call `tried` with a title, worked, and the path in \
+     the result, save it in the temp folder and not in your worktree, and call `tried` with a title, worked, and the path in \
      picture. If it did not work, call `tried` with worked false and what went wrong in note. If there is nothing to \
      see, or the app cannot be opened here, call `tried` with nothing_to_see true and the reason in note. Do not ask \
      for more rights to do this."

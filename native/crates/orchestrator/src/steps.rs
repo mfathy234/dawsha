@@ -137,8 +137,8 @@ fn agreed(run: &Run) -> Vec<String> {
     all
 }
 
-/// A task for every shown finding that has none. It may change what the task it is about may change, else what the
-/// whole agreed plan may change: never more.
+/// A task for every shown finding that has none. It may change what the whole agreed plan may change, never more: a
+/// problem often shows in one task's files and is mended or tested in another's.
 fn fixes(run: &Run) -> Option<Run> {
     let mut tasks = run.tasks.clone();
     let mut any = false;
@@ -161,7 +161,7 @@ fn fixes(run: &Run) -> Option<Run> {
             // Its goal is Dawsha's own sentence; what the finder wrote reaches the fixer marked as a report.
             let goal = "The problem no longer happens, and a test guards it.".to_string();
             let mut task = added(id.clone(), title, goal, Role::Fix, agent);
-            task.may_change = about.map_or_else(|| agreed(run), |task| task.may_change.clone());
+            task.may_change = agreed(run);
             tasks.push(task);
             Finding {
                 state: Found::Fixing,

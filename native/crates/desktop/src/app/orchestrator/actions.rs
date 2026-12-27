@@ -183,12 +183,8 @@ fn start(app: &mut App, setup: &Setup) -> Result<Task<Msg>, String> {
     if !known || !is_local(Path::new(&setup.project)) {
         return Err("Choose one of your projects on this PC.".into());
     }
-    if app
-        .orchestrator
-        .run_for(&setup.project)
-        .is_some_and(|run| run.is_open())
-    {
-        return Err("This project already has work under way.".into());
+    if app.orchestrator.has_open_run(&setup.project) {
+        return Err(super::state::BUSY.into());
     }
     let id = dawsha_orchestrator::store::new_id();
     // A step whose tool the person turned off is not taken; clean-ups are for a run of the night only.

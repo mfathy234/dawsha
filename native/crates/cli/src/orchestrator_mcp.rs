@@ -84,7 +84,7 @@ fn definition(name: &str) -> Value {
         ),
         "tried" => tool(
             name,
-            "Show what you tried in the app once Dawsha asks for it: a title, whether it worked, and the path of a picture saved in your worktree or the temp folder. With worked false, say what went wrong in note. When there is nothing to see or the app cannot be opened, set nothing_to_see and give the reason in note.",
+            "Show what you tried in the app once Dawsha asks for it: a title, whether it worked, and the path of a picture saved in the temp folder. With worked false, say what went wrong in note. When there is nothing to see or the app cannot be opened, set nothing_to_see and give the reason in note.",
             json!({
                 "title": text(), "worked": { "type": "boolean" }, "picture": text(), "note": text(),
                 "nothing_to_see": { "type": "boolean" }

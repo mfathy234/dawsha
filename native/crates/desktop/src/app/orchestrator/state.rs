@@ -57,6 +57,9 @@ pub(super) struct Engine {
     pub later: Vec<iced::Task<crate::app::Msg>>,
 }
 
+/// Why a second run cannot start in a project.
+pub(in crate::app) const BUSY: &str = "This project already has work under way.";
+
 #[derive(Default)]
 pub struct State {
     /// Every run that is on the list, oldest first.
@@ -95,6 +98,11 @@ impl State {
             .iter()
             .rev()
             .find(|run| dawsha_orchestrator::rules::key(&run.project) == wanted)
+    }
+
+    /// Whether a project has a run that is not over yet. It can have one at a time.
+    pub fn has_open_run(&self, project: &str) -> bool {
+        self.run_for(project).is_some_and(|run| run.is_open())
     }
 
     pub fn run_of(&self, session: SessionId) -> Option<Place<'_>> {

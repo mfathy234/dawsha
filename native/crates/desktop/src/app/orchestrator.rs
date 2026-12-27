@@ -23,6 +23,7 @@ use dawsha_orchestrator::Action;
 use iced::Task;
 use std::path::PathBuf;
 
+pub(super) use state::BUSY;
 pub use state::{Place, State};
 
 /// Said when the plan waits for the person; it goes away once they agree.
