@@ -190,6 +190,7 @@ pub mod taskbar;
 mod team_board;
 mod team_board_keys;
 mod terminal;
+pub mod title_bar;
 pub mod todo_feed;
 pub mod tools;
 #[cfg(windows)]
@@ -1033,6 +1034,8 @@ pub struct App {
     pub window_is_focused: bool,
     /// The taskbar button of the main window.
     pub taskbar: taskbar::TaskbarButton,
+    /// The main window's own title bar.
+    pub title_bar: title_bar::TitleBar,
     /// Whether a failed presence sample was already logged.
     pub presence_failure_logged: bool,
     /// The running work the leaving question says will stop.
@@ -1994,6 +1997,8 @@ pub enum Msg {
     AwayPoll(dawsha_system::away::AwayFacts),
     /// A system presence observation could not be read.
     AwayPollError(String),
+    /// The main window's own title bar: its buttons and the places it is moved by.
+    Title(title_bar::TitleMsg),
     /// Tries a failed taskbar update again.
     TaskbarPoll,
     /// A taskbar update failed.
@@ -2505,6 +2510,7 @@ impl App {
             window_focused: true,
             window_is_focused: true,
             taskbar: taskbar::TaskbarButton::default(),
+            title_bar: title_bar::TitleBar::default(),
             presence_failure_logged: false,
             quit_stops: Vec::new(),
             quit_only_files: false,
@@ -2644,13 +2650,19 @@ impl App {
     /// The height above the work: the top bar, or in the Sidebar frame the slim row that carries the layouts.
     pub fn top_height(&self) -> f32 {
         if self.settings.appearance.framed() {
-            // Beside the session tabs the frame's parts join the tab row.
-            if sessions::single(self.layout) && !self.panes.is_empty() {
+            let merged = self.title_bar.merged;
+            let paged = self.show_settings || self.recording_replay.is_some();
+            // Beside the session tabs the frame's parts join the tab row, unless the window's buttons would then
+            // stand on the head of what is at the window's end.
+            if sessions::single(self.layout)
+                && !self.panes.is_empty()
+                && !(merged && (paged || self.end_taken()))
+            {
                 return 0.0;
             }
-            // Other pages have the row only while it has something to show.
+            // Other pages have the row only while it has something to show, the window's buttons included.
             let page = self.show_settings || !sessions::is_sessions(self.layout);
-            if page && !crate::view::frame_row_filled(self) {
+            if page && !merged && !crate::view::frame_row_filled(self) {
                 return 0.0;
             }
             crate::theme::FRAME_BAR
@@ -3107,6 +3119,7 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
         panel,
         load,
         taskbar::sync(app),
+        title_bar::sync(app),
         page,
         preview,
         keys,
@@ -4228,6 +4241,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 return taskbar::log(error);
             }
         }
+        Msg::Title(message) => return title_bar::update(app, message),
         Msg::TaskbarPoll => app.taskbar.retry(),
         Msg::TaskbarUpdated(result) => return taskbar::updated(app, result),
         Msg::Notified(Err(error)) => app.notes.problem = Some(error),

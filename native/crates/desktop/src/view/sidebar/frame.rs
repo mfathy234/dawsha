@@ -30,7 +30,7 @@ fn count<'a>(look: &Look, ink: ui::Ink, count: usize) -> Element<'a, Msg> {
 
 /// The More row: how many pages are hidden, or what waits on them.
 fn more_row<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let waiting = top_bar::more_waiting(app);
+    let waiting = top_bar::more_waiting(app, &[]);
     let number = if waiting > 0 {
         count(look, ui::Ink::Needs, waiting)
     } else {
@@ -48,7 +48,7 @@ fn more_row<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         false,
         Msg::Pages(PagesMsg::Menu(Some(PageMenu::More))),
     );
-    top_bar::more_anchor(app, look, face)
+    top_bar::more_anchor(app, look, &[], face)
 }
 
 fn main_press() -> Msg {
@@ -120,7 +120,7 @@ pub(super) fn top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         let line = ui::spotlight::mark_view(entry.label, line);
         list = list.push(top_bar::page_anchor(app, look, page, line));
     }
-    if top_bar::has_more(app) {
+    if top_bar::has_more(app, &[]) {
         list = list.push(more_row(app, look));
     }
     container(list)
@@ -192,7 +192,7 @@ pub(super) fn rail_top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         let tool = ui::spotlight::mark_view(entry.label, tool);
         marks = marks.push(top_bar::page_anchor(app, look, page, tool));
     }
-    if top_bar::has_more(app) {
+    if top_bar::has_more(app, &[]) {
         let more = ui::icon_btn_badged(
             look,
             icons::MORE,
@@ -200,9 +200,9 @@ pub(super) fn rail_top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             IconSize::Md,
             app.pages_bar.menu == Some(PageMenu::More),
             Some(Msg::Pages(PagesMsg::Menu(Some(PageMenu::More)))),
-            top_bar::more_waiting(app),
+            top_bar::more_waiting(app, &[]),
         );
-        marks = marks.push(top_bar::more_anchor(app, look, more));
+        marks = marks.push(top_bar::more_anchor(app, look, &[], more));
     }
     marks.into()
 }

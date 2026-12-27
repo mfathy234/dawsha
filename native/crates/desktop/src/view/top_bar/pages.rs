@@ -1,6 +1,7 @@
 //! The pages of the bar: which stand in it, More for the hidden ones, and a page's own menu. The Sidebar frame and
 //! its rail list the same.
 
+use super::plan::Plan;
 use crate::app::page_bar::{open_page, PageMenu, PagesMsg};
 use crate::app::sessions::SessionsMsg;
 use crate::app::{App, Layout, Msg};
@@ -52,17 +53,18 @@ pub(in crate::view) fn entries(app: &App) -> Vec<(Page, NavEntry<Msg>)> {
         .collect()
 }
 
-/// Whether there is a More entry: only while something is hidden.
-pub(in crate::view) fn has_more(app: &App) -> bool {
-    app.settings.pages.hidden().next().is_some()
+/// Whether there is a More entry: only while something is hidden, or `folded` for want of room.
+pub(in crate::view) fn has_more(app: &App, folded: &[Page]) -> bool {
+    !folded.is_empty() || app.settings.pages.hidden().next().is_some()
 }
 
-/// What waits on the hidden pages that do not stand in the bar.
-pub(in crate::view) fn more_waiting(app: &App) -> usize {
+/// What waits on the hidden and the `folded` pages that do not stand in the bar.
+pub(in crate::view) fn more_waiting(app: &App, folded: &[Page]) -> usize {
     let open = open_page(app);
     app.settings
         .pages
         .hidden()
+        .chain(folded.iter().copied())
         .filter(|page| open != Some(*page))
         .map(|page| waiting(app, page))
         .sum()
@@ -85,9 +87,10 @@ pub(in crate::view) fn page_anchor<'a>(
 pub(in crate::view) fn more_anchor<'a>(
     app: &'a App,
     look: &Look,
+    folded: &[Page],
     face: Element<'a, Msg>,
 ) -> Element<'a, Msg> {
-    let open = (app.pages_bar.menu == Some(PageMenu::More)).then(|| more_menu(app, look));
+    let open = (app.pages_bar.menu == Some(PageMenu::More)).then(|| more_menu(app, look, folded));
     ui::anchored_start(face, open, pages(PagesMsg::Menu(None)))
 }
 
@@ -174,8 +177,16 @@ fn hidden_row<'a>(app: &'a App, look: &Look, page: Page) -> Element<'a, Msg> {
         .into()
 }
 
-fn more_menu<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let mut items = vec![ui::menu_group(look, "Hidden pages")];
+fn more_menu<'a>(app: &'a App, look: &Look, folded: &[Page]) -> Element<'a, Msg> {
+    let mut items = Vec::new();
+    // Taken from the end of the bar, so the last one folded stands first there.
+    for page in folded.iter().rev() {
+        let open = PagesMsg::Open(*page);
+        items.push(item(look, page.icon(), page.label().into(), open));
+    }
+    if has_more(app, &[]) {
+        items.push(ui::menu_group(look, "Hidden pages"));
+    }
     for page in app.settings.pages.hidden() {
         items.push(hidden_row(app, look, page));
     }
@@ -189,19 +200,19 @@ fn more_menu<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     ui::menu(look, MORE_MENU, items)
 }
 
-fn more_pill<'a>(app: &'a App, look: &Look, as_icon: bool) -> Element<'a, Msg> {
+fn more_pill<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
     let face = ui::page_menu::more_pill(
         look,
-        as_icon,
-        more_waiting(app),
+        plan.icons,
+        more_waiting(app, &plan.folded),
         app.pages_bar.menu == Some(PageMenu::More),
         pages(PagesMsg::Menu(Some(PageMenu::More))),
     );
-    more_anchor(app, look, face)
+    more_anchor(app, look, &plan.folded, face)
 }
 
 /// The top bar's switch of pages, with More at its end. A page joining or leaving widens or narrows into place.
-pub(super) fn strip<'a>(app: &'a App, look: &Look, icons: bool) -> Element<'a, Msg> {
+pub(super) fn strip<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
     let open = open_page(app);
     let moving = app
         .pages_bar
@@ -212,6 +223,7 @@ pub(super) fn strip<'a>(app: &'a App, look: &Look, icons: bool) -> Element<'a, M
     let listed: Vec<Page> = Page::ALL
         .into_iter()
         .filter(|page| shown.contains(page) || (moving.is_some() && moved(*page, false)))
+        .filter(|page| !plan.folded.contains(page))
         .collect();
     let entries = listed.iter().map(|page| entry(app, *page)).collect();
     let wrap = |at: usize, face: Element<'a, Msg>| {
@@ -221,11 +233,11 @@ pub(super) fn strip<'a>(app: &'a App, look: &Look, icons: bool) -> Element<'a, M
         let face = ui::fold::fold_across(face, since, joins);
         page_anchor(app, look, page, face)
     };
-    let more = has_more(app).then(|| more_pill(app, look, icons));
-    ui::nav::nav(look, entries, icons, wrap, more)
+    let more = has_more(app, &plan.folded).then(|| more_pill(app, look, plan));
+    ui::nav::nav(look, entries, plan.icons, wrap, more)
 }
 
 /// How many rows of pages the frame lists, More included.
 pub(in crate::view) fn rows(app: &App) -> usize {
-    app.settings.pages.in_bar(open_page(app)).len() + usize::from(has_more(app))
+    app.settings.pages.in_bar(open_page(app)).len() + usize::from(has_more(app, &[]))
 }

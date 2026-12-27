@@ -58,8 +58,21 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> Appearance {
     }
 }
 
-/// The whole `appearance` object; the tone is kept here too, so saving one never drops another.
-pub(crate) fn write(appearance: Appearance, warm: bool, obj: &mut Map<String, Value>) {
+/// Whether the window buttons stand in Dawsha's own bar: only a saved choice keeps Windows' title bar.
+pub(crate) fn parse_merged(obj: &Map<String, Value>) -> bool {
+    obj.get("appearance")
+        .and_then(|v| v.get("titleBar"))
+        .and_then(Value::as_str)
+        != Some("windows")
+}
+
+/// The whole `appearance` object; the tone and the title bar are kept here too, so saving one never drops another.
+pub(crate) fn write(
+    appearance: Appearance,
+    warm: bool,
+    merged_title_bar: bool,
+    obj: &mut Map<String, Value>,
+) {
     let panes = if appearance.quiet() {
         "quiet"
     } else {
@@ -71,8 +84,13 @@ pub(crate) fn write(appearance: Appearance, warm: bool, obj: &mut Map<String, Va
         "topbar"
     };
     let tone = if warm { "warm" } else { "cool" };
+    let title_bar = if merged_title_bar {
+        "merged"
+    } else {
+        "windows"
+    };
     obj.insert(
         "appearance".into(),
-        json!({ "panes": panes, "frame": frame, "tone": tone }),
+        json!({ "panes": panes, "frame": frame, "tone": tone, "titleBar": title_bar }),
     );
 }

@@ -160,6 +160,8 @@ pub enum SettingsMsg {
     Panes(PaneStyle),
     /// Top bar or Sidebar frame.
     Frame(FrameStyle),
+    /// Whether the window buttons stand in Dawsha's bar.
+    MergedTitleBar(bool),
     /// Quiet panes, Sidebar frame and Warm tone together, or back to Classic.
     DesktopStyle(bool),
     /// Whether a full-screen terminal stops at 120 columns.
@@ -235,6 +237,7 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
             super::change_settings(app, |s| s.appearance.frame = frame);
             super::panes::resize_all(app);
         }
+        SettingsMsg::MergedTitleBar(on) => super::change_settings(app, |s| s.merged_title_bar = on),
         SettingsMsg::DesktopStyle(on) => {
             super::change_settings(app, |s| {
                 s.appearance = if on {

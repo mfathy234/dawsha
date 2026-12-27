@@ -359,7 +359,7 @@ pub(super) fn limits_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         if app.limits_at_foot {
             Anchor::BottomStart(app.sidebar_width())
         } else {
-            Anchor::TopEnd(INSET)
+            Anchor::TopEnd(INSET + app.caption_room())
         },
         Msg::ToggleLimits,
     )

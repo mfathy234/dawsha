@@ -16,7 +16,7 @@ use crate::app::{App, Layout, Msg};
 use crate::theme::Palette;
 use crate::ui::nav::NavEntry;
 use crate::ui::tokens::{SP1, SP2};
-use crate::ui::{self, frame_icons, icons, IconSize, Kind, Look, Role, Size};
+use crate::ui::{self, frame_icons, icons, IconSize, Kind, Look, Size};
 use crate::updates::{pill_label, show_pill, UpdateStatus};
 use iced::alignment::Vertical;
 use iced::widget::{container, responsive, row};
@@ -107,7 +107,7 @@ fn context<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
 fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     let look = Look::new(p);
     let plan = plan(app, width);
-    let views = pages::strip(app, &look, plan.icons);
+    let views = pages::strip(app, &look, &plan);
     let mut middle = row![].spacing(SP2).align_y(Vertical::Center);
     let mut any = false;
     if app.waiting > 0 {
@@ -204,19 +204,14 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         main,
         Msg::ToggleNew,
     );
-    let mut logo = row![ui::logo_button(&look, Msg::ToggleMore)]
-        .spacing(SP2)
-        .align_y(Vertical::Center);
-    if plan.title {
-        logo = logo.push(ui::line(&look, Role::CardTitle, ui::Ink::Text, "Dawsha"));
-    }
     ui::top_bar(
         &look,
-        logo.into(),
+        ui::logo_button(&look, Msg::ToggleMore),
         views,
         any.then(|| middle.into()),
         utilities,
         ui::spotlight::mark("tour-new-session", new_session),
+        app.caption_room(),
     )
 }
 

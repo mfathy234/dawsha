@@ -163,6 +163,17 @@ pub const RESTORE: Icon = line(
     16,
     r#"<path d="M20 10h-6V4M4 14h6v6M14 10l6-6M10 14l-6 6"/>"#,
 );
+/// `windowMinimize` in the icon set: the window's own buttons, as Windows draws them.
+pub const WINDOW_MINIMIZE: Icon = line(16, r#"<path d="M5 12h14"/>"#);
+/// `windowMaximize` in the icon set.
+pub const WINDOW_MAXIMIZE: Icon = line(16, r#"<rect x="5" y="5" width="14" height="14" rx="2"/>"#);
+/// `windowRestore` in the icon set.
+pub const WINDOW_RESTORE: Icon = line(
+    16,
+    r#"<rect x="5" y="8" width="11" height="11" rx="2"/><path d="M9 5h7a3 3 0 0 1 3 3v7"/>"#,
+);
+/// `windowClose` in the icon set.
+pub const WINDOW_CLOSE: Icon = line(16, r#"<path d="M5 5l14 14M19 5L5 19"/>"#);
 /// `panelRight` in the icon set.
 pub const PANEL_RIGHT: Icon = line(
     16,
@@ -578,6 +589,10 @@ pub const ALL: &[(&str, Icon)] = &[
     ("next", NEXT),
     ("maximize", MAXIMIZE),
     ("restore", RESTORE),
+    ("windowMinimize", WINDOW_MINIMIZE),
+    ("windowMaximize", WINDOW_MAXIMIZE),
+    ("windowRestore", WINDOW_RESTORE),
+    ("windowClose", WINDOW_CLOSE),
     ("panelRight", PANEL_RIGHT),
     ("panelLeft", PANEL_LEFT),
     ("collapse", COLLAPSE),

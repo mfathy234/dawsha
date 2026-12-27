@@ -30,7 +30,7 @@ pub(in crate::view) fn rings_room(app: &App) -> f32 {
     } else {
         limits::width(&all, RINGS_ONLY) + SP3
     };
-    rings + H_MD + SP3
+    rings + H_MD + SP3 + app.caption_room()
 }
 
 pub(in crate::view) fn frame_bar(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -47,6 +47,12 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         app.beside_width(app.sessions_room())
     } else {
         0.0
+    };
+    // The window's own buttons stand over the docked panel's end when it is the last thing in the window.
+    let end = if app.drawer_shown() && !app.show_settings && app.recording_replay.is_none() {
+        0.0
+    } else {
+        app.caption_room()
     };
     let mut shown = plan(app, width);
     shown.view_word = width >= 640.0;
@@ -102,7 +108,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         .height(Length::Fixed(FRAME_BAR))
         .padding(Padding {
             top: SP1,
-            right: SP3 + beside,
+            right: SP3 + beside.max(end),
             bottom: 0.0,
             left: SP3,
         })

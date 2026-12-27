@@ -158,7 +158,8 @@ fn boot() -> (App, Task<Msg>) {
     )));
     let (main, opened) = window::open(window::Settings {
         size: Size::new(1280.0, 800.0),
-        visible: !start_hidden,
+        // Shown once its title bar is settled, below.
+        visible: false,
         min_size: Some(Size::new(960.0, 600.0)),
         exit_on_close_request: false,
         icon: dawsha_desktop::app_icon::window_icon(),
@@ -223,7 +224,8 @@ fn boot() -> (App, Task<Msg>) {
             dawsha_desktop::graphics::chosen();
         }
     });
-    let mut tasks = std::iter::once(opened.discard())
+    let settled = dawsha_desktop::app::title_bar::open(&mut app, main, !start_hidden);
+    let mut tasks = std::iter::once(opened.discard().chain(settled))
         .chain(starts.into_iter().map(Task::done))
         .collect::<Vec<_>>();
     tasks.push(dawsha_desktop::app::prepare_mcp(&app));

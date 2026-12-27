@@ -4,6 +4,7 @@
 pub mod agent_processes;
 pub mod awake;
 pub mod file_holders;
+pub mod frame;
 pub mod listening_tcp;
 #[cfg(windows)]
 pub mod pipe;

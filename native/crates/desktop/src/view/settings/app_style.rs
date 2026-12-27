@@ -1,6 +1,6 @@
 //! Settings > Appearance: the Desktop app style, the panes and the frame.
 
-use super::{choice, Item, Keys};
+use super::{choice, toggle, Item, Keys};
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::appearance::{Appearance, FrameStyle, PaneStyle};
@@ -74,4 +74,18 @@ pub(super) fn frame_row<'a>(app: &App, look: &Look) -> Item<'a> {
             .collect(),
         true,
     )
+}
+
+/// Only Windows has a title bar to merge.
+pub(super) fn title_bar_row<'a>(app: &App, look: &Look) -> Option<Item<'a>> {
+    let on = app.settings.merged_title_bar;
+    cfg!(windows).then(|| {
+        toggle(
+            look,
+            "Window buttons in Dawsha's bar",
+            Some("Minimize, maximize and close stand at the end of Dawsha's own bar, and you move the window by the bar's free places. Off brings back the Windows title bar.".into()),
+            on,
+            Some(send(SettingsMsg::MergedTitleBar(!on))),
+        )
+    })
 }

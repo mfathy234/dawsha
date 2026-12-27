@@ -269,6 +269,10 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             }
             app.window = size;
             resize_all(app);
+            super::title_bar::resized(app, id)
+        }
+        window::Event::Moved(_) => {
+            super::title_bar::moved(app);
             Task::none()
         }
         window::Event::FileHovered(path) => {

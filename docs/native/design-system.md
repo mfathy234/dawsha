@@ -234,7 +234,7 @@ One row, always. Height 48, background `chrome`, bottom `seam`, inline padding 1
 Left to right:
 1. Logo mark button, 28 px, opens the app menu.
 2. **View switch** (3.2).
-3. Flexible space. This space is the window drag area.
+3. Flexible space.
 4. Context slot, only on Sessions: the layout segmented control (Grid / Board / Side panel) and a "View" ghost menu button.
 5. Limit rings: 28 px rings with the agent mark beside them, one per signed-in agent.
 6. Utilities: icon buttons 32 px (search, clipboard, notifications, settings), icon 18, gap 4.
@@ -242,8 +242,12 @@ Left to right:
 
 Refinements over the current app:
 - Everything in the native launcher row moves into the New session menu: agents (mark + name + shortcut), Shell, Resume, "In a new worktree" as a checkable row, and the folder as the menu's header line with "Change…". The folder also shows in the sidebar's project list. Nothing else may add a second row.
-- Overflow: when the bar is too narrow, trailing views fold into a "More" pill with a menu. The bar never wraps and never scrolls.
-- If the window can drop OS decorations, draw the three caption buttons at the far right of this same bar (46 × 48 each, close hover `danger_fill`), and remove the separate title bar. If not yet, keep the OS title bar and still ship a single app row. Never show the app name as text in the bar; the logo is the name.
+- Overflow: when the bar is too narrow, trailing views fold into a "More" pill with a menu. The bar never wraps and never scrolls, and 80 px of it always stay free to move the window by.
+- The three window buttons stand at the far right of this same bar (`ui/caption.rs`: 46 wide, the bar's height, close hover `danger_fill`), after New session. They are the topmost layer, so no menu or dialog covers them, and they are not Tab stops. Whatever else stands at the window's top end keeps `App::caption_room()` free.
+- Every place at the window's top that no control takes moves the window; double-click maximizes and right-click opens the system menu. This is one layer under the whole page (`free_places` in `view.rs`), so a new control in the bar needs nothing.
+- The window stays a normal Windows window with only its caption taken off (`winsafe/src/frame.rs`), so its edges, shadow and snapping are Windows' own. Settings > Appearance can bring the Windows title bar back; then `caption_room()` is 0.
+- In the Sidebar frame the buttons stand on the row over the work, or on the tab row while nothing stands beside the session.
+- Never show the app name as text in the bar; the logo is the name.
 
 How to build: a `row` in a container with `chrome` background; the seam is a 1 px container below it.
 

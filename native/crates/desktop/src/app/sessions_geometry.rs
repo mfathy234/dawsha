@@ -65,6 +65,14 @@ impl App {
         self.settings.sessions.panel_open && !(shared && room < SESSION_MIN + PANEL_MIN + GAP)
     }
 
+    /// Whether a panel or the database pane stands at the window's end, with a head of its own at the top.
+    pub(crate) fn end_taken(&self) -> bool {
+        self.drawer_shown()
+            || self.beside_width(self.sessions_room()) > 0.0
+            || self.db_pane_right() > 0.0
+            || self.db_pane_fills()
+    }
+
     /// How much width the Side panel takes beside the session, its gap included.
     pub fn beside_width(&self, room: f32) -> f32 {
         self.beside_width_in(room, self.columns())

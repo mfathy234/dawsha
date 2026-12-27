@@ -6,11 +6,16 @@ use crate::ui::{self, icons, Anchor, Lead, Look};
 use iced::widget::Column;
 use iced::Element;
 
+/// Under the top bar's end, before the window's own buttons.
+pub(super) fn bar_end(app: &App) -> Anchor {
+    Anchor::TopEnd(ui::tokens::SP4 + app.caption_room())
+}
+
 /// Where the New session menus hang: under their button at the end of the top bar or in the sidebar, and beside the
 /// folded sidebar.
 pub(super) fn new_anchor(app: &App) -> Anchor {
     if !app.settings.appearance.framed() {
-        Anchor::TopEnd(ui::tokens::SP4)
+        bar_end(app)
     } else if app.sidebar_folded() {
         beside_rail()
     } else {
@@ -29,7 +34,7 @@ fn beside_rail() -> Anchor {
 /// without the Sidebar frame.
 pub(super) fn tool_anchor(app: &App, inset: f32) -> Anchor {
     if !app.settings.appearance.framed() {
-        Anchor::TopEnd(ui::tokens::SP4)
+        bar_end(app)
     } else if app.sidebar_folded() {
         beside_rail()
     } else {
