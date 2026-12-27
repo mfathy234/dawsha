@@ -4,6 +4,10 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ## [2.0.5] - 2026-12-27
 
+### Added
+
+- **Mar3y**, a new companion: a white cat with one green eye and one blue eye, who treats the window as his sofa. Right-click him to rub his belly or hand him the remote, a cup, a box or a ful sandwich.
+
 ### Changed
 
 - **In this chat** has its icons back: a picture on each tab, the number tiles at the top, and a coloured card for each list, as before 2.0.4.

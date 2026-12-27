@@ -42,6 +42,9 @@ fn a_settings_file_of_2_0_0_keeps_its_companion_and_coats() {
         .changed(PipChange::Who(Who::Codex))
         .changed(PipChange::Coat(Coat::Orchid));
     assert_eq!(PipPrefs::from_value(&newest.to_value()), newest);
+    let cat = prefs.changed(PipChange::Who(Who::Mar3y));
+    assert_eq!(cat.worn(true), Coat::Snow);
+    assert_eq!(PipPrefs::from_value(&cat.to_value()), cat);
     let removed = PipPrefs::from_value(&serde_json::json!({"who": "nova"}));
     assert_eq!(removed.who, Who::Pip);
     let unknown = PipPrefs::from_value(&serde_json::json!({"who": "someone", "fenPalette": "sky"}));
@@ -86,6 +89,10 @@ fn every_companion_draws_in_every_mood() {
         Gesture::Party,
         Gesture::Worry,
         Gesture::Dance,
+        Gesture::Belly,
+        Gesture::Cup,
+        Gesture::Boxed,
+        Gesture::Ful,
     ];
     let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
         Default::default(),

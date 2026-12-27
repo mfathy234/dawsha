@@ -2,6 +2,7 @@
 //! of the others has a manner of its own. Pure.
 
 use crate::companion_prefs::Who;
+use crate::gesture::Gesture;
 
 /// One companion's words.
 struct Voice {
@@ -179,7 +180,7 @@ static CODEX: Voice = voice!(
 );
 
 static ANTIGRAVITY: Voice = voice!(
-    "Antigravity", next: "Pip", kind: "A floating arch", play: "Bump a balloon",
+    "Antigravity", next: "Mar3y", kind: "A floating arch", play: "Bump a balloon",
     about: ", a little pixel rainbow arch that floats in the window. It types while sessions work, frets when one needs you and sleeps when nothing runs.",
     intro: [
         "Hi, I am Antigravity, the pixel one. I float.",
@@ -192,7 +193,35 @@ static ANTIGRAVITY: Voice = voice!(
     eager: true
 );
 
+static MAR3Y: Voice = voice!(
+    "Mar3y", next: "Pip", kind: "Owns the sofa", play: "Hand him the remote",
+    about: ", a white cat with one green eye and one blue eye, who sits in the window like it is his sofa. He takes the laptop while sessions work, meows when one needs you and sleeps when nothing runs.",
+    intro: [
+        "I am Mar3y. This is my cushion. You may work here.",
+        "I watch your sessions. I hop when one finishes and meow when one needs you.",
+        "I notice when you type. You may rub my belly, or carry me to a better spot.",
+        "Right-click me to bring me things. To send me off, turn me off in Settings, then Companion.",
+    ],
+    hello: "Mar3y is here. Move over.", goodbye: "Keep my cushion warm", focus: "Focus done. Now, my sandwich",
+    quiet_day: "Quiet so far. Just how I like it.", working: "Working from the sofa", watching: "I am the manager.",
+    eager: false
+);
+
 impl Who {
+    /// What it can be given from its menu, where that is more than a pat and a toy.
+    pub fn treats(self) -> &'static [(&'static str, Gesture)] {
+        match self {
+            Self::Mar3y => &[
+                ("Rub his belly", Gesture::Belly),
+                ("Hand him the remote", Gesture::Play),
+                ("Give him a cup", Gesture::Cup),
+                ("Give him a box", Gesture::Boxed),
+                ("Give him a ful sandwich", Gesture::Ful),
+            ],
+            _ => &[],
+        }
+    }
+
     pub fn name(self) -> &'static str {
         self.label()
     }
@@ -214,6 +243,7 @@ impl Who {
             Self::Claude => &CLAUDE,
             Self::Codex => &CODEX,
             Self::Antigravity => &ANTIGRAVITY,
+            Self::Mar3y => &MAR3Y,
         }
     }
 

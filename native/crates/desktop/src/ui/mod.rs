@@ -98,6 +98,8 @@ mod pip_codex;
 mod pip_dot;
 mod pip_fen;
 pub mod pip_fx;
+mod pip_mar3y;
+mod pip_mar3y_treats;
 mod pip_nilo;
 mod pip_person;
 mod pip_pim;

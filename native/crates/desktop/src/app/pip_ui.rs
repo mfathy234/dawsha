@@ -86,6 +86,8 @@ pub enum PipMsg {
     Focus,
     Pet,
     Play,
+    /// One of the treats of [`Who::treats`](crate::companion_prefs::Who::treats).
+    Give(crate::gesture::Gesture),
     Switch,
     Nap,
     Customize,
@@ -213,6 +215,11 @@ pub(super) fn update_pip(app: &mut App, message: PipMsg) -> Task<Msg> {
         PipMsg::Play => {
             app.pip_ui.menu = None;
             super::pip_play::toy(app);
+        }
+        PipMsg::Give(crate::gesture::Gesture::Belly) => return update_pip(app, PipMsg::Pet),
+        PipMsg::Give(treat) => {
+            app.pip_ui.menu = None;
+            super::pip_play::give(app, treat);
         }
         PipMsg::Switch => {
             app.pip_ui.menu = None;

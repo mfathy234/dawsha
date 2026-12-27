@@ -17,8 +17,8 @@ const WIDTH: f32 = 640.0;
 const CHOICE_ART: f32 = 48.0;
 /// The companions in one row of the choice.
 const PER_ROW: usize = 3;
-/// What the dialog takes besides its options: title, the three rows of companions, the button and the padding.
-const AROUND_OPTIONS: f32 = 372.0;
+/// What the dialog takes besides its options: title, the four rows of companions, the button and the padding.
+const AROUND_OPTIONS: f32 = 432.0;
 /// The options never get less than this, however short the window.
 const LEAST_OPTIONS: f32 = 160.0;
 const SWATCH: f32 = 26.0;
@@ -188,12 +188,19 @@ fn options(app: &App, look: &Look, from: &str, to: &str) -> Element<'static, Msg
         .spacing(SP2)
         .align_y(Alignment::Center)
     };
+    // Mar3y has the one he was born with, so there is nothing to choose.
+    let coat = (Coat::of(pip.who).len() > 1).then(|| {
+        column![
+            head(look, "Coat"),
+            coats,
+            ui::check(look, "Match accent", pip.match_accent, |on| pick(
+                PipChange::MatchAccent(on)
+            )),
+        ]
+        .spacing(SP2)
+    });
     column![
-        head(look, "Coat"),
-        coats,
-        ui::check(look, "Match accent", pip.match_accent, |on| pick(
-            PipChange::MatchAccent(on)
-        )),
+        coat,
         head(look, "Accessory"),
         chips(
             look,

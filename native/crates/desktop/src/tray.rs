@@ -207,6 +207,54 @@ pub fn set_waiting(waiting: usize) {
     });
 }
 
+/// Mar3y's face: white with a soft edge, pink ears, one green eye and one blue.
+pub fn mar3y_icon_pixels(state: PipState) -> Vec<u8> {
+    let (fur, edge, pink) = ([250, 247, 241], [150, 138, 122], [243, 180, 180]);
+    let ink = [58, 48, 52];
+    let mut pixels = Vec::with_capacity(ICON_SIZE as usize * ICON_SIZE as usize * 4);
+    for y in 0..ICON_SIZE {
+        for x in 0..ICON_SIZE {
+            let px = f64::from(x) + 0.5;
+            let py = f64::from(y) + 0.5;
+            let across = 16.0 - (px - 16.0).abs();
+            let mut colour = None;
+            // An ear within its edge, both widening down into the head.
+            let ear = |top: f64, inset: f64| {
+                let down = (py - top) / (16.0 - top);
+                (top..16.0).contains(&py)
+                    && across >= 4.5 - 2.0 * down + inset
+                    && across <= 5.5 + 9.0 * down - inset
+            };
+            if ear(2.0, 0.0) || ellipse_contains(px, py, 16.0, 19.5, 13.8, 11.8) {
+                colour = Some(edge);
+            }
+            if ear(4.5, 0.9) {
+                colour = Some(pink);
+            }
+            if ellipse_contains(px, py, 16.0, 19.5, 12.6, 10.6) {
+                colour = Some(fur);
+            }
+            if ellipse_contains(across, py, 10.6, 18.6, 3.4, 3.8) {
+                colour = Some(if px < 16.0 {
+                    [140, 156, 50]
+                } else {
+                    [60, 146, 216]
+                });
+            }
+            if ellipse_contains(across, py, 10.8, 18.6, 1.4, 2.6) {
+                colour = Some(ink);
+            }
+            if ellipse_contains(px, py, 16.0, 23.4, 1.8, 1.3) {
+                colour = Some([238, 130, 130]);
+            }
+            badge_over(&mut colour, state, px, py, ink);
+            let rgba = colour.map_or([0, 0, 0, 0], |rgb| [rgb[0], rgb[1], rgb[2], 255]);
+            pixels.extend_from_slice(&rgba);
+        }
+    }
+    pixels
+}
+
 /// The same icon as [`pip_icon_pixels`] with Mishmish's face: pointed ears, apricot fur and whiskers.
 pub fn cat_icon_pixels(state: PipState, accent: Accent) -> Vec<u8> {
     let body = [251, 178, 107];
@@ -360,6 +408,7 @@ pub fn set_pip(state: Option<PipState>, accent: Accent, who: Who) {
             Who::Pim => person_icon_pixels(state, [246, 182, 61], [255, 217, 187], [53, 32, 10]),
             Who::Fen => person_icon_pixels(state, [47, 111, 104], [255, 217, 187], [18, 38, 26]),
             Who::Dot => person_icon_pixels(state, [37, 99, 235], [30, 41, 59], [125, 211, 252]),
+            Who::Mar3y => mar3y_icon_pixels(state),
             Who::Claude | Who::Codex | Who::Antigravity => mascot_icon_pixels(state, who),
         };
         Some((pixels, ICON_SIZE, ICON_SIZE))
