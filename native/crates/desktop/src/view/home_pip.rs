@@ -1,36 +1,36 @@
-//! The companion's card on Home: what it is doing, its counters for today, the colour line and its one speech bubble.
+//! The companion on Home, at the hero's right: what it says, its counters for today and its picture.
 
-use crate::app::{App, HomeBoardMsg, Msg, PipMsg};
-use crate::companion::Mood;
+use crate::app::{App, Msg, PipMsg};
 use crate::companion_prefs::Who;
 use crate::home::CardGroups;
+use crate::pip_stats::PipStats;
 use crate::theme::Palette;
-use crate::ui::{self, dash, Ink, Look, Role};
+use crate::ui::{self, dash, Look};
 use crate::view::companion::{motion, pip, pip_for};
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{column, container, mouse_area, row, stack, Space};
+use iced::widget::{column, container, mouse_area, row, Column, Space};
 use iced::{Element, Length, Padding};
 use std::time::Instant;
 
-/// Narrower than this, Pip is drawn smaller and the bubble goes under the counters.
-const ROOMY: f32 = 600.0;
-/// A narrow card shorter than this has no room for the bubble under the counters.
-const TALL: f32 = 272.0;
-/// The head, the foot and the space around them when a note stands on the card.
-const NOTE_AROUND: f32 = 120.0;
+use super::home_edit::remove_tool;
 
-fn mood_words(who: Who, mood: Mood, working: usize) -> String {
-    let word = match mood {
-        Mood::Working => who.working_word(),
-        Mood::Waiting => "Calling you",
-        Mood::Sleeping => "Napping",
-        Mood::Idle => "Resting",
-    };
-    match working {
-        0 => word.to_string(),
-        1 => format!("{word} · 1 agent working"),
-        many => format!("{word} · {many} agents working"),
-    }
+/// The chips' column and the picture, beside each other.
+const CHIPS: f32 = 152.0;
+const ART_WIDE: f32 = 176.0;
+const ART_TALL: f32 = 128.0;
+const ART_ROW: f32 = 96.0;
+const NOTE_TALL: f32 = 240.0;
+/// The most of a note shown before it scrolls.
+const NOTE_HEIGHT: f32 = 200.0;
+/// The space under the bubble and chips, which lifts them off the cards.
+const LIFT: f32 = 40.0;
+
+/// How the companion stands: its words beside it in the hero, over it, or in one low row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PetForm {
+    Wide,
+    Tall,
+    Row,
 }
 
 /// What the bubble says, and the session it opens.
@@ -61,179 +61,165 @@ fn line(who: Who, groups: &CardGroups) -> (String, Option<usize>) {
     }
 }
 
-pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'static, Msg> {
-    let look = Look::new(p);
-    let now = Instant::now();
-    let picture = pip_for(app, now);
-    let moving = motion(app);
-    let mood = picture.mood;
-    let coat = format!("{} · ", picture.coat.label());
-    let shown = app.settings.companion;
+/// "2 pets · 1 nap · 3 day streak": only what happened, for a row of zeros says nothing.
+fn counted(stats: PipStats, streak: u32) -> Option<String> {
+    let many = |count: u32, word: &str| {
+        (count > 0).then(|| format!("{count} {word}{}", if count == 1 { "" } else { "s" }))
+    };
+    let words: Vec<String> = [
+        many(stats.pets, "pet"),
+        many(stats.naps, "nap"),
+        (streak > 0).then(|| format!("{streak} day streak")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!words.is_empty()).then(|| words.join(" · "))
+}
+
+/// The heart chip, which pets the companion, then the day's counters and a running focus block.
+fn chips(app: &App, look: &Look, align: Horizontal) -> Element<'static, Msg> {
+    let who = app.settings.pip.who;
     let today = chrono::Local::now().date_naive();
     let stats = app.settings.pip_stats.on(today);
     let streak = app.settings.pip_stats.streak_on(today);
-    let who = app.settings.pip.who;
-    let state = mood_words(who, mood, groups.working.len());
-    let needs = mood == Mood::Waiting;
+    let cheered = ui::tip_on(
+        look,
+        dash::hero_chip(
+            look,
+            format!("♥ Cheered {} today", stats.cheers),
+            Some(Msg::PetPressed),
+        ),
+        who.pet_label(),
+    );
     let focus_until = app.settings.pip.focus_until;
-    let state = if focus_until > 0 {
+    let focus = (focus_until > 0).then(|| {
         let left = (focus_until - crate::services::now_millis()).max(0);
-        format!("Focus · {}", crate::focus_timer::clock(left))
+        let words = format!("Focus · {}", crate::focus_timer::clock(left));
+        dash::hero_chip(look, words, None)
+    });
+    Column::new()
+        .push(cheered)
+        .push(counted(stats, streak).map(|words| dash::hero_chip(look, words, None)))
+        .push(focus)
+        .spacing(ui::tokens::SP2)
+        .align_x(align)
+        .into()
+}
+
+/// The companion's picture. It takes the floating one's place only while it is in view itself.
+fn art(app: &App, size: f32, mark: bool) -> Element<'static, Msg> {
+    let picture = pip_for(app, Instant::now());
+    let art = mouse_area(pip(picture, motion(app), size)).on_right_press(Msg::Pip(PipMsg::Menu));
+    // A companion being dragged or introducing itself keeps floating.
+    let seated = app.pip_ui.drag.get().is_none() && app.pip_ui.intro.is_none();
+    if !seated {
+        return art.into();
+    }
+    let art = ui::seat_take(&app.pip_seated, art);
+    if mark {
+        ui::seat_mark(&app.pip_seated, false, art)
     } else {
-        state
+        art
+    }
+}
+
+/// The companion's part of the hero and how wide it is.
+pub(super) fn companion(
+    app: &App,
+    groups: &CardGroups,
+    form: PetForm,
+    width: f32,
+    p: Palette,
+) -> (Element<'static, Msg>, f32) {
+    let look = Look::new(p);
+    let shown = app.settings.companion;
+    let who = app.settings.pip.who;
+    let art_size = match form {
+        PetForm::Wide => ART_WIDE,
+        PetForm::Tall => ART_TALL,
+        PetForm::Row => ART_ROW,
     };
-    // What the floating Pip would say is said here while it sits this card out.
+    // What the floating companion would say is said here while it sits this part out.
     let note = app.pip_life.note.clone().filter(|_| shown);
-    let accent = app.settings.accent;
-    // A card being dragged or introducing itself keeps the floating Pip; so does a card without Pip on it.
-    let seated = shown && app.pip_ui.drag.get().is_none() && app.pip_ui.intro.is_none();
-    let seat = app.pip_seated.clone();
-    let (words, target) = line(who, groups);
-    let body = iced::widget::responsive(move |size| {
-        let roomy = size.width >= ROOMY;
-        let head = row![
-            dash::glow_heart(&look, who.pet_label(), Msg::PetPressed),
-            ui::tc(&look, Role::DialogTitle, Ink::Anchor, who.name()),
-            dash::glow_pill(&look, state.clone(), None, needs),
-        ]
-        .spacing(10)
-        .align_y(Vertical::Center);
-        // Only what happened today: a row of zeros says nothing.
-        let days = if streak == 1 {
-            "1 day".to_string()
-        } else {
-            format!("{streak} days")
-        };
-        let tiles = [
-            ("Pets", stats.pets > 0, stats.pets.to_string()),
-            ("Naps", stats.naps > 0, stats.naps.to_string()),
-            ("Streak", streak > 0, days),
-        ]
-        .into_iter()
-        .filter(|(_, any, _)| *any)
-        .fold(
-            row![].spacing(ui::tokens::SP2),
-            |tiles, (name, _, count)| tiles.push(dash::glow_stat(&look, name, count)),
-        );
-        let cheers = (stats.cheers > 0).then(|| {
-            column![
-                ui::tc(
-                    &look,
-                    Role::Secondary,
-                    Ink::AnchorMuted,
-                    who.cheered_label()
-                ),
-                ui::tc(&look, Role::MetricXl, Ink::Anchor, stats.cheers.to_string()),
-            ]
-        });
-        let foot = row![
-            ui::tc(&look, Role::Secondary, Ink::AnchorMuted, coat.clone()),
-            dash::glow_link(
-                &look,
-                who.customize_label(),
-                Msg::HomeBoard(HomeBoardMsg::CustomizePip)
-            ),
-        ];
-        let bubble =
-            container(ui::speech(&look, words.clone(), target.map(Msg::HomeOpen))).max_width(200.0);
-        // Never two Pips: the card's own is drawn only once the floating one has given way.
-        let art = |size: f32| -> Element<'static, Msg> {
-            let art = mouse_area(pip(picture, moving, size)).on_right_press(Msg::Pip(PipMsg::Menu));
-            if seated {
-                ui::seat_take(&seat, art)
-            } else {
-                art.into()
-            }
-        };
-        if let Some(note) = &note {
-            let art_size = if roomy { 130.0 } else { 100.0 };
-            // Pip stands beside what it says; the counters give way to the note.
-            let width =
-                (size.width - 36.0 - art_size - ui::tokens::SP2).clamp(0.0, super::pip_note::WIDTH);
-            // The same light bubble as Pip's short words, in every theme.
+    let align = match form {
+        PetForm::Tall => Horizontal::Center,
+        _ => Horizontal::Right,
+    };
+    let (said, said_width) = match &note {
+        Some(note) => {
+            let room = match form {
+                PetForm::Wide => super::pip_note::WIDTH,
+                PetForm::Tall => NOTE_TALL,
+                PetForm::Row => {
+                    (width - art_size - ui::tokens::SP2).clamp(0.0, super::pip_note::WIDTH)
+                }
+            };
+            // The same light bubble as the companion's short words, in every theme.
             let light = Look::new(crate::theme::palette(
                 crate::settings::Theme::DawshaDaylight,
-                accent,
+                app.settings.accent,
             ));
-            let said = ui::scroll_fit(
+            let card = ui::scroll_fit(
                 &look,
-                super::pip_note::card(&light, note, width),
-                (size.height - NOTE_AROUND).max(0.0),
+                super::pip_note::card(&light, note, room),
+                NOTE_HEIGHT,
             );
-            // With something to say, the floating Pip leaves only when all of it can be read here.
-            let said = if seated {
-                ui::seat_mark(&seat, true, said)
+            // With something to say, the floating one leaves only when all of it can be read here.
+            let seated = app.pip_ui.drag.get().is_none() && app.pip_ui.intro.is_none();
+            let card = if seated {
+                ui::seat_mark(&app.pip_seated, true, card)
             } else {
-                said
+                card
             };
-            let beside = row![said, Space::new().width(Length::Fill), art(art_size)]
-                .spacing(ui::tokens::SP2);
-            return column![head, beside, Space::new().height(Length::Fill), foot]
+            (card, room)
+        }
+        None => {
+            let (words, target) = line(who, groups);
+            let bubble = dash::hero_bubble(&look, words, target.map(Msg::HomeOpen));
+            let said = column![bubble, chips(app, &look, align)]
+                .spacing(ui::tokens::SP4)
+                .align_x(align);
+            (said.into(), CHIPS)
+        }
+    };
+    let picture = shown.then(|| art(app, art_size, note.is_none()));
+    let remove = app.home.board.editing.then(|| remove_tool("pip", who, p));
+    let taken = match form {
+        PetForm::Tall => said_width.max(art_size),
+        _ => said_width + ui::tokens::SP2 + art_size,
+    };
+    let content: Element<'static, Msg> = match form {
+        PetForm::Tall => column![]
+            .push(remove)
+            .push(said)
+            .push(picture)
+            .spacing(ui::tokens::SP2)
+            .width(Length::Fixed(taken))
+            .align_x(Horizontal::Center)
+            .into(),
+        PetForm::Wide => column![]
+            .push(remove)
+            .push(
+                row![container(said)
+                    .width(Length::Fill)
+                    .padding(Padding::ZERO.bottom(LIFT))
+                    .align_x(Horizontal::Right),]
+                .push(picture)
                 .spacing(ui::tokens::SP2)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .padding(18)
-                .into();
-        }
-        // With nothing counted yet the bubble takes the counters' place.
-        let bare = stats.cheers + stats.pets + stats.naps == 0 && streak == 0;
-        let mut bubble = Some(bubble);
-        let beside = if roomy { bubble.take() } else { None };
-        let early = if bare { bubble.take() } else { None };
-        let mut left = column![head, Space::new().height(Length::Fixed(10.0))]
-            .push(cheers)
-            .push(column![
-                Space::new().height(Length::Fixed(ui::tokens::SP2)),
-                tiles,
-                Space::new().height(Length::Fixed(ui::tokens::SP2)),
-            ])
-            .push(early)
-            .push(Space::new().height(Length::Fill))
-            .push(foot);
-        if size.height >= TALL {
-            left = left.push(bubble.map(|bubble| {
-                column![Space::new().height(Length::Fixed(ui::tokens::SP2)), bubble]
-            }));
-        }
-        let art_size = if roomy { 130.0 } else { 100.0 };
-        let left = left
+                .align_y(Vertical::Bottom),
+            )
+            .width(Length::Fixed(taken))
+            .align_x(Horizontal::Right)
+            .into(),
+        PetForm::Row => row![Space::new().width(Length::Fill)]
+            .push(remove)
+            .push(container(said).padding(Padding::ZERO.bottom(ui::tokens::SP2)))
+            .push(picture)
+            .spacing(ui::tokens::SP2)
             .width(Length::Fill)
-            .height(Length::Fill)
-            .padding(Padding {
-                right: art_size + ui::tokens::SP5,
-                ..Padding::new(18.0)
-            });
-        let mut layers = stack![left];
-        // On a wide card the bubble stands beside Pip, as if Pip says it.
-        if let Some(bubble) = beside {
-            layers = layers.push(
-                container(bubble)
-                    .width(Length::Fill)
-                    .padding(Padding {
-                        top: 62.0,
-                        right: 150.0 + ui::tokens::SP2,
-                        ..Padding::ZERO
-                    })
-                    .align_x(Horizontal::Right),
-            );
-        }
-        if shown {
-            layers = layers.push(
-                container(art(art_size))
-                    .width(Length::Fill)
-                    .padding(Padding {
-                        top: 44.0,
-                        right: ui::tokens::SP3,
-                        ..Padding::ZERO
-                    })
-                    .align_x(Horizontal::Right),
-            );
-        }
-        layers.into()
-    });
-    let card = dash::glow_card(&look, !app.home.board.editing, body);
-    if !seated || app.pip_life.note.is_some() {
-        return card;
-    }
-    ui::seat_mark(&app.pip_seated, false, card)
+            .align_y(Vertical::Bottom)
+            .into(),
+    };
+    (content, taken)
 }

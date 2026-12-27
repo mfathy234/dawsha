@@ -174,9 +174,9 @@ fn section(kind: ChatCard) -> (&'static str, icons::Icon, Ink) {
 
 const THREE_ACROSS: f32 = 340.0;
 const FOUR_ACROSS: f32 = 520.0;
-const HEAD: f32 = 44.0;
+const HEAD: f32 = 48.0;
 const HEAD_COMPACT: f32 = 38.0;
-const HEAD_LEFT: f32 = 20.0;
+const HEAD_LEFT: f32 = ui::tokens::SP4;
 /// What the count chip takes beside its number.
 const CHIP_SIDES: f32 = 14.0;
 

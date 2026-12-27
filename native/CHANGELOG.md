@@ -2,6 +2,22 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.6] - 2026-12-27
+
+### Added
+
+- **Lantern**, a new theme, dark and light: glass cards over a soft light that changes with your sessions. Choose its main and second colours, or turn the glass and light off, in **Settings**, **Appearance**. After the update Dawsha offers to try it, and you can go back with one click.
+
+### Changed
+
+- **Home** opens with one line saying what needs you, and with your companion beside it. The charts have softer bars with round tops, and limits turn to the warning colour only when they are nearly full.
+- **Icons** across the app are redrawn as one set, in the style of the Settings icon.
+- **Your companion's card** on Home shows only its picture and what it says. Its name, mood and coat are in its right-click menu.
+
+### Fixed
+
+- **Slow chats in projects with many new files:** Dawsha read every untracked file again every five seconds to count its lines. It now reads a file again only when it changes.
+
 ## [2.0.5] - 2026-12-27
 
 ### Added

@@ -77,7 +77,8 @@ fn let_go(app: &mut App, id: &str, what: &str) {
 }
 
 fn pick_next(app: &mut App, by: i32) {
-    let known = app.settings.home_layout.known();
+    // The hero's parts have no place or size of their own to change.
+    let known = app.settings.home_layout.below_hero().known();
     let count = known.len() as i32;
     if count == 0 {
         app.home.board.selected = None;

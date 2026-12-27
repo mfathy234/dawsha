@@ -123,6 +123,17 @@ mod tests {
         let rows = |id: &str| cells.iter().find(|(name, _)| *name == id).unwrap().1.rows;
         assert_eq!((rows("needs"), rows("pr")), (4, 2));
         assert_eq!(holes(&cells, 12), 0);
+        // Somebody waits: the day grows beside the longer list and the chart gives up the row.
+        let waiting = fitted(&layout, 12, |id, _| match id {
+            "pr" => vec![2],
+            "limits" => vec![4, 5, 6],
+            "day" => vec![4, 5, 6],
+            "tokens" => vec![3, 4],
+            _ => Vec::new(),
+        });
+        let rows = |id: &str| waiting.iter().find(|(name, _)| *name == id).unwrap().1.rows;
+        assert_eq!((rows("day"), rows("tokens")), (5, 3));
+        assert_eq!(holes(&waiting, 12), 0);
         // A whole quiet day is a shorter page.
         let quiet = fitted(&layout, 12, |id, _| match id {
             "needs" | "pr" | "upnext" | "tokens" | "limits" => vec![2],

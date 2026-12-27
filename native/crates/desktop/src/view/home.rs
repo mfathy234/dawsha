@@ -1,4 +1,4 @@
-//! The Home board: the header with the greeting and the counts, then the cards the person arranged on a grid.
+//! The Home board: the first row and the hero, then the cards the person arranged on a grid.
 //! The numbers come from `home`, `home_data` and `home_layout`; these files lay them out with the design system.
 
 use crate::app::{App, HomeBoardMsg, Msg};
@@ -11,7 +11,7 @@ use crate::ui::{self, dash, placed, Look};
 use iced::widget::{column, container, mouse_area, responsive, stack};
 use iced::{Element, Length, Padding};
 
-use super::home_board::{board_header, welcome_card};
+use super::home_board::{board_header, hero};
 use super::home_day::{day_body, day_tools};
 use super::home_digest::{summary_body, summary_tools};
 pub(super) use super::home_edit::undo_toast;
@@ -20,7 +20,6 @@ use super::home_limits::limits_column;
 use super::home_lists::{prs_body, prs_tools, resume_body, resume_tools, todo_body, todo_tools};
 use super::home_needs::{needs_body, needs_tools};
 use super::home_overview::{actions_body, brief_body, brief_tools, focus_body, projects_body};
-use super::home_pip::pip_card;
 use super::home_ports::ports_body;
 use super::home_pr::{pr_body, pr_tools};
 use super::home_quiet::rows_needed;
@@ -43,18 +42,26 @@ pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let page = responsive(move |size| {
         let groups = session_groups(app);
-        let width = size.width - 2.0 * ui::tokens::SP6;
-        let mut page = column![board_header(app, &groups, width, p)];
+        let width = size.width - 2.0 * ui::tokens::SP7;
+        let mut page = column![board_header(
+            app,
+            &groups,
+            size.width - 2.0 * ui::tokens::SP7,
+            p
+        )];
         if app.home.board.editing {
             page = page.push(container(edit_bar(app, p)).padding(Padding {
                 top: ui::tokens::SP4,
-                right: ui::tokens::SP6,
-                left: ui::tokens::SP6,
+                right: ui::tokens::SP7,
+                left: ui::tokens::SP7,
                 bottom: 0.0,
             }));
         }
         let columns = columns_for(width);
-        let page = page.push(ui::page(&look, board(app, &groups, columns, width, p)));
+        let below = column![]
+            .push(hero(app, &groups, width, p))
+            .push(board(app, &groups, columns, width, p));
+        let page = page.push(dash::home_page(&look, ui::tokens::SP7, below));
         if app.home.board.editing {
             // A card let go between cards, or dragged off the page, still ends the drag and is saved.
             let drop = || Msg::HomeBoard(HomeBoardMsg::Drop);
@@ -66,7 +73,7 @@ pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
     ui::seat_clear(&app.pip_seated, page)
 }
 
-/// The cards, each on its cells.
+/// The cards under the hero, each on its cells.
 fn board<'a>(
     app: &'a App,
     groups: &CardGroups,
@@ -74,18 +81,21 @@ fn board<'a>(
     width: f32,
     p: Palette,
 ) -> Element<'a, Msg> {
-    let layout = &app.settings.home_layout;
+    let saved = &app.settings.home_layout;
+    let layout = saved.below_hero();
     let (row, gap) = ROWS[usize::from(layout.compact)];
     // One column and one row with their gap, and how many columns the grid has.
     let pitch = ((width + gap) / f32::from(columns), row + gap, columns);
-    let mut cells = if app.home.board.editing {
-        place(layout, columns)
+    let editing = app.home.board.editing;
+    let mut cells = if editing {
+        place(&layout, columns)
     } else {
-        fitted(layout, columns, |id, cell| {
+        fitted(&layout, columns, |id, cell| {
             rows_needed(app, groups, id, cell, (row, gap))
         })
     };
-    if columns < GRID_COLUMNS && !app.home.board.editing {
+    // Cards widen into what a narrower grid, or a hero part saved among them, leaves empty.
+    if !editing && (columns < GRID_COLUMNS || layout.widgets.len() < saved.widgets.len()) {
         cells = filled(cells, columns);
     }
     let cards = cells
@@ -93,7 +103,7 @@ fn board<'a>(
         .map(|&(id, cell)| {
             // Limit cards side by side with nothing else on their rows are only as high as their words.
             let natural = id == "limits"
-                && !app.home.board.editing
+                && !editing
                 && super::home_limits::side_by_side(cell)
                 && !cells.iter().any(|(other, taken)| {
                     *other != id
@@ -107,7 +117,7 @@ fn board<'a>(
             (spot(cell, natural), card)
         })
         .collect::<Vec<_>>();
-    if cards.is_empty() {
+    if saved.known().is_empty() {
         let look = Look::new(p);
         return ui::empty_line(&look, "Home is empty. Choose Customize to add cards back.");
     }
@@ -180,17 +190,15 @@ fn widget<'a>(
         ui::scroll(
             &look,
             container(body).width(Length::Fill).padding(Padding {
-                top: 0.0,
-                right: ui::tokens::SP4,
-                bottom: ui::tokens::SP3,
-                left: ui::tokens::SP4,
+                top: ui::tokens::SP2,
+                right: ui::tokens::SP6,
+                bottom: ui::tokens::SP4,
+                left: ui::tokens::SP6,
             }),
         )
     };
     let height = f32::from(cell.rows) * pitch.1;
     let content = match id {
-        "welcome" => bare(welcome_card(app, groups, cell, p)),
-        "pip" => bare(pip_card(app, groups, p)),
         "limits" => bare(limits_column(app, cell, false, p)),
         "day" => card(day_tools(app, p), day_body(app, groups, height, p)),
         "needs" => card(
@@ -200,7 +208,15 @@ fn widget<'a>(
         "pr" => card(pr_tools(app, p), list(pr_body(app, p))),
         "upnext" => card(upnext_tools(app, p), list(upnext_body(app, p))),
         "scheduled" => card(scheduled_tools(p), list(scheduled_body(app, p))),
-        "tokens" => card(Vec::new(), list(tokens_body(app, p))),
+        "tokens" => card(
+            Vec::new(),
+            list(tokens_body(
+                app,
+                height,
+                cell.span >= super::home_quiet::TOKENS_WIDE,
+                p,
+            )),
+        ),
         "sessions" => card(sessions_tools(p), list(sessions_body(app, groups, p))),
         "recap" => card(Vec::new(), list(recap_body(app, p))),
         "week" => card(Vec::new(), list(week_body(app, p))),

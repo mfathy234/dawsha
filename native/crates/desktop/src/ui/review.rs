@@ -67,7 +67,7 @@ fn indent(text: &str) -> (usize, usize) {
 
 fn tint(look: &Look, mark: DiffMark, percent: f32) -> Option<Color> {
     match mark {
-        DiffMark::Added => Some(alpha(look.p.accent, percent)),
+        DiffMark::Added => Some(alpha(look.added(), percent)),
         DiffMark::Removed => Some(alpha(look.p.err, percent)),
         DiffMark::Same => None,
     }

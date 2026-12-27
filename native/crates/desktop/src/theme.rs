@@ -95,6 +95,8 @@ pub struct Palette {
     pub term_fg: Color,
     /// Terminal color tokens for this theme.
     pub terminal: TerminalPalette,
+    /// The Lantern themes' own colours and layers; nothing on every other theme.
+    pub lantern: Option<lantern::Lantern>,
 }
 
 fn hex(rgb: u32) -> Color {
@@ -112,6 +114,7 @@ fn hexa(rgb: u32, alpha: f32) -> Color {
 
 mod accents;
 mod data;
+pub mod lantern;
 pub(crate) mod tone;
 pub use accents::{palette, swatch_id, swatched};
 pub use tone::palette_of;

@@ -1,10 +1,13 @@
-//! The striped progress bar: a round track with a diagonal striped fill, always shown beside its number.
+//! Progress bars: a quiet round track and a fill that fades in from 30% to the full colour, with a clear end.
 
-use super::look::{alpha, mix, Look};
+use super::look::{alpha, Look};
 use iced::mouse;
-use iced::widget::canvas::{self, Frame, Path};
-use iced::widget::Canvas;
+use iced::widget::canvas::{self, gradient, Frame, LineCap, LineDash, Path, Stroke};
+use iced::widget::{container, Canvas};
 use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
+
+/// How strong the fill is where it starts.
+const FADE_FROM: f32 = 0.3;
 
 /// Bar height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,10 +16,8 @@ pub enum BarSize {
     Sm,
     /// 8 px: the default.
     Md,
-    /// 14 px.
+    /// 12 px: the Home hero.
     Lg,
-    /// 22 px: the hero bar of an anchor card.
-    Hero,
 }
 
 impl BarSize {
@@ -25,8 +26,7 @@ impl BarSize {
         match self {
             BarSize::Sm => 6.0,
             BarSize::Md => 8.0,
-            BarSize::Lg => 14.0,
-            BarSize::Hero => 22.0,
+            BarSize::Lg => 12.0,
         }
     }
 }
@@ -36,7 +36,7 @@ impl BarSize {
 pub enum Level {
     /// The accent.
     Normal,
-    /// 80% or more: amber.
+    /// 80% or more: the second colour.
     High,
     /// Full or failed: red.
     Full,
@@ -55,17 +55,55 @@ impl Level {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Stripes {
-    value: Option<f32>,
-    track: Color,
-    hatch: Color,
-    a: Color,
-    b: Color,
-    rtl: bool,
+/// What a bar draws for a value.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shown {
+    /// No reading: a dashed line, so it never reads as nothing used.
+    Unknown,
+    /// Nothing used: the bare track.
+    Empty,
+    Part(f32),
 }
 
-/// A striped bar. `value` is 0 to 1; `None` means there is no reading, drawn as a hatched track.
+fn shown(value: Option<f32>) -> Shown {
+    match value {
+        None => Shown::Unknown,
+        Some(v) if v > 0.0 => Shown::Part(v.min(1.0)),
+        Some(_) => Shown::Empty,
+    }
+}
+
+/// A fill that fades in along `from` to `to`.
+fn fade(color: Color, from: f32, to: f32) -> gradient::Linear {
+    gradient::Linear::new(Point::new(from, 0.0), Point::new(to, 0.0))
+        .add_stop(0.0, alpha(color, 100.0 * FADE_FROM))
+        .add_stop(1.0, color)
+}
+
+fn round(width: f32, height: f32) -> Path {
+    Path::rounded_rectangle(
+        Point::ORIGIN,
+        Size::new(width, height),
+        (height / 2.0).into(),
+    )
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Soft {
+    shown: Shown,
+    track: Color,
+    fill: Color,
+}
+
+fn level_color(look: &Look, level: Level) -> Color {
+    match level {
+        Level::Normal => look.p.accent,
+        Level::High => look.second_fill,
+        Level::Full => look.p.err,
+    }
+}
+
+/// A bar of `value` (0 to 1); `None` means there is no reading.
 pub fn bar<'a, M: 'a>(
     look: &Look,
     value: Option<f32>,
@@ -73,31 +111,60 @@ pub fn bar<'a, M: 'a>(
     level: Level,
     on_anchor: bool,
 ) -> Element<'a, M> {
-    let base = match level {
-        Level::Normal => look.p.accent,
-        Level::High => look.p.needs,
-        Level::Full => look.p.err,
-    };
-    let stripes = Stripes {
-        value: value.map(|v| v.clamp(0.0, 1.0)),
+    let soft = Soft {
+        shown: shown(value),
         track: if on_anchor {
             alpha(Color::WHITE, 10.0)
         } else {
-            alpha(look.p.text, 9.0)
+            look.fill_neutral
         },
-        hatch: if on_anchor {
-            alpha(Color::WHITE, 12.0)
-        } else {
-            alpha(look.p.text, 9.0)
-        },
-        a: base,
-        b: mix(base, Color::WHITE, 65.0),
-        rtl: false,
+        fill: level_color(look, level),
     };
-    Canvas::new(stripes)
+    Canvas::new(soft)
         .width(Length::Fill)
         .height(Length::Fixed(size.height()))
         .into()
+}
+
+impl<M> canvas::Program<M> for Soft {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let (w, h) = (bounds.width, bounds.height);
+        match self.shown {
+            Shown::Unknown => {
+                let line = Path::line(Point::new(1.0, h / 2.0), Point::new(w - 1.0, h / 2.0));
+                frame.stroke(
+                    &line,
+                    Stroke {
+                        line_cap: LineCap::Round,
+                        line_dash: LineDash {
+                            segments: &[2.0, 6.0],
+                            offset: 0,
+                        },
+                        ..Stroke::default()
+                            .with_color(alpha(self.fill, 45.0))
+                            .with_width(2.0)
+                    },
+                );
+            }
+            Shown::Empty => frame.fill(&round(w, h), self.track),
+            Shown::Part(v) => {
+                frame.fill(&round(w, h), self.track);
+                let wide = (v * w).max(h).min(w);
+                frame.fill(&round(wide, h), fade(self.fill, 0.0, wide));
+            }
+        }
+        vec![frame.into_geometry()]
+    }
 }
 
 const THIN: f32 = 4.0;
@@ -176,106 +243,13 @@ impl<M> canvas::Program<M> for Thin {
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let round = |width: f32| {
-            Path::rounded_rectangle(
-                Point::ORIGIN,
-                Size::new(width, bounds.height),
-                (bounds.height / 2.0).into(),
-            )
-        };
-        frame.fill(&round(bounds.width), self.track);
+        frame.fill(&round(bounds.width, bounds.height), self.track);
         let part = bounds.width * state.at(self.value);
         if part > 0.0 {
-            frame.fill(&round(part.max(bounds.height)), self.fill);
+            let part = part.max(bounds.height);
+            frame.fill(&round(part, bounds.height), fade(self.fill, 0.0, part));
         }
         vec![frame.into_geometry()]
-    }
-}
-
-impl<M> canvas::Program<M> for Stripes {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &(),
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let (w, h) = (bounds.width, bounds.height);
-        let r = h / 2.0;
-        frame.fill(
-            &Path::rounded_rectangle(Point::ORIGIN, Size::new(w, h), r.into()),
-            self.track,
-        );
-        match self.value {
-            None => hatch(&mut frame, w, h, self.hatch),
-            Some(v) if v > 0.0 => {
-                let fw = (v * w).max(h).min(w);
-                let x0 = if self.rtl { w - fw } else { 0.0 };
-                frame.fill(
-                    &Path::rounded_rectangle(Point::new(x0, 0.0), Size::new(fw, h), r.into()),
-                    self.a,
-                );
-                if fw > h {
-                    // The stripes go on their own layer, drawn after the fill, so they sit on top of it.
-                    let mut top = Frame::new(renderer, bounds.size());
-                    stripes(&mut top, &pill(x0, fw, h), x0, fw, self.b);
-                    return vec![frame.into_geometry(), top.into_geometry()];
-                }
-            }
-            Some(_) => {}
-        }
-        vec![frame.into_geometry()]
-    }
-}
-
-/// Diagonal stripes at -45 degrees, 5 px wide and 10 px apart measured across the stripe.
-fn stripes(frame: &mut Frame, pill: &[Point], x0: f32, w: f32, color: Color) {
-    let period = 10.0 * std::f32::consts::SQRT_2;
-    bands(frame, pill, (x0, w), period, period / 2.0, color);
-}
-
-/// 1 px diagonal lines every 7 px: a bar with no reading.
-fn hatch(frame: &mut Frame, w: f32, h: f32, color: Color) {
-    bands(frame, &pill(0.0, w, h), (0.0, w), 7.0, 1.5, color);
-}
-
-/// Fills slanted bands, each cut to the pill so that none leaves its round ends. The cut is done on the points,
-/// because a canvas clip is a rectangle.
-fn bands(
-    frame: &mut Frame,
-    pill: &[Point],
-    (x0, w): (f32, f32),
-    period: f32,
-    band: f32,
-    color: Color,
-) {
-    let h = pill.iter().fold(0.0_f32, |top, point| top.max(point.y));
-    let mut x = x0 - h;
-    while x < x0 + w + h {
-        let shape = within(
-            vec![
-                Point::new(x, 0.0),
-                Point::new(x + band, 0.0),
-                Point::new(x + band - h, h),
-                Point::new(x - h, h),
-            ],
-            pill,
-        );
-        if let Some((first, others)) = shape.split_first() {
-            let path = Path::new(|p| {
-                p.move_to(*first);
-                for point in others {
-                    p.line_to(*point);
-                }
-                p.close();
-            });
-            frame.fill(&path, color);
-        }
-        x += period;
     }
 }
 
@@ -325,12 +299,12 @@ fn within(shape: Vec<Point>, clip: &[Point]) -> Vec<Point> {
     shape
 }
 
-/// One run of a split bar: how many units it covers, its colour, and whether it is striped.
+/// One run of a split bar: how many units it covers, its colour, and whether it fades in.
 #[derive(Debug, Clone, Copy)]
 pub struct Part {
     pub units: usize,
     pub color: Color,
-    pub striped: bool,
+    pub fade: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -365,7 +339,6 @@ impl<M> canvas::Program<M> for Split {
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let mut top = Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
         let round = pill(0.0, w, h);
         frame.fill(
@@ -396,33 +369,40 @@ impl<M> canvas::Program<M> for Split {
                     }
                     p.close();
                 });
-                frame.fill(&shape, part.color);
-                if part.striped {
-                    stripes(&mut top, &cut, x, wide, mix(part.color, Color::WHITE, 65.0));
+                if part.fade {
+                    frame.fill(&shape, fade(part.color, x, x + wide));
+                } else {
+                    frame.fill(&shape, part.color);
                 }
             }
             x += wide;
         }
-        vec![frame.into_geometry(), top.into_geometry()]
+        vec![frame.into_geometry()]
     }
 }
 
-/// How many cells the small battery has.
-const CHARGE_CELLS: u8 = 10;
+/// The width of the small limit bar beside a percentage.
+const CHARGE: f32 = 44.0;
 
-/// A small battery: ten cells filled to the share used, coloured by how full it is.
-pub fn charge<'a, M: 'a>(look: &Look, percent: f64) -> iced::Element<'a, M> {
-    let color = match percent {
-        p if p >= 90.0 => look.p.err,
-        p if p >= 80.0 => look.p.needs,
-        p if p >= 70.0 => look.p.working,
-        _ => look.p.accent,
-    };
-    let mut cells = iced::widget::Row::new().spacing(1.5);
-    for index in 0..CHARGE_CELLS {
-        let on = f64::from(index) < (percent / f64::from(CHARGE_CELLS)).round();
-        let fill = if on { color } else { alpha(look.p.text2, 18.0) };
-        cells = cells.push(super::swatch(fill, 3.0, 12.0, 1.0));
+/// A small bar of the share of a limit used, coloured by how full it is.
+pub fn charge<'a, M: 'a>(look: &Look, percent: f64) -> Element<'a, M> {
+    let value = (percent / 100.0) as f32;
+    container(bar(look, Some(value), BarSize::Md, Level::of(value), false))
+        .width(Length::Fixed(CHARGE))
+        .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_warns_from_80_and_keeps_no_reading_apart_from_nothing() {
+        assert_eq!(Level::of(0.79), Level::Normal);
+        assert_eq!(Level::of(0.8), Level::High);
+        assert_eq!(Level::of(1.0), Level::Full);
+        assert_eq!(shown(None), Shown::Unknown);
+        assert_eq!(shown(Some(0.0)), Shown::Empty);
+        assert_eq!(shown(Some(1.4)), Shown::Part(1.0));
     }
-    cells.into()
 }

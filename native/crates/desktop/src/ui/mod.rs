@@ -4,6 +4,7 @@
 //! The spec is `docs/native/design-system.md`.
 
 pub mod account_pill;
+pub mod ambient;
 pub mod backdrop;
 pub mod badge;
 pub mod bar;
@@ -69,6 +70,7 @@ pub mod layout;
 pub mod list;
 pub mod live;
 pub mod look;
+pub mod look_offer;
 pub mod markdown;
 pub mod marks;
 pub mod menu;

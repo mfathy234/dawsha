@@ -11,7 +11,6 @@ use crate::home::{bar_heights, changes_text, span_text};
 use crate::home_data::HomeUsage;
 use crate::theme::Palette;
 use crate::ui::{self, dash, Ink, Look, Role, Tile};
-use chrono::{Local, Timelike};
 use dawsha_agents::scan::Agent;
 use dawsha_recap::work_dashboard::{active_ms, WorkReport};
 use dawsha_recap::work_recap::{RecapRow, TodayRecap};
@@ -120,7 +119,7 @@ pub(super) fn week_body(app: &App, p: Palette) -> Element<'static, Msg> {
         .map(|(at, (ms, label))| dash::ChartColumn {
             share: *ms as f32 / most as f32,
             label: label.to_string(),
-            current: at == today,
+            peak: at == today,
         })
         .collect();
     body.push(row![figure, facts].spacing(ui::tokens::SP4).wrap())
@@ -254,9 +253,8 @@ fn usage_rows(body: Column<'static, Msg>, usage: &HomeUsage, p: Palette) -> Colu
             .width(Length::Fill),
         );
     }
-    let hour = Local::now().hour() as usize;
     let chart = if usage.hourly.iter().any(|value| *value > 0.0) {
-        hourly_chart(&usage.hourly, hour, p)
+        hourly_chart(&usage.hourly, p)
     } else {
         ui::empty_line(&look, "No usage yet today.")
     };
@@ -274,8 +272,8 @@ fn week_line(usage: &HomeUsage, p: Palette) -> Element<'static, Msg> {
     ui::tc(&Look::new(p), Role::Secondary, Ink::Text2, value).into()
 }
 
-/// One column per hour of today across the card; the current hour is in the accent color.
-fn hourly_chart(values: &[f64], current: usize, p: Palette) -> Element<'static, Msg> {
+/// One column per hour of today across the card; the busiest hour is in the full accent.
+fn hourly_chart(values: &[f64], p: Palette) -> Element<'static, Msg> {
     let columns = bar_heights(values, 1.0)
         .into_iter()
         .enumerate()
@@ -286,7 +284,7 @@ fn hourly_chart(values: &[f64], current: usize, p: Palette) -> Element<'static, 
             } else {
                 String::new()
             },
-            current: hour == current,
+            peak: share >= 1.0,
         })
         .collect();
     dash::column_chart(&Look::new(p), columns, BAR_PX)

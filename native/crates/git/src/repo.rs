@@ -4,8 +4,11 @@ use crate::process::{run_git, QUICK_TIMEOUT};
 use crate::status::{
     parse_numstat_z, parse_status_v2, with_counts, GitFileEntry, GitStatusInfo, RepoStatus,
 };
+use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::SystemTime;
 
 pub(crate) const NOT_A_REPO: &str = "This folder is not a git repository.";
 
@@ -74,23 +77,72 @@ fn line_count(text: &str) -> u64 {
     }
 }
 
+/// An untracked file as it was when its lines were counted; no count for one that is not shown as text.
+#[derive(Clone, Copy)]
+struct Counted {
+    size: u64,
+    modified: SystemTime,
+    lines: Option<u64>,
+}
+
+type Counts = HashMap<PathBuf, Counted>;
+
+/// The counts of each repository's untracked files. The status is read every few seconds, and a folder of
+/// pictures or reports must not be read whole each time.
+static COUNTED: LazyLock<Mutex<HashMap<String, Counts>>> = LazyLock::new(Mutex::default);
+
+/// The line count of one file, read only when its size or time changed since `known`.
+fn counted(path: &Path, known: &Counts) -> Option<Counted> {
+    let info = fs::metadata(path).ok()?;
+    let (size, modified) = (info.len(), info.modified().ok()?);
+    if let Some(same) = known
+        .get(path)
+        .filter(|held| held.size == size && held.modified == modified)
+    {
+        return Some(*same);
+    }
+    Some(Counted {
+        size,
+        modified,
+        lines: read_text_file(path).map(|text| line_count(&text)),
+    })
+}
+
 fn count_untracked(root: &str, files: Vec<GitFileEntry>) -> Vec<GitFileEntry> {
-    files
+    let known = COUNTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(root)
+        .cloned()
+        .unwrap_or_default();
+    // Only the files still listed are kept, so the memory follows the repository.
+    let mut kept = Counts::new();
+    let files = files
         .into_iter()
         .map(|file| {
             if !file.untracked {
                 return file;
             }
-            match read_text_file(&Path::new(root).join(&file.path)) {
-                Some(text) => GitFileEntry {
-                    added: Some(line_count(&text)),
+            let path = Path::new(root).join(&file.path);
+            let Some(count) = counted(&path, &known) else {
+                return file;
+            };
+            kept.insert(path, count);
+            match count.lines {
+                Some(lines) => GitFileEntry {
+                    added: Some(lines),
                     removed: Some(0),
                     ..file
                 },
                 None => file,
             }
         })
-        .collect()
+        .collect();
+    COUNTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(root.to_string(), kept);
+    files
 }
 
 /// The branch, upstream, changed files and their line counts for the repository that holds `folder`.
@@ -134,4 +186,24 @@ pub fn repo_status_typed(folder: &str) -> Result<RepoStatus, RepoStatusError> {
         root,
         info: GitStatusInfo { files, ..info },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{counted, Counts};
+
+    #[test]
+    fn an_untracked_file_is_read_again_only_when_it_changes() {
+        let path = std::env::temp_dir().join(format!("dawsha-counted-{}.txt", std::process::id()));
+        std::fs::write(&path, "one\ntwo\n").expect("write");
+        let mut first = counted(&path, &Counts::new()).expect("counted");
+        assert_eq!(first.lines, Some(2));
+        // A count no reading could give shows the file was not opened again.
+        first.lines = Some(99);
+        let known = Counts::from([(path.clone(), first)]);
+        assert_eq!(counted(&path, &known).expect("kept").lines, Some(99));
+        std::fs::write(&path, "one\ntwo\nthree\n").expect("write");
+        assert_eq!(counted(&path, &known).expect("read").lines, Some(3));
+        std::fs::remove_file(&path).expect("remove");
+    }
 }

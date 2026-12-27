@@ -99,5 +99,5 @@ fn slot_view(look: &Look, slot: &Slot, now: i64, first: bool) -> Element<'static
     ]
     .spacing(2)
     .width(Length::Fill);
-    dash::slot_box(look, body, first)
+    dash::slot_box(look, body)
 }

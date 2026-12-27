@@ -33,6 +33,7 @@ pub(crate) const KEYS: &[&str] = &[
     "theme",
     "accent",
     "themeAccent",
+    "lantern",
     "confirmClose",
     "notifyNeeds",
     "notificationSound",

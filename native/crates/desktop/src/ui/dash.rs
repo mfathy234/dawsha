@@ -1,15 +1,14 @@
 //! The Home board's surfaces: cards that fill their grid cell, the header, its count pills and the handles that
 //! move a card.
 
-use super::bar::{bar, BarSize, Level};
 use super::card::card_style;
-use super::look::{alpha, mix, Ink, Look};
+use super::look::{alpha, Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
 use iced::alignment::Vertical;
 use iced::gradient::Linear;
 use iced::mouse;
-use iced::widget::{column, container, mouse_area, row, Space};
+use iced::widget::{column, container, mouse_area, row, scrollable, Space};
 use iced::{Background, Border, Color, Degrees, Element, Gradient, Length, Padding};
 
 pub use super::dash_anchor::*;
@@ -48,7 +47,7 @@ pub fn panel_card<'a, M: 'a>(
         head = head.push(handle);
     }
     head = head.push(
-        container(line(&look, Role::CardTitle, Ink::Text, title.into()))
+        container(line(&look, Role::SectionTitle, Ink::Text, title.into()))
             .width(Length::Fill)
             .clip(true),
     );
@@ -59,8 +58,9 @@ pub fn panel_card<'a, M: 'a>(
         .height(Length::Fixed(HEAD))
         .align_y(Vertical::Center)
         .padding(Padding {
-            left: SP4,
-            right: SP3,
+            left: SP6,
+            right: SP4,
+            top: SP2,
             ..Padding::ZERO
         });
     let inside = column![head, container(body).height(Length::Fill)];
@@ -107,7 +107,7 @@ fn card_of<'a, M: 'a>(
     container(content)
         .width(Length::Fill)
         .height(height)
-        .padding(Padding::from([SP3, SP4]))
+        .padding(Padding::from([SP4, SP6]))
         .align_y(Vertical::Center)
         .clip(true)
         .style(move |_| {
@@ -161,28 +161,6 @@ pub fn pulse_pill<'a, M: 'a>(
                 },
                 R_PILL,
             ),
-            ..container::Style::default()
-        })
-        .into()
-}
-
-/// A striped bar inside a round edge, so no stripe shows past the ends.
-pub fn edged_bar<'a, M: 'a>(
-    look: &Look,
-    value: Option<f32>,
-    size: BarSize,
-    level: Level,
-    on_dark: bool,
-) -> Element<'a, M> {
-    let line = if on_dark {
-        alpha(Color::WHITE, 14.0)
-    } else {
-        look.line_strong
-    };
-    container(bar(look, value, size, level, on_dark))
-        .padding(1)
-        .style(move |_| container::Style {
-            border: edge(line, R_PILL),
             ..container::Style::default()
         })
         .into()
@@ -248,84 +226,40 @@ pub fn tinted_box<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) ->
         .into()
 }
 
-/// One coming event: its time, what it is and a line of detail; the first has an accent edge.
-pub fn slot_box<'a, M: 'a>(
-    look: &Look,
-    content: impl Into<Element<'a, M>>,
-    first: bool,
-) -> Element<'a, M> {
+/// One coming event on its own quiet tile: its time, what it is and a line of detail.
+pub fn slot_box<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     let look = *look;
     container(content)
         .width(Length::Fill)
         .padding(SP2)
         .clip(true)
         .style(move |_| container::Style {
-            background: Some(Background::Color(look.p.well)),
-            border: edge(
-                if first {
-                    alpha(look.p.accent, 40.0)
-                } else {
-                    look.line
-                },
-                R_TILE,
-            ),
+            background: Some(Background::Color(look.fill_neutral)),
+            border: Border {
+                radius: R_TILE.into(),
+                ..Border::default()
+            },
             ..container::Style::default()
         })
         .into()
 }
 
-/// Home's header: a title over its date, the trailing controls and a soft wash from the two top corners.
-pub fn page_header<'a, M: 'a>(
+/// Home's scrolling page under its first row: the hero and the cards, `side` in from both edges.
+pub fn home_page<'a, M: 'a>(
     look: &Look,
-    title: &'static str,
-    date: String,
-    trailing: Vec<Element<'a, M>>,
-    stacked: bool,
+    side: f32,
+    content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let words = column![
-        line(look, Role::Display, Ink::Text, title),
-        line(look, Role::Secondary, Ink::Text2, date)
-    ]
-    .spacing(SP1);
-    // A narrow page puts what follows the greeting on a line of its own.
-    let head: Element<'a, M> = if stacked {
-        let tools = trailing
-            .into_iter()
-            .fold(row![].spacing(SP2), |line, item| line.push(item))
-            .align_y(Vertical::Center);
-        column![words, tools].spacing(SP3).into()
-    } else {
-        let line = row![container(words).width(Length::Fill)].spacing(SP2);
-        trailing
-            .into_iter()
-            .fold(line, |line, item| line.push(item))
-            .align_y(Vertical::Center)
-            .into()
-    };
-    let ground = look.p.bg;
-    let wash = Linear::new(Degrees(100.0))
-        .add_stop(0.0, mix(look.p.accent, ground, 9.0))
-        .add_stop(0.34, ground)
-        .add_stop(0.7, ground)
-        .add_stop(1.0, mix(look.p.working, ground, 6.0));
-    let seam = look.line;
-    column![
-        container(head)
-            .padding(Padding::from([0.0, SP6]))
-            .width(Length::Fill)
-            .height(Length::Fixed(if stacked { 124.0 } else { 96.0 }))
-            .align_y(Vertical::Center)
-            .style(move |_| container::Style {
-                background: Some(Background::Gradient(Gradient::Linear(wash))),
-                ..container::Style::default()
-            }),
-        container(Space::new())
-            .width(Length::Fill)
-            .height(Length::Fixed(1.0))
-            .style(move |_| container::Style {
-                background: Some(Background::Color(seam)),
-                ..container::Style::default()
-            })
-    ]
-    .into()
+    let inside = container(content).width(Length::Fill).padding(Padding {
+        top: SP2,
+        right: side,
+        bottom: SP7,
+        left: side,
+    });
+    let area = scrollable(inside)
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new().width(6).scroller_width(6),
+        ))
+        .height(Length::Fill);
+    super::layout::themed(look, area).into()
 }

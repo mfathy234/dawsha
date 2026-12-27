@@ -166,7 +166,7 @@ impl<M> Widget<M, Theme, Renderer> for Placed<'_, M> {
                         // Exactly its share: a bar never says it lasted longer because its words are long.
                         Some(share) => {
                             let wide = (share * width).clamp(0.0, width);
-                            layout::Limits::new(Size::new(wide, *tall), Size::new(wide, *tall))
+                            layout::Limits::new(Size::new(wide, 0.0), Size::new(wide, *tall))
                         }
                         None => layout::Limits::new(Size::ZERO, Size::new(width, *tall)),
                     };

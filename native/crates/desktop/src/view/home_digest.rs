@@ -6,7 +6,6 @@ use crate::home_summary::{hourly_minutes, sentences, DayFacts};
 use crate::services::now_millis;
 use crate::theme::Palette;
 use crate::ui::{self, dash, icons, BarSize, Ink, Kind, Level, Look, Role};
-use chrono::Timelike;
 use iced::widget::{column, row, Column};
 use iced::Element;
 
@@ -52,7 +51,7 @@ fn day_words<'a>(
     let minutes = app.home.reports.as_ref().map_or([0; 24], |reports| {
         hourly_minutes(&reports[1].items, start, now)
     });
-    let hour = chrono::Local::now().hour() as usize;
+    let most = minutes.iter().copied().max().unwrap_or(0);
     let columns = minutes
         .iter()
         .enumerate()
@@ -63,7 +62,7 @@ fn day_words<'a>(
                 String::new()
             },
             share: *value as f32 / 60.0,
-            current: at == hour,
+            peak: most > 0 && *value == most,
         })
         .collect();
     body.push(ui::tc(

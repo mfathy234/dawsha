@@ -1,28 +1,32 @@
 //! Small drawings of Home's data: the day's lane and bars, the column chart and the pull request's steps.
 
 use super::bar::{bar, BarSize, Level};
-use super::dash::{dot, edge};
+use super::dash::dot;
 use super::look::{alpha, mix, Ink, Look};
 use super::tokens::*;
-use super::typo::{line, plain, Role};
-use iced::alignment::{Horizontal, Vertical};
+use super::typo::{line, Role};
+use iced::alignment::Vertical;
+use iced::gradient::Linear;
 use iced::mouse;
-use iced::widget::canvas::{self, Frame, LineDash, Path, Stroke};
-use iced::widget::{column, container, row, stack, Canvas, Space};
+use iced::widget::canvas::{self, Frame};
+use iced::widget::{column, container, row, Canvas, Space};
 use iced::{
-    Background, Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, Size, Theme,
+    Background, Border, Color, Degrees, Element, Gradient, Length, Padding, Point, Rectangle,
+    Renderer, Size, Theme,
 };
 
-/// The ground of a day lane: an outlined, hatched track with a dashed line at now.
+/// How thick a session's bar on the day is.
+const DAY_BAR: f32 = 16.0;
+
+/// One thin line down the lanes at now; `left` is the width of the names beside them.
 #[derive(Debug, Clone, Copy)]
-struct Lane {
-    line: Color,
-    hatch: Color,
-    now: Color,
+struct NowLine {
+    color: Color,
+    left: f32,
     at: f32,
 }
 
-impl<M> canvas::Program<M> for Lane {
+impl<M> canvas::Program<M> for NowLine {
     type State = ();
 
     fn draw(
@@ -34,58 +38,27 @@ impl<M> canvas::Program<M> for Lane {
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let (w, h) = (bounds.width, bounds.height);
-        let r = h / 2.0;
-        let outline = Path::rounded_rectangle(
-            Point::new(0.5, 0.5),
-            Size::new((w - 1.0).max(0.0), h - 1.0),
-            (r - 0.5).into(),
-        );
-        let mut x = r;
-        while x < w - r {
-            let lean = (h - 2.0).min(w - r - x);
-            let stripe = Path::line(Point::new(x, h - 1.0), Point::new(x + lean, h - 1.0 - lean));
-            frame.stroke(
-                &stripe,
-                Stroke::default().with_color(self.hatch).with_width(1.0),
-            );
-            x += 7.0;
-        }
-        frame.stroke(
-            &outline,
-            Stroke::default().with_color(self.line).with_width(1.0),
-        );
-        let at = (self.at * w).clamp(1.0, w - 1.0);
-        frame.stroke(
-            &Path::line(Point::new(at, 0.0), Point::new(at, h)),
-            Stroke {
-                line_dash: LineDash {
-                    segments: &[4.0, 3.0],
-                    offset: 0,
-                },
-                ..Stroke::default().with_color(self.now).with_width(2.0)
-            },
+        let track = (bounds.width - self.left).max(0.0);
+        let at = (self.left + self.at * track).min(bounds.width - 1.0);
+        frame.fill_rectangle(
+            Point::new(at.floor(), 0.0),
+            Size::new(1.0, bounds.height),
+            self.color,
         );
         vec![frame.into_geometry()]
     }
 }
 
-/// A day lane `height` high with its bars placed over the ground; `now` is the share of the width that is now.
-pub fn day_lane<'a, M: 'a>(
-    look: &Look,
-    height: f32,
-    now: f32,
-    bars: Vec<(super::placed::TrackSpot, Element<'a, M>)>,
-) -> Element<'a, M> {
-    let ground = Canvas::new(Lane {
-        line: look.line,
-        hatch: alpha(look.p.text, 9.0),
-        now: alpha(look.p.accent, 70.0),
-        at: now,
+/// The line at `at` (0 to 1) of the tracks, filling the area behind the lanes.
+pub fn now_line<'a, M: 'a>(look: &Look, left: f32, at: f32) -> Element<'a, M> {
+    Canvas::new(NowLine {
+        color: look.line_strong,
+        left,
+        at,
     })
     .width(Length::Fill)
-    .height(Length::Fixed(height));
-    stack![ground, super::placed::track(height, bars)].into()
+    .height(Length::Fill)
+    .into()
 }
 
 /// How a session stands on its bar.
@@ -97,18 +70,22 @@ pub enum BarState {
     Idle,
 }
 
-/// The dot of a state in the legend, and the colour it stands for.
-pub fn legend_dot<'a, M: 'a>(look: &Look, state: BarState) -> Element<'a, M> {
-    let color = match state {
-        BarState::Done => mix(look.p.done, look.p.surface, 55.0),
-        BarState::Working => look.p.accent,
-        BarState::Needs => look.p.needs,
+fn state_color(look: &Look, state: BarState) -> Color {
+    match state {
+        BarState::Done => look.p.accent,
+        BarState::Working => look.p.working,
+        BarState::Needs => look.second_fill,
         BarState::Idle => look.p.text3,
-    };
-    dot(color, 10.0)
+    }
 }
 
-/// A session's bar on a lane, with its state written on it. With a message it opens the session.
+/// The dot of a state in the legend, in the colour of its bars.
+pub fn legend_dot<'a, M: 'a>(look: &Look, state: BarState) -> Element<'a, M> {
+    dot(state_color(look, state), 8.0)
+}
+
+/// A session's round bar on a lane, fading in to its state's colour. `words` show on hover; with a message it
+/// opens the session.
 pub fn day_bar<'a, M: Clone + 'a>(
     look: &Look,
     state: BarState,
@@ -116,40 +93,32 @@ pub fn day_bar<'a, M: Clone + 'a>(
     on_press: Option<M>,
 ) -> Element<'a, M> {
     let look = *look;
-    let (fill, border) = match state {
-        BarState::Done => (mix(look.p.done, look.p.surface, 30.0), Color::TRANSPARENT),
-        BarState::Working => (look.p.accent, Color::TRANSPARENT),
-        BarState::Needs => (look.needs_soft, alpha(look.p.needs, 45.0)),
-        BarState::Idle => (look.p.raised, look.line),
-    };
-    let ink = if state == BarState::Working {
-        look.p.on_accent
-    } else {
-        look.p.text
-    };
-    let face = container(plain(Role::Caption, words).color(ink))
-        .clip(true)
-        .center_x(Length::Fill)
-        .center_y(Length::Fill);
-    let bar = super::press::press(face)
+    let color = state_color(&look, state);
+    let bar = super::press::press(Space::new())
         .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(Padding::from([0.0, SP2]))
+        .height(Length::Fixed(DAY_BAR))
+        .padding(0)
         .on_press_maybe(on_press)
-        .style(move |_, status| iced::widget::button::Style {
-            background: Some(Background::Color(match status {
-                iced::widget::button::Status::Hovered => mix(look.p.text, fill, 6.0),
-                iced::widget::button::Status::Pressed => mix(look.p.text, fill, 12.0),
-                _ => fill,
-            })),
-            text_color: ink,
-            border: edge(border, R_PILL),
-            ..iced::widget::button::Style::default()
+        .style(move |_, status| {
+            let lift = match status {
+                iced::widget::button::Status::Hovered => 10.0,
+                iced::widget::button::Status::Pressed => 18.0,
+                _ => 0.0,
+            };
+            let end = mix(look.p.text, color, lift);
+            let fade = Linear::new(Degrees(90.0))
+                .add_stop(0.0, alpha(end, 30.0))
+                .add_stop(1.0, end);
+            iced::widget::button::Style {
+                background: Some(Background::Gradient(Gradient::Linear(fade))),
+                border: Border {
+                    radius: R_PILL.into(),
+                    ..Border::default()
+                },
+                ..iced::widget::button::Style::default()
+            }
         });
-    container(bar)
-        .width(Length::Fill)
-        .padding(Padding::from([4.0, 0.0]))
-        .into()
+    super::button::tip_on(&look, bar, words)
 }
 
 /// The hour now, written on the accent colour above the lanes.
@@ -170,57 +139,116 @@ pub fn now_chip<'a, M: 'a>(look: &Look, words: String) -> Element<'a, M> {
         .into()
 }
 
-/// One column of a chart: its share of the tallest, the label under it and whether it is the current one.
+/// One column of a chart: its share of the tallest, the label under it and whether it is the busiest one.
+#[derive(Clone)]
 pub struct ChartColumn {
     pub share: f32,
     pub label: String,
-    pub current: bool,
+    pub peak: bool,
 }
 
-/// Columns `height` high with a label under each.
+/// The widest a column is drawn.
+const COLUMN: f32 = 40.0;
+/// The nearest the middles of two labels may stand.
+const LABEL_ROOM: f32 = 20.0;
+const LABEL_HEIGHT: f32 = 16.0;
+const EMPTY_MARK: f32 = 2.0;
+
+/// Leaves out the labels that would run into the one before, `pitch` apart.
+fn thinned(columns: Vec<ChartColumn>, pitch: f32) -> Vec<ChartColumn> {
+    let mut last: Option<usize> = None;
+    columns
+        .into_iter()
+        .enumerate()
+        .map(|(at, mut item)| {
+            if !item.label.is_empty() {
+                if last.is_some_and(|last| (at - last) as f32 * pitch < LABEL_ROOM) {
+                    item.label.clear();
+                } else {
+                    last = Some(at);
+                }
+            }
+            item
+        })
+        .collect()
+}
+
+fn column_bar<'a, M: 'a>(look: &Look, share: f32, peak: bool, height: f32) -> Element<'a, M> {
+    let look = *look;
+    let empty = share <= 0.0;
+    let tall = if empty {
+        EMPTY_MARK
+    } else {
+        (share.min(1.0) * height).round().max(EMPTY_MARK)
+    };
+    let (top, foot) = if peak {
+        (look.p.accent, alpha(look.key, 14.0))
+    } else {
+        (alpha(look.key, 50.0), alpha(look.key, 6.0))
+    };
+    let bar = container(Space::new())
+        .width(Length::Fill)
+        .height(Length::Fixed(tall))
+        .max_width(COLUMN)
+        .style(move |_| {
+            let fade = Linear::new(Degrees(180.0))
+                .add_stop(0.0, top)
+                .add_stop(1.0, foot);
+            let (background, radius) = if empty {
+                (Background::Color(look.fill_neutral), 1.0.into())
+            } else {
+                let radius = iced::border::Radius {
+                    top_left: R_CONTROL,
+                    top_right: R_CONTROL,
+                    ..iced::border::Radius::default()
+                };
+                (Background::Gradient(Gradient::Linear(fade)), radius)
+            };
+            container::Style {
+                background: Some(background),
+                border: Border {
+                    radius,
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            }
+        });
+    container(bar)
+        .center_x(Length::Fill)
+        .height(Length::Fixed(height))
+        .align_y(Vertical::Bottom)
+        .into()
+}
+
+/// Columns `height` high with a label under each, as many labels as have room.
 pub fn column_chart<'a, M: 'a>(
     look: &Look,
     columns: Vec<ChartColumn>,
     height: f32,
 ) -> Element<'a, M> {
     let look = *look;
-    columns
-        .into_iter()
-        .fold(row![].spacing(3), |chart, item| {
-            let tall = (item.share.clamp(0.0, 1.0) * height).round();
-            let tone = if item.current {
-                look.p.accent
-            } else {
-                alpha(look.p.accent, 45.0)
-            };
-            let bar = container(Space::new())
-                .width(Length::Fill)
-                .height(Length::Fixed(tall))
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(tone)),
-                    border: Border {
-                        radius: 3.0.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                });
-            let ink = if item.current { Ink::Text } else { Ink::Text3 };
-            chart.push(
-                column![
-                    container(bar)
-                        .width(Length::Fill)
-                        .height(Length::Fixed(height))
-                        .align_y(Vertical::Bottom),
-                    container(line(&look, Role::Caption, ink, item.label))
-                        .height(Length::Fixed(14.0))
-                        .width(Length::Fill)
-                        .align_x(Horizontal::Center),
-                ]
-                .spacing(SP1)
-                .width(Length::Fill),
-            )
-        })
-        .into()
+    iced::widget::responsive(move |size| {
+        let pitch = size.width / columns.len().max(1) as f32;
+        let gap = if pitch > 24.0 { SP2 } else { SP_H };
+        thinned(columns.clone(), pitch)
+            .into_iter()
+            .fold(row![].spacing(gap), |chart, item| {
+                let ink = if item.peak { Ink::Text } else { Ink::Text3 };
+                chart.push(
+                    column![
+                        column_bar(&look, item.share, item.peak, height),
+                        container(line(&look, Role::Caption, ink, item.label))
+                            .height(Length::Fixed(LABEL_HEIGHT))
+                            .center_x(Length::Fill),
+                    ]
+                    .spacing(SP2)
+                    .width(Length::Fill),
+                )
+            })
+            .into()
+    })
+    .height(Length::Fixed(height + SP2 + LABEL_HEIGHT))
+    .into()
 }
 
 /// One step of a pull request.

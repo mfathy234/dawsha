@@ -97,6 +97,8 @@ impl SavedCompare {
 /// Represents one of the visual themes offered by the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
+    Lantern,
+    LanternLight,
     GridDark,
     DawshaCards,
     GraphiteCards,
@@ -118,7 +120,9 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
+        Self::Lantern,
+        Self::LanternLight,
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -141,6 +145,8 @@ impl Theme {
     /// The stable identifier saved in settings.
     pub const fn id(self) -> &'static str {
         match self {
+            Self::Lantern => "lantern",
+            Self::LanternLight => "lantern-light",
             Self::GridDark => "grid-dark",
             Self::DawshaCards => "dawsha-cards",
             Self::GraphiteCards => "graphite-cards",
@@ -164,6 +170,8 @@ impl Theme {
     /// The display name used by Dawsha 1's appearance picker.
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Lantern => "Lantern",
+            Self::LanternLight => "Lantern Light",
             Self::GridDark => "Dawsha",
             Self::DawshaCards => "Dawsha Cards",
             Self::GraphiteCards => "Graphite Cards",
@@ -188,7 +196,8 @@ impl Theme {
     pub const fn is_light(self) -> bool {
         matches!(
             self,
-            Self::DawshaDaylight
+            Self::LanternLight
+                | Self::DawshaDaylight
                 | Self::DawshaDaylightDark
                 | Self::Paper
                 | Self::GithubLight
@@ -202,6 +211,8 @@ impl Theme {
     /// Resolves current IDs and migrates settings from the former two-theme picker.
     pub fn from_id(value: &str) -> Option<Self> {
         Some(match value {
+            "lantern" => Self::Lantern,
+            "lantern-light" => Self::LanternLight,
             "grid-dark" | "Dark" | "dark" => Self::GridDark,
             "dawsha-cards" => Self::DawshaCards,
             "graphite-cards" => Self::GraphiteCards,
@@ -221,6 +232,11 @@ impl Theme {
             "github-light" => Self::GithubLight,
             _ => return None,
         })
+    }
+
+    /// Whether this is one of the two Lantern themes.
+    pub const fn is_lantern(self) -> bool {
+        matches!(self, Self::Lantern | Self::LanternLight)
     }
 
     /// Compatibility alias for code written before the full theme picker.
@@ -469,6 +485,8 @@ pub struct Settings {
     pub accent: Accent,
     /// The accent swatch picked in Dawsha 1; empty keeps the theme's own.
     pub theme_accent: String,
+    /// The Lantern themes' two colours and their glass switch.
+    pub lantern: crate::theme::lantern::Prefs,
     pub confirm_close: bool,
     /// The folder new sessions start in; None is the supervisor's own folder.
     pub folder: Option<String>,
@@ -719,6 +737,7 @@ impl Default for Settings {
             theme: Theme::GridDark,
             accent: Accent::Emerald,
             theme_accent: String::new(),
+            lantern: crate::theme::lantern::Prefs::default(),
             confirm_close: true,
             folder: None,
             recent_folders: Vec::new(),
@@ -1347,6 +1366,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     (settings.full_access, settings.presets) = crate::settings_start::parse(obj);
     settings.terminal_text = crate::settings_terminal::parse(obj);
     settings.warm_tone = crate::theme::tone::parse(obj);
+    settings.lantern = crate::theme::lantern::parse(obj);
     settings.appearance = crate::appearance::parse(obj);
     settings.pages = crate::page_bar::PagePrefs::parse(obj);
     settings.more = crate::settings_more::parse(obj);
@@ -1700,6 +1720,7 @@ pub fn to_json(settings: &Settings) -> String {
             object.remove("updateChannel");
         }
         crate::appearance::write(settings.appearance, settings.warm_tone, object);
+        crate::theme::lantern::write(settings.lantern, object);
         settings.pages.write(object);
         crate::settings_terminal::write(settings.terminal_text, object);
         crate::settings_start::write(settings.full_access, &settings.presets, object);

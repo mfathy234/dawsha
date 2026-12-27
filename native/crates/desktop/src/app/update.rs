@@ -51,7 +51,9 @@ fn offer_notes(app: &mut App) {
     }
     let seen = app.settings.last_seen_version.clone();
     if let Some(seen) = seen.filter(|seen| is_newer(&current, seen)) {
-        app.whats_new = Some(false);
+        if !super::lantern_offer::open(app, &seen) {
+            app.whats_new = Some(false);
+        }
         app.whats_new_from = Some(seen);
     }
     super::change_settings(app, |s| s.last_seen_version = Some(current));

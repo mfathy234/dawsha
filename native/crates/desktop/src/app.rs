@@ -89,6 +89,7 @@ pub mod in_chat;
 pub mod inventory_service;
 mod item_start;
 mod keys;
+pub mod lantern_offer;
 pub(crate) use self::keys::escape_request;
 mod launch;
 mod layout_snapshots;
@@ -1102,6 +1103,10 @@ pub struct App {
     pub whats_new: Option<bool>,
     /// The version the app was updated from, while the notes opened by that update show.
     pub whats_new_from: Option<String>,
+    /// The open offer to try Lantern.
+    pub lantern_offer: Option<lantern_offer::Offer>,
+    /// The look to go back to while Lantern is being tried.
+    pub lantern_before: Option<lantern_offer::Before>,
     /// The open full-access or preset dialog.
     pub preset_dialog: Option<presets::PresetDialog>,
     /// When the main window last lost focus, while catch-up is enabled.
@@ -1458,6 +1463,8 @@ pub enum Msg {
     /// Font metadata read off the window thread.
     FontsLoaded(Vec<crate::font_list::FontFamily>),
     SetTheme(Theme),
+    /// The "Try Lantern" popup and its bar.
+    LanternOffer(lantern_offer::OfferMsg),
     /// Change the accent overlay immediately and save it with the settings.
     SetAccent(Accent),
     /// Open the system picker for a background image.
@@ -2532,6 +2539,8 @@ impl App {
             preset_dialog: None,
             whats_new: None,
             whats_new_from: None,
+            lantern_offer: None,
+            lantern_before: None,
             highlights: Default::default(),
             todo_stalled: Default::default(),
             away_since: None,
@@ -5006,6 +5015,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::RegisterProject { folder, name } => add_project(app, &folder, name.as_deref()),
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
+        Msg::LanternOffer(message) => lantern_offer::apply(app, message),
         Msg::SetAccent(accent) => change_settings(app, |s| s.accent = accent),
         Msg::PickBackground => return background::pick(),
         Msg::BackgroundPicked(path) => return background::picked(app, path),

@@ -150,6 +150,8 @@ pub enum SettingsMsg {
     CliOnPath(bool),
     /// Warm greys or the theme's own.
     WarmTone(bool),
+    /// A Lantern colour or its glass switch.
+    Lantern(crate::theme::lantern::Change),
     /// Put the typing cursor in a field.
     FocusId(&'static str),
     /// The rows kept in `settings_typed`.
@@ -219,6 +221,9 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
             Err(error) => app.settings_screen.error = Some(error),
         },
         SettingsMsg::WarmTone(on) => super::change_settings(app, |s| s.warm_tone = on),
+        SettingsMsg::Lantern(change) => super::change_settings(app, |s| {
+            s.lantern = crate::theme::lantern::changed(s.lantern, change)
+        }),
         SettingsMsg::FocusId(id) => return iced::widget::operation::focus(id),
         SettingsMsg::More(message) => return super::settings_typed::update(app, message),
         SettingsMsg::Panes(panes) => {

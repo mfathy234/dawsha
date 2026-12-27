@@ -445,7 +445,10 @@ pub fn needs_wash<'a, M: 'a>(
     first: bool,
     last: bool,
 ) -> Element<'a, M> {
-    let fill = super::look::mix(look.p.needs, look.p.chrome, 12.0);
+    let fill = match look.glass {
+        Some(_) => alpha(look.second_key, 13.0),
+        None => super::look::mix(look.p.needs, look.p.chrome, 12.0),
+    };
     let (top, bottom) = (
         if first { super::tokens::R_CARD } else { 0.0 },
         if last { super::tokens::R_CARD } else { 0.0 },
