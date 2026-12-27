@@ -33,6 +33,7 @@ mod commit;
 mod diff;
 mod found;
 mod rewind;
+mod tried;
 mod try_again;
 
 use checks::checks_read;
@@ -47,6 +48,8 @@ use diff::{diff_read, read_diff};
 pub use found::Offer;
 pub(in crate::app) use rewind::restore_mark;
 pub use rewind::{Preview, RewindMsg, Row};
+pub use tried::{place, TriedMsg};
+pub(super) use tried::{show as show_tried, told as tried_told};
 pub(super) use try_again::tick as name_tried;
 pub use try_again::TryMade;
 
@@ -90,6 +93,7 @@ pub enum TurnMsg {
     ShowOutput(Option<CardKey>),
     Snapshot(Result<(), String>),
     Rewind(RewindMsg),
+    Tried(TriedMsg),
     Compact(SessionId),
     ClearAsk(SessionId),
     ClearCancel,
@@ -385,6 +389,7 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
         TurnMsg::SendFailures(key) => return send_failures(app, &key),
         TurnMsg::ShowOutput(key) => app.turns.output = key,
         TurnMsg::Rewind(message) => return rewind::update(app, message),
+        TurnMsg::Tried(message) => return tried::update(app, message),
         TurnMsg::Snapshot(result) => {
             // A stored snapshot gives its message the actions.
             app.turns.rewind.listed = None;

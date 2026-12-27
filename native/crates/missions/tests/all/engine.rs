@@ -203,6 +203,22 @@ fn an_aborted_mission_starts_no_worker_and_ignores_a_late_result() {
 }
 
 #[test]
+fn a_draft_can_be_aborted_and_never_starts_after() {
+    let mut store = MissionStore::open_in_memory().unwrap();
+    let id = store.create(sample()).unwrap();
+    assert!(store.abort(&id, 1).unwrap().is_empty());
+    assert!(store.abort(&id, 2).is_err());
+    let executor = Script(|_: &MissionRun| passed(&"c".repeat(40)));
+    let engine = engine_with(store, Arc::new(Allow), Arc::new(executor), no_verify());
+    let aborted = engine.list().unwrap()[0].clone();
+    assert_eq!(aborted.status, "aborted");
+    assert!(engine
+        .command(&id, aborted.revision, Command::Approve)
+        .is_err());
+    engine.close();
+}
+
+#[test]
 fn cannot_resume_a_cancelled_claim_while_the_provider_is_still_exiting() {
     let store = MissionStore::open_in_memory().unwrap();
     let mut store = store;

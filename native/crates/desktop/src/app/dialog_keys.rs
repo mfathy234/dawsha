@@ -290,6 +290,10 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
             return Some(Msg::Compose(super::ComposeMsg::ClosePreview));
         }
     }
+    if app.turns.tries.opened().is_some() {
+        let close = super::turns::TriedMsg::Open(None);
+        return Some(Msg::Turn(super::turns::TurnMsg::Tried(close)));
+    }
     let rewind = &app.turns.rewind;
     let rewind_close = if rewind.ask.is_some() {
         Some(super::turns::RewindMsg::Cancel)

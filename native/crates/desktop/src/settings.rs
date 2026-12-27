@@ -608,6 +608,8 @@ pub struct Settings {
     pub session_baselines: BTreeMap<String, serde_json::Value>,
     /// The checks that run after a reply, by project id (Dawsha 1's `turnChecks`).
     pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
+    /// The projects whose sessions try the app and leave pictures, by project id.
+    pub tried_projects: std::collections::BTreeSet<String>,
     /// Which agents start without their permission questions.
     pub full_access: FullAccess,
     /// Sessions kept under a name to start again.
@@ -618,6 +620,8 @@ pub struct Settings {
     pub warm_tone: bool,
     /// Whether the window buttons stand in Dawsha's own bar in place of Windows' title bar.
     pub merged_title_bar: bool,
+    /// How large the folded sidebar's project icons are.
+    pub rail_icons: crate::appearance::RailIcons,
     /// Dawsha 1's pane style and frame.
     pub appearance: crate::appearance::Appearance,
     /// The pages hidden from the bar.
@@ -802,11 +806,13 @@ impl Default for Settings {
             session_baselines: BTreeMap::new(),
             review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
+            tried_projects: Default::default(),
             full_access: Default::default(),
             presets: Vec::new(),
             terminal_text: Default::default(),
             warm_tone: false,
             merged_title_bar: true,
+            rail_icons: Default::default(),
             appearance: Default::default(),
             pages: Default::default(),
             more: Default::default(),
@@ -1234,6 +1240,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(projects) = obj.get("triedProjects").and_then(Value::as_array) {
+        settings.tried_projects = projects
+            .iter()
+            .filter_map(|id| id.as_str().map(str::to_owned))
+            .collect();
+    }
+
     if let Some(entries) = obj.get("turnChecks").and_then(|v| v.as_object()) {
         settings.turn_checks = entries
             .iter()
@@ -1370,6 +1383,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     settings.terminal_text = crate::settings_terminal::parse(obj);
     settings.warm_tone = crate::theme::tone::parse(obj);
     settings.merged_title_bar = crate::appearance::parse_merged(obj);
+    settings.rail_icons = crate::appearance::parse_rail(obj);
     settings.lantern = crate::theme::lantern::parse(obj);
     settings.appearance = crate::appearance::parse(obj);
     settings.pages = crate::page_bar::PagePrefs::parse(obj);
@@ -1711,6 +1725,7 @@ pub fn to_json(settings: &Settings) -> String {
         }
     });
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
+    val["triedProjects"] = settings.tried_projects.iter().cloned().collect();
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
         crate::whats_new::write(
@@ -1727,6 +1742,7 @@ pub fn to_json(settings: &Settings) -> String {
             settings.appearance,
             settings.warm_tone,
             settings.merged_title_bar,
+            settings.rail_icons,
             object,
         );
         crate::theme::lantern::write(settings.lantern, object);

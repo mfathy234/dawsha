@@ -3,7 +3,7 @@
 use super::{choice, toggle, Item, Keys};
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
-use crate::appearance::{Appearance, FrameStyle, PaneStyle};
+use crate::appearance::{Appearance, FrameStyle, PaneStyle, RailIcons};
 use crate::ui::{self, Ink, Kind, Look, Role};
 use iced::widget::{column, row};
 use iced::Length;
@@ -71,6 +71,26 @@ pub(super) fn frame_row<'a>(app: &App, look: &Look) -> Item<'a> {
         [("Top bar", FrameStyle::TopBar), ("Sidebar", FrameStyle::Sidebar)]
             .into_iter()
             .map(|(label, style)| (label, frame == style, send(SettingsMsg::Frame(style))))
+            .collect(),
+        true,
+    )
+}
+
+pub(super) fn rail_row<'a>(app: &App, look: &Look) -> Item<'a> {
+    let now = app.settings.rail_icons;
+    choice(
+        look,
+        "Project icons in the folded sidebar",
+        Some("How large they are when the sidebar shows only icons.".into()),
+        RailIcons::ALL
+            .into_iter()
+            .map(|size| {
+                (
+                    size.label(),
+                    now == size,
+                    send(SettingsMsg::RailIcons(size)),
+                )
+            })
             .collect(),
         true,
     )

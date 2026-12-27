@@ -84,6 +84,18 @@ impl<'a, M> Press<'a, M> {
         self.style = Box::new(style);
         self
     }
+    /// Lights up softly under the pointer and shows nothing at rest.
+    pub fn lit(self, look: &super::Look) -> Self {
+        let hover = look.hover;
+        self.style(move |_, status| Style {
+            background: matches!(status, Status::Hovered | Status::Pressed).then_some(hover.into()),
+            border: Border {
+                radius: R_CONTROL.into(),
+                ..Border::default()
+            },
+            ..Style::default()
+        })
+    }
     /// Takes content's own width and height, as iced's button does.
     pub fn hug(mut self) -> Self {
         let size = self.content.as_widget().size_hint();

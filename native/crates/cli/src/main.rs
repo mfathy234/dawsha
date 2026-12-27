@@ -93,7 +93,10 @@ fn run_mcp(server: McpServer) {
         McpServer::Missions => dawsha_cli::missions_mcp::serve_stdio(input, output, send),
         McpServer::Http => dawsha_cli::http_mcp::serve_stdio(input, output, send),
         McpServer::Plan => dawsha_cli::session_mcp::serve_plan(input, output, send),
-        McpServer::Checks => dawsha_cli::session_mcp::serve_checks(input, output, send),
+        McpServer::Checks => {
+            let ask = checks_start(cwd.clone(), pane.clone());
+            dawsha_cli::session_mcp::serve_checks(input, output, send, ask)
+        }
         McpServer::Orchestrator => {
             dawsha_cli::orchestrator_mcp::serve_stdio(input, output, send, true)
         }
@@ -127,6 +130,26 @@ fn knowledge_start(
             let reply = dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request).ok()?;
             told(&reply)
         }))
+    }
+}
+
+/// [`knowledge_start`] for the checks server, which has nothing to say unless the person turned pictures on.
+fn checks_start(
+    cwd: String,
+    pane: Option<dawsha_cli::PaneCredential>,
+) -> impl FnMut() -> Option<String> {
+    use dawsha_cli::knowledge_mcp::{told, within, QUICK};
+    move || {
+        let request = dawsha_cli::Request {
+            args: dawsha_cli::session_mcp::checks_start_args(),
+            cwd: cwd.clone(),
+            tty: Some(false),
+            pane: pane.clone(),
+        };
+        within(QUICK, move || {
+            let reply = dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request).ok()?;
+            told(&reply)
+        })
     }
 }
 

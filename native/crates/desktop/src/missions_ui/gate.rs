@@ -160,15 +160,17 @@ fn stop_ask(m: &MissionView, index: usize) -> Option<Ask> {
 
 /// The title of this question is the mission's name: the confirmation words its own heading and button around it.
 fn abort_ask(m: &MissionView) -> Option<Ask> {
-    if !matches!(m.status.as_str(), "running" | "paused") {
-        return None;
-    }
+    let body = match m.status.as_str() {
+        "draft" => "is ended for good. It has not started, so nothing else changes.",
+        "running" | "paused" => "is ended for good. Running workers are stopped and nothing more starts. Worktrees, branches and finished work stay.",
+        _ => return None,
+    };
     let mission = m.plan.title.lines().next().unwrap_or_default().to_string();
     Some(Ask {
         mission_id: m.id.clone(),
         revision: m.revision,
         effect: Effect::Command(Command::Abort),
-        body: "is ended for good. Running workers are stopped and nothing more starts. Worktrees, branches and finished work stay.".into(),
+        body: body.into(),
         label: crate::ui::confirm_label(crate::ui::Verb::Abort, &mission),
         title: mission,
         danger: true,

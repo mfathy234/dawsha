@@ -3,13 +3,17 @@
 
 use std::io::{self, BufRead, Write};
 
-use crate::missions_mcp::{serve, Server};
+use crate::missions_mcp::{serve, serve_told, Server};
 use serde_json::{json, Value};
 
 /// The most steps a plan holds.
 pub const STEPS_MAX: usize = 50;
 /// The most characters in one step or to-do.
 pub const TEXT_MAX: usize = 300;
+/// The most steps told about one thing tried in the app.
+pub const SHOW_STEPS_MAX: usize = 10;
+/// The most characters in a picture's path.
+const PATH_MAX: usize = 1_000;
 /// How a step can stand.
 pub const STATUSES: [&str; 3] = ["pending", "in_progress", "completed"];
 
@@ -65,6 +69,8 @@ fn plan_tools() -> Value {
 }
 
 fn checks_tools() -> Value {
+    let text = json!({ "type": "string", "minLength": 1, "maxLength": TEXT_MAX });
+    let path = json!({ "type": "string", "minLength": 1, "maxLength": PATH_MAX });
     json!([
         tool(
             "checks_get",
@@ -77,6 +83,15 @@ fn checks_tools() -> Value {
             "Run the checks the person picked for this project. It returns at once; read the results with checks_get.",
             json!({}),
             &[],
+        ),
+        tool(
+            "checks_show",
+            "Show the person one thing you tried in the running app, with a picture of the result (PNG, JPEG or WebP, saved in the project's folder or the temp folder). Works only where the person turned it on. title: what a person does, in a few words; the same title replaces the earlier picture. worked: false when it did not, with what is wrong in note. steps: what you did. before: a picture from before the change.",
+            json!({
+                "title": text, "worked": { "type": "boolean" }, "picture": path, "before": path, "note": text,
+                "steps": { "type": "array", "maxItems": SHOW_STEPS_MAX, "items": text }
+            }),
+            &["title", "worked", "picture"],
         ),
     ])
 }
@@ -132,6 +147,43 @@ fn steps(input: &Value) -> Result<Value, String> {
         .map(Value::Array)
 }
 
+fn picture(value: &Value) -> Result<String, String> {
+    value
+        .as_str()
+        .filter(|path| {
+            !path.trim().is_empty()
+                && path.chars().count() <= PATH_MAX
+                && !path.chars().any(char::is_control)
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| "Give the path of a picture.".into())
+}
+
+fn shown(input: &Value) -> Result<Value, String> {
+    let worked = input.get("worked").and_then(Value::as_bool).ok_or(WRONG)?;
+    let steps = match input.get("steps") {
+        None => &[][..],
+        Some(steps) => steps
+            .as_array()
+            .filter(|steps| steps.len() <= SHOW_STEPS_MAX)
+            .ok_or_else(|| format!("Give at most {SHOW_STEPS_MAX} steps."))?,
+    };
+    let steps = steps
+        .iter()
+        .map(|step| line(Some(step)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let note = input.get("note").map(|note| line(Some(note))).transpose()?;
+    let before = input.get("before").map(picture).transpose()?;
+    Ok(json!({
+        "title": line(input.get("title"))?,
+        "worked": worked,
+        "picture": picture(&input["picture"])?,
+        "before": before,
+        "note": note,
+        "steps": steps,
+    }))
+}
+
 /// Maps a validated tool call to the words sent to the window.
 pub fn request_args(name: &str, input: &Value) -> Result<Vec<String>, String> {
     let allowed: &[&str] = match name {
@@ -141,6 +193,7 @@ pub fn request_args(name: &str, input: &Value) -> Result<Vec<String>, String> {
         "todos_add" => &["text"],
         "todos_check" => &["id", "done"],
         "checks_get" => &["output"],
+        "checks_show" => &["title", "worked", "picture", "before", "note", "steps"],
         _ => return Err("Unknown tool.".into()),
     };
     only(input, allowed)?;
@@ -174,6 +227,7 @@ pub fn request_args(name: &str, input: &Value) -> Result<Vec<String>, String> {
             };
             vec!["checks".into(), "get".into(), output.to_string()]
         }
+        "checks_show" => vec!["checks".into(), "show".into(), shown(input)?.to_string()],
         _ => vec!["checks".into(), "run".into()],
     };
     Ok(words)
@@ -194,8 +248,18 @@ where
     serve(input, output, send, &server)
 }
 
-/// Serves the checks tools over stdio.
-pub fn serve_checks<R, W, F>(input: R, output: W, send: F) -> io::Result<()>
+/// The words that ask the window what a session starting the checks server should be told.
+pub fn checks_start_args() -> Vec<String> {
+    vec!["checks".to_owned(), "start".to_owned()]
+}
+
+/// Serves the checks tools over stdio. `instructions` is asked once a session starts the server.
+pub fn serve_checks<R, W, F>(
+    input: R,
+    output: W,
+    send: F,
+    instructions: impl FnMut() -> Option<String>,
+) -> io::Result<()>
 where
     R: BufRead,
     W: Write,
@@ -206,5 +270,5 @@ where
         tools: checks_tools,
         request_args,
     };
-    serve(input, output, send, &server)
+    serve_told(input, output, send, &server, instructions)
 }

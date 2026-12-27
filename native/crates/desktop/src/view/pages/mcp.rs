@@ -67,8 +67,8 @@ const CHECKS: Own = Own {
     icon: icons::CHECK,
     title: "Checks",
     name: "dawsha-checks",
-    about: "Run the checks you picked for its project and read the results. It cannot run anything else.",
-    tools: &["checks_get", "checks_run"],
+    about: "Run the checks you picked for its project and read the results, and show pictures of what it tried where you turned that on. It cannot run anything else.",
+    tools: &["checks_get", "checks_run", "checks_show"],
 };
 
 pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {

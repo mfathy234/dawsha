@@ -313,6 +313,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     }
     top.push(app_style::panes_row(app, look));
     top.push(app_style::frame_row(app, look));
+    top.push(app_style::rail_row(app, look));
     top.extend(app_style::title_bar_row(app, look));
     // Lantern has its own two colours, so the tone and the accent do not apply to it.
     let mut items = if on_lantern {

@@ -10,9 +10,6 @@ use crate::ui::{self, icons, IconSize, Look};
 use iced::widget::{column, container, mouse_area, Space};
 use iced::{Alignment, Element, Length};
 
-/// Tile height with the gap under it.
-const STEP: f32 = 50.0;
-
 fn states<'a>(data: &'a Data, project: &'a Project) -> impl Iterator<Item = State> + 'a {
     data.sessions
         .iter()
@@ -51,7 +48,8 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         .iter()
         .find(|s| s.pane == app.focused)
         .map(|s| s.project.clone());
-    let mut tiles = column![].spacing(10).align_x(Alignment::Center);
+    let size = app.settings.rail_icons;
+    let mut tiles = column![].spacing(size.gap()).align_x(Alignment::Center);
     let mut before = None;
     let framed = app.settings.appearance.framed();
     let mut y = if framed {
@@ -62,7 +60,7 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     for (group, project) in ordered(&data) {
         if group == 2 && before.is_some_and(|b| b < 2) {
             tiles = tiles.push(divider(look));
-            y += 12.0;
+            y += size.gap() + 1.0;
         }
         before = Some(group);
         let states: Vec<State> = states(&data, project).collect();
@@ -74,6 +72,7 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         };
         let tile = RailTile {
             face: super::face_of(app, project),
+            side: size.side(),
             tip,
             open: group < 2,
             working: states.contains(&State::Working),
@@ -96,7 +95,7 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             0.0,
             true,
         ));
-        y += STEP;
+        y += size.side() + size.gap();
     }
     let tool =
         |icon, tip, message| ui::icon_btn(look, icon, tip, IconSize::Lg, false, Some(message));

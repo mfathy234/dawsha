@@ -164,16 +164,20 @@ pub fn told(reply: &crate::Reply) -> Option<String> {
 
 /// The window's words when it answers within `limit`, else the fixed ones.
 pub fn quickly(limit: Duration, ask: impl FnOnce() -> Option<String> + Send + 'static) -> String {
+    within(limit, ask).unwrap_or_else(|| INSTRUCTIONS.to_owned())
+}
+
+/// The window's words when it answers within `limit`.
+pub fn within(
+    limit: Duration,
+    ask: impl FnOnce() -> Option<String> + Send + 'static,
+) -> Option<String> {
     let (sender, answer) = mpsc::channel();
     std::thread::spawn(move || {
         // Nobody listens any more once the limit has passed.
         let _ = sender.send(ask());
     });
-    answer
-        .recv_timeout(limit)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| INSTRUCTIONS.to_owned())
+    answer.recv_timeout(limit).ok().flatten()
 }
 
 /// Serves the facts tools over stdio. `instructions` is asked once a session starts the server.

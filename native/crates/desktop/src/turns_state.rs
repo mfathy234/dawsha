@@ -230,6 +230,8 @@ pub struct Turns {
     pub push: Option<CardKey>,
     /// The card whose full check output is shown.
     pub output: Option<CardKey>,
+    /// What the agents tried in the app.
+    pub tries: crate::tried::Tries,
     /// The session whose conversation is about to be cleared.
     pub clear: Option<SessionId>,
 }

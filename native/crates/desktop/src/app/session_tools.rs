@@ -214,6 +214,11 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
             return saved;
         }
         ["checks", "get", output] => Ok(checks_json(app, session, *output == "true")),
+        ["checks", "start"] => Ok(json!({ "instructions": turns::tried_told(app, session) })),
+        ["checks", "show", shown] => match turns::show_tried(app, session, shown, &reply) {
+            Ok(task) => return task,
+            Err(error) => Err(error),
+        },
         ["checks", "run"] => match turns::agent_checks(app, session, &reply) {
             Ok(task) => return task,
             Err(error) => Err(error),

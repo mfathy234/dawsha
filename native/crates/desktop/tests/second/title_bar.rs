@@ -188,10 +188,17 @@ fn the_choice_is_on_until_someone_turns_it_off_and_is_kept() {
     assert!(settings.merged_title_bar);
     let off = Settings {
         merged_title_bar: false,
+        rail_icons: dawsha_desktop::appearance::RailIcons::Small,
+        tried_projects: ["p1".to_owned()].into(),
         ..Settings::default()
     };
     let (read, _) = parse(&to_json(&off));
     assert!(!read.merged_title_bar);
+    assert_eq!(
+        read.rail_icons,
+        dawsha_desktop::appearance::RailIcons::Small
+    );
+    assert!(read.tried_projects.contains("p1"));
     let (read, _) = parse(&to_json(&Settings::default()));
     assert!(read.merged_title_bar);
 }

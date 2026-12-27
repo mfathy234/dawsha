@@ -35,6 +35,7 @@ const REFUSED: &[(&str, &str)] = &[
     ("runCommands", "run commands"),
     ("worktreeSetup", "worktree setup commands"),
     ("turnChecks", "checks after a reply"),
+    ("triedProjects", "trying the app after a change"),
     ("pullRequests", "pull request merge settings"),
     ("clipboardHistory", "clipboard history"),
 ];

@@ -22,6 +22,15 @@ pub(super) fn running(app: &App, session: SessionId) -> bool {
 }
 
 pub(super) fn checks<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
+    let own = ui::card_raised(look, automatic(app, pane, look)).width(Length::Fill);
+    Column::new()
+        .spacing(ui::tokens::SP2)
+        .push(own)
+        .push(super::tried::card(app, pane, look))
+        .into()
+}
+
+fn automatic<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
     let session = pane.snapshot.session;
     if let Some((key, checks)) = latest(app, session) {
         return results(app, session, key, checks, look);

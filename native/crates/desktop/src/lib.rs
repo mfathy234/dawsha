@@ -218,6 +218,7 @@ pub mod timeline_tools;
 #[cfg(windows)]
 pub mod todo_truth;
 pub mod tray;
+pub mod tried;
 pub mod tunnel;
 pub mod turn_cards;
 pub mod turns_state;
