@@ -1,6 +1,7 @@
 //! What the Orchestrator's screens remember, what can be pressed on them, and which [`Action`]s a press asks for.
 
 use dawsha_models::Model;
+use dawsha_orchestrator::factory::Steps;
 use dawsha_orchestrator::{Action, Agent, Run, Setup, When};
 use iced::widget::text_editor;
 use std::collections::{HashMap, VecDeque};
@@ -21,6 +22,14 @@ pub enum Slot {
     Planner,
     Small,
     Hard,
+}
+
+/// One of the steps after a task's own checks, as the start dialog offers them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extra {
+    TryIt,
+    BreakIt,
+    Weed,
 }
 
 /// The one open agent picker.
@@ -74,6 +83,8 @@ pub struct SetupForm {
     pub checks: Vec<(String, bool)>,
     pub when: When,
     pub ask: bool,
+    /// The steps the person switched on. Weeding only counts with Tonight.
+    pub steps: Steps,
     /// None while the folder is being looked at; otherwise why a run cannot start there, when it cannot.
     pub folder: Option<Result<(), String>>,
     /// Whether the version check found any agent.
@@ -91,8 +102,22 @@ impl SetupForm {
             checks: Vec::new(),
             when: When::Now,
             ask: true,
+            steps: Steps {
+                try_it: true,
+                break_it: true,
+                weed: false,
+            },
             folder: None,
             has_agent: true,
+        }
+    }
+
+    /// Whether a step is on as the run would take it: weeding needs the night.
+    pub fn step(&self, extra: Extra) -> bool {
+        match extra {
+            Extra::TryIt => self.steps.try_it,
+            Extra::BreakIt => self.steps.break_it,
+            Extra::Weed => self.steps.weed && self.when == When::Tonight,
         }
     }
 
@@ -140,7 +165,10 @@ impl SetupForm {
                 .collect(),
             when: self.when,
             ask: self.ask,
-            steps: Default::default(),
+            steps: Steps {
+                weed: self.step(Extra::Weed),
+                ..self.steps
+            },
         })
     }
 }
@@ -241,6 +269,7 @@ pub enum Msg {
     SetupCheck(usize),
     SetupWhen(When),
     SetupAsk(bool),
+    SetupStep(Extra, bool),
     SetupStart,
     SetupCancel,
     /// The folder was looked at: whether it can start, and the checks found with those already picked.
@@ -376,6 +405,15 @@ impl Screen {
             Msg::SetupAsk(ask) => {
                 if let Some(form) = &mut self.setup {
                     form.ask = ask;
+                }
+            }
+            Msg::SetupStep(extra, on) => {
+                if let Some(form) = &mut self.setup {
+                    match extra {
+                        Extra::TryIt => form.steps.try_it = on,
+                        Extra::BreakIt => form.steps.break_it = on,
+                        Extra::Weed => form.steps.weed = on,
+                    }
                 }
             }
             Msg::SetupStart => {

@@ -69,6 +69,13 @@ fn head<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
         }
         _ => {}
     }
+    head = head.push(
+        ui::btn(look, Button::Ghost, "See the line")
+            .size(ui::Size::Sm)
+            .on_press(Msg::Factory(crate::app::factory::FactoryMsg::Show(
+                run.id.clone(),
+            ))),
+    );
     if run.state == RunState::Done && run.when == dawsha_orchestrator::When::Tonight {
         head = head.push(
             ui::btn(look, Button::Ghost, "Morning report")

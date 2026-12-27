@@ -283,3 +283,12 @@ pub fn new_id() -> String {
         .take(12)
         .collect()
 }
+
+/// The file of a kept picture of `run` in the store's `folder`, when both names are ones Dawsha made and it is there.
+pub fn shot_file(folder: &Path, run: &str, id: &str) -> Option<PathBuf> {
+    if !safe_id(run) || !crate::factory::is_picture(id) || !is_local(folder) {
+        return None;
+    }
+    let file = folder.join("shots").join(run).join(format!("{id}.jpg"));
+    file.is_file().then_some(file)
+}

@@ -70,7 +70,6 @@ mod delivery_review;
 mod delivery_review_read;
 mod dialog_keys;
 pub mod drawer;
-mod factory;
 mod factory_agents;
 pub mod files;
 mod focus_keys;
@@ -112,6 +111,7 @@ mod missions;
 mod missions_wizard;
 mod notes_history;
 pub(crate) use self::notes_history::action as notice_action;
+pub mod factory;
 mod notify;
 mod ops;
 mod orch_ui;
@@ -523,6 +523,8 @@ pub enum Layout {
     Slow,
     /// The person's notes and tasks.
     Notes,
+    /// The Orchestrator's page: the inbox, the runs as lines and last night's report.
+    Orchestrator,
 }
 
 impl Layout {
@@ -550,6 +552,7 @@ impl Layout {
             "projects" => Some(Layout::Projects),
             "inbox" => Some(Layout::Inbox),
             "slow" => Some(Layout::Slow),
+            "orchestrator" => Some(Layout::Orchestrator),
             "notes" => Some(Layout::Notes),
             _ => None,
         }
@@ -947,6 +950,8 @@ pub struct App {
     pub missions: MissionsState,
     /// What the Orchestrator's screens remember.
     pub orch: crate::orch::Screen,
+    /// The Orchestrator's page: its tab, its run and its pictures.
+    pub factory: factory::FactoryState,
     /// The Orchestrator's inbox as its page draws it, and what is held besides.
     pub inbox: crate::inbox_items::InboxState,
     pub inbox_held: orch_inbox::Held,
@@ -2016,6 +2021,8 @@ pub enum Msg {
     Notified(Result<(), String>),
     /// A press on one of the Orchestrator's screens.
     OrchUi(crate::orch::OrchUiMsg),
+    /// A press on the Orchestrator's page.
+    Factory(factory::FactoryMsg),
     /// To-do progress from the open agent logs.
     TodoFeedLoaded(
         Vec<(
@@ -2470,6 +2477,7 @@ impl App {
             mcp_entry: None,
             missions: MissionsState::default(),
             orch: crate::orch::Screen::default(),
+            factory: factory::FactoryState::default(),
             inbox: Default::default(),
             inbox_held: Default::default(),
             services: ServicesState::new(),
@@ -2795,6 +2803,7 @@ impl App {
             | Layout::Projects
             | Layout::Inbox
             | Layout::Slow
+            | Layout::Orchestrator
             | Layout::Notes => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus if self.side_pane().is_some() => self.with_side_pane(),
@@ -3157,7 +3166,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
         Msg::SessionTools(message) => return session_tools::update(app, message),
         Msg::Orchestrator(message) => return orchestrator::update(app, message),
-        Msg::OrchInbox(message) => return orch_inbox::update(app, message),
+        Msg::OrchInbox(message) => {
+            let task = orch_inbox::update(app, message);
+            return Task::batch([task, factory::drain(app)]);
+        }
         Msg::InboxSaved(result) => {
             if let Err(error) = result {
                 app.status = error;
@@ -3425,6 +3437,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(pages::tick(app));
             cli_tasks.push(palette::chats::tick(app, now));
             cli_tasks.push(slow::tick(app, now));
+            cli_tasks.push(factory::tick(app));
             let mut refreshes = Vec::new();
             if app.panel.workers_due(now) {
                 refreshes.push(workers_read(app));
@@ -4461,6 +4474,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelDeleteAllRecordings => recordings::cancel_delete_all(app),
         Msg::ConfirmDeleteAllRecordings => recordings::confirm_delete_all(app),
         Msg::OrchUi(message) => return orch_ui::update(app, message),
+        Msg::Factory(message) => return factory::update(app, message),
         Msg::MissionsRead => return missions_read(app),
         Msg::MissionsLoaded(result) => missions_loaded(app, result),
         Msg::SelectMission(id) => select_mission(app, id),
@@ -4783,6 +4797,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::FromPane(..) | Msg::PaneChat(..) => {}
         Msg::SetLayout(layout) => {
             orch_ui::leave(app);
+            factory::leave(app, layout);
             http::tree_ops::remember_return(app, layout);
             if app.show_settings {
                 background::close_settings(app);
@@ -4821,6 +4836,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::Slow {
                 return slow::show(app);
+            }
+            if layout == Layout::Orchestrator {
+                return factory::show(app);
             }
             if layout == Layout::Missions {
                 return missions_show(app);

@@ -15,6 +15,7 @@ pub enum Page {
     Home,
     Board,
     Sessions,
+    Orchestrator,
     Notes,
     Missions,
     Files,
@@ -28,10 +29,11 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Home,
         Self::Board,
         Self::Sessions,
+        Self::Orchestrator,
         Self::Notes,
         Self::Missions,
         Self::Files,
@@ -49,6 +51,12 @@ impl Page {
             Self::Home => ("home", "Home", Layout::Home, icons::NAV_HOME),
             Self::Board => ("board", "Board", Layout::TeamBoard, icons::NAV_BRIEF),
             Self::Sessions => ("sessions", "Sessions", Layout::Grid, icons::TERMINAL),
+            Self::Orchestrator => (
+                "orchestrator",
+                "Orchestrator",
+                Layout::Orchestrator,
+                icons::NAV_ORCHESTRATOR,
+            ),
             Self::Notes => ("notes", "Notes", Layout::Notes, icons::NAV_NOTES),
             Self::Missions => (
                 "missions",
@@ -240,5 +248,21 @@ mod tests {
         );
         assert_eq!(Page::of(Layout::Databases), Some(Page::Services));
         assert_eq!(Page::of(Layout::Board), Some(Page::Sessions));
+    }
+
+    #[test]
+    fn the_orchestrator_stands_after_sessions_and_a_first_run_keeps_it_under_more() {
+        let at = |page: Page| Page::ALL.iter().position(|p| *p == page);
+        assert_eq!(at(Page::Orchestrator), at(Page::Sessions).map(|at| at + 1));
+        assert_eq!(Page::from_id("orchestrator"), Some(Page::Orchestrator));
+        assert_eq!(Page::of(Layout::Orchestrator), Some(Page::Orchestrator));
+        assert!(PagePrefs::first_run().is_hidden(Page::Orchestrator));
+        // Settings saved before the page existed do not name it, so it shows.
+        let (old, _) = settings::parse(r#"{"hiddenPages":["http","slow"]}"#);
+        assert!(!old.pages.is_hidden(Page::Orchestrator));
+        assert!(old.pages.in_bar(None).contains(&Page::Orchestrator));
+        let mut hidden = old.pages.clone();
+        hidden.set_hidden(Page::Orchestrator, true);
+        assert!(!hidden.in_bar(None).contains(&Page::Orchestrator));
     }
 }

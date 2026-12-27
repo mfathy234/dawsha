@@ -94,6 +94,7 @@ fn agent_field(form: &McpForm, look: &Look) -> Element<'static, Msg> {
             lead: None,
             trail: None,
             key: None,
+            count: None,
         })
         .collect();
     column![
@@ -140,6 +141,7 @@ fn scope_field(form: &McpForm, look: &Look) -> Element<'static, Msg> {
         lead: None,
         trail: None,
         key: None,
+        count: None,
     })
     .collect();
     let mut column = Column::new()
@@ -167,6 +169,7 @@ fn project_chooser(form: &McpForm, look: &Look) -> Element<'static, Msg> {
             lead: None,
             trail: None,
             key: None,
+            count: None,
         })
         .collect();
     ui::segmented(look, SegStyle::Quiet, true, items)
@@ -196,6 +199,7 @@ fn transport_field(form: &McpForm, look: &Look) -> Element<'static, Msg> {
             lead: None,
             trail: None,
             key: None,
+            count: None,
         })
         .collect();
     column![
