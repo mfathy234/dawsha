@@ -153,7 +153,7 @@ pub fn read(asked: Asked, folder: &Path, temp: &Path, at: i64) -> Result<Tried, 
 }
 
 /// The file `path` names, when it is a plain local one inside the folder or the temp folder.
-fn allowed(path: &str, folder: &Path, temp: &Path) -> Result<PathBuf, String> {
+pub(crate) fn allowed(path: &str, folder: &Path, temp: &Path) -> Result<PathBuf, String> {
     let outside = || {
         "Save the picture in this project's folder or in the temp folder, then give its path."
             .to_string()
@@ -180,6 +180,25 @@ fn allowed(path: &str, folder: &Path, temp: &Path) -> Result<PathBuf, String> {
 }
 
 fn shot(path: &str, folder: &Path, temp: &Path) -> Result<Shot, String> {
+    let picture = picture(path, folder, temp)?;
+    let small = thumb(&picture);
+    let ratio = picture.height() as f32 / picture.width().max(1) as f32;
+    let mut full = Cursor::new(Vec::new());
+    picture
+        .into_rgba8()
+        .write_to(&mut full, ImageFormat::Png)
+        .map_err(|_| {
+            "The picture could not be read. Use a PNG, JPEG or WebP picture.".to_string()
+        })?;
+    Ok(Shot {
+        thumb: small,
+        full: Handle::from_bytes(full.into_inner()),
+        ratio,
+    })
+}
+
+/// The picture `path` names, shrunk to what a dialog shows. Reads the disk: call it off the window's thread.
+pub(crate) fn picture(path: &str, folder: &Path, temp: &Path) -> Result<DynamicImage, String> {
     let file = allowed(path, folder, temp)?;
     let bad = || "The picture could not be read. Use a PNG, JPEG or WebP picture.".to_string();
     let about = std::fs::metadata(&file).map_err(|_| bad())?;
@@ -205,22 +224,10 @@ fn shot(path: &str, folder: &Path, temp: &Path) -> Result<Shot, String> {
     limits.max_image_height = Some(SIDE_MAX);
     reader.limits(limits);
     let picture = reader.decode().map_err(|_| bad())?;
-    let picture = if picture.width().max(picture.height()) > FULL {
+    Ok(if picture.width().max(picture.height()) > FULL {
         picture.thumbnail(FULL, FULL)
     } else {
         picture
-    };
-    let small = thumb(&picture);
-    let ratio = picture.height() as f32 / picture.width().max(1) as f32;
-    let mut full = Cursor::new(Vec::new());
-    picture
-        .into_rgba8()
-        .write_to(&mut full, ImageFormat::Png)
-        .map_err(|_| bad())?;
-    Ok(Shot {
-        thumb: small,
-        full: Handle::from_bytes(full.into_inner()),
-        ratio,
     })
 }
 

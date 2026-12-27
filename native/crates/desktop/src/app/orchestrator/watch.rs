@@ -2,11 +2,12 @@
 //! silent sessions, and what may start next. With nothing on the list it does nothing.
 
 use super::change::{advance, change, now_ms, open_session, put, run_of, tell};
-use super::{finish, launch, tools};
+use super::{factory, finish, launch, tools};
 use crate::app::files::scm::baseline_key;
 use crate::app::{App, Msg};
 use crate::chat_compose::limit_of;
 use dawsha_core::ids::SessionId;
+use dawsha_orchestrator::factory::Role;
 use dawsha_orchestrator::{flow, questions, Run, RunState, TaskState};
 use dawsha_status::rules::RuleState;
 use iced::Task;
@@ -207,6 +208,7 @@ fn follow_all(app: &mut App, now: Instant) -> Task<Msg> {
     for id in ids {
         launch::keep_hours(app, &id);
         tasks.extend(follow(app, &id, now));
+        tasks.extend(factory::follow_trials(app, &id, now));
         hand_to_person(app, &id);
         tasks.extend(overdue(app, &id, now));
         tasks.push(advance(app, &id));
@@ -274,6 +276,10 @@ fn follow(app: &mut App, id: &str, now: Instant) -> Vec<Task<Msg>> {
             .iter()
             .any(|l| l.of(id, Some(&task.id)));
         if starting {
+            continue;
+        }
+        if let Some(ended) = factory::cut(app, &run, task) {
+            tasks.push(ended);
             continue;
         }
         let session = open_session(app, id, Some(&task.id));
@@ -352,7 +358,10 @@ fn follow(app: &mut App, id: &str, now: Instant) -> Vec<Task<Msg>> {
                 flow::report(run, &task.id, &[], Some(flow::UNREPORTED), true, now_ms())
                     .unwrap_or_else(|_| run.clone())
             });
-            tasks.push(finish::inspect(app, id, &task.id));
+            // The next look at the run takes it from here: its checks, or its end when Dawsha added it.
+            if matches!(task.role, Role::Build | Role::Fix) {
+                tasks.push(finish::inspect(app, id, &task.id));
+            }
         }
     }
     tasks

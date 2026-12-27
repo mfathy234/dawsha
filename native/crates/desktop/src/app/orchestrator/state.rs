@@ -41,6 +41,10 @@ pub(super) struct Engine {
     /// Passed work that waits for the Orchestrator's word, and until when.
     pub reviews: HashMap<TaskKey, Instant>,
     pub watches: HashMap<TaskKey, Watch>,
+    /// The tasks whose agents try them in the app now.
+    pub trials: HashMap<TaskKey, super::factory::Trial>,
+    /// What a fix said its new test guards, until the fix is merged.
+    pub said: HashMap<TaskKey, String>,
     pub requests: u64,
     /// The sessions the person typed into while a start was under way.
     pub typed: BTreeSet<SessionId>,

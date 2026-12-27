@@ -6,6 +6,12 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Added
 
+- **The Orchestrator has its own page** in the top bar, with three parts: **Inbox**, **Running** and **Last night**. Running shows a run as a line, from the plan to the finished branch, and what each task is doing.
+- **Inbox:** things to work on, gathered from your notes and the other sources you turn on. Choose one to write a goal from it. Nothing starts until you agree to the plan.
+- **Try it:** once a task passes its checks, its agent opens your app, tries what it changed and leaves a picture.
+- **Break it:** when everything is built, two other agents try to break it. Each problem they show gets its own fix, only in the files you already agreed to, with a test that guards it.
+- **Weeding:** for work that runs at night, small clean-ups after the work is done. Each one waits for you to keep or drop it. It is off until you turn it on.
+- **Orchestrator tools for your own sessions:** a new MCP server lets an agent read and add to the inbox, look at runs and draft one. It cannot start a run or agree to a plan.
 - **Pictures of the work, in the Checks tab.** Turn on **Tried in the app** for a project, and after a change its new sessions open your app, try what they changed and leave a picture of each result. Open one to see it before and after with the steps the agent took, then press **Looks right** or send it back with a note. It is off until you turn it on, works with Claude and Codex, and is made for websites. The pictures stay in memory on this PC and go when Dawsha closes.
 
 ### Changed

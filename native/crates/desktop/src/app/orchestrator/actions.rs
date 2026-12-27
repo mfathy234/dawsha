@@ -1,7 +1,7 @@
 //! What the person asked for, on a screen or on the phone.
 
 use super::change::{advance, change, end_session, night, now_ms, open_session, put, run_of, tell};
-use super::{git, launch, tools};
+use super::{factory, git, launch, tools, weeding};
 use crate::app::{App, Msg};
 use dawsha_core::local_path::is_local;
 use dawsha_orchestrator::{flow, plan, questions, Action, AnsweredBy, RunState, Setup, TaskState};
@@ -136,11 +136,12 @@ pub(super) fn try_out(app: &mut App, action: Action) -> Result<Task<Msg>, String
                 .engine
                 .reviews
                 .retain(|(of, _), _| *of != run);
+            factory::forget_run(app, &run);
             put(app, flow::stop(&held, now));
             none
         }
         Action::Dismiss { run } => dismiss(app, &run),
-        Action::Weed { .. } => none,
+        Action::Weed { run, weed, keep } => weeding::decide(app, &run, &weed, keep),
         Action::AddRule { project, text } => {
             add_rule(app, &project, &text)?;
             none
@@ -190,6 +191,17 @@ fn start(app: &mut App, setup: &Setup) -> Result<Task<Msg>, String> {
         return Err("This project already has work under way.".into());
     }
     let id = dawsha_orchestrator::store::new_id();
+    // A step whose tool the person turned off is not taken; clean-ups are for a run of the night only.
+    let on = |tool: &str| app.settings.orchestrator.tool_on(tool);
+    let steps = dawsha_orchestrator::factory::Steps {
+        try_it: setup.steps.try_it && on("tried"),
+        break_it: setup.steps.break_it && on("found"),
+        weed: setup.steps.weed && on("weed") && setup.when == dawsha_orchestrator::When::Tonight,
+    };
+    let setup = &Setup {
+        steps,
+        ..setup.clone()
+    };
     let run = flow::new_run(setup, &id, &git::branch_of(&setup.goal), now_ms())?;
     put(app, run);
     Ok(launch::start_planner(app, &id, None))
@@ -241,16 +253,22 @@ fn dismiss(app: &mut App, id: &str) -> Result<Task<Msg>, String> {
         return Err("Stop the work before taking it off the list.".into());
     }
     let collect = launch::collect_folder(app, id);
+    let store = app.orchestrator.engine.saver.as_ref();
+    let store = store.map(|saver| saver.store.folder().to_path_buf());
     app.orchestrator.take(id);
+    factory::forget_run(app, id);
     if let Some(saver) = &app.orchestrator.engine.saver {
         saver.remove(id);
     }
-    let Some(collect) = collect else {
-        return Ok(Task::none());
-    };
-    let project = held.project.clone();
+    let (project, id) = (held.project.clone(), id.to_string());
     Ok(crate::work::perform(
-        async move { git::remove_collecting(&project, &collect).err() },
+        async move {
+            // Its pictures go with it.
+            let shots =
+                store.and_then(|store| dawsha_orchestrator::store::remove_shots(&store, &id).err());
+            let folder = collect.and_then(|c| git::remove_collecting(&project, &c).err());
+            folder.or(shots)
+        },
         |error| Msg::Orchestrator(super::OrchestratorMsg::Removed(error)),
     ))
 }

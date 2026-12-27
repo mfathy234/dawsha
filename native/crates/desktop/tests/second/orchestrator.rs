@@ -26,7 +26,7 @@ use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-fn temp(name: &str) -> PathBuf {
+pub(super) fn temp(name: &str) -> PathBuf {
     let folder = std::env::temp_dir()
         .join(format!("dawsha-orchestrator-{}", std::process::id()))
         .join(name);
@@ -35,7 +35,7 @@ fn temp(name: &str) -> PathBuf {
     folder
 }
 
-fn git_in(folder: &Path, args: &[&str]) -> String {
+pub(super) fn git_in(folder: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(folder)
@@ -46,13 +46,13 @@ fn git_in(folder: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-fn write(folder: &str, file: &str, text: &str) {
+pub(super) fn write(folder: &str, file: &str, text: &str) {
     let path = Path::new(folder).join(file);
     std::fs::create_dir_all(path.parent().expect("a parent")).expect("folders");
     std::fs::write(path, text).expect("a file");
 }
 
-fn repository(root: &Path) -> PathBuf {
+pub(super) fn repository(root: &Path) -> PathBuf {
     let repo = root.join("shop");
     std::fs::create_dir_all(&repo).expect("a folder");
     git_in(&repo, &["init", "-q", "-b", "main"]);
@@ -147,9 +147,9 @@ fn work_outside_the_list_fails_and_a_conflict_goes_back_to_the_task() {
     );
 }
 
-const PROJECT: &str = r"C:\dawsha-test-projects\shop";
+pub(super) const PROJECT: &str = r"C:\dawsha-test-projects\shop";
 
-fn a_run(id: &str, tasks: &[&str]) -> Run {
+pub(super) fn a_run(id: &str, tasks: &[&str]) -> Run {
     let claude = Agent {
         kind: "claude".into(),
         model: None,
@@ -181,7 +181,7 @@ fn a_run(id: &str, tasks: &[&str]) -> Run {
     plan::set(&run, &drafts).expect("a plan")
 }
 
-fn open_pane(app: &mut App, session: u64) {
+pub(super) fn open_pane(app: &mut App, session: u64) {
     open_pane_showing(app, session, &["ready", "> "]);
 }
 
@@ -224,7 +224,7 @@ fn show(app: &mut App, session: u64, seq: u64, rows: &[&str]) {
     let _ = apply(app, Message::Snapshot(screen));
 }
 
-fn ask(app: &mut App, pane: u64, tool: &str, arguments: Value) -> Value {
+pub(super) fn ask(app: &mut App, pane: u64, tool: &str, arguments: Value) -> Value {
     let (sender, receiver) = mpsc::channel::<Reply>();
     let request = Request {
         args: vec!["orch".into(), tool.into(), arguments.to_string()],
@@ -468,7 +468,7 @@ fn a_phone_may_refuse_more_files_but_not_grant_them() {
     assert_eq!((refused, may_change), (None, vec!["a".to_string()]));
 }
 
-fn act(app: &mut App, action: Action) {
+pub(super) fn act(app: &mut App, action: Action) {
     let message = OrchestratorMsg::Do(action);
     let _ = update(app, Msg::Orchestrator(message));
 }
@@ -517,7 +517,7 @@ fn session_arrives(app: &mut App, request: u64) {
     let _ = tick(app, Instant::now());
 }
 
-fn sent(app: &App, wanted: impl Fn(&Message) -> bool) -> bool {
+pub(super) fn sent(app: &App, wanted: impl Fn(&Message) -> bool) -> bool {
     app.unsent.iter().any(wanted)
 }
 
