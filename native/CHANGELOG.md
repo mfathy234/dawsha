@@ -2,6 +2,22 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.5] - 2026-12-27
+
+### Added
+
+- **Mar3y**, a new companion: a white cat with one green eye and one blue eye, who treats the window as his sofa. Right-click him to rub his belly or hand him the remote, a cup, a box or a ful sandwich.
+- **Choose a server and database quickly:** in the database pane beside the terminals, click the name at the top. Every saved server is there with its databases, and typing finds one. Other servers connect only when you open them. PostgreSQL servers can switch database now too.
+- **Choose how many facts a session may suggest** to Knowledge: 5, 15, 30 or no limit, on the MCP page.
+
+### Changed
+
+- **In this chat** has its icons back: a picture on each tab, the number tiles at the top, and a coloured card for each list, as before 2.0.4.
+
+### Fixed
+
+- **The pull request of a session**, with **Fix CI** and merge in its menu, shows as soon as the session opens one, also when it works on a branch in another folder or its terminal hides the link.
+
 ## [2.0.4] - 2026-12-26
 
 ### Added

@@ -16,9 +16,13 @@ pub(super) fn finished(app: &mut App, result: DbResult) -> Task<Msg> {
     } = result;
     // What was allowed goes with the place it was allowed for.
     match (&op, &outcome) {
-        (DbOp::Remove, _) => super::agents::forget_connection(app, &tag.connection),
+        (DbOp::Remove, _) => {
+            super::agents::forget_connection(app, &tag.connection);
+            super::pick::forget(app, &tag.connection);
+        }
         (DbOp::Save(_), Ok(DbPayload::ConnectionSaved(_, saved, true))) => {
             super::agents::forget_connection(app, saved);
+            super::pick::forget(app, saved);
         }
         _ => {}
     }
@@ -46,6 +50,10 @@ pub(super) fn finished(app: &mut App, result: DbResult) -> Task<Msg> {
                 return Task::none();
             }
             explorer(app, outcome)
+        }
+        DbOp::Listing { .. } => {
+            super::pick::listed(app, &tag, outcome);
+            Task::none()
         }
         DbOp::Columns { table, .. } => {
             if tag.connection == app.db.selected && app.db.expanded.contains(&table) {
@@ -219,7 +227,7 @@ pub(super) fn open_selected(app: &mut App) -> Task<Msg> {
     if app.db.selected.is_empty() {
         return Task::none();
     }
-    if app.db.engine() == "sqlserver" && app.db.database_catalogs.is_empty() {
+    if super::pick::per_database(app.db.engine()) && app.db.database_catalogs.is_empty() {
         return send(app, DbOp::Catalogs, None);
     }
     send(
@@ -275,13 +283,13 @@ fn demo_table(app: &mut App) -> Task<Msg> {
 fn explorer(app: &mut App, outcome: Result<DbPayload, String>) -> Task<Msg> {
     app.db.exploring = false;
     match outcome {
-        Ok(DbPayload::Catalogs(catalogs)) => {
+        Ok(DbPayload::Catalogs(catalogs, saved)) => {
             let wanted = app
                 .db
                 .database_by_connection
                 .get(&app.db.selected)
                 .cloned()
-                .unwrap_or_else(|| app.db.connection_text("database").to_owned());
+                .unwrap_or(saved);
             app.db.selected_database = if catalogs.contains(&wanted) {
                 wanted
             } else {

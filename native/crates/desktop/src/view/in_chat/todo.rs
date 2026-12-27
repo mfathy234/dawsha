@@ -1,15 +1,15 @@
-//! The To-do section.
+//! The To-do card.
 
-use super::section;
+use super::{card, empty};
 use crate::agent_settings::FeatureId;
 use crate::app::{App, Msg, SettingsSection};
 use crate::panel::{ChatCard, InChatMsg, RowAction};
 use crate::todo_truth::Mark;
 use crate::ui::{self, icons, Ink, Look, Role};
-use iced::widget::{column, container, row, Column};
+use iced::widget::{container, row, Column};
 use iced::{Element, Length, Padding};
 
-pub(super) fn todo_section(app: &App, look: &Look) -> Element<'static, Msg> {
+pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
     let state = &app.panel.session;
     let plan = &state.inventory.plan;
     let done = plan
@@ -18,23 +18,27 @@ pub(super) fn todo_section(app: &App, look: &Look) -> Element<'static, Msg> {
         .count();
     let mut content = Column::new().spacing(ui::tokens::SP1);
     let count = if plan.is_empty() {
-        if let Some(todo) = app.chat.todo.as_ref() {
-            content = content.push(
+        content = match app.chat.todo.as_ref() {
+            Some(todo) => content.push(
                 ui::list_row(look, todo.current.clone())
-                    .plain(Ink::Text)
-                    .slim(state.ui.compact),
-            );
-        }
-        app.chat.todo.as_ref().map_or_else(String::new, |todo| {
-            format!("{} of {}", todo.done, todo.total)
-        })
+                    .meta(format!("{} of {}", todo.done, todo.total)),
+            ),
+            None => nothing(app, look, content),
+        };
+        String::new()
     } else {
         let part = u16::try_from(done).unwrap_or(u16::MAX);
         let whole = u16::try_from(plan.len()).unwrap_or(u16::MAX);
-        content = content.push(super::inset(ui::bar::thin(
-            look,
-            f32::from(part) / f32::from(whole.max(1)),
-        )));
+        content = content.push(
+            container(ui::bar(
+                look,
+                Some(f32::from(part) / f32::from(whole.max(1))),
+                ui::BarSize::Sm,
+                ui::Level::Normal,
+                false,
+            ))
+            .padding([ui::tokens::SP1, ui::tokens::SP3]),
+        );
         let folded = crate::panel::folded_steps(plan.iter().map(|step| step.status.as_str()));
         if folded > 0 {
             content = content.push(finished(look, folded, state.ui.done_steps));
@@ -51,17 +55,17 @@ pub(super) fn todo_section(app: &App, look: &Look) -> Element<'static, Msg> {
             let running = held == Mark::Turning;
             let (mark, ink) = match held {
                 Mark::Done => (
-                    ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_SM, Ink::Accent),
+                    ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_MD, Ink::Accent),
                     Ink::Text3,
                 ),
-                Mark::Turning => (ui::spinner::working(look), Ink::Text),
+                Mark::Turning => (ui::spinner::spinner(look), Ink::Text),
                 Mark::Paused => (
-                    ui::icon_ink(look, icons::CIRCLE_HALF, ui::tokens::ICON_SM, Ink::Text2),
+                    ui::icon_ink(look, icons::CIRCLE_HALF, ui::tokens::ICON_MD, Ink::Text2),
                     Ink::Text,
                 ),
                 Mark::Open => (
-                    ui::icon_ink(look, icons::CIRCLE, ui::tokens::ICON_SM, Ink::Text3),
-                    Ink::Text2,
+                    ui::icon_ink(look, icons::CIRCLE, ui::tokens::ICON_MD, Ink::Text3),
+                    Ink::Text,
                 ),
             };
             let label = step
@@ -71,18 +75,18 @@ pub(super) fn todo_section(app: &App, look: &Look) -> Element<'static, Msg> {
                 .unwrap_or_else(|| step.label.clone());
             let line = container(
                 row![
-                    container(mark).padding(Padding::ZERO.top(3)),
+                    container(mark).padding(Padding::ZERO.top(2)),
                     ui::tc(look, Role::Body, ink, label).width(Length::Fill)
                 ]
                 .spacing(ui::tokens::SP2),
             )
-            .padding([1.0, ui::tokens::SP2]);
+            .padding([ui::tokens::SP1, ui::tokens::SP3]);
             let moved = state.ui.moved(&format!("todo:{}", step.label));
             content = content.push(ui::live::arrived(look, line, moved));
         }
         format!("{done} of {}", plan.len())
     };
-    section(look, state, ChatCard::Todo, count, false, content)
+    card(look, state, ChatCard::Todo, count, false, content)
 }
 
 /// The line that shows or folds the finished steps of a long list.
@@ -92,11 +96,14 @@ pub(in crate::view) fn finished<'a>(look: &Look, count: usize, open: bool) -> El
     } else {
         format!("Show {count} finished")
     };
-    super::link_line(look, words, Msg::InChat(InChatMsg::DoneSteps))
+    ui::btn(look, ui::Kind::Ghost, words)
+        .size(ui::Size::Sm)
+        .on_press(Msg::InChat(InChatMsg::DoneSteps))
+        .into()
 }
 
 /// Why there is no list: none written yet, or Claude's tools for it are off.
-pub(super) fn nothing<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+fn nothing<'a>(app: &App, look: &Look, content: Column<'a, Msg>) -> Column<'a, Msg> {
     let settings = &app.agent_settings;
     let claude = app
         .panes
@@ -109,24 +116,23 @@ pub(super) fn nothing<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
             .iter()
             .any(|feature| feature.id == FeatureId::TodoTools && !feature.on);
     if !(claude && off) {
-        return super::quiet(
+        return content.push(empty(
             look,
-            "No to-do list yet. The agent writes one for jobs with a few steps.".to_string(),
-        );
+            "No to-do list yet. The agent writes one for jobs with a few steps.",
+        ));
     }
     let open = RowAction::Settings(SettingsSection::ClaudeFeatures);
-    column![
-        super::quiet(
+    content
+        .push(empty(
             look,
-            "No to-do list yet. Claude's to-do tools are off, so it won't keep one. Turn them on, then start a new session."
-                .to_string(),
-        ),
-        super::inset(
-            ui::btn(look, ui::Kind::Default, "Open Claude Code features")
-                .size(ui::Size::Xs)
-                .on_press(Msg::InChat(InChatMsg::Do(open))),
-        ),
-    ]
-    .spacing(ui::tokens::SP2)
-    .into()
+            "No to-do list yet. Claude's to-do tools are off, so it won't keep one. Turn them on, then start a new session.",
+        ))
+        .push(
+            container(
+                ui::btn(look, ui::Kind::Default, "Open Claude Code features")
+                    .size(ui::Size::Sm)
+                    .on_press(Msg::InChat(InChatMsg::Do(open))),
+            )
+            .padding([ui::tokens::SP1, ui::tokens::SP3]),
+        )
 }

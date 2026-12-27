@@ -39,6 +39,7 @@ pub(super) fn pleased(app: &mut App) {
     let gesture = match app.settings.pip.who {
         Who::Pip => Gesture::Wag,
         Who::Mishmish => Gesture::SlowBlink,
+        Who::Mar3y => Gesture::Belly,
         _ => Gesture::Wave,
     };
     start(app, gesture);
@@ -72,13 +73,18 @@ pub(super) fn command_ended(app: &mut App, command: &str, exit_code: i32) {
 
 /// The toy from the menu.
 pub(super) fn toy(app: &mut App) {
+    give(app, Gesture::Play);
+}
+
+/// A toy or a treat from the menu.
+pub(super) fn give(app: &mut App, treat: Gesture) {
     app.pip_ui.napping = false;
     if !may_move(app) {
         return;
     }
     let now = Instant::now();
     app.pip_life.play.asleep = false;
-    app.pip_life.play.start(Gesture::Play, now);
+    app.pip_life.play.start(treat, now);
     app.pip_life.fx.hearts(2, now + PLAY_HEARTS_AFTER);
 }
 
@@ -110,7 +116,15 @@ pub(super) fn tick(app: &mut App, shown: Mood, now: Instant) {
     let asked = matches!(
         app.pip_life.play.at(now),
         Some((
-            Gesture::Play | Gesture::Arrive | Gesture::Land | Gesture::Party | Gesture::Worry,
+            Gesture::Play
+                | Gesture::Arrive
+                | Gesture::Land
+                | Gesture::Party
+                | Gesture::Worry
+                | Gesture::Belly
+                | Gesture::Cup
+                | Gesture::Boxed
+                | Gesture::Ful,
             _
         ))
     );

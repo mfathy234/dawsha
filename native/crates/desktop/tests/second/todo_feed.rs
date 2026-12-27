@@ -48,3 +48,43 @@ fn a_changed_size_or_time_reads_the_tail_again() {
         assert_eq!(calls.get(), 1);
     }
 }
+
+#[test]
+fn the_pull_request_a_session_opened_is_read_from_its_log() {
+    let call = |id: &str, command: &str| {
+        serde_json::json!({"type": "assistant", "timestamp": "2026-12-27T10:00:00Z", "cwd": r"C:\work\app",
+            "message": {"content": [{"type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}}]}})
+    };
+    let result = |id: &str, text: &str| {
+        serde_json::json!({"type": "user", "timestamp": "2026-12-27T10:00:05Z",
+            "message": {"content": [{"type": "tool_result", "tool_use_id": id, "content": text}]}})
+    };
+    let create = call(
+        "a",
+        "git push -u origin fix/1\ngh pr create --repo acme/app --base main --head fix/1 --title \"Fix\" --body-file x.md",
+    );
+    let opened = [
+        create,
+        result(
+            "a",
+            "remote: https://github.com/acme/app/pull/new/fix/1\nhttps://github.com/acme/app/pull/87",
+        ),
+    ];
+    let log = |lines: &[serde_json::Value]| {
+        lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    };
+    let read = |text: &str| dawsha_desktop::chat_log::opened_pull(LogAgent::Claude, text);
+    assert_eq!(
+        read(&log(&opened)).as_deref(),
+        Some("https://github.com/acme/app/pull/87")
+    );
+    // One it only talks about is not its own.
+    let looked = [
+        call("b", "gh pr view 4 --repo acme/app"),
+        result("b", "url: https://github.com/acme/app/pull/4"),
+    ];
+    assert_eq!(read(&log(&looked)), None);
+}

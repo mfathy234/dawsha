@@ -62,6 +62,7 @@ pub fn colors(coat: Coat) -> Colors {
         Coat::Prism => [0x4285f4, 0x34a853, 0xfbbc04, 0x14163a, 0xff8f9f],
         Coat::Sunset => [0xec4899, 0x8b5cf6, 0xfbbf24, 0x2a0f24, 0xff8f9f],
         Coat::Glacier => [0x06b6d4, 0x2563eb, 0x7dd3fc, 0x0b1f3a, 0xff8f9f],
+        Coat::Snow => [0xfaf7f1, 0xe6ded1, 0xbfb3a2, 0x3a3034, 0xf3b4b4],
     };
     let worn = match coat {
         Coat::Peach
@@ -69,7 +70,8 @@ pub fn colors(coat: Coat) -> Colors {
         | Coat::Cream
         | Coat::Berry
         | Coat::Twilight
-        | Coat::Terracotta => TEAL,
+        | Coat::Terracotta
+        | Coat::Snow => TEAL,
         Coat::Smoke | Coat::Sage => BERRY,
         // Gold is lost on a rainbow's warm crown.
         Coat::Prism | Coat::Sunset => TEAL,

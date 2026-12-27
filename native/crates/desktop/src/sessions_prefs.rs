@@ -256,7 +256,7 @@ fn order(saved: Option<&Value>) -> Vec<ChatCard> {
             .find(|card| word.as_str() == Some(card.id()));
         cards.extend(found.filter(|card| !cards.contains(card)));
     }
-    if cards == ChatCard::BEFORE {
+    if cards == ChatCard::IN_2_0_4 {
         return ChatCard::ALL.to_vec();
     }
     for (at, card) in ChatCard::ALL.into_iter().enumerate() {

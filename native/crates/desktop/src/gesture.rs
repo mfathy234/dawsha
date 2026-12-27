@@ -48,6 +48,14 @@ pub enum Gesture {
     Groove,
     /// Shakes itself from head to foot.
     Shake,
+    /// Mar3y on his back for a belly rub.
+    Belly,
+    /// Mar3y pushes a cup off its table.
+    Cup,
+    /// Mar3y sits in a box.
+    Boxed,
+    /// Mar3y eats a ful sandwich.
+    Ful,
 }
 
 impl Gesture {
@@ -71,6 +79,10 @@ impl Gesture {
             Self::Dance => 2600,
             Self::Groove => 2400,
             Self::Shake => 900,
+            Self::Belly => 3000,
+            Self::Cup => 4200,
+            Self::Boxed => 5000,
+            Self::Ful => 5600,
         })
     }
 }
@@ -101,6 +113,8 @@ pub struct Pose {
     pub awake: bool,
     /// How far the whole body leans, in radians, about the point it is held by.
     pub lean: f32,
+    /// What Mar3y was given and how far he is with it.
+    pub treat: Option<(Gesture, f32)>,
 }
 
 impl Default for Pose {
@@ -118,6 +132,7 @@ impl Default for Pose {
             wave: 0.0,
             awake: false,
             lean: 0.0,
+            treat: None,
         }
     }
 }
@@ -206,6 +221,7 @@ pub fn pose(gesture: Gesture, t: f32, who: Who) -> Pose {
                     play(&mut pose, t)
                 }
                 Who::Dot | Who::Nilo | Who::Pim | Who::Antigravity => juggle(&mut pose, t),
+                Who::Mar3y => pose.treat = Some((gesture, t)),
             }
         }
         Gesture::Wave => {
@@ -262,6 +278,10 @@ pub fn pose(gesture: Gesture, t: f32, who: Who) -> Pose {
             pose.lean = fast * 0.07;
             pose.nod = (fast * -2.5, 0.0);
             pose.lids = hold(t, 0.1, 0.8);
+        }
+        Gesture::Belly | Gesture::Cup | Gesture::Boxed | Gesture::Ful => {
+            pose.treat = Some((gesture, t));
+            pose.awake = true;
         }
     }
     pose
@@ -494,9 +514,11 @@ impl Play {
         let morning = (LATE_TO..MORNING_TO).contains(&hour) && self.stretched != Some(day);
         let choices: &[Gesture] = match (who, busy, late(hour)) {
             (Who::Pip, true, _) => &[Gesture::Blink, Gesture::LookAround],
-            (Who::Mishmish, true, _) => &[Gesture::SlowBlink, Gesture::LookAround],
+            (Who::Mishmish | Who::Mar3y, true, _) => &[Gesture::SlowBlink, Gesture::LookAround],
             (Who::Pip, false, true) => &[Gesture::Yawn, Gesture::Blink, Gesture::Yawn],
-            (Who::Mishmish, false, true) => &[Gesture::Yawn, Gesture::SlowBlink, Gesture::Yawn],
+            (Who::Mishmish | Who::Mar3y, false, true) => {
+                &[Gesture::Yawn, Gesture::SlowBlink, Gesture::Yawn]
+            }
             (Who::Pip, false, false) => &[
                 Gesture::LookAround,
                 Gesture::Wag,
@@ -515,6 +537,16 @@ impl Play {
                 Gesture::Shake,
                 Gesture::Groove,
                 Gesture::SlowBlink,
+                Gesture::Yawn,
+            ],
+            (Who::Mar3y, false, false) => &[
+                Gesture::SlowBlink,
+                Gesture::Flick,
+                Gesture::LookAround,
+                Gesture::Stretch,
+                Gesture::Cup,
+                Gesture::Groove,
+                Gesture::Boxed,
                 Gesture::Yawn,
             ],
             (_, true, _) => &[Gesture::Blink, Gesture::LookAround],

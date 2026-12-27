@@ -26,12 +26,15 @@ pub(super) fn page_place(app: &App, side: f32) -> impl Fn(DbMenu) -> Place {
                 top: ui::tokens::SP1,
                 right: ui::tokens::SP3,
             },
-            DbMenu::Export | DbMenu::Tables | DbMenu::Pane | DbMenu::PaneMove | DbMenu::Put => {
-                Place::Right {
-                    top: below_bar,
-                    right: ui::tokens::SP3,
-                }
-            }
+            DbMenu::Export
+            | DbMenu::Tables
+            | DbMenu::Pane
+            | DbMenu::PaneMove
+            | DbMenu::Pick
+            | DbMenu::Put => Place::Right {
+                top: below_bar,
+                right: ui::tokens::SP3,
+            },
         }
     }
 }
@@ -58,6 +61,8 @@ pub(super) fn layer<'a>(
         DbMenu::Tables => (super::beside_menus::tables(look, app), 280.0),
         DbMenu::Pane => (super::beside_menus::pane(look, app), 240.0),
         DbMenu::PaneMove => (super::beside_menus::sides(look, app), 240.0),
+        // The pane's header draws this one, over the window.
+        DbMenu::Pick => return stack![base].into(),
         DbMenu::Put => (super::beside_menus::sessions(look, app), 260.0),
     };
     let list = column(items).spacing(1);

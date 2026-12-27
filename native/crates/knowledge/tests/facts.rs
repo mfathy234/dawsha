@@ -114,6 +114,14 @@ fn secrets_orders_outside_files_and_floods_are_refused() {
     let more = Draft::new(Kind::Gotcha, "one more entirely different");
     assert!(propose(&mut temp, more, &who).is_err());
     assert_eq!(temp.store.facts("shop").expect("facts").len(), PER_SESSION);
+    // The person can allow more.
+    temp.store = Store::open(&temp.folder.join("data"))
+        .expect("store")
+        .allowing(PER_SESSION + 1);
+    let more = Draft::new(Kind::Gotcha, "one more entirely different");
+    id(propose(&mut temp, more, &who));
+    let over = Draft::new(Kind::Gotcha, "yet another separate thing");
+    assert!(propose(&mut temp, over, &who).is_err());
 }
 
 #[test]

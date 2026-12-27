@@ -4,7 +4,7 @@ use crate::guard::{self, Mask};
 use crate::store::{all, change, load, Stamp};
 use crate::{
     parse_label, place, Draft, Error, Fact, FileLink, Result, Source, State, Store,
-    CONFIRMS_PER_SESSION, NOTE_MAX, PER_SESSION, REPORTS_PER_SESSION, WAITING_MAX,
+    CONFIRMS_PER_SESSION, NOTE_MAX, REPORTS_PER_SESSION, WAITING_MAX,
 };
 use rusqlite::Connection;
 use std::path::Path;
@@ -87,11 +87,11 @@ pub(crate) fn new_fact(draft: &Draft, files: Vec<FileLink>, source: &Source, now
     }
 }
 
-fn room(held: &[Fact], source: &Source) -> Result<()> {
+fn room(held: &[Fact], source: &Source, most: usize) -> Result<()> {
     let mine = held.iter().filter(|fact| fact.source.is(source)).count();
-    if mine >= PER_SESSION {
+    if mine >= most {
         return Err(Error::refused(format!(
-            "This session already suggested {PER_SESSION} facts. Suggest no more."
+            "This session already suggested {most} facts, the most the person allows. Suggest no more."
         )));
     }
     let waiting = held
@@ -123,6 +123,15 @@ fn alike(held: &[Fact], draft: &Draft, source: &Source) -> Result<Vec<Fact>> {
 }
 
 impl Store {
+    /// How many facts one session may suggest.
+    #[must_use]
+    pub fn allowing(self, per_session: usize) -> Self {
+        Self {
+            per_session,
+            ..self
+        }
+    }
+
     /// Saves a proposal for the person to keep. `checkout` is where the calling session works.
     pub fn propose(
         &mut self,
@@ -136,13 +145,14 @@ impl Store {
         let draft = guard::checked(draft, mask)?;
         guard::no_order(&format!("{}\n{}\n{}", draft.title, draft.body, draft.why))?;
         let files = links(checkout, &draft.files)?;
+        let most = self.per_session;
         self.write(|db| {
             let held = all(db, project)?;
             let close = alike(&held, &draft, source)?;
             if !close.is_empty() {
                 return Ok(Saved::Similar(close));
             }
-            room(&held, source)?;
+            room(&held, source, most)?;
             let fact = new_fact(&draft, files, source, now);
             let stamp = Stamp {
                 who: source,

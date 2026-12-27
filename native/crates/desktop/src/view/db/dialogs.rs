@@ -230,7 +230,7 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
                 true,
             )
         }
-        Confirm::Switch { id } => {
+        Confirm::Switch { id, database } => {
             let name = app
                 .db
                 .connections
@@ -240,8 +240,16 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
                 .unwrap_or("connection");
             let what = app.db.unsaved_words();
             (
-                format!("Switch to {name} and discard {what}?"),
-                "The open tabs belong to this connection and close.".into(),
+                if database.is_empty() {
+                    format!("Switch to {name} and discard {what}?")
+                } else {
+                    format!("Switch to {database} on {name} and discard {what}?")
+                },
+                if *id == app.db.selected {
+                    "The tabs with changes close.".into()
+                } else {
+                    "The open tabs belong to this connection and close.".into()
+                },
                 format!("Discard {what}"),
                 true,
             )

@@ -1,23 +1,26 @@
-//! The Connectors section.
+//! The Connectors card.
 
-use super::{clock, section};
+use super::{card, clock, empty};
 use crate::app::{Msg, SettingsSection};
 use crate::panel::{ChatCard, InChatMsg, RowAction, SessionState};
 use crate::ui::{self, icons, Ink, Lead, Look, Role, Tone};
 use dawsha_agents::inventory::ConnectorUse;
-use iced::widget::{column, container, Column};
+use iced::widget::{container, Column};
 use iced::Element;
 
 /// How long "Sent /mcp" stands instead of the Reconnect button.
 const SENT: std::time::Duration = std::time::Duration::from_secs(4);
 
-pub(super) fn connectors_section(
+pub(super) fn connectors_card(
     look: &Look,
     state: &SessionState,
     narrow: bool,
 ) -> Element<'static, Msg> {
     let inventory = &state.inventory;
-    let mut content = Column::new().spacing(super::ROW_GAP);
+    let mut content = Column::new().spacing(ui::tokens::SP1);
+    if inventory.connectors.is_empty() && inventory.failed_servers.is_empty() {
+        content = content.push(empty(look, "No connectors used yet."));
+    }
     for entry in &inventory.connectors {
         content = connector(look, state, entry, content);
     }
@@ -47,8 +50,6 @@ pub(super) fn connectors_section(
                 Ink::Needs,
                 true,
             )))
-            .plain(Ink::Text)
-            .slim(state.ui.compact)
             .secondary("Not connected")
             .secondary_ink(Ink::Needs)
             .trailing(reconnect);
@@ -56,13 +57,13 @@ pub(super) fn connectors_section(
     }
     content = footer(look, !inventory.failed_servers.is_empty(), content);
     let calls: usize = inventory.connectors.iter().map(|entry| entry.calls).sum();
-    let count = match calls {
-        0 => String::new(),
-        1 => "1 call".to_string(),
-        calls => format!("{calls} calls"),
+    let count = if calls > 0 {
+        inventory.connectors.len().to_string()
+    } else {
+        String::new()
     };
     let warn = !inventory.failed_servers.is_empty();
-    section(look, state, ChatCard::Connectors, count, warn, content)
+    card(look, state, ChatCard::Connectors, count, warn, content)
 }
 
 /// One connector: its row, and its latest calls when it is open.
@@ -80,13 +81,8 @@ fn connector(
     };
     let mut row = ui::list_row(look, entry.name.clone())
         .lead(Lead::Element(dot))
-        .meta(if entry.calls == 1 {
-            "1 call".to_string()
-        } else {
-            format!("{} calls", entry.calls)
-        })
-        .plain(Ink::Text)
-        .slim(state.ui.compact)
+        .meta(entry.calls.to_string())
+        .dense(state.ui.compact)
         .on_press(Msg::InChat(InChatMsg::Connector(entry.name.clone())));
     if let Some(last) = entry.recent.last() {
         row = row.secondary(format!("{} · {}", last.tool, clock(last.at_ms)));
@@ -112,8 +108,8 @@ fn connector(
     }
     for call in entry.recent.iter().rev() {
         let mut row = ui::list_row(look, call.tool.clone())
-            .plain(Ink::Text)
-            .slim(state.ui.compact)
+            .light()
+            .dense(state.ui.compact)
             .meta(clock(call.at_ms));
         if !call.summary.is_empty() {
             row = row.secondary(call.summary.clone());
@@ -138,26 +134,21 @@ fn connector(
 }
 
 fn footer(look: &Look, failed: bool, mut content: Column<'static, Msg>) -> Column<'static, Msg> {
-    if failed {
-        content = content.push(super::quiet(
-            look,
-            "Reconnect opens /mcp in this session, where you pick the server.".to_string(),
-        ));
-    }
-    content.push(manage(look))
-}
-
-fn manage<'a>(look: &Look) -> Element<'a, Msg> {
     let open = Msg::InChat(InChatMsg::Do(RowAction::Settings(SettingsSection::Mcp)));
-    super::link_line(look, "Manage servers".to_string(), open)
-}
-
-/// What shows for the name in the "Nothing yet" line.
-pub(super) fn nothing<'a>(look: &Look) -> Element<'a, Msg> {
-    column![
-        super::quiet(look, "No connectors used yet.".to_string()),
-        manage(look)
-    ]
-    .spacing(ui::tokens::SP2)
-    .into()
+    if !failed {
+        return content.push(
+            ui::btn(look, ui::Kind::Ghost, "Manage servers")
+                .icon(icons::SETTINGS)
+                .size(ui::Size::Sm)
+                .on_press(open),
+        );
+    }
+    content = content.push(empty(
+        look,
+        "Reconnect opens /mcp in this session, where you pick the server.",
+    ));
+    content.push(
+        container(ui::inventory::link(look, "Manage servers", open))
+            .padding([0.0, ui::tokens::SP3]),
+    )
 }

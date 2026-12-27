@@ -10,7 +10,7 @@ pub const NOTE_MAX: usize = 200;
 pub const QUERY_MAX: usize = 200;
 pub const FILES_MAX: usize = 5;
 pub const PATH_MAX: usize = 260;
-/// Proposals one session may make.
+/// Proposals one session may make, unless the person chose another number.
 pub const PER_SESSION: usize = 5;
 /// Proposals of one project that may wait at once.
 pub const WAITING_MAX: usize = 30;

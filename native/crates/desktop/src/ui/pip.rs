@@ -4,7 +4,9 @@
 
 use super::pip_wear::{self, colors, Colors};
 use super::svg_path::svg_path;
-use super::{pip_cat, pip_dot, pip_fen, pip_nilo, pip_person, pip_pim, pip_pixel, pip_toy};
+use super::{
+    pip_cat, pip_dot, pip_fen, pip_mar3y, pip_nilo, pip_person, pip_pim, pip_pixel, pip_toy,
+};
 use crate::companion::Mood;
 use crate::companion_prefs::{Accessory, Coat, Who};
 use crate::gesture::Pose;
@@ -147,6 +149,7 @@ pub fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
             }
             Who::Pim => pip_person::draw(f, &pip_pim::PIM, pip, (asleep, eyes, mouth), wear, scale),
             Who::Fen => pip_person::draw(f, &pip_fen::FEN, pip, (asleep, eyes, mouth), wear, scale),
+            Who::Mar3y => pip_mar3y::draw(f, pip, (asleep, eyes, mouth), wear, scale),
             Who::Dot => pip_dot::draw(f, pip, asleep, wear, scale),
             Who::Claude | Who::Codex | Who::Antigravity => {}
         }
@@ -263,14 +266,21 @@ pub(super) fn eyes_of(frame: &mut Frame, eyes: Eyes, wear: Colors, look: (f32, f
     for cx in [46.0, 82.0] {
         eye(frame, cx, ry, wear.ink, look);
         if lids > 0.05 {
-            lid(frame, (cx + look.0, 66.0 + look.1), ry, lids, wear);
+            lid(frame, (cx + look.0, 66.0 + look.1), ry, lids, wear, 2.0);
         }
     }
 }
 
 /// The upper eyelid: the top of the eye covered with the coat, along a dark lash line that sags a
 /// little, so half-shut eyes look drowsy and not cross.
-fn lid(frame: &mut Frame, (cx, cy): (f32, f32), ry: f32, down: f32, wear: Colors) {
+pub(super) fn lid(
+    frame: &mut Frame,
+    (cx, cy): (f32, f32),
+    ry: f32,
+    down: f32,
+    wear: Colors,
+    lash: f32,
+) {
     let (rx, ry) = (11.2, ry + 0.7);
     let edge = (2.0 * down - 1.0).clamp(-1.0, 1.0).asin();
     let at = |angle: f32| Point::new(cx + rx * angle.cos(), cy + ry * angle.sin());
@@ -285,15 +295,15 @@ fn lid(frame: &mut Frame, (cx, cy): (f32, f32), ry: f32, down: f32, wear: Colors
         path.close();
     });
     frame.fill(&cover, wear.body);
-    let lash = Stroke::default()
+    let stroke = Stroke::default()
         .with_color(wear.ink)
-        .with_width(2.0)
+        .with_width(lash)
         .with_line_cap(LineCap::Round);
     let line = Path::new(|path| {
         path.move_to(at(from));
         path.quadratic_curve_to(sag, at(to));
     });
-    frame.stroke(&line, lash);
+    frame.stroke(&line, stroke);
 }
 
 /// One eye: the dark lens, its glints and the light spot.

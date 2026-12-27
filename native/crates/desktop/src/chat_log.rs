@@ -269,13 +269,59 @@ pub(crate) fn read_tail(path: &Path) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Reads and parses only the latest to-do list from a session log's bounded tail.
-pub fn read_todo_tail(path: &Path) -> Result<(Option<Progress>, Vec<PlanLine>), String> {
-    let text =
-        read_tail(path).map_err(|error| format!("The to-do list could not be read: {error}"))?;
-    let plan = latest_plan(&text).unwrap_or_default();
-    let progress = progress_of(&plan);
-    Ok((progress, plan))
+/// The latest to-do list in the end of a log.
+pub(crate) fn todo_in(text: &str) -> (Option<Progress>, Vec<PlanLine>) {
+    let plan = latest_plan(text).unwrap_or_default();
+    (progress_of(&plan), plan)
+}
+
+/// How far back a log is searched for the session's pull request, the first time it is read.
+const PULL_TAIL_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The pull request of a log read for the first time: it may have been opened long before the end.
+pub fn opened_pull_far(agent: LogAgent, path: &Path) -> Option<String> {
+    let mut file = File::open(path).ok()?;
+    let length = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(PULL_TAIL_BYTES)))
+        .ok()?;
+    let mut lines = io::BufReader::new(file);
+    let (mut kept, mut line) = (String::new(), Vec::new());
+    while io::BufRead::read_until(&mut lines, b'\n', &mut line).ok()? > 0 {
+        let text = String::from_utf8_lossy(&line);
+        if about_pull(&text) {
+            kept.push_str(text.trim_end());
+            kept.push('\n');
+        }
+        line.clear();
+    }
+    opened_pull(agent, &kept)
+}
+
+fn about_pull(line: &str) -> bool {
+    line.contains("pull") || line.contains("gh pr ") || line.contains("pr create")
+}
+
+/// The pull request the session last opened, read from the end of its log, until it merges or closes one itself.
+pub fn opened_pull(agent: LogAgent, text: &str) -> Option<String> {
+    use dawsha_agents::inventory::{InventoryAgent, InventoryParser};
+    let creates = |line: &&str| line.contains("pr create") || line.contains("create_pull");
+    text.lines().find(creates)?;
+    let mut parser = InventoryParser::new(match agent {
+        LogAgent::Claude => InventoryAgent::Claude,
+        LogAgent::Codex => InventoryAgent::Codex,
+        LogAgent::Agy => InventoryAgent::Agy,
+    });
+    for line in text.lines().filter(|line| about_pull(line)) {
+        parser.feed(line);
+        parser.feed("\n");
+    }
+    parser
+        .snapshot()
+        .pulls
+        .into_iter()
+        .find(|pull| pull.state != "seen")
+        .filter(|pull| pull.state == "opened")
+        .map(|pull| pull.url)
 }
 
 /// The newest TodoWrite call in a Claude log: how many steps are done, and the step under way (or the next one).

@@ -14,7 +14,6 @@ use dawsha_db::{
     sqlserver_client::SqlServerClient,
     types::{DbTable, Driver, Engine, QueryResult, RunOptions, SqlEngine},
 };
-use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicUsize, Arc, Mutex, OnceLock};
@@ -270,19 +269,34 @@ pub(crate) fn open_saved(
     roots: &[PathBuf],
 ) -> Result<ResolvedConnection, String> {
     let store = super::store(&dawsha_supervisor::paths::data_dir());
-    let mut value = store
+    let value = store
         .get(id)?
         .ok_or_else(|| "Choose a saved connection first.".to_owned())?;
-    if value["engine"].as_str() == Some("sqlserver") && !catalog.is_empty() {
-        value["database"] = Value::String(catalog.to_owned());
+    let mut connection = super::resolved(&value, roots)?;
+    // Set after the details are read, so it also holds for a connection string.
+    if matches!(connection.engine, Engine::SqlServer | Engine::Postgres) && !catalog.is_empty() {
+        connection.database = catalog.to_owned();
     }
-    super::resolved(&value, roots)
+    Ok(connection)
 }
 
-pub(crate) fn databases(id: &str, roots: &[PathBuf]) -> Result<Vec<String>, String> {
+/// The databases of a saved server, and the one its details name.
+pub(crate) fn databases(id: &str, roots: &[PathBuf]) -> Result<(Vec<String>, String), String> {
     let connection = open_saved(id, "", roots)?;
-    if connection.engine != Engine::SqlServer {
-        return Err("Database catalogs are available only for SQL Server connections.".into());
-    }
-    SqlServerClient::connect(&connection, 10_000)?.databases()
+    let names = match connection.engine {
+        Engine::SqlServer => SqlServerClient::connect(&connection, 10_000)?.databases()?,
+        Engine::Postgres => {
+            let client = PostgresClient::connect(&connection, 10_000)?;
+            // It answered, so the saved database can be used even where the list cannot be read.
+            let mut names = client.databases().unwrap_or_default();
+            if !names.contains(&connection.database) {
+                names.insert(0, connection.database.clone());
+            }
+            names
+        }
+        Engine::Mysql => MysqlClient::connect(&connection, 10_000)?.schemas()?,
+        Engine::MongoDb => MongoClient::connect_resolved(&connection, 10_000)?.schemas()?,
+        Engine::Sqlite => return Err("A SQLite file is one database.".into()),
+    };
+    Ok((names, connection.database))
 }

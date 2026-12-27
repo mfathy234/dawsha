@@ -70,6 +70,8 @@ pub(super) fn draw(frame: &mut Frame, who: Who, (x, y, spin): (f32, f32, f32), s
             }
             // Their toys are drawn in pixels, with them.
             Who::Claude | Who::Codex | Who::Antigravity => {}
+            // He draws what he is given himself.
+            Who::Mar3y => {}
         }
     });
 }

@@ -46,6 +46,14 @@ pub(super) fn link_folder(app: &mut App, folder: &str, url: &str) -> Task<Msg> {
     )
 }
 
+/// A session's log says it opened this pull request, whether or not its terminal shows the link.
+pub(super) fn link_session(app: &mut App, key: String, url: &str) -> Task<Msg> {
+    match find_pr_url(url) {
+        Some((number, url)) => note(app, key, number, url),
+        None => Task::none(),
+    }
+}
+
 /// Keeps a new link and reads the folder's own repository to see whether it is watched.
 fn note(app: &mut App, key: String, number: u64, url: String) -> Task<Msg> {
     if !app.settings.watch_pull_requests {

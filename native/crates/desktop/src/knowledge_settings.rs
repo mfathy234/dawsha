@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 const PROJECTS_MAX: usize = 500;
+/// How many facts one session may suggest; 0 is no limit.
+pub const PER_SESSION: [u16; 4] = [5, 15, 30, 0];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnowledgeSettings {
@@ -17,6 +19,8 @@ pub struct KnowledgeSettings {
     pub give_at_start: bool,
     pub claude: bool,
     pub codex: bool,
+    /// One of [`PER_SESSION`].
+    pub per_session: u16,
 }
 
 impl Default for KnowledgeSettings {
@@ -27,6 +31,7 @@ impl Default for KnowledgeSettings {
             give_at_start: true,
             claude: true,
             codex: true,
+            per_session: PER_SESSION[0],
         }
     }
 }
@@ -57,6 +62,14 @@ impl KnowledgeSettings {
         self.readers
             .get(owner)
             .is_some_and(|readers| readers.iter().any(|held| held == reader))
+    }
+
+    /// The most facts one session may suggest.
+    pub fn most(&self) -> usize {
+        match self.per_session {
+            0 => usize::MAX,
+            most => most.into(),
+        }
     }
 
     /// Whether this kind of agent gets Knowledge at all. Antigravity has no way to be given it yet.
@@ -125,6 +138,10 @@ impl KnowledgeSettings {
             give_at_start: on("giveAtStart"),
             claude: on("claude"),
             codex: on("codex"),
+            per_session: PER_SESSION
+                .into_iter()
+                .find(|most| value["perSession"].as_u64() == Some((*most).into()))
+                .unwrap_or(PER_SESSION[0]),
         }
     }
 
@@ -135,6 +152,7 @@ impl KnowledgeSettings {
             "giveAtStart": self.give_at_start,
             "claude": self.claude,
             "codex": self.codex,
+            "perSession": self.per_session,
         })
     }
 }

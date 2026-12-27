@@ -201,6 +201,35 @@ pub fn menu_face<'a, M: Clone + 'a>(
     .into()
 }
 
+/// A row of a searched list inside a menu; `lit` is where the keyboard is.
+pub fn menu_hit<'a, M: Clone + 'a>(
+    look: &Look,
+    face: impl Into<Element<'a, M>>,
+    height: f32,
+    lit: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(face)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .menu_row()
+    .width(Length::Fill)
+    .height(Length::Fixed(height))
+    .padding(Padding::from([0.0, SP2]))
+    .on_press(on_press)
+    .style(move |_, status| {
+        let mut style = item_style(&look, false, status);
+        if lit {
+            style.background = Some(Background::Color(look.press));
+        }
+        style
+    })
+    .into()
+}
+
 /// A two-line menu option made of `face`, as wide as its menu.
 pub fn menu_press<'a, M: Clone + 'a>(
     look: &Look,

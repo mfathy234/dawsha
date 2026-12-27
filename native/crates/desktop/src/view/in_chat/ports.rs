@@ -1,9 +1,9 @@
-//! The Dev ports section.
+//! The Dev ports card.
 
-use super::section;
+use super::{card, empty};
 use crate::app::{App, Msg};
 use crate::panel::{ChatCard, InChatMsg, RowAction};
-use crate::ui::{self, icons, Ink, Lead, Look};
+use crate::ui::{self, icons, Lead, Look};
 use dawsha_services::dev_port_actions::{can_offer_stop, port_url, visible_ports};
 use dawsha_services::dev_ports::DevPort;
 use iced::widget::Column;
@@ -23,14 +23,26 @@ pub(super) fn session_ports(app: &App) -> Vec<&DevPort> {
     })
 }
 
-pub(super) fn ports_section(app: &App, look: &Look) -> Element<'static, Msg> {
+pub(super) fn ports_card(app: &App, look: &Look) -> Element<'static, Msg> {
     let ports = session_ports(app);
-    let mut content = Column::new().spacing(super::ROW_GAP);
-    let count = ports.len().to_string();
-    for port in ports {
-        content = content.push(port_row(look, port, app.panel.session.ui.compact));
+    let mut content = Column::new().spacing(ui::tokens::SP1);
+    if ports.is_empty() {
+        content = content
+            .push(empty(look, "No dev servers running in this session."))
+            .push(empty(
+                look,
+                "A server you start here shows up with its address.",
+            ));
     }
-    section(
+    let count = if ports.is_empty() {
+        String::new()
+    } else {
+        ports.len().to_string()
+    };
+    for port in ports {
+        content = content.push(port_row(look, port));
+    }
+    card(
         look,
         &app.panel.session,
         ChatCard::Ports,
@@ -40,7 +52,7 @@ pub(super) fn ports_section(app: &App, look: &Look) -> Element<'static, Msg> {
     )
 }
 
-fn port_row(look: &Look, port: &DevPort, compact: bool) -> Element<'static, Msg> {
+fn port_row(look: &Look, port: &DevPort) -> Element<'static, Msg> {
     let url = port_url(port);
     let mut entries = vec![
         ("Open in browser".into(), RowAction::Browser(url.clone())),
@@ -57,8 +69,6 @@ fn port_row(look: &Look, port: &DevPort, compact: bool) -> Element<'static, Msg>
     }
     let row = ui::list_row(look, format!("localhost:{}", port.port))
         .lead(Lead::Icon(icons::PLUG))
-        .plain(Ink::Text)
-        .slim(compact)
         .secondary(port.name.clone())
         .trailing(ui::icon_btn(
             look,

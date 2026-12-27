@@ -203,7 +203,12 @@ impl Alive {
         let quick = matches!(
             self.gesture(now),
             Some((
-                Gesture::Land | Gesture::Party | Gesture::Shake | Gesture::Play,
+                Gesture::Land
+                    | Gesture::Party
+                    | Gesture::Shake
+                    | Gesture::Play
+                    | Gesture::Cup
+                    | Gesture::Ful,
                 _
             ))
         );
@@ -245,7 +250,7 @@ impl Alive {
             gesture::pose(gesture, t, pip.who)
         });
         if let Some(body) = &life.body {
-            if pip.who == Who::Mishmish
+            if matches!(pip.who, Who::Mishmish | Who::Mar3y)
                 && body.moving(pip.mood)
                 && gesture.is_none()
                 && !motion.still

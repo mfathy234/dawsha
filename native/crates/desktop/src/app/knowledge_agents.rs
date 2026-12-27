@@ -227,7 +227,9 @@ fn run(call: &Call, word: &str, input: Option<&str>) -> Answer {
         }
         let input: Value =
             serde_json::from_str(input.unwrap_or_default()).map_err(|_| HOW.to_string())?;
-        let mut store = Store::open(&call.folder).map_err(said)?;
+        let mut store = Store::open(&call.folder)
+            .map_err(said)?
+            .allowing(call.settings.most());
         match word {
             "search" => search(&mut store, call, at, &input),
             "save" => {

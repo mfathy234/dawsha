@@ -12,6 +12,7 @@ mod document;
 mod explorer;
 mod grid;
 mod menus;
+mod pick;
 mod query;
 mod table;
 

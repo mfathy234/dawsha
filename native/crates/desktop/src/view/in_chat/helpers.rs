@@ -1,6 +1,6 @@
-//! The Helpers section: the session's own sub-agents and the other agent's workers it started, running ones first.
+//! The Helpers card: the session's own sub-agents and the other agent's workers it started, running ones first.
 
-use super::{now_ms, section};
+use super::{card, empty, now_ms};
 use crate::app::Msg;
 use crate::panel::{ChatCard, SessionState};
 use crate::ui::{self, icons, Ink, Lead, Look, Role, Tone};
@@ -26,12 +26,6 @@ pub(super) struct Helper {
 pub(super) struct Helpers {
     rows: Vec<Helper>,
     pub(super) running: usize,
-}
-
-impl Helpers {
-    pub(super) fn total(&self) -> usize {
-        self.rows.len()
-    }
 }
 
 pub(super) fn helpers(state: &SessionState) -> Helpers {
@@ -107,14 +101,22 @@ pub(super) fn helpers(state: &SessionState) -> Helpers {
     Helpers { rows, running }
 }
 
-pub(super) fn helpers_section(
+pub(super) fn helpers_card(
     look: &Look,
     state: &SessionState,
     helpers: Helpers,
 ) -> Element<'static, Msg> {
-    let mut content = Column::new();
+    let mut content = Column::new().spacing(ui::tokens::SP1);
+    if helpers.rows.is_empty() {
+        content = content.push(empty(
+            look,
+            "No helpers started yet. A helper is a sub-agent the session starts for part of the job.",
+        ));
+    }
     let count = if helpers.running > 0 {
         format!("{} running", helpers.running)
+    } else if helpers.rows.is_empty() {
+        String::new()
     } else {
         helpers.rows.len().to_string()
     };
@@ -124,14 +126,14 @@ pub(super) fn helpers_section(
         .any(|row| row.state == WorkerState::Failed);
     for helper in helpers.rows {
         let open = state.open_worker.as_deref() == Some(helper.id.as_str());
-        content = content.push(helper_row(look, helper, open, state.ui.compact));
+        content = content.push(helper_row(look, helper, open));
     }
-    section(look, state, ChatCard::Helpers, count, warn, content)
+    card(look, state, ChatCard::Helpers, count, warn, content)
 }
 
-fn helper_row(look: &Look, helper: Helper, open: bool, compact: bool) -> Column<'static, Msg> {
+fn helper_row(look: &Look, helper: Helper, open: bool) -> Column<'static, Msg> {
     let mark = match helper.state {
-        WorkerState::Running => ui::spinner::working(look),
+        WorkerState::Running => ui::spinner::spinner(look),
         WorkerState::Done => ui::icon_ink(look, icons::CHECK, ui::tokens::ICON_MD, Ink::Done),
         WorkerState::Failed => {
             ui::icon_ink(look, icons::CIRCLE_ALERT, ui::tokens::ICON_MD, Ink::Danger)
@@ -159,8 +161,6 @@ fn helper_row(look: &Look, helper: Helper, open: bool, compact: bool) -> Column<
     meta.retain(|part| !part.is_empty());
     let mut row = ui::list_row(look, helper.name)
         .lead(Lead::Element(mark))
-        .plain(Ink::Text)
-        .slim(compact)
         .secondary(meta.join(" · "))
         .on_press(Msg::ToggleWorker(helper.id));
     row = match helper.state {

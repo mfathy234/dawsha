@@ -58,9 +58,10 @@ pub mod term_tools;
 mod zoom;
 pub use db::beside_watch::{judge as db_watch_judge, Watch as DbWatch};
 pub use db::{
-    explorer_objects, AgentMsg as DbAgentMsg, CellEdit, Confirm as DbConfirm, Context, ContextMenu,
-    DbMenu, DbMsg, DbOp, DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode,
-    Question as DbQuestion, Tag, ARM_AFTER as DB_ARM_AFTER, CELL_TEXT_ID, COPY_FORMATS,
+    explorer_objects, pick_lines, AgentMsg as DbAgentMsg, CellEdit, Confirm as DbConfirm, Context,
+    ContextMenu, DbMenu, DbMsg, DbOp, DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg,
+    Mode, PickLine, PickMsg, PickRow, Question as DbQuestion, Tag, ARM_AFTER as DB_ARM_AFTER,
+    CELL_TEXT_ID, COPY_FORMATS,
 };
 pub use db::{rows_text, Beside as DbBeside, BesideMsg, Columns, PaneTarget};
 mod data_import;
@@ -4224,8 +4225,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Notified(Ok(())) => {}
         Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),
         Msg::TodoFeedScanned(read) => {
-            app.todo_cache = read.cache;
-            return todo_feed_loaded(app, read.rows);
+            let before = std::mem::replace(&mut app.todo_cache, read.cache);
+            let linked = todo_feed::link_opened(app, &before);
+            return Task::batch([linked, todo_feed_loaded(app, read.rows)]);
         }
         Msg::NotifyActivated(activation) => return notify::activated(app, activation),
         Msg::SetNotifyNeeds(on) => change_settings(app, |s| s.notify_needs = on),

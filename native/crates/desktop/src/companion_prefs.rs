@@ -16,10 +16,11 @@ pub enum Who {
     Claude,
     Codex,
     Antigravity,
+    Mar3y,
 }
 
-/// The coats: five for Pip, five for Mishmish, then three each for the others, in the order
-/// of [`Who`].
+/// The coats: five for Pip, five for Mishmish, three each for the others and one for Mar3y, in the
+/// order of [`Who`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Coat {
     #[default]
@@ -54,6 +55,7 @@ pub enum Coat {
     Prism,
     Sunset,
     Glacier,
+    Snow,
 }
 
 /// What Pip wears on top of the coat.
@@ -115,7 +117,8 @@ saved_names!(
     (Dot, "dot", "Dot"),
     (Claude, "claude", "Claude"),
     (Codex, "codex", "Codex"),
-    (Antigravity, "antigravity", "Antigravity")
+    (Antigravity, "antigravity", "Antigravity"),
+    (Mar3y, "mar3y", "Mar3y")
 );
 saved_names!(
     Coat,
@@ -149,7 +152,8 @@ saved_names!(
     (Orchid, "orchid", "Orchid"),
     (Prism, "prism", "Prism"),
     (Sunset, "sunset", "Sunset"),
-    (Glacier, "glacier", "Glacier")
+    (Glacier, "glacier", "Glacier"),
+    (Snow, "snow", "Snow")
 );
 saved_names!(
     Accessory,
@@ -207,6 +211,7 @@ const WARDROBES: [Wardrobe; Who::ALL.len()] = {
         of("claudePalette", (22, 25), [Terracotta, Moss, Terracotta]),
         of("codexPalette", (25, 28), [Iris, Lagoon, Iris]),
         of("antigravityPalette", (28, 31), [Prism, Glacier, Sunset]),
+        of("mar3yPalette", (31, 32), [Snow; 3]),
     ]
 };
 
@@ -232,7 +237,7 @@ impl Accessory {
     /// Whether `who` can wear it: a hood, a bobble hat, a sprout or an antenna leaves no room for some.
     pub fn fits(self, who: Who) -> bool {
         match who {
-            Who::Pip | Who::Mishmish => true,
+            Who::Pip | Who::Mishmish | Who::Mar3y => true,
             Who::Nilo | Who::Fen => matches!(
                 self,
                 Self::None | Self::Bow | Self::Glasses | Self::Flower | Self::BowTie
@@ -306,7 +311,7 @@ pub struct PipPrefs {
 }
 
 /// The saved keys this version reads; any other one is kept as it was.
-const KNOWN_KEYS: [&str; 26] = [
+const KNOWN_KEYS: [&str; 27] = [
     "who",
     "catPalette",
     "niloPalette",
@@ -316,6 +321,7 @@ const KNOWN_KEYS: [&str; 26] = [
     "claudePalette",
     "codexPalette",
     "antigravityPalette",
+    "mar3yPalette",
     "focusUntil",
     "introSeen",
     "x",

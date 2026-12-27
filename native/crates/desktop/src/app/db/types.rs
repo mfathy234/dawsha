@@ -45,7 +45,7 @@ pub struct ContextMenu {
 pub enum DbMenu {
     /// The connection picker.
     Connections,
-    /// SQL Server databases.
+    /// The databases of the server.
     Database,
     /// Schemas.
     Schema,
@@ -61,6 +61,8 @@ pub enum DbMenu {
     Tables,
     /// The pane's own menu.
     Pane,
+    /// The pane's servers and databases.
+    Pick,
     /// Left or right of the terminals.
     PaneMove,
     /// The sessions "Put in terminal" can add to.
@@ -104,7 +106,7 @@ pub enum Confirm {
     /// Read the rows again over pending changes.
     Reload { doc: u64 },
     /// Switch connection, closing tabs that hold pending changes.
-    Switch { id: String },
+    Switch { id: String, database: String },
     /// Export INSERT statements of a clipped result.
     Clipped { save: bool },
     /// Write the pending changes of a document.
@@ -222,7 +224,7 @@ pub enum DbMsg {
     SwitchConnection(String),
     /// Ask to remove a saved connection.
     AskRemove(String),
-    /// Use a SQL Server database.
+    /// Use a database of the server.
     SelectDatabase(String),
     /// Use a schema.
     SelectSchema(String),
@@ -331,8 +333,10 @@ pub enum DbOp {
     Save(Box<ConnectionForm>),
     /// Remove the connection.
     Remove,
-    /// Read the SQL Server databases.
+    /// Read the databases of the connection in use.
     Catalogs,
+    /// Read the databases of a server that need not be the one in use.
+    Listing { connection: String },
     /// Read schemas and tables.
     Explore { schema: String, filter: String },
     /// Read a table's columns.
@@ -394,8 +398,8 @@ pub enum DbPayload {
     Connection(Value),
     /// A message for the dialog.
     Status(String),
-    /// SQL Server databases.
-    Catalogs(Vec<String>),
+    /// A server's databases, and the one its saved details name.
+    Catalogs(Vec<String>, String),
     /// Schemas, the chosen one and its tables.
     Explore(Vec<String>, String, Vec<DbTable>),
     /// A table's columns.

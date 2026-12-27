@@ -71,7 +71,17 @@ pub fn keycaps_width(keys: &str) -> f32 {
 
 /// A title with its matched characters in the accent colour. `indexes` count characters.
 pub fn matched<'a, M: Clone + 'a>(look: &Look, title: &str, indexes: &[usize]) -> Element<'a, M> {
-    let (size, line, font) = Role::Body.metrics();
+    matched_in(look, Role::Body, title, indexes)
+}
+
+/// [`matched`] in the type of `role`.
+pub fn matched_in<'a, M: Clone + 'a>(
+    look: &Look,
+    role: Role,
+    title: &str,
+    indexes: &[usize],
+) -> Element<'a, M> {
+    let (size, line, font) = role.metrics();
     let arabic = title
         .chars()
         .any(|c| ('\u{0600}'..='\u{08ff}').contains(&c));

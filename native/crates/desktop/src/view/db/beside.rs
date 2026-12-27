@@ -122,7 +122,7 @@ fn offline<'a>(look: &Look, app: &'a App, down: &'a Down, rect: Rect) -> Element
 }
 
 /// The short reason beside "Could not connect."; the error itself stays under Details.
-fn why(engine: &str, error: &str) -> &'static str {
+pub(super) fn why(engine: &str, error: &str) -> &'static str {
     let error = error.to_lowercase();
     let any = |words: &[&str]| words.iter().any(|word| error.contains(word));
     if engine == "sqlite" {
@@ -206,7 +206,7 @@ fn place(app: &App, area: Size) -> impl Fn(DbMenu) -> Place {
         };
         let left = |top: f32, left: f32| Place::Left { top, left };
         match menu {
-            DbMenu::Pane | DbMenu::PaneMove | DbMenu::Agent => right(0.0),
+            DbMenu::Pane | DbMenu::PaneMove | DbMenu::Pick | DbMenu::Agent => right(0.0),
             DbMenu::Export => right(BAR),
             DbMenu::Saved => left(2.0 * BAR, ui::tokens::SP3),
             DbMenu::History => left(2.0 * BAR, (area.width - 380.0 - ui::tokens::SP3).max(0.0)),
@@ -228,16 +228,16 @@ fn place(app: &App, area: Size) -> impl Fn(DbMenu) -> Place {
 fn header<'a>(look: &Look, app: &'a App, width: f32) -> Element<'a, Msg> {
     let ready = app.db.connection().is_some() && !app.db.pane.choosing;
     let number = app.db_pane_number();
-    let (name, engine) = if ready {
-        let engine = menus::engine_name(app.db.engine());
-        (app.db.connection_text("name"), engine)
+    let name = if ready {
+        app.db.connection_text("name")
     } else {
-        ("Database", "")
+        "Database"
     };
     let focused = crate::app::db::beside::has_keys(app);
     let buttons = 3.0 * 28.0 + 4.0 * ui::tokens::SP2 + ui::tokens::ICON_XL + ui::tokens::SP3;
-    let room = (width - buttons - ui::text_width(engine, Role::Caption, None)).max(40.0);
-    let title = ui::fit_width(&format!("{number} · {name}"), room, Role::CardTitle, None);
+    let room = (width - buttons).max(40.0);
+    let name = format!("{number} \u{b7} {name}");
+    let title = super::pick::title(look, app, &name, ready, focused, room);
     let mark = container(ui::icon_ink(
         look,
         icons::DATABASE,
@@ -246,11 +246,7 @@ fn header<'a>(look: &Look, app: &'a App, width: f32) -> Element<'a, Msg> {
     ))
     .center_x(Length::Fixed(ui::tokens::ICON_XL))
     .center_y(Length::Fixed(ui::tokens::ICON_XL));
-    let lead: Vec<Element<'a, Msg>> = vec![
-        mark.into(),
-        ui::pane_title(look, focused, title).into(),
-        ui::tc(look, Role::Caption, Ink::Text3, engine).into(),
-    ];
+    let lead: Vec<Element<'a, Msg>> = vec![mark.into(), title];
     let large = app.db_beside.as_ref().is_some_and(|pane| pane.large);
     let mut trailing: Vec<Element<'a, Msg>> = Vec::new();
     if !app.panes.is_empty() {

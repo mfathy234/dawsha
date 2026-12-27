@@ -9,6 +9,7 @@ use dawsha_sessions::SessionHomes;
 use dawsha_system::NotificationText;
 use iced::Task;
 use serde_json::json;
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,8 @@ pub struct CachedLog {
     topic: Option<crate::session_title::Topic>,
     /// Whether a command it reported is still running; read once the log has been still for a while.
     busy: Option<bool>,
+    /// The pull request the session opened.
+    pull: Option<String>,
 }
 
 impl CachedLog {
@@ -61,6 +64,7 @@ pub fn read_cached(
         plan,
         topic: None,
         busy: None,
+        pull: None,
     })
 }
 
@@ -132,15 +136,30 @@ fn read(
                     let size = metadata.len();
                     let modified = metadata.modified().ok();
                     let known = cached.get(&session);
+                    let before = known.filter(|known| known.path == path);
+                    let mut pull = None;
+                    let agent = request.agent;
                     let mut entry = read_cached(
                         request.clone(),
                         path.clone(),
                         size,
                         modified,
                         known,
-                        crate::chat_log::read_todo_tail,
+                        |path| {
+                            let text = crate::chat_log::read_tail(path)
+                                .map_err(|_| "The log could not be read.".to_string())?;
+                            pull = match before {
+                                Some(_) => crate::chat_log::opened_pull(agent, &text),
+                                None => crate::chat_log::opened_pull_far(agent, path),
+                            };
+                            Ok(crate::chat_log::todo_in(&text))
+                        },
                     )
                     .ok()?;
+                    // Only the end of a log is read, so one that has scrolled out of it is kept.
+                    if entry.pull.is_none() {
+                        entry.pull = pull.or_else(|| before.and_then(|log| log.pull.clone()));
+                    }
                     if entry.topic.is_none() {
                         entry.topic = request.session_id.as_deref().and_then(|id| {
                             crate::session_title::read(request.agent, id, &path, size, |id| {
@@ -308,6 +327,23 @@ pub(super) fn loaded(
         async move { deliver(&folder, notices, sound) },
         Msg::Notified,
     )
+}
+
+/// The pull requests sessions opened since the last scan: each is watched like a link the terminal shows.
+pub(super) fn link_opened(app: &mut App, before: &HashMap<SessionId, CachedLog>) -> Task<Msg> {
+    let opened: Vec<(String, String)> = app
+        .todo_cache
+        .iter()
+        .filter_map(|(session, log)| {
+            let url = log.pull.clone()?;
+            let known = before.get(session).and_then(|log| log.pull.as_ref());
+            (known != Some(&url)).then(|| (session.0.to_string(), url))
+        })
+        .collect();
+    let tasks = opened
+        .into_iter()
+        .map(|(key, url)| super::pr_links::link_session(app, key, &url));
+    Task::batch(tasks.collect::<Vec<_>>())
 }
 
 /// Names the panes after what their sessions are about.

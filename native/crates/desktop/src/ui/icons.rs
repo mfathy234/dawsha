@@ -463,6 +463,12 @@ pub const SERVER: Icon = Icon {
     body: r#"<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>"#,
     stroke: 1.75,
 };
+/// The icon for this PC.
+pub const MONITOR: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>"#,
+    stroke: 1.75,
+};
 /// The icon for saving a request.
 pub const SAVE: Icon = Icon {
     size: 16,
@@ -807,6 +813,7 @@ pub const ALL: &[(&str, Icon)] = &[
     ("eye-off", EYE_OFF),
     ("env", ENV),
     ("server", SERVER),
+    ("monitor", MONITOR),
     ("save", SAVE),
     ("split-stack", SPLIT_STACK),
     ("bolt", BOLT),

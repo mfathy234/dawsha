@@ -9,6 +9,7 @@ use iced::{Element, Length, Padding};
 
 const MENU_WIDTH: f32 = 230.0;
 const MENU_HEIGHT: f32 = 370.0;
+const MENU_ROW: f32 = 34.0;
 const INTRO_WIDTH: f32 = 270.0;
 /// Two lines and the buttons.
 const INTRO_HEIGHT: f32 = 104.0;
@@ -89,11 +90,21 @@ fn menu(app: &App, look: &Look, at: iced::Point) -> Element<'static, Msg> {
             Some(PipMsg::Focus),
         ),
         ui::menu_separator(look),
-        item(who.pet_label(), None, Some(PipMsg::Pet)),
     ];
+    let moves = crate::app::pip_may_move(app);
+    let treats = who.treats();
     // With nothing allowed to move there is no toy to offer.
-    if crate::app::pip_may_move(app) {
-        items.push(item(who.play_label(), None, Some(PipMsg::Play)));
+    if treats.is_empty() || !moves {
+        items.push(item(who.pet_label(), None, Some(PipMsg::Pet)));
+        if moves {
+            items.push(item(who.play_label(), None, Some(PipMsg::Play)));
+        }
+    } else {
+        items.extend(
+            treats
+                .iter()
+                .map(|&(label, treat)| item(label, None, Some(PipMsg::Give(treat)))),
+        );
     }
     items.extend([
         item(
@@ -110,8 +121,10 @@ fn menu(app: &App, look: &Look, at: iced::Point) -> Element<'static, Msg> {
         item(who.switch_label(), None, Some(PipMsg::Switch)),
         item(who.hide_label(), None, Some(PipMsg::Hide)),
     ]);
+    // A pat and a toy are in the height already.
+    let height = MENU_HEIGHT + treats.len().saturating_sub(2) as f32 * MENU_ROW;
     let x = at.x.min(app.window.width - MENU_WIDTH - SP2).max(SP2);
-    let y = at.y.min(app.window.height - MENU_HEIGHT).max(SP2);
+    let y = at.y.min(app.window.height - height).max(SP2);
     ui::popup_layer(
         ui::menu(look, MENU_WIDTH, items),
         ui::Anchor::At(x, y),

@@ -94,7 +94,10 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
             };
             Ok(DbPayload::Status(format!("Connection works · {engine}")))
         }
-        DbOp::Catalogs => Ok(DbPayload::Catalogs(worker::databases(id, &roots)?)),
+        DbOp::Catalogs | DbOp::Listing { .. } => {
+            let (names, saved) = worker::databases(id, &roots)?;
+            Ok(DbPayload::Catalogs(names, saved))
+        }
         DbOp::Explore { schema, filter } => {
             let (schemas, schema, tables) = worker::explore(&open()?, schema, filter)?;
             Ok(DbPayload::Explore(schemas, schema, tables))
