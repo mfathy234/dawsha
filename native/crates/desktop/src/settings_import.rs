@@ -21,6 +21,8 @@ const REFUSED: &[(&str, &str)] = &[
     ),
     ("dbAgentAllowed", "database access for agents"),
     ("knowledge", "what agents share as knowledge"),
+    ("inboxSources", "the inbox's sources"),
+    ("factoryTools", "inbox and runs access for agents"),
     ("orchestrator", "the Orchestrator's switches"),
     ("remoteAccess", "remote access"),
     ("remoteAccessAutoReconnect", "remote access"),

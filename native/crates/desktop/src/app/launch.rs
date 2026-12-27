@@ -89,6 +89,8 @@ fn spawn(
     }
     extra.extend(app.http_agents.start_args(app.settings.http.access, kind));
     extra.extend(super::session_tools::start_args(app, kind));
+    let factory = super::factory_agents::launch_args(app, kind, &cwd, &extra);
+    extra.extend(factory);
     let facts = super::knowledge_agents::launch_args(app, kind, &cwd);
     super::knowledge_started::launching(app, kind, &cwd, &facts);
     extra.extend(facts);

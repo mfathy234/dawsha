@@ -88,6 +88,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
             card(&look, &PLAN, plan_switch(app, &look)),
             card(&look, &CHECKS, checks_switch(app, &look)),
             super::mcp_orchestrator::card(app, &look),
+            super::mcp_factory::card(app, &look),
             notes_card(app, &look),
             db_card(app, &look),
         ]
@@ -325,7 +326,7 @@ fn refusal(app: &App, look: &Look, refused: Refused) -> Element<'static, Msg> {
     .into()
 }
 
-fn tool_row(
+pub(super) fn tool_row(
     look: &Look,
     id: &'static str,
     about: &'static str,

@@ -214,6 +214,9 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
             tasks.push(send_failures(app, &key));
         }
     }
+    if !timed.is_empty() {
+        crate::app::orch_inbox::changed(app);
+    }
     for (session, results) in timed {
         tasks.push(crate::app::slow::note_checks(app, session, &results));
     }

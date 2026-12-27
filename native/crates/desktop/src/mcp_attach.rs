@@ -1,4 +1,4 @@
-//! Gives a new Claude or Codex pane the `dawsha-missions`, `dawsha-http`, `dawsha-plan`, `dawsha-checks`, `dawsha-notes` and `dawsha-db` MCP servers. No user-level agent config is touched.
+//! Gives a new Claude or Codex pane the `dawsha-missions`, `dawsha-http`, `dawsha-plan`, `dawsha-checks`, `dawsha-notes`, `dawsha-db` and `dawsha-factory` MCP servers. No user-level agent config is touched.
 
 use crate::pane::Kind;
 use serde_json::json;
@@ -18,6 +18,8 @@ const DB_NAME: &str = "dawsha-db";
 const DB_FLAG: &str = "--db-mcp";
 const KNOWLEDGE_NAME: &str = "dawsha-knowledge";
 const KNOWLEDGE_FLAG: &str = "--knowledge-mcp";
+const FACTORY_NAME: &str = "dawsha-factory";
+const FACTORY_FLAG: &str = "--factory-mcp";
 const PANE_ENV: &str = "['DAWSHA_PANE_ID','DAWSHA_PANE_TOKEN','DAWSHA_NATIVE_CLI_PIPE']";
 
 /// Where the server's program and Claude's config file are, once both are ready.
@@ -35,6 +37,7 @@ pub struct SessionEntries {
     pub notes: McpEntry,
     pub db: McpEntry,
     pub knowledge: McpEntry,
+    pub factory: McpEntry,
 }
 
 /// Writes Claude's config file for the server in `program`. Reads and writes the disk: call it off the window's thread.
@@ -78,11 +81,19 @@ pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<SessionEntries
     )?;
     let knowledge = write_always(
         folder,
-        program,
+        program.clone(),
         KNOWLEDGE_NAME,
         KNOWLEDGE_FLAG,
         "knowledge-mcp",
         "shared facts",
+    )?;
+    let factory = write(
+        folder,
+        program,
+        FACTORY_NAME,
+        FACTORY_FLAG,
+        "factory-mcp",
+        "the inbox and runs",
     )?;
     Ok(SessionEntries {
         plan,
@@ -90,6 +101,7 @@ pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<SessionEntries
         notes,
         db,
         knowledge,
+        factory,
     })
 }
 
@@ -189,6 +201,18 @@ pub fn db_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
 /// [`args`] for the shared facts server.
 pub fn knowledge_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
     start_args(entry, kind, KNOWLEDGE_NAME, KNOWLEDGE_FLAG)
+}
+
+/// [`args`] for the inbox and runs server.
+pub fn factory_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, FACTORY_NAME, FACTORY_FLAG)
+}
+
+/// Whether a start argument gives the Orchestrator's own server, which only a session of a run has.
+pub fn is_of_a_run(arg: &str) -> bool {
+    arg.contains("mcp_servers.dawsha-orchestrator.")
+        || (arg.starts_with("--mcp-config=")
+            && (arg.ends_with("orchestrator-mcp.json") || arg.ends_with("worker-mcp.json")))
 }
 
 fn start_args(entry: &McpEntry, kind: Kind, name: &str, flag: &str) -> Vec<String> {
