@@ -550,9 +550,10 @@ mod windows_frame {
             let window = Window::new();
             apply(window.id(), Some(BUTTONS));
             let start = window.outer();
+            // Windows keeps a window no larger than the screen, and the one the tests run on in CI is 1024 by 768.
             let large = RECT {
-                right: start.left + (start.right - start.left) * 3 / 2,
-                bottom: start.top + (start.bottom - start.top) * 3 / 2,
+                right: start.left + (start.right - start.left) * 5 / 4,
+                bottom: start.top + (start.bottom - start.top) * 5 / 4,
                 ..start
             };
             for wanted in [large, start, large, start] {
