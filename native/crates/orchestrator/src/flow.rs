@@ -1,7 +1,7 @@
 //! Every change of a run and its tasks. Each takes the run as it is and gives the run as it becomes.
 
 use crate::action::Setup;
-use crate::factory::Trying;
+use crate::factory::{Role, Trying};
 use crate::ladder::{self, Next};
 use crate::model::{Agent, Check, Report, Run, RunState, Step, Task, TaskState, When};
 
@@ -489,8 +489,9 @@ pub fn carried_on(run: &Run, id: &str, now: i64) -> Run {
     })
 }
 
-/// After the app restarts: a task whose session is not open any more is stopped, with Retry; one that was being tried
-/// in the app goes on without a picture. Nothing starts.
+/// After the app restarts: a task of the plan whose session is not open any more is stopped, with Retry, and holds the
+/// run. One that Dawsha added waits to start again: stopped, it would count as over, and work nobody tried to break
+/// would look finished. One that was being tried in the app goes on without a picture. Nothing starts here.
 pub fn recover(run: &Run, open: impl Fn(&str) -> bool, now: i64) -> Run {
     let there = |task: &Task| task.session.as_deref().is_some_and(&open);
     let lost: Vec<String> = run
@@ -515,8 +516,14 @@ pub fn recover(run: &Run, open: impl Fn(&str) -> bool, now: i64) -> Run {
     let run = untried.iter().fold(run.clone(), |run, id| {
         crate::steps::try_ended(&run, id, Trying::Skipped)
     });
-    lost.iter()
-        .fold(run, |run, id| stopped(&run, id, LOST, now))
+    lost.iter().fold(run, |run, id| {
+        let run = stopped(&run, id, LOST, now);
+        let added = run.task(id).is_some_and(|task| task.role != Role::Build);
+        match added.then(|| retry(&run, id)) {
+            Some(Ok(again)) => again,
+            _ => run,
+        }
+    })
 }
 
 /// The worktree a start made for a task that no longer waits for it.

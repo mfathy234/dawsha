@@ -10,7 +10,7 @@ use crate::ui::tokens::{ICON_MD, ROW_SETTING, SP1, SP2, SP3, SP4, SP6};
 use crate::ui::{self, icons, Ink, Kind, Look, Role, Tone};
 use crate::view::orch::{cut_text, morning, send as orch};
 use dawsha_orchestrator::factory::{Kept, Shot, Weed};
-use dawsha_orchestrator::Run;
+use dawsha_orchestrator::{Run, TaskState};
 use iced::widget::{column, container, row, Column, Row, Space};
 use iced::{Alignment, Element, Length, Padding};
 
@@ -92,10 +92,12 @@ fn shot_height(app: &App) -> f32 {
     (each * 5.0 / 8.0).clamp(72.0, 260.0)
 }
 
+/// Pictures of the work that is in the branch. A fix that was left is not in it, so its picture is not shown here.
 fn see_it<'a>(app: &App, look: &Look, run: &Run) -> Element<'a, Msg> {
     let shots: Vec<&Shot> = run
         .tasks
         .iter()
+        .filter(|task| task.state == TaskState::Done)
         .flat_map(|task| task.shots.iter())
         .take(SHOTS)
         .collect();

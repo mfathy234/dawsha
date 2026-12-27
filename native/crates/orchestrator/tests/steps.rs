@@ -273,3 +273,20 @@ fn every_agent_is_told_to_stop_only_its_own_programs() {
     }
     assert!(prompts::try_it().contains(prompts::OWN_PROGRAMS));
 }
+
+#[test]
+fn a_restart_starts_what_dawsha_added_again_and_leaves_a_planned_task_to_the_person() {
+    let built = finish(&finish(&agreed(), "a"), "b");
+    let ids = breakers(&built);
+    let at_it = flow::in_session(&flow::claim(&built, &ids[0], 6), &ids[0], "3:1");
+    let after = flow::settle(&flow::recover(&at_it, |_| false, 7), 8);
+    assert_eq!(after.state, RunState::Working, "not done unbroken");
+    assert_eq!(schedule::startable(&after, 9), ids);
+
+    let planned = flow::in_session(&flow::claim(&agreed(), "a", 6), "a", "2:1");
+    let after = flow::settle(&flow::recover(&planned, |_| false, 7), 8);
+    assert_eq!(
+        after.task("a").map(|task| task.state.clone()),
+        Some(TaskState::Stopped)
+    );
+}
