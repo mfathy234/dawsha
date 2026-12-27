@@ -25,6 +25,8 @@ const THUMB: (u32, u32) = (192, 120);
 pub struct Shot {
     pub thumb: Handle,
     pub full: Handle,
+    /// How tall the larger one is for its width.
+    pub ratio: f32,
 }
 
 /// One thing the agent tried.
@@ -209,6 +211,7 @@ fn shot(path: &str, folder: &Path, temp: &Path) -> Result<Shot, String> {
         picture
     };
     let small = thumb(&picture);
+    let ratio = picture.height() as f32 / picture.width().max(1) as f32;
     let mut full = Cursor::new(Vec::new());
     picture
         .into_rgba8()
@@ -217,6 +220,7 @@ fn shot(path: &str, folder: &Path, temp: &Path) -> Result<Shot, String> {
     Ok(Shot {
         thumb: small,
         full: Handle::from_bytes(full.into_inner()),
+        ratio,
     })
 }
 

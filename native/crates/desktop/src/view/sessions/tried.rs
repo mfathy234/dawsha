@@ -167,7 +167,17 @@ pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'
         ),
     ]
     .align_y(Alignment::Center);
-    let tall = (app.window.height - AROUND).clamp(120.0, 420.0);
+    let width = WIDE.min(app.window.width - 2.0 * ui::tokens::SP4);
+    let most = (app.window.height - AROUND).clamp(120.0, 420.0);
+    // The frame is as tall as its picture needs, so no empty bands show above and below it.
+    let (each, ratio) = match &tried.before {
+        Some(before) => (
+            (width - 2.0 * ui::tokens::SP6 - ui::tokens::SP4) / 2.0,
+            before.ratio.max(tried.after.ratio),
+        ),
+        None => (width - 2.0 * ui::tokens::SP6, tried.after.ratio),
+    };
+    let tall = ((each - 2.0 * ui::tokens::SP2) * ratio).clamp(120.0, most);
     let after = large(look, "After", &tried.after, tall);
     let pictures: Element<'a, Msg> = match &tried.before {
         Some(before) => row![large(look, "Before", before, tall), after]
@@ -209,7 +219,6 @@ pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'
     let body = body
         .push(field)
         .push(row![right, back].spacing(ui::tokens::SP2));
-    let width = WIDE.min(app.window.width - 2.0 * ui::tokens::SP4);
     Some(ui::dialog_layer(
         look,
         ui::dialog_card(look, width, container(body)),
