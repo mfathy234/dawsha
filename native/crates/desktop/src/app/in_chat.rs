@@ -300,8 +300,6 @@ pub(super) fn update(app: &mut App, message: InChatMsg) -> Task<Msg> {
             app.panel.session.ui.menu = Some((entries, app.cursor_position));
         }
         InChatMsg::CloseMenu => {}
-        InChatMsg::TabsMore => app.panel.session.ui.update(InChatMsg::TabsMore),
-        InChatMsg::Empty(card) => app.panel.session.ui.update(InChatMsg::Empty(card)),
         InChatMsg::Do(action) => return run(app, action),
         InChatMsg::OpenPlan => return open_plan(app),
         InChatMsg::PlanRead(result) => return plan_read(app, result),

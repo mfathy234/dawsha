@@ -13,6 +13,18 @@ use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
 use iced::widget::{column, container, row, Column, Space};
 use iced::{Alignment, Element, Length};
 
+fn icon_of(tab: SideTab) -> icons::Icon {
+    match tab {
+        SideTab::Changes => icons::DIFF,
+        SideTab::Plan => icons::TAB_LIST,
+        SideTab::Checks => icons::CIRCLE_CHECK,
+        SideTab::InChat => icons::INVENTORY,
+        SideTab::Notes => icons::NAV_NOTES,
+        SideTab::Http => icons::NAV_HTTP,
+        SideTab::Work => icons::RELAY,
+    }
+}
+
 /// The panel, `width` wide: the card with its resize edge, or the folded rail.
 pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Element<'a, Msg> {
     let look = Look::new(p);
@@ -73,14 +85,13 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
         tabs_of(orchestrated)
             .into_iter()
             .map(|each| ui::PanelTabItem {
+                icon: icon_of(each),
                 label: each.short(),
                 selected: each == tab,
                 count: count_of(app, each),
                 on_press: send(SessionsMsg::Tab(each)),
             })
             .collect(),
-        app.panel.session.ui.tabs_more,
-        Msg::InChat(InChatMsg::TabsMore),
     );
     let body = match (app.panes.get(app.focused), tab) {
         (None, _) => ui::empty_line(&look, "No session is open."),
@@ -99,19 +110,9 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
         &look,
         app.window.height - app.top_height() - 2.0 * crate::theme::GAP,
     );
-    let inset = if tab == SideTab::InChat {
-        iced::Padding {
-            top: ui::tokens::SP1,
-            right: ui::tokens::SP2,
-            bottom: ui::tokens::SP4,
-            left: ui::tokens::SP2,
-        }
-    } else {
-        iced::Padding::new(ui::tokens::SP3)
-    };
     row![
         edge,
-        ui::sessions::side_card_with(&look, head.into(), tabs, None, body, inset)
+        ui::sessions::side_card(&look, head.into(), tabs, body)
     ]
     .width(Length::Fixed(width + crate::theme::GAP))
     .height(Length::Fill)
@@ -135,7 +136,7 @@ pub(in crate::view) fn edge<'a>(look: &Look, height: f32) -> Element<'a, Msg> {
     .into()
 }
 
-/// The count beside a tab's word.
+/// The small number beside a tab's icon.
 fn count_of(app: &App, tab: SideTab) -> String {
     let Some(pane) = app.panes.get(app.focused) else {
         return String::new();

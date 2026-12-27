@@ -233,21 +233,8 @@ pub fn side_card<'a, M: Clone + 'a>(
     tabs: Element<'a, M>,
     body: Element<'a, M>,
 ) -> Element<'a, M> {
-    let rule = super::card::seam(look);
-    side_card_with(look, head, tabs, Some(rule), body, Padding::new(SP3))
-}
-
-/// [`side_card`] with the rule under its tabs and the room round its body chosen by the caller.
-pub fn side_card_with<'a, M: Clone + 'a>(
-    look: &Look,
-    head: Element<'a, M>,
-    tabs: Element<'a, M>,
-    rule: Option<Element<'a, M>>,
-    body: Element<'a, M>,
-    inset: Padding,
-) -> Element<'a, M> {
     let (surface, ring) = (look.p.surface, look.ring);
-    let mut col = iced::widget::column![
+    let col = iced::widget::column![
         container(head)
             .height(Length::Fixed(44.0))
             .padding(Padding {
@@ -258,18 +245,14 @@ pub fn side_card_with<'a, M: Clone + 'a>(
             })
             .align_y(iced::alignment::Vertical::Center),
         tabs,
-    ];
-    if let Some(rule) = rule {
-        col = col.push(rule);
-    }
-    let col = col.push(
+        super::card::seam(look),
         container(super::layout::named_scroll(
             look,
             super::SIDE_SCROLL,
-            container(body).padding(inset),
+            container(body).padding(SP3)
         ))
         .height(Length::Fill),
-    );
+    ];
     container(col)
         .width(Length::Fill)
         .height(Length::Fill)

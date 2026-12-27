@@ -2,6 +2,12 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.5] - 2026-12-27
+
+### Changed
+
+- **In this chat** has its icons back: a picture on each tab, the number tiles at the top, and a coloured card for each list, as before 2.0.4.
+
 ## [2.0.4] - 2026-12-26
 
 ### Added
