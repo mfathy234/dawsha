@@ -101,6 +101,7 @@ pub mod home_summary;
 pub mod home_todos;
 pub mod home_upnext;
 pub mod http;
+pub mod inbox_items;
 pub mod inbox_page;
 pub mod input;
 pub mod instruction_files;

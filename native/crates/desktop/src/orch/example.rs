@@ -64,6 +64,9 @@ fn task(id: &str, title: &str, agent: Agent, needs: &[&str], size: Size, state: 
         changed: Vec::new(),
         started: None,
         ended: None,
+        role: Default::default(),
+        trying: Default::default(),
+        shots: Vec::new(),
     }
 }
 
@@ -219,6 +222,10 @@ pub fn run(kind: &str, project: &str, now: i64) -> Option<Run> {
         created: now - 26 * MINUTE,
         started: Some(now - 25 * MINUTE),
         ended: None,
+        steps: Default::default(),
+        round: 0,
+        findings: Vec::new(),
+        weeds: Vec::new(),
     };
     match kind {
         "planning" => {

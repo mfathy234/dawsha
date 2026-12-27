@@ -140,6 +140,7 @@ impl SetupForm {
                 .collect(),
             when: self.when,
             ask: self.ask,
+            steps: Default::default(),
         })
     }
 }

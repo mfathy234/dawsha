@@ -177,6 +177,9 @@ fn fresh(run: &Run, draft: Draft, held: Option<&Task>) -> Task {
         changed: Vec::new(),
         started: None,
         ended: None,
+        role: Default::default(),
+        trying: Default::default(),
+        shots: Vec::new(),
     }
 }
 

@@ -4,6 +4,7 @@
 //! and draws the screens.
 
 pub mod action;
+pub mod factory;
 pub mod flow;
 pub mod ladder;
 pub mod model;

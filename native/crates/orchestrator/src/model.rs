@@ -1,5 +1,6 @@
 //! What an Orchestrator run is made of. Saved as it stands, so a field may be added but never renamed.
 
+use crate::factory::{Finding, Role, Shot, Steps, Trying, Weed};
 use serde::{Deserialize, Serialize};
 
 /// The most tasks that work at the same time.
@@ -151,6 +152,13 @@ pub struct Task {
     pub started: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<i64>,
+    #[serde(default)]
+    pub role: Role,
+    #[serde(default)]
+    pub trying: Trying,
+    /// What its agent tried in the app.
+    #[serde(default)]
+    pub shots: Vec<Shot>,
 }
 
 /// Who answered a worker's question.
@@ -269,6 +277,16 @@ pub struct Run {
     pub started: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<i64>,
+    /// The steps the person chose beyond building and checking.
+    #[serde(default)]
+    pub steps: Steps,
+    /// How many times it was given to agents that try to break it.
+    #[serde(default)]
+    pub round: u32,
+    #[serde(default)]
+    pub findings: Vec<Finding>,
+    #[serde(default)]
+    pub weeds: Vec<Weed>,
 }
 
 fn yes() -> bool {

@@ -163,6 +163,7 @@ fn a_run(id: &str, tasks: &[&str]) -> Run {
         checks: Vec::new(),
         when: When::Now,
         ask: true,
+        steps: Default::default(),
     };
     let run = flow::new_run(&setup, id, "dawsha/goal", 1).expect("a run");
     let drafts: Vec<Draft> = tasks

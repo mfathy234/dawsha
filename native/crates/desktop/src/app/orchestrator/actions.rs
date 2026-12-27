@@ -140,6 +140,7 @@ pub(super) fn try_out(app: &mut App, action: Action) -> Result<Task<Msg>, String
             none
         }
         Action::Dismiss { run } => dismiss(app, &run),
+        Action::Weed { .. } => none,
         Action::AddRule { project, text } => {
             add_rule(app, &project, &text)?;
             none

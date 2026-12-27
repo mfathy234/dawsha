@@ -16,6 +16,8 @@ pub struct Setup {
     pub checks: Vec<String>,
     pub when: When,
     pub ask: bool,
+    #[serde(default)]
+    pub steps: crate::factory::Steps,
 }
 
 /// One thing the person asked for.
@@ -71,6 +73,12 @@ pub enum Action {
     /// Take a finished run off the list. Its branches stay.
     Dismiss {
         run: String,
+    },
+    /// Take a clean-up into the run's branch, or leave it out.
+    Weed {
+        run: String,
+        weed: String,
+        keep: bool,
     },
     AddRule {
         project: String,

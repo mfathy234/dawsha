@@ -67,6 +67,10 @@ pub fn new_run(setup: &Setup, id: &str, branch: &str, now: i64) -> Result<Run, S
         created: now,
         started: None,
         ended: None,
+        steps: setup.steps,
+        round: 0,
+        findings: Vec::new(),
+        weeds: Vec::new(),
     })
 }
 
