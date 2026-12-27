@@ -4,22 +4,22 @@
 use crate::app::{App, HomeBoardMsg, HomeCardMsg, Msg};
 use crate::home::{CardGroups, CardState};
 use crate::home_day::{
-    axis_labels, axis_percent, bar_fact, bar_label, day_axis, day_footer, day_sessions, day_start,
+    axis_labels, axis_percent, bar_fact, day_axis, day_footer, day_sessions, day_start,
     footer_words, layout_lanes, DayAxis, DayLane, DaySession, PaneDay,
 };
 use crate::pane::Kind;
 use crate::services::now_millis;
 use crate::settings::Theme;
 use crate::theme::Palette;
-use crate::ui::placed::{track, TrackSpot};
+use crate::ui::placed::{track as track_marks, TrackSpot};
 use crate::ui::{self, dash, Ink, Look, Role, Tone};
 use chrono::Local;
-use iced::widget::{column, container, row, Column, Row, Space};
+use iced::widget::{column, container, row, stack, Column, Row, Space};
 use iced::{Element, Length};
 
 use super::home_marks::agent_mark;
 
-const LANE_HEIGHT: f32 = 40.0;
+const LANE_HEIGHT: f32 = 32.0;
 const LEGEND: [(dash::BarState, &str); 4] = [
     (dash::BarState::Done, "Done"),
     (dash::BarState::Working, "Working"),
@@ -146,7 +146,7 @@ pub(super) fn day_body(
         body = body.push(timeline(sessions, now, start, app.settings.theme, p));
     }
     container(body)
-        .padding([0.0, ui::tokens::SP4])
+        .padding([0.0, ui::tokens::SP6])
         .height(Length::Fill)
         .into()
 }
@@ -172,7 +172,7 @@ fn pane_days(app: &App) -> Vec<PaneDay> {
 }
 
 /// The narrowest a bar is drawn.
-const BAR_LEAST: f32 = 18.0;
+const BAR_LEAST: f32 = 16.0;
 /// Between a lane's name and its track.
 const LANE_GAP: f32 = 10.0;
 
@@ -201,9 +201,11 @@ fn timeline(
                 .push(lane_row(lane, axis, now, start, (names, track), theme, p))
                 .push(Space::new().height(Length::Fill));
         }
+        let at = share(axis_percent(now, start, axis));
+        let line = dash::now_line(&Look::new(p), names + LANE_GAP, at);
         column![
             axis_row(axis, now, start, names, p),
-            lanes.height(Length::Fill),
+            stack![line, lanes.height(Length::Fill)].height(Length::Fill),
             ui::seam(&Look::new(p)),
             footer(&sessions, now, layout.hidden, size.width, p),
         ]
@@ -249,9 +251,12 @@ fn axis_row(axis: DayAxis, now: i64, start: i64, names: f32, p: Palette) -> Elem
             )
         })
         .collect();
-    row![Space::new().width(Length::Fixed(names)), track(24.0, marks)]
-        .spacing(10)
-        .into()
+    row![
+        Space::new().width(Length::Fixed(names)),
+        track_marks(24.0, marks)
+    ]
+    .spacing(10)
+    .into()
 }
 
 fn lane_row(
@@ -278,7 +283,6 @@ fn lane_row(
             let end = (bar.left + bar.width).min(present);
             let least = f64::from(BAR_LEAST / track.max(1.0)) * 100.0;
             let left = bar.left.min(end - least).max(0.0);
-            let words = fitting(session, now, share(end - left) * track);
             (
                 TrackSpot {
                     at: share(left),
@@ -288,7 +292,7 @@ fn lane_row(
                 dash::day_bar(
                     &look,
                     bar_state(session.state),
-                    words,
+                    bar_fact(session, now),
                     session.pane.map(Msg::HomeOpen),
                 ),
             )
@@ -296,32 +300,11 @@ fn lane_row(
         .collect();
     row![
         container(name).width(Length::Fixed(names)),
-        dash::day_lane(
-            &look,
-            LANE_HEIGHT,
-            share(axis_percent(now, start, axis)),
-            bars
-        )
+        track_marks(LANE_HEIGHT, bars)
     ]
     .spacing(LANE_GAP)
     .align_y(iced::Alignment::Center)
     .into()
-}
-
-/// The bar's state and time, the state alone, or nothing: a cut time reads as another one.
-fn fitting(session: &DaySession, now: i64, room: f32) -> String {
-    let fits =
-        |words: &str| ui::text_width(words, Role::Caption, None) + 2.0 * ui::tokens::SP2 <= room;
-    let fact = bar_fact(session, now);
-    if fits(&fact) {
-        return fact;
-    }
-    let state = bar_label(session.state);
-    if fits(state) {
-        state.to_string()
-    } else {
-        String::new()
-    }
 }
 
 fn name_cell(lead: &DaySession, count: usize, theme: Theme, p: Palette) -> Element<'static, Msg> {

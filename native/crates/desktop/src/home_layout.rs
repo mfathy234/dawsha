@@ -75,6 +75,9 @@ pub fn widget_info(id: &str) -> Option<&'static WidgetInfo> {
     WIDGETS.iter().find(|item| item.id == id)
 }
 
+/// The cards that are drawn as parts of the hero over the grid, not as cards on it.
+pub const HERO: [&str; 2] = ["welcome", "pip"];
+
 /// The title of the card `id` as it reads to the person: the companion's card carries the companion's name.
 pub fn widget_title(id: &str, who: Who) -> &str {
     if id == "pip" {
@@ -341,9 +344,19 @@ impl HomeLayout {
         next
     }
 
-    /// With the card `id` this many places earlier or later among the cards this window draws.
+    /// Whether the card `id` is on Home.
+    pub fn has(&self, id: &str) -> bool {
+        self.widgets.iter().any(|item| item.id == id)
+    }
+
+    /// The cards that stand on the grid: all but the hero's.
+    pub fn below_hero(&self) -> Self {
+        HERO.iter().fold(self.clone(), |next, id| next.without(id))
+    }
+
+    /// With the card `id` this many places earlier or later among the cards on the grid.
     pub fn stepped(&self, id: &str, by: i32) -> Self {
-        let known = self.known();
+        let known = self.below_hero().known();
         let Some(from) = known.iter().position(|item| *item == id) else {
             return self.clone();
         };
@@ -479,4 +492,31 @@ pub fn place_sized(
         ));
     }
     placed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_layout_keeps_every_card_under_the_hero() {
+        let saved = json!({ "version": 2, "widgets": [
+            { "id": "welcome", "w": 7, "h": 4 },
+            { "id": "limits", "w": 3, "h": 6 },
+            { "id": "pip", "w": 5, "h": 4 },
+            { "id": "day", "w": 6, "h": 6 },
+            { "id": "old-card", "w": 2, "h": 2 },
+        ]});
+        let layout = HomeLayout::from_value(&saved);
+        assert_eq!(layout.widgets.len(), 5);
+        assert_eq!(layout.to_value()["widgets"], saved["widgets"]);
+        assert!(layout.has("welcome") && layout.has("pip"));
+        assert_eq!(layout.below_hero().known(), ["limits", "day"]);
+        assert_eq!(
+            layout.stepped("day", -1).below_hero().known(),
+            ["day", "limits"]
+        );
+        assert!(!layout.without("pip").has("pip"));
+        assert!(layout.without("pip").with("pip").has("pip"));
+    }
 }

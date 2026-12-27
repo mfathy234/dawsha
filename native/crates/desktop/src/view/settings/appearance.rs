@@ -6,6 +6,7 @@ use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::sessions_prefs::GridStyle;
 use crate::settings::{Accent, Theme};
+use crate::theme::lantern::{self, Change, Tint};
 use crate::ui::{self, Kind, Look, Role};
 use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
@@ -56,9 +57,14 @@ pub(super) fn theme_grid(app: &App, look: &Look, inner: f32) -> Element<'static,
             .any(|theme| theme.name().len() as f32 * LETTER > card - ui::tokens::SP6);
         let mut cards = iced::widget::Row::new().spacing(GRID_GAP);
         for theme in themes.iter().copied() {
+            let pictured = if theme.is_lantern() {
+                lantern::palette(theme, app.settings.lantern, false)
+            } else {
+                crate::theme::palette(theme, app.settings.accent)
+            };
             cards = cards.push(ui::theme_card::theme_card(
                 look,
-                crate::theme::palette(theme, app.settings.accent),
+                pictured,
                 theme.name(),
                 app.settings.theme == theme,
                 if long { 2 } else { 1 },
@@ -104,6 +110,81 @@ fn theme_block<'a>(app: &App, look: &Look) -> Item<'a> {
             next: step(at + 1),
         },
     )
+}
+
+/// A row of the eight colours for Lantern's main or second colour. The colour the other row holds cannot be chosen.
+fn tint_item<'a>(
+    app: &App,
+    look: &Look,
+    title: &'static str,
+    hint: &'static str,
+    (chosen, taken): (Tint, Tint),
+    change: fn(Tint) -> Change,
+) -> Item<'a> {
+    let pick = move |tint: Tint| send(SettingsMsg::Lantern(change(tint)));
+    let light = app.settings.theme.is_light();
+    let dots = Tint::ALL
+        .into_iter()
+        .map(|tint| ui::theme_card::TintDot {
+            color: tint.shades(light).fill,
+            name: tint.name(),
+            chosen: tint == chosen,
+            on_press: (tint != taken).then(|| pick(tint)),
+        })
+        .collect();
+    let free: Vec<Tint> = Tint::ALL
+        .into_iter()
+        .filter(|tint| *tint != taken)
+        .collect();
+    let at = free.iter().position(|tint| *tint == chosen).unwrap_or(0);
+    let step = |to: usize| Some(pick(free[to % free.len()]));
+    line(
+        look,
+        title,
+        Some(hint.into()),
+        ui::theme_card::tint_row(look, dots, ui::theme_card::DOT),
+        Keys {
+            activate: step(at + 1),
+            back: step(at + free.len() - 1),
+            next: step(at + 1),
+        },
+    )
+}
+
+/// Lantern's own rows: its two colours and the glass switch.
+fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let prefs = app.settings.lantern;
+    let glass_hint = if ui::focus::high_contrast() {
+        "Off while Windows high contrast is on."
+    } else {
+        "Soft light behind see-through bars and cards. Off: plain solid layers."
+    };
+    vec![
+        tint_item(
+            app,
+            look,
+            "Main colour",
+            "Buttons, the page you are on and the light.",
+            (prefs.main, prefs.second),
+            Change::Main,
+        ),
+        tint_item(
+            app,
+            look,
+            "Second colour",
+            "Sessions that need you and limits that are nearly full.",
+            (prefs.second, prefs.main),
+            Change::Second,
+        ),
+        toggle(
+            look,
+            "Glass and light",
+            Some(glass_hint.into()),
+            lantern::lit(&app.settings),
+            (!ui::focus::high_contrast())
+                .then(|| send(SettingsMsg::Lantern(Change::Glass(!prefs.glass)))),
+        ),
+    ]
 }
 
 fn font_size<'a>(app: &App, look: &Look) -> Item<'a> {
@@ -221,45 +302,63 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     use crate::app::Layout;
     let s = &app.settings;
     let prefs = &s.sessions;
-    let mut items = vec![
+    let on_lantern = s.theme.is_lantern();
+    let mut top = vec![
         app_style::desktop_card(app, look),
         theme_block(app, look),
         behaviour::theme_button(look),
-        app_style::panes_row(app, look),
-        app_style::frame_row(app, look),
     ];
-    let top = std::mem::take(&mut items);
-    items = vec![
-        choice(
-            look,
-            "Tone",
-            Some("Warm: neutral greys instead of blue greys. Your theme's accent stays.".into()),
-            vec![
-                ("Cool", !s.warm_tone, send(SettingsMsg::WarmTone(false))),
-                ("Warm", s.warm_tone, send(SettingsMsg::WarmTone(true))),
-            ],
-            true,
-        ),
-        choice(
-            look,
-            "Accent",
-            Some("Emerald keeps your theme's colour. Ember paints orange over any theme, in light and dark.".into()),
-            vec![
-                ("Emerald", s.accent == Accent::Emerald, Msg::SetAccent(Accent::Emerald)),
-                ("Ember", s.accent == Accent::Ember, Msg::SetAccent(Accent::Ember)),
-            ],
-            true,
-        ),
+    if on_lantern {
+        top.extend(lantern_items(app, look));
+    }
+    top.push(app_style::panes_row(app, look));
+    top.push(app_style::frame_row(app, look));
+    // Lantern has its own two colours, so the tone and the accent do not apply to it.
+    let mut items = if on_lantern {
+        Vec::new()
+    } else {
+        vec![
+            choice(
+                look,
+                "Tone",
+                Some("Warm: neutral greys instead of blue greys. Your theme's accent stays.".into()),
+                vec![
+                    ("Cool", !s.warm_tone, send(SettingsMsg::WarmTone(false))),
+                    ("Warm", s.warm_tone, send(SettingsMsg::WarmTone(true))),
+                ],
+                true,
+            ),
+            choice(
+                look,
+                "Accent",
+                Some("Emerald keeps your theme's colour. Ember paints orange over any theme, in light and dark.".into()),
+                vec![
+                    ("Emerald", s.accent == Accent::Emerald, Msg::SetAccent(Accent::Emerald)),
+                    ("Ember", s.accent == Accent::Ember, Msg::SetAccent(Accent::Ember)),
+                ],
+                true,
+            ),
+        ]
+    };
+    items.extend([
         choice(
             look,
             "Layout when Dawsha opens",
             Some("You can switch at any time from the View menu.".into()),
-            [("Grid", Layout::Grid), ("Board", Layout::Board), ("Side panel", Layout::Panel)]
-                .into_iter()
-                .map(|(label, layout)| {
-                    (label, prefs.layout == layout, send(SettingsMsg::OpenLayout(layout)))
-                })
-                .collect(),
+            [
+                ("Grid", Layout::Grid),
+                ("Board", Layout::Board),
+                ("Side panel", Layout::Panel),
+            ]
+            .into_iter()
+            .map(|(label, layout)| {
+                (
+                    label,
+                    prefs.layout == layout,
+                    send(SettingsMsg::OpenLayout(layout)),
+                )
+            })
+            .collect(),
             true,
         ),
         behaviour::reduce_motion(app, look),
@@ -288,12 +387,19 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             look,
             "Sessions grid",
             None,
-            [("Calm focus", GridStyle::Focus), ("Mission control", GridStyle::Tiles)]
-                .into_iter()
-                .map(|(label, style)| {
-                    (label, prefs.grid_style == style, send(SettingsMsg::GridStyle(style)))
-                })
-                .collect(),
+            [
+                ("Calm focus", GridStyle::Focus),
+                ("Mission control", GridStyle::Tiles),
+            ]
+            .into_iter()
+            .map(|(label, style)| {
+                (
+                    label,
+                    prefs.grid_style == style,
+                    send(SettingsMsg::GridStyle(style)),
+                )
+            })
+            .collect(),
             true,
         ),
         toggle(
@@ -309,9 +415,27 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         ),
         subhead(look, "Fonts", None),
         font_size(app, look),
-        font_item(app, look, ui::fonts::FontSlot::Interface, "Interface font", "Menus, buttons, cards and lists"),
-        font_item(app, look, ui::fonts::FontSlot::Code, "Code and terminal font", "Terminals, the editor and code views"),
-        font_item(app, look, ui::fonts::FontSlot::Arabic, "Arabic font", "Arabic text in the interface and in panes"),
+        font_item(
+            app,
+            look,
+            ui::fonts::FontSlot::Interface,
+            "Interface font",
+            "Menus, buttons, cards and lists",
+        ),
+        font_item(
+            app,
+            look,
+            ui::fonts::FontSlot::Code,
+            "Code and terminal font",
+            "Terminals, the editor and code views",
+        ),
+        font_item(
+            app,
+            look,
+            ui::fonts::FontSlot::Arabic,
+            "Arabic font",
+            "Arabic text in the interface and in panes",
+        ),
         font_preview(app, look),
         action(
             look,
@@ -321,7 +445,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             Some(Msg::ResetFonts),
         ),
         subhead(look, "Background image", None),
-    ];
+    ]);
     items.extend(crate::view::background::background_rows(app, look));
     vec![
         Block::Panel(top),

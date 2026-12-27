@@ -350,11 +350,7 @@ fn status_line<'a>(m: &MissionView, look: &Look) -> Element<'a, Msg> {
 }
 
 fn bar<'a>(group: &MilestoneGroup, look: &Look) -> Element<'a, Msg> {
-    let part = |units, color, striped| ui::bar::Part {
-        units,
-        color,
-        striped,
-    };
+    let part = |units, color, fade| ui::bar::Part { units, color, fade };
     parts::milestone_bar(
         look,
         board::milestone_label(&group.name),

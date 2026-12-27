@@ -178,7 +178,7 @@ pub(super) fn gallery_view(p: Palette) -> Element<'static, Msg> {
                         ]
                         .spacing(6)
                         .align_y(iced::Alignment::End),
-                        ui::bar(l, Some(0.62), BarSize::Hero, Level::Normal, true),
+                        ui::bar(l, Some(0.62), BarSize::Lg, Level::Normal, true),
                         ui::tc(
                             l,
                             Role::Secondary,

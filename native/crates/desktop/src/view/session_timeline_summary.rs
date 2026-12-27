@@ -93,7 +93,7 @@ pub(super) fn bar<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
         .map(|stretch| Part {
             units: units(stretch.length()),
             color: color(stretch.state),
-            striped: false,
+            fade: false,
         })
         .collect();
     let total = parts.iter().map(|part| part.units).sum();

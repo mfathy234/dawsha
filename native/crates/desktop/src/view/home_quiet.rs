@@ -23,6 +23,9 @@ const DAY_AROUND: f32 = 128.0;
 const DAY_LANE: f32 = 56.0;
 /// The fewest rows a day with sessions takes.
 const DAY_LEAST: u16 = 4;
+/// The fewest rows of a day of tokens, and the columns it must cover for its total to stand beside the chart.
+const TOKENS_LEAST: u16 = 3;
+pub(super) const TOKENS_WIDE: u16 = 7;
 /// One stacked limit card with the gap under it.
 const LIMIT_CARD: f32 = 158.0;
 
@@ -114,7 +117,7 @@ pub(super) fn rows_needed(
             (Some(0), count) => vec![past(count).min(cell.rows)],
             (Some(lanes), _) => {
                 let rows = rows_for(DAY_AROUND + lanes as f32 * DAY_LANE);
-                vec![rows.max(DAY_LEAST).min(cell.rows)]
+                (rows.max(DAY_LEAST).min(cell.rows)..=cell.rows).collect()
             }
         },
         // As many as fill the room the cards beside it leave.
@@ -138,13 +141,17 @@ pub(super) fn rows_needed(
         {
             vec![2]
         }
+        // The chart can give up a row to a longer day or list above it.
+        "tokens" if cell.span >= TOKENS_WIDE && cell.rows > TOKENS_LEAST => {
+            (TOKENS_LEAST..=cell.rows).collect()
+        }
         "upnext" if super::home_upnext::is_empty(app) => vec![2],
         "sessions" if groups.is_empty() => vec![2],
         "limits" if !super::home_limits::side_by_side(cell) => {
             let cards = all_limits(app).len().max(1);
             let rows = rows_for(cards as f32 * LIMIT_CARD - gap);
             if rows < cell.rows {
-                vec![rows]
+                (rows..=cell.rows).collect()
             } else {
                 Vec::new()
             }

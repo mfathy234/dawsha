@@ -65,7 +65,7 @@ pub fn tabs<'a, M: Clone + 'a>(
     filled: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
-    tabs_with_width(look, filled.then_some(look.p.surface), false, true, items)
+    tabs_with_width(look, filled.then_some(look.card_fill()), false, true, items)
 }
 
 /// Tabs over open files: the open one takes `fill`, the colour of the page it belongs to.
@@ -83,7 +83,7 @@ pub fn tabs_fill<'a, M: Clone + 'a>(
     filled: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
-    tabs_with_width(look, filled.then_some(look.p.surface), true, true, items)
+    tabs_with_width(look, filled.then_some(look.card_fill()), true, true, items)
 }
 
 fn tabs_with_width<'a, M: Clone + 'a>(

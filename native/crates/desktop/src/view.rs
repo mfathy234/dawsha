@@ -189,6 +189,7 @@ pub(crate) fn board_columns(app: &crate::app::App) -> Vec<Vec<u64>> {
     sessions::board::columns(app)
 }
 // The merged-away `view/settings.rs` is still on disk until it is removed.
+mod lantern_offer;
 pub(crate) mod settings;
 mod shortcut_settings;
 pub mod shortcut_sheet;
@@ -392,6 +393,8 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     let guide = app.settings_screen.typed.guide;
     slots.push(guide.map(|starter| start_guide::setup_guide(app, starter, p)));
     slots.push(whats_new::dialog(app, p));
+    slots.push(lantern_offer::dialog(app, p));
+    slots.push(lantern_offer::bar(app, p));
     slots.push(presets::dialog(app, p));
     slots.push(saved_prompts::dialog(app, p));
     // A waiting question keeps the corner; the notice comes back once it is answered.
@@ -761,9 +764,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     } else {
         column![top_bar(app, p)]
     };
-    let page = crate::ui::region(p.bg, content.push(body))
-        .width(Length::Fill)
-        .height(Length::Fill);
+    let scene = background::scene(app);
+    let page = crate::ui::ambient::ground(&crate::ui::Look::new(p), scene, content.push(body));
     let mut layers = stack![page, going];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
     // The connection form and a low chat's cards reach into Pip's corner.

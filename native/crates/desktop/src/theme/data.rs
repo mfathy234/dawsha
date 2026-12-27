@@ -50,6 +50,9 @@ pub(super) fn base(theme: Theme) -> Palette {
         term_fg,
         terminal_data,
     ) = match theme {
+        Theme::Lantern | Theme::LanternLight => {
+            return super::lantern::palette(theme, super::lantern::Prefs::default(), false)
+        }
         Theme::GridDark => (
             0x07090c,
             0x0f1217,
@@ -469,5 +472,6 @@ pub(super) fn base(theme: Theme) -> Palette {
         selection: terminal.selection,
         term_fg: hex(term_fg),
         terminal,
+        lantern: None,
     }
 }

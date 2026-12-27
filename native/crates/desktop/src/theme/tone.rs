@@ -13,6 +13,9 @@ const MUTED: f32 = 0.05;
 
 /// The palette the window draws with: the theme and accent, in the chosen tone.
 pub fn palette_of(settings: &Settings) -> Palette {
+    if super::lantern::is_lantern(settings.theme) {
+        return super::lantern::palette_of(settings);
+    }
     let mut p = super::palette(settings.theme, settings.accent);
     // Ember paints over any swatch, as in Dawsha 1.
     if settings.accent == Accent::Emerald {

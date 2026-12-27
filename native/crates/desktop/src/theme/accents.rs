@@ -6,6 +6,9 @@ use iced::Color;
 
 /// The palette for a theme after the selected accent has been applied.
 pub fn palette(theme: Theme, accent: Accent) -> Palette {
+    if super::lantern::is_lantern(theme) {
+        return super::lantern::palette(theme, super::lantern::Prefs::default(), false);
+    }
     let mut p = base(theme);
     foundation(&mut p, theme);
     if accent == Accent::Ember {
@@ -109,7 +112,7 @@ fn ink_on(fill: Color) -> Color {
     }
 }
 
-fn selection_for(cursor: Color, terminal: TerminalPalette) -> Color {
+pub(super) fn selection_for(cursor: Color, terminal: TerminalPalette) -> Color {
     for step in 0..8 {
         let share = 0.32 - step as f32 * 0.04;
         if share <= 0.04 {

@@ -130,6 +130,30 @@ pub(super) fn layer(app: &App) -> Option<Element<'_, Msg>> {
     Some(ui::backdrop(&picture.handle))
 }
 
+/// What the ambient light shows: the full light on Home, and whether a session waits or nothing runs.
+pub(super) fn scene(app: &App) -> ui::ambient::Scene {
+    use crate::mini::{pill_for, Pill};
+    use ui::ambient::Mood;
+    let pills = || {
+        app.panes
+            .iter()
+            .filter(|pane| pane.mine.snooze.is_none())
+            .map(pill_for)
+    };
+    let mood = if pills().any(|pill| pill == Pill::NeedsYou) {
+        Mood::Needs
+    } else if pills().next().is_none() {
+        Mood::Quiet
+    } else {
+        Mood::Calm
+    };
+    let paged = app.show_settings || app.recording_replay.is_some();
+    ui::ambient::Scene {
+        home: app.layout == crate::app::Layout::Home && !paged,
+        mood,
+    }
+}
+
 fn file_name(path: &str) -> String {
     Path::new(path).file_name().map_or_else(
         || path.to_string(),

@@ -6,7 +6,7 @@ use crate::home_layout::Cell;
 use crate::home_limits::{installed, LeadBar, LimitCard};
 use crate::theme::Palette;
 use crate::ui::{self, dash, BarSize, Ink, Level, Look, Role, Tone};
-use iced::widget::{column, row, Column, Row};
+use iced::widget::{column, row, Column, Row, Space};
 use iced::{Element, Length};
 
 use super::home_board::all_limits;
@@ -146,55 +146,60 @@ fn account_card(
 ) -> Element<'static, Msg> {
     let look = Look::new(p);
     let head = card_head(item, theme, p);
+    let gap = if natural {
+        ui::tokens::SP2
+    } else {
+        ui::tokens::SP4
+    };
     let body = match &item.lead {
-        Some(lead) => lead_view(lead, under, p),
+        Some(lead) => lead_view(lead, under, gap, p),
         None => column![
             row![
                 ui::tc(&look, Role::Display, Ink::Text3, "No reading"),
                 ui::tc(&look, Role::Secondary, Ink::Text3, " yet")
             ]
             .align_y(iced::Alignment::Center),
-            dash::edged_bar(&look, Some(0.0), BarSize::Lg, Level::Normal, false),
+            ui::bar(&look, None, BarSize::Md, Level::Normal, false),
         ]
         .spacing(ui::tokens::SP2)
         .into(),
     };
-    let content = column![head, body].spacing(6);
     if natural {
+        let content = column![head, body].spacing(ui::tokens::SP2);
         dash::fit_card(&look, framed, content)
     } else {
+        // The name at the top and the bar at the bottom, however high the card is.
+        let content = column![head, Space::new().height(Length::Fill), body].height(Length::Fill);
         dash::plain_card(&look, framed, content)
     }
 }
 
-/// The agent and the account's name, with its chips on the line under them, the same on every card.
+/// The agent, the account's name and the window it shows; what else there is to say on the line under them.
 fn card_head(item: &LimitCard, theme: crate::settings::Theme, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
+    let chip = |tone, words: String| ui::chip(&look, tone, words).size(ui::ChipSize::Sm);
     let name = row![
         agent_mark(&look, kind_of(&item.name), theme),
-        ui::fill_line(&look, Role::CardTitle, Ink::Text, item.name.clone())
+        ui::fill_line(&look, Role::SectionTitle, Ink::Text, item.name.clone())
     ]
+    .push(
+        item.lead
+            .as_ref()
+            .map(|lead| chip(Tone::Neutral, lead.label.clone())),
+    )
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
-    let mut chips = Row::new().spacing(ui::tokens::SP1);
-    let lead = item
-        .lead
-        .as_ref()
-        .map(|lead| (Tone::Accent, lead.label.clone()));
-    let states = [
+    let states: Vec<_> = [
         (item.active, Tone::Accent, "In use"),
         (item.needs_login, Tone::Error, "Sign in again"),
         (item.stale, Tone::Muted, "stale"),
-    ];
-    for (tone, words) in lead.into_iter().chain(
-        states
-            .into_iter()
-            .filter(|(on, ..)| *on)
-            .map(|(_, tone, words)| (tone, words.to_string())),
-    ) {
-        chips = chips.push(ui::chip(&look, tone, words).size(ui::ChipSize::Sm));
-    }
-    column![name, chips].spacing(ui::tokens::SP2).into()
+    ]
+    .into_iter()
+    .filter(|(on, ..)| *on)
+    .map(|(_, tone, words)| chip(tone, words.to_string()).into())
+    .collect();
+    let states = (!states.is_empty()).then(|| Row::with_children(states).spacing(ui::tokens::SP1));
+    column![name].push(states).spacing(ui::tokens::SP2).into()
 }
 
 /// The share used and when it resets: beside the number in a stacked card, under it in cards side by side, so
@@ -214,12 +219,13 @@ fn used(percent: String, words: String, under: bool, p: Palette) -> Element<'sta
             number,
             ui::fill_line(&look, Role::Secondary, Ink::Text3, words)
         ]
-        .align_y(iced::Alignment::Center)
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::End)
         .into()
     }
 }
 
-fn lead_view(lead: &LeadBar, under: bool, p: Palette) -> Element<'static, Msg> {
+fn lead_view(lead: &LeadBar, under: bool, gap: f32, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let reset = if lead.reset.is_empty() {
         String::new()
@@ -230,12 +236,12 @@ fn lead_view(lead: &LeadBar, under: bool, p: Palette) -> Element<'static, Msg> {
     column![
         used(
             format!("{}%", lead.percent),
-            format!(" used{reset}"),
+            format!("used{reset}"),
             under,
             p
         ),
-        dash::edged_bar(&look, Some(value), BarSize::Lg, Level::of(value), false),
+        ui::bar(&look, Some(value), BarSize::Md, Level::of(value), false),
     ]
-    .spacing(ui::tokens::SP2)
+    .spacing(gap)
     .into()
 }

@@ -341,7 +341,7 @@ pub(super) fn settings_page(app: &App, p: Palette) -> Element<'_, Msg> {
     .height(Length::Fill);
     let page = row![menu::menu(app, &look), content].height(Length::Fill);
     let page = http::questions(app, &look, page.into());
-    ui::region(p.bg, page)
+    ui::region(look.page_fill(), page)
         .width(Length::Fill)
         .height(Length::Fill)
         .into()

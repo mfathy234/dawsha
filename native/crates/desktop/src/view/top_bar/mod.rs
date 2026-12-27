@@ -113,9 +113,13 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     if app.waiting > 0 {
         let verb = if app.waiting == 1 { "needs" } else { "need" };
         middle = middle.push(
-            ui::btn(&look, Kind::Default, format!("{} {verb} you", app.waiting))
-                .size(Size::Sm)
-                .on_press(Msg::PetPressed),
+            ui::chip(
+                &look,
+                ui::Tone::Needs,
+                format!("{} {verb} you", app.waiting),
+            )
+            .size(ui::ChipSize::Lg)
+            .on_press(Msg::PetPressed),
         );
         any = true;
     }

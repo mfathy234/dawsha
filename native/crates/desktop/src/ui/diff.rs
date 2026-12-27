@@ -149,7 +149,7 @@ fn filled<'a, M: 'a>(
 fn wash(look: &Look, mark: DiffMark) -> (Color, Color) {
     match mark {
         DiffMark::Same => (Color::TRANSPARENT, Color::TRANSPARENT),
-        DiffMark::Added => (alpha(look.p.accent, 13.0), look.p.accent),
+        DiffMark::Added => (alpha(look.added(), 13.0), look.added()),
         DiffMark::Removed => (alpha(look.p.err, 13.0), look.p.err),
     }
 }

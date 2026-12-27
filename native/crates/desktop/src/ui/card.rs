@@ -21,18 +21,26 @@ fn shadow(color: Color, y: f32, blur: f32) -> Shadow {
 /// Level 1: cards, panes and panels.
 pub fn card_style(look: &Look) -> container::Style {
     container::Style {
-        background: Some(Background::Color(look.p.surface)),
+        background: Some(Background::Color(look.card_fill())),
         border: Border {
             color: look.line,
             width: 1.0,
             radius: R_CARD.into(),
         },
-        shadow: if look.light {
-            shadow(alpha(look.shadow, 10.0), 4.0, 16.0)
-        } else {
-            shadow(alpha(look.shadow, 30.0), 1.0, 3.0)
-        },
+        shadow: card_shadow(look),
         ..container::Style::default()
+    }
+}
+
+/// Under a card: a soft shadow. A flat Lantern card has none.
+fn card_shadow(look: &Look) -> Shadow {
+    match look.glass {
+        // A shadow is drawn at half its strength, so these are twice the drawn ones.
+        Some(_) if look.light => shadow(alpha(look.shadow, 20.0), 8.0, 24.0),
+        Some(_) => shadow(alpha(look.shadow, 56.0), 8.0, 24.0),
+        None if look.p.lantern.is_some() => Shadow::default(),
+        None if look.light => shadow(alpha(look.shadow, 10.0), 4.0, 16.0),
+        None => shadow(alpha(look.shadow, 30.0), 1.0, 3.0),
     }
 }
 
@@ -118,8 +126,14 @@ pub fn card_raised<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
 ) -> container::Container<'a, M> {
     let look = *look;
+    // On the light glass a raised card is the whiter one; on the dark glass it takes the wash.
+    let fill = match look.glass {
+        Some(glass) if look.light => glass.card,
+        Some(glass) => glass.raised,
+        None => look.p.raised,
+    };
     card(&look, content).style(move |_| container::Style {
-        background: Some(look.p.raised.into()),
+        background: Some(fill.into()),
         ..card_style(&look)
     })
 }
@@ -266,9 +280,15 @@ pub fn card_button<'a, M: Clone + 'a>(
             let bg = if attention {
                 look.needs_soft
             } else if pressed {
-                mix(look.p.text, look.p.surface, 4.0)
+                match look.glass {
+                    Some(glass) => Color {
+                        a: glass.card.a + 0.06,
+                        ..glass.card
+                    },
+                    None => mix(look.p.text, look.p.surface, 4.0),
+                }
             } else {
-                look.p.surface
+                look.card_fill()
             };
             let (edge, width) = if selected {
                 (look.focus, 1.0)
@@ -296,7 +316,19 @@ pub fn card_button<'a, M: Clone + 'a>(
 
 /// A 1 px horizontal rule where two regions meet.
 pub fn seam<'a, M: 'a>(look: &Look) -> Element<'a, M> {
-    rule(look.seam)
+    let look = *look;
+    container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
+        .style(move |_| seam_style(&look))
+        .into()
+}
+
+/// The fill of a seam. On Lantern bars and regions meet without a rule; only a divider inside a card is drawn.
+fn seam_style(look: &Look) -> container::Style {
+    let hidden = look.p.lantern.is_some() && !super::surface::in_card();
+    container::Style {
+        background: (!hidden).then_some(Background::Color(look.seam)),
+        ..container::Style::default()
+    }
 }
 
 /// The gap above or below a draggable card, marked while the dragged one would land there.
@@ -326,12 +358,9 @@ pub(crate) fn rule<'a, M: 'a>(color: Color) -> Element<'a, M> {
 
 /// A 1 px vertical rule where two regions meet.
 pub fn seam_v<'a, M: 'a>(look: &Look) -> Element<'a, M> {
-    let color = look.seam;
+    let look = *look;
     container(Space::new().width(Length::Fixed(1.0)).height(Length::Fill))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(color)),
-            ..container::Style::default()
-        })
+        .style(move |_| seam_style(&look))
         .into()
 }
 

@@ -3,12 +3,13 @@
 //! theme grid shows it. The chosen card has an accent ring.
 
 use super::blocks::swatch;
-use super::look::{mix, Ink, Look};
+use super::look::{alpha, mix, Ink, Look};
 use super::tokens::*;
 use super::typo::{tc, Role};
 use crate::theme::Palette;
+use iced::gradient::Linear;
 use iced::widget::{column, container, row, Space};
-use iced::{Background, Border, Color, Element, Length, Padding};
+use iced::{Background, Border, Color, Degrees, Element, Gradient, Length, Padding};
 
 const MINI_H: f32 = 84.0;
 const R_MINI: f32 = 4.0;
@@ -60,7 +61,7 @@ pub fn theme_card<'a, M: Clone + 'a>(
         .height(Length::Fixed(MINI_H))
         .width(Length::Fill)
         .padding(8.0)
-        .style(move |_| fill(theme.bg, R_TILE));
+        .style(move |_| ground(&theme));
     let body = column![
         mini,
         container(tc(&look, Role::Label, Ink::Text, name.into()).width(Length::Fill))
@@ -93,6 +94,64 @@ pub fn theme_card<'a, M: Clone + 'a>(
             ..iced::widget::button::Style::default()
         })
         .into()
+}
+
+/// The ground of a theme's picture; a Lantern theme shows its light falling from the top.
+fn ground(theme: &Palette) -> container::Style {
+    let Some(lantern) = theme.lantern else {
+        return fill(theme.bg, R_TILE);
+    };
+    let light = Linear::new(Degrees(180.0))
+        .add_stop(0.0, mix(lantern.key, theme.bg, 30.0))
+        .add_stop(1.0, theme.bg);
+    container::Style {
+        background: Some(Background::Gradient(Gradient::Linear(light))),
+        ..fill(theme.bg, R_TILE)
+    }
+}
+
+/// One round colour of a [`tint_row`].
+pub struct TintDot<M> {
+    /// The colour shown.
+    pub color: Color,
+    /// Its name, as the tooltip.
+    pub name: &'static str,
+    /// It is the chosen one.
+    pub chosen: bool,
+    /// What a press sends; nothing when the other row holds this colour.
+    pub on_press: Option<M>,
+}
+
+/// How wide the round colours are in a list of settings.
+pub const DOT: f32 = 16.0;
+
+/// A row of round colours to choose one from. The chosen one has a ring; one that cannot be chosen is faded.
+pub fn tint_row<'a, M: Clone + 'a>(
+    look: &Look,
+    dots: Vec<TintDot<M>>,
+    side: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    let mut all = row![].spacing(SP1);
+    for dot in dots {
+        let color = if dot.on_press.is_some() {
+            dot.color
+        } else {
+            alpha(dot.color, 25.0)
+        };
+        let face = super::blocks::ringed(
+            &look,
+            swatch::<M>(color, side, side, R_PILL),
+            side,
+            dot.chosen,
+        );
+        let button = super::press::press(face)
+            .padding(0)
+            .on_press_maybe(dot.on_press)
+            .style(|_, _| iced::widget::button::Style::default());
+        all = all.push(super::tip_on(&look, button, dot.name.to_string()));
+    }
+    all.into()
 }
 
 fn fill(color: Color, radius: f32) -> container::Style {

@@ -441,6 +441,15 @@ fn theme(app: &App, _window: window::Id) -> iced::Theme {
     }
 }
 
+/// The colour under everything a window draws. Lantern's see-through bars need its own ground there.
+fn style(app: &App, theme: &iced::Theme) -> iced::theme::Style {
+    let mut style = iced::theme::Base::base(theme);
+    if app.settings.theme.is_lantern() {
+        style.background_color = dawsha_desktop::theme::palette_of(&app.settings).bg;
+    }
+    style
+}
+
 fn main() -> iced::Result {
     let data_dir = dawsha_supervisor::paths::data_dir();
     // A portable copy never falls back to another folder: it says so and stops before touching anything.
@@ -499,6 +508,7 @@ fn main() -> iced::Result {
         .subscription(subscription)
         .title(title)
         .theme(theme)
+        .style(style)
         .run()
 }
 

@@ -244,12 +244,14 @@ pub fn hero_header<'a, M: 'a>(
         .add_stop(0.0, mix(look.p.accent, look.p.bg, 8.0))
         .add_stop(0.55, look.p.bg)
         .add_stop(1.0, look.p.bg);
+    // The ambient light is the wash on Lantern.
+    let wash = (!look.lit()).then_some(Background::Gradient(Gradient::Linear(wash)));
     column![
         container(head)
             .padding(Padding::from([SP5, SP6]))
             .width(Length::Fill)
             .style(move |_| container::Style {
-                background: Some(Background::Gradient(Gradient::Linear(wash))),
+                background: wash,
                 ..container::Style::default()
             }),
         super::card::seam(look),
@@ -597,7 +599,7 @@ pub fn side_panel<'a, M: 'a>(
     body: Element<'a, M>,
     foot: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let (surface, ring) = (look.p.surface, look.ring);
+    let (surface, ring) = (look.panel_fill(), look.ring);
     let mut col = column![
         container(head)
             .height(Length::Fixed(TOP_BAR))

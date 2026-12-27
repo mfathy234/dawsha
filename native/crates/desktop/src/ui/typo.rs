@@ -15,6 +15,8 @@ use std::collections::HashMap;
 pub enum Role {
     /// 40/40 semibold: the one big number in an anchor card.
     MetricXl,
+    /// 32/40 semibold: Home's status line.
+    Hero,
     /// 28/32 semibold: the Home greeting and tile values.
     Display,
     /// 20/28 semibold: page headers.
@@ -44,6 +46,7 @@ impl Role {
     pub fn metrics(self) -> (f32, f32, Font) {
         match self {
             Role::MetricXl => (40.0, 40.0, fonts::ui_semi()),
+            Role::Hero => (32.0, 40.0, fonts::ui_semi()),
             Role::Display => (28.0, 32.0, fonts::ui_semi()),
             Role::PageTitle => (20.0, 28.0, fonts::ui_semi()),
             Role::DialogTitle => (16.0, 24.0, fonts::ui_semi()),

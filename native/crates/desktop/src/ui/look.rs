@@ -1,6 +1,8 @@
 //! The theme's derived colours: every soft fill, hover layer and anchor colour the components use,
 //! computed once from the palette so screens never mix colours themselves.
 
+pub use crate::theme::lantern::Glass;
+use crate::theme::lantern::Lantern;
 use crate::theme::Palette;
 use iced::Color;
 
@@ -106,6 +108,18 @@ pub struct Look {
     pub focus: Color,
     /// Shadow colour.
     pub shadow: Color,
+    /// The second colour as text: "needs you". Follows Second on Lantern.
+    pub second: Color,
+    /// The second colour as a solid fill: the needs-you dot and nearly full limits.
+    pub second_fill: Color,
+    /// Green for added lines and connected dots, whatever the main colour is.
+    pub good: Color,
+    /// The main colour for soft tints and gradients.
+    pub key: Color,
+    /// The second colour for soft tints and gradients.
+    pub second_key: Color,
+    /// The translucent layers, on Lantern while glass and light are on.
+    pub glass: Option<Glass>,
 }
 
 impl Look {
@@ -179,12 +193,105 @@ impl Look {
             } else {
                 rgb(4, 6, 10)
             },
+            second: needs_ink,
+            second_fill: p.needs,
+            good: p.done,
+            key: p.accent,
+            second_key: p.needs,
+            glass: None,
+        };
+        let look = match p.lantern {
+            Some(lantern) => look.lanterned(lantern),
+            None => look,
         };
         if super::focus::high_contrast() {
             look.contrasted()
         } else {
             look
         }
+    }
+
+    /// The Lantern themes: the two chosen colours as drawn, hairline edges and neutral washes.
+    fn lanterned(self, l: Lantern) -> Self {
+        let p = self.p;
+        let look = Self {
+            glass: l.glass,
+            key: l.key,
+            second_key: l.second_key,
+            second: l.second_ink,
+            ..self
+        };
+        Self {
+            hover: alpha(l.wash, 6.0),
+            press: alpha(l.wash, 10.0),
+            fill_neutral: alpha(l.wash, 6.0),
+            tab_fill: alpha(l.wash, 10.0),
+            line: l.hair,
+            line_strong: alpha(l.wash, if self.light { 16.0 } else { 12.0 }),
+            ring: l.hair,
+            seam: l.hair,
+            pane_ring: alpha(l.wash, if self.light { 20.0 } else { 14.0 }),
+            needs_ring: p.needs,
+            accent_ink: l.accent_ink,
+            accent_soft: look.soft(l.key, 18.0),
+            accent_soft_hover: look.soft(l.key, 26.0),
+            needs_ink: l.second_ink,
+            needs_soft: look.soft(l.second_key, 16.0),
+            danger_soft: look.soft(p.err, 14.0),
+            done_soft: look.soft(p.done, 14.0),
+            working_soft: look.soft(l.working_key, 14.0),
+            danger_fill: p.err,
+            on_danger_fill: if self.light { WHITE } else { p.well },
+            shadow: if self.light { rgb(40, 60, 50) } else { BLACK },
+            ..look
+        }
+    }
+
+    /// Whether the ambient light and the glass layers are on.
+    pub fn lit(&self) -> bool {
+        self.glass.is_some()
+    }
+
+    /// A soft tint of `color` for chips and tinted tiles: translucent on glass, mixed into the surface otherwise.
+    pub fn soft(&self, color: Color, pct: f32) -> Color {
+        if self.lit() {
+            alpha(Color { a: 1.0, ..color }, pct)
+        } else {
+            mix(color, self.p.surface, pct)
+        }
+    }
+
+    /// The colour of an added line in a diff: green on Lantern whatever the main colour is, the accent elsewhere.
+    pub fn added(&self) -> Color {
+        if self.p.lantern.is_some() {
+            self.good
+        } else {
+            self.p.accent
+        }
+    }
+
+    /// The fill of a card or pane.
+    pub fn card_fill(&self) -> Color {
+        self.glass.map_or(self.p.surface, |glass| glass.card)
+    }
+
+    /// The fill of a whole page: nothing over the ambient light, the window's ground otherwise.
+    pub fn page_fill(&self) -> Color {
+        if self.lit() {
+            Color::TRANSPARENT
+        } else {
+            self.p.bg
+        }
+    }
+
+    /// The fill of the side panel: the chrome layer on glass, a card otherwise.
+    pub fn panel_fill(&self) -> Color {
+        self.glass.map_or(self.p.surface, |glass| glass.chrome)
+    }
+
+    /// The fill of a bar or side region.
+    pub fn chrome_fill(&self) -> Color {
+        self.p.chrome
     }
 
     /// Windows high contrast: every edge and the focus ring in colours that stand out.
