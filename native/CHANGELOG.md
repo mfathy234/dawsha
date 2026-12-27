@@ -2,6 +2,21 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.8] - 2026-12-27
+
+### Added
+
+- **Pictures of the work, in the Checks tab.** Turn on **Tried in the app** for a project, and after a change its new sessions open your app, try what they changed and leave a picture of each result. Open one to see it before and after with the steps the agent took, then press **Looks right** or send it back with a note. It is off until you turn it on, works with Claude and Codex, and is made for websites. The pictures stay in memory on this PC and go when Dawsha closes.
+
+### Changed
+
+- **Project icons in the folded sidebar** are smaller. Choose Small, Medium or Large in **Settings**, **Appearance**.
+
+### Fixed
+
+- **Session info:** with it on, Claude sessions show their context and cost. The script it installs was cut short since 2.0.0 and never ran. Dawsha repairs it when it starts.
+- **Missions:** a draft can be aborted too. Before, only a mission that had started showed the button.
+
 ## [2.0.7] - 2026-12-27
 
 ### Changed

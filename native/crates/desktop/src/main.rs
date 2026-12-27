@@ -69,6 +69,11 @@ fn boot() -> (App, Task<Msg>) {
             }
         });
     });
+    std::thread::spawn(|| {
+        if let Some(at) = dawsha_desktop::bridge::locations() {
+            dawsha_status::refresh_bridge(&at);
+        }
+    });
     let resumed = dawsha_desktop::app::resume_data_import(&dawsha_supervisor::paths::data_dir());
     let (mut settings, warnings) = load_settings();
     let may_save = !dawsha_desktop::app::settings_are_locked(&warnings);
