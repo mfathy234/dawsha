@@ -38,6 +38,7 @@ pub mod doc_tabs;
 pub mod drag;
 pub mod dropdown;
 pub mod enter;
+pub mod factory;
 pub mod field;
 pub mod file_mark;
 pub mod file_row;

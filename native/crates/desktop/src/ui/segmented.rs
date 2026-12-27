@@ -35,6 +35,8 @@ pub struct Segment<M> {
     pub trail: Option<Icon>,
     /// A key shown quietly after the word.
     pub key: Option<&'static str>,
+    /// How many there are, quiet after the word.
+    pub count: Option<usize>,
 }
 
 impl<M> Segment<M> {
@@ -47,6 +49,12 @@ impl<M> Segment<M> {
     /// Puts a quiet key after the word.
     pub fn key(mut self, key: &'static str) -> Self {
         self.key = Some(key);
+        self
+    }
+
+    /// Says how many there are, quietly after the word. Nothing is shown for none.
+    pub fn count(mut self, count: usize) -> Self {
+        self.count = (count > 0).then_some(count);
         self
     }
 
@@ -75,6 +83,7 @@ pub fn segment_maybe<M>(
         lead: None,
         trail: None,
         key: None,
+        count: None,
     }
 }
 
@@ -107,6 +116,14 @@ pub fn segmented<'a, M: Clone + 'a>(
                 Role::MonoSm,
                 super::Ink::Text3,
                 key,
+            ));
+        }
+        if let Some(count) = item.count {
+            words = words.push(super::typo::line(
+                &look,
+                Role::Label,
+                super::Ink::Text3,
+                count.to_string(),
             ));
         }
         if let Some(icon) = item.trail {

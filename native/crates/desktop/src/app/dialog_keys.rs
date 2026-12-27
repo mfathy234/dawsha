@@ -109,6 +109,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if let Some(message) = app.orch.dismiss() {
         return Some(Msg::OrchUi(message));
     }
+    if let Some(message) = super::factory::dismiss(app) {
+        return Some(message);
+    }
     if app.data_import.is_some() {
         let close = crate::data_import::ImportMsg::Close;
         return Some(Msg::DataImport(Box::new(close)));
