@@ -327,6 +327,8 @@ fn dragged_sizes_are_written_when_let_go() {
     );
     let written = std::fs::read_to_string(&file).expect("the sizes were not written");
     assert!(written.contains("splits"), "{written}");
+    let (_, warnings) = crate::settings::parse(&written);
+    assert!(warnings.is_empty(), "{warnings:?}");
     let _ = update(&mut app, Msg::Sessions(SessionsMsg::ResizeStart));
     crate::app::sessions::resize_to(&mut app, 900.0);
     crate::app::sessions::resize_to(&mut app, 850.0);

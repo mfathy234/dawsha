@@ -616,6 +616,8 @@ pub struct Settings {
     pub terminal_text: crate::settings_terminal::TerminalText,
     /// Dawsha 1's warm tone: neutral greys in place of blue greys.
     pub warm_tone: bool,
+    /// Whether the window buttons stand in Dawsha's own bar in place of Windows' title bar.
+    pub merged_title_bar: bool,
     /// Dawsha 1's pane style and frame.
     pub appearance: crate::appearance::Appearance,
     /// The pages hidden from the bar.
@@ -804,6 +806,7 @@ impl Default for Settings {
             presets: Vec::new(),
             terminal_text: Default::default(),
             warm_tone: false,
+            merged_title_bar: true,
             appearance: Default::default(),
             pages: Default::default(),
             more: Default::default(),
@@ -1366,6 +1369,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     (settings.full_access, settings.presets) = crate::settings_start::parse(obj);
     settings.terminal_text = crate::settings_terminal::parse(obj);
     settings.warm_tone = crate::theme::tone::parse(obj);
+    settings.merged_title_bar = crate::appearance::parse_merged(obj);
     settings.lantern = crate::theme::lantern::parse(obj);
     settings.appearance = crate::appearance::parse(obj);
     settings.pages = crate::page_bar::PagePrefs::parse(obj);
@@ -1719,7 +1723,12 @@ pub fn to_json(settings: &Settings) -> String {
         } else {
             object.remove("updateChannel");
         }
-        crate::appearance::write(settings.appearance, settings.warm_tone, object);
+        crate::appearance::write(
+            settings.appearance,
+            settings.warm_tone,
+            settings.merged_title_bar,
+            object,
+        );
         crate::theme::lantern::write(settings.lantern, object);
         settings.pages.write(object);
         crate::settings_terminal::write(settings.terminal_text, object);

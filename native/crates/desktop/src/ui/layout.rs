@@ -132,7 +132,8 @@ pub fn inline_views(
     shown
 }
 
-/// The single app top bar: logo, views, a context slot, utilities and the New session button.
+/// The single app top bar: logo, views, a context slot, utilities and the New session button. `end` is the room the
+/// window's own buttons take after them.
 pub fn top_bar<'a, M: 'a>(
     look: &Look,
     logo_button: Element<'a, M>,
@@ -140,6 +141,7 @@ pub fn top_bar<'a, M: 'a>(
     context: Option<Element<'a, M>>,
     utilities: Vec<Element<'a, M>>,
     new_session: Element<'a, M>,
+    end: f32,
 ) -> Element<'a, M> {
     let mut bar = row![logo_button, views]
         .spacing(SP2)
@@ -158,7 +160,7 @@ pub fn top_bar<'a, M: 'a>(
         container(bar)
             .height(Length::Fixed(TOP_BAR - 1.0))
             .width(Length::Fill)
-            .padding(Padding::from([0.0, SP4]))
+            .padding(Padding::from([0.0, SP4]).right(SP4 + end))
             .align_y(Vertical::Center)
             .style(move |_| container::Style {
                 background: Some(Background::Color(chrome)),

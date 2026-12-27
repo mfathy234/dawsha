@@ -2,6 +2,16 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.7] - 2026-12-27
+
+### Changed
+
+- **One bar instead of two:** the Windows title bar is gone. Minimize, maximize and close stand at the end of Dawsha's own bar, in both frames, and you move the window by the bar's free places. Snapping, double-click and the right-click menu work as before. To have the Windows title bar back, turn off **Window buttons in Dawsha's bar** in **Settings**, **Appearance**.
+
+### Fixed
+
+- **"workspace could not be read and was kept"** no longer shows at each start once you have resized split terminals. Nothing was wrong with the settings.
+
 ## [2.0.6] - 2026-12-27
 
 ### Added

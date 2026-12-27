@@ -15,6 +15,7 @@ pub mod board_meta;
 pub mod board_tabs;
 mod bubble;
 pub mod button;
+pub mod caption;
 pub mod card;
 pub mod chart;
 pub mod chat_rows;

@@ -107,6 +107,7 @@ mod startup;
 mod team_board_window;
 mod themes;
 mod timelines_window;
+mod title_bar;
 mod todo_feed;
 mod tools_state;
 mod tunnel;

@@ -230,6 +230,7 @@ use self::settings::settings_page;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
+use crate::app::title_bar::TitleMsg;
 
 /// The limit numbers of the top bar, to tell when they changed.
 pub(crate) fn limit_numbers(app: &App) -> Vec<(crate::pane::Kind, String, u8)> {
@@ -715,6 +716,57 @@ pub(crate) fn preview_in_front(app: &App) -> bool {
     screen_clear && window_clear(app)
 }
 
+/// Under everything at the window's top: what no control there takes moves the window, as a title bar does. The layer
+/// is there without one too, so the page over it keeps its place and what it remembers.
+fn free_places(app: &App) -> Element<'_, Msg> {
+    let height = crate::app::title_bar::height(app.settings.appearance.framed());
+    let strip = iced::widget::Space::new()
+        .width(Length::Fill)
+        .height(height);
+    let mut place = iced::widget::mouse_area(strip);
+    if app.title_bar.merged {
+        place = place
+            .on_press(Msg::Title(TitleMsg::Press))
+            .on_right_press(Msg::Title(TitleMsg::Menu));
+    }
+    container(place)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+/// The window's own buttons, over everything: a window can be closed whatever is open in it.
+fn window_buttons(app: &App, p: Palette) -> Element<'_, Msg> {
+    if !app.title_bar.merged {
+        return iced::widget::Space::new().into();
+    }
+    let height = crate::app::title_bar::height(app.settings.appearance.framed());
+    let shown = crate::ui::caption::Caption {
+        size: (crate::app::title_bar::BUTTON, height),
+        active: app.window_is_focused,
+        maximized: app.title_bar.maximized,
+    };
+    let sends = [TitleMsg::Minimize, TitleMsg::Maximize, TitleMsg::Close].map(Msg::Title);
+    let buttons = crate::ui::caption::caption(&crate::ui::Look::new(p), shown, sends);
+    container(buttons)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(iced::alignment::Horizontal::Right)
+        .into()
+}
+
+/// The docked panel. In the Sidebar frame it reaches the window's top, where the window's own buttons stand.
+fn docked_panel(app: &App, p: Palette) -> Element<'_, Msg> {
+    let under = if app.settings.appearance.framed() && app.title_bar.merged {
+        crate::theme::FRAME_BAR
+    } else {
+        0.0
+    };
+    container(panel(app, p))
+        .padding(Padding::ZERO.top(under))
+        .into()
+}
+
 fn main_view(app: &App) -> Element<'_, Msg> {
     let p = crate::theme::palette_of(&app.settings);
     let replaying = app.recording_replay.is_some();
@@ -738,7 +790,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let way = crate::ui::shift::Way::Right(0.0);
     let mut going: Element<'_, Msg> = iced::widget::Space::new().into();
     if app.drawer_shown() && !paged {
-        let side = panel(app, p);
+        let side = docked_panel(app, p);
         body = body.push(match moved {
             Some((since, true)) => {
                 crate::ui::shift::arrive(side, since, crate::ui::motion::PANEL, way)
@@ -746,7 +798,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
             _ => side,
         });
     } else if let Some((since, false)) = moved {
-        let side = crate::ui::shift::leave(panel(app, p), since, crate::ui::motion::PANEL, way);
+        let side =
+            crate::ui::shift::leave(docked_panel(app, p), since, crate::ui::motion::PANEL, way);
         let under = if app.settings.appearance.framed() {
             0.0
         } else {
@@ -766,7 +819,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     };
     let scene = background::scene(app);
     let page = crate::ui::ambient::ground(&crate::ui::Look::new(p), scene, content.push(body));
-    let mut layers = stack![page, going];
+    let mut layers = stack![free_places(app), page, going];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
     // The connection form and a low chat's cards reach into Pip's corner.
     let in_the_way = app.db.connection_dialog_open || chat::hides_pip(app);
@@ -785,6 +838,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     layers = std::iter::once(one_layer(companion))
         .chain(overlays(app, p))
+        .chain(std::iter::once(window_buttons(app, p)))
         .fold(layers, iced::widget::Stack::push);
     let dragging = app.panel.accounts.drag_source.is_some();
     crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))

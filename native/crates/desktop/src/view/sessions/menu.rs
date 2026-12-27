@@ -203,7 +203,7 @@ pub(in crate::view) fn overlays<'a>(app: &'a App, p: Palette) -> Vec<Element<'a,
     if app.sessions.layouts_open {
         layers.push(ui::popup_layer(
             layouts(app, &look),
-            Anchor::TopEnd(SP4),
+            crate::view::menus::bar_end(app),
             send(SessionsMsg::Layouts),
         ));
     }

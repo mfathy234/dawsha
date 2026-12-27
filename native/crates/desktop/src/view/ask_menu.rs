@@ -2,7 +2,7 @@
 
 use crate::app::{ask_sessions, short_name, App, Msg, PendingAsk, LAUNCHERS};
 use crate::theme::Palette;
-use crate::ui::{self, Anchor, Lead, Look};
+use crate::ui::{self, Lead, Look};
 use iced::Element;
 
 /// The open sessions, then a new one of each agent; code questions only go to an open session.
@@ -45,7 +45,7 @@ pub(super) fn ask_menu<'a>(app: &'a App, ask: &PendingAsk, p: Palette) -> Elemen
     }
     ui::popup_layer(
         ui::menu(&look, 280.0, items),
-        Anchor::TopEnd(ui::tokens::SP4),
+        super::menus::bar_end(app),
         Msg::CancelAskAgent,
     )
 }
