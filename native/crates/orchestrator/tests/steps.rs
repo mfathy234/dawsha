@@ -4,8 +4,8 @@ use dawsha_orchestrator::factory::{Found, Role, Steps, Trying, BREAKERS, ROUNDS_
 use dawsha_orchestrator::plan::Draft;
 use dawsha_orchestrator::steps::{self, Said, Tried};
 use dawsha_orchestrator::store::{shot_file, Store};
-use dawsha_orchestrator::{flow, plan, schedule};
-use dawsha_orchestrator::{Agent, Run, RunState, Setup, Size, TaskState, When};
+use dawsha_orchestrator::{flow, plan, prompts, schedule};
+use dawsha_orchestrator::{Agent, Run, RunState, Setup, Size, Task, TaskState, When};
 
 fn agent(kind: &str) -> Agent {
     Agent {
@@ -259,4 +259,17 @@ fn a_run_saved_before_these_steps_still_loads_and_bad_names_are_dropped() {
     assert_eq!(shot_file(&folder, "..", "abcdefghij0123456789"), None);
     assert_eq!(new.tasks[0].state, TaskState::Done);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn every_agent_is_told_to_stop_only_its_own_programs() {
+    let run = agreed();
+    for role in [Role::Build, Role::Fix, Role::Break, Role::Weed] {
+        let task = Task {
+            role,
+            ..run.tasks[0].clone()
+        };
+        assert!(prompts::task(&run, &task, &[], None).contains(prompts::OWN_PROGRAMS));
+    }
+    assert!(prompts::try_it().contains(prompts::OWN_PROGRAMS));
 }

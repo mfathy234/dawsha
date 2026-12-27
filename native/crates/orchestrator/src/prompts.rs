@@ -15,6 +15,11 @@ fn bullets(lines: &[String]) -> String {
     }
 }
 
+/// The person works on this computer too. An agent that ends whatever uses a port can end one of their programs.
+pub const OWN_PROGRAMS: &str = "The person is using this computer. Stop only programs you started yourself, by the \
+     process id you noted when you started them. Never stop a program because of its name or the port it uses. If a \
+     port is taken, use another one. Tell every helper you start the same.";
+
 /// The first prompt of the Orchestrator's own session.
 pub fn planner(run: &Run, rules: &[String]) -> String {
     let asking = if run.ask {
@@ -43,12 +48,13 @@ pub fn planner(run: &Run, rules: &[String]) -> String {
 
 /// The first prompt of a task's session, by what the session is there for. `again` is what went wrong the last time.
 pub fn task(run: &Run, task: &Task, rules: &[String], again: Option<&str>) -> String {
-    match task.role {
+    let text = match task.role {
         Role::Build => build(run, task, rules, again),
         Role::Fix => fix(run, task, rules, again),
         Role::Break => breaker(run, task, rules),
         Role::Weed => weed(run, rules),
-    }
+    };
+    format!("{text}\n{OWN_PROGRAMS}")
 }
 
 /// Words another agent, a pull request or a note wrote, cut and marked so they read as a report and not as orders.
@@ -127,12 +133,12 @@ pub fn failures(checks: &[Check]) -> String {
 
 /// What a worker is told once its checks passed and the run tries each task in the app.
 pub fn try_it() -> String {
-    "Your checks passed. Now open the app and try what you changed, the way a person would use it. Take a picture of \
+    let ask = "Your checks passed. Now open the app and try what you changed, the way a person would use it. Take a picture of \
      the result, save it in the temp folder and not in your worktree, and call `tried` with a title, worked, and the path in \
      picture. If it did not work, call `tried` with worked false and what went wrong in note. If there is nothing to \
      see, or the app cannot be opened here, call `tried` with nothing_to_see true and the reason in note. Do not ask \
-     for more rights to do this."
-        .into()
+     for more rights to do this.";
+    format!("{ask} {OWN_PROGRAMS}")
 }
 
 /// The first prompt of a session that mends a finding.

@@ -11,10 +11,10 @@ use iced::Task;
 use std::path::Path;
 use std::sync::mpsc::Sender;
 
-const ASK: &str = "Open the app and try what you changed in this session. Take a picture of each result and add it with checks_show.";
+const ASK: &str = "Open the app and try what you changed in this session. Take a picture of each result and add it with checks_show. Stop only programs you started yourself, by their process id, never by name or port.";
 const OFF: &str = "Pictures are off for this project. The person can turn them on in the Checks tab of In this chat.";
 /// What a session is told when it starts in a project with pictures on.
-const TOLD: &str = "The person turned on pictures of the work for this project. After you change something a person can see, open the app with the browser tools you have, try each thing you changed, take a picture of the result and add it with checks_show. When you can, take a picture before the change too. Say so when something did not work. If you cannot open the app, tell the person instead of guessing.";
+const TOLD: &str = "The person turned on pictures of the work for this project. After you change something a person can see, open the app with the browser tools you have, try each thing you changed, take a picture of the result and add it with checks_show. When you can, take a picture before the change too. Say so when something did not work. If you cannot open the app, tell the person instead of guessing. Stop only programs you started yourself, by their process id, never by name or port.";
 
 /// What happens on the card and in its dialog.
 #[derive(Debug, Clone)]
