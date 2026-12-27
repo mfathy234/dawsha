@@ -63,6 +63,8 @@ pub struct FactoryState {
     pub ask: Option<Ask>,
     pub pictures: HashMap<(String, String), Pic>,
     pub large: Option<Large>,
+    /// The inbox shows an example, so nothing is gathered over it.
+    pub made_up_inbox: bool,
     /// What a call without a return still has to start, such as the look at a project's folder.
     later: Vec<Task<Msg>>,
 }
@@ -79,7 +81,6 @@ pub enum FactoryMsg {
     Findings(String),
     /// Open the page at the night of this run.
     Night(String),
-    Inbox(InboxMsg),
     StartMenu(bool),
     /// Open the start dialog for this project folder.
     Start(String),
@@ -177,7 +178,11 @@ pub(super) fn leave(app: &mut App, to: Layout) {
 
 /// The page came on screen: the inbox is read again and the run's pictures are fetched.
 pub(super) fn show(app: &mut App) -> Task<Msg> {
-    let inbox = super::orch_inbox::update(app, InboxMsg::Refresh);
+    let inbox = if app.factory.made_up_inbox {
+        Task::none()
+    } else {
+        super::orch_inbox::collect(app)
+    };
     Task::batch([inbox, load_pictures(app), drain(app)])
 }
 
@@ -191,7 +196,8 @@ pub fn open_setup(app: &mut App, project: &str, goal: &str) {
     app.factory.later.push(look);
 }
 
-fn drain(app: &mut App) -> Task<Msg> {
+/// Starts what [`open_setup`] left to be started.
+pub(super) fn drain(app: &mut App) -> Task<Msg> {
     Task::batch(std::mem::take(&mut app.factory.later))
 }
 
@@ -237,7 +243,6 @@ fn apply(app: &mut App, message: FactoryMsg) -> Task<Msg> {
             app.factory.broke = on;
             return load_pictures(app);
         }
-        FactoryMsg::Inbox(message) => return super::orch_inbox::update(app, message),
         FactoryMsg::StartMenu(open) => app.factory.start_menu = open,
         FactoryMsg::Start(folder) => {
             app.factory.start_menu = false;

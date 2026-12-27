@@ -214,6 +214,8 @@ fn boot() -> (App, Task<Msg>) {
     app.chat_search.folder = Some(dawsha_supervisor::paths::data_dir().join("chat-search"));
     app.knowledge.folder = Some(dawsha_supervisor::paths::data_dir().join("knowledge"));
     app.knowledge.home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
+    let orchestrator = dawsha_supervisor::paths::data_dir().join("orchestrator");
+    app.inbox_held.open(orchestrator.join("inbox.json"));
     app.slow.data = Some(dawsha_supervisor::paths::data_dir());
     app.slow.claude_cache = std::env::var_os("LOCALAPPDATA").map(|local| {
         std::path::PathBuf::from(local)

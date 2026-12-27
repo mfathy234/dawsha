@@ -345,13 +345,12 @@ fn weeding_is_asked_for_only_at_night_and_the_other_two_steps_start_on() {
 
 #[test]
 fn planning_the_picked_items_opens_the_start_dialog_for_their_project() {
-    use dawsha_desktop::app::factory::FactoryMsg;
     use dawsha_desktop::inbox_items::InboxMsg;
     let folder = project_folder("inbox");
     let mut app = app_in(&folder);
     let _ = update(&mut app, Msg::OrchUi(OrchUiMsg::Example("inbox".into())));
     assert_eq!(app.inbox.picked.len(), 3);
-    let plan = Msg::Factory(FactoryMsg::Inbox(InboxMsg::Plan));
+    let plan = Msg::OrchInbox(InboxMsg::Plan);
     let _ = update(&mut app, plan);
     let form = app.orch.setup.as_ref().expect("the start dialog");
     assert_eq!(form.project, folder.to_string_lossy());

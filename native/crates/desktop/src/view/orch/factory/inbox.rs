@@ -19,7 +19,7 @@ const SOURCES: [Source; 5] = [
 ];
 
 fn inbox(message: InboxMsg) -> Msg {
-    send(FactoryMsg::Inbox(message))
+    Msg::OrchInbox(message)
 }
 
 /// A group's icon, its ink and its name.
@@ -185,7 +185,7 @@ fn sources<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         .into_iter()
         .filter_map(|source| Some((source, switch_name(source)?)))
         .map(|(source, name)| {
-            let on = crate::app::orch_inbox::source_on(app, source);
+            let on = app.settings.inbox_sources.on(source);
             row![
                 ui::tc(look, Role::Body, Ink::Text, name).width(Length::Fill),
                 Space::new().width(SP2),

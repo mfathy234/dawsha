@@ -70,6 +70,7 @@ mod delivery_review;
 mod delivery_review_read;
 mod dialog_keys;
 pub mod drawer;
+mod factory_agents;
 pub mod files;
 mod focus_keys;
 mod folders;
@@ -113,7 +114,6 @@ pub(crate) use self::notes_history::action as notice_action;
 pub mod factory;
 mod notify;
 mod ops;
-pub mod orch_inbox;
 mod orch_ui;
 pub mod orchestrator;
 pub mod page_bar;
@@ -129,6 +129,7 @@ mod panes;
 pub(crate) mod pip_seat;
 pub(crate) use panes::rows_window;
 pub mod moves;
+pub mod orch_inbox;
 mod paste;
 mod pointer;
 mod pr_actions;
@@ -951,8 +952,9 @@ pub struct App {
     pub orch: crate::orch::Screen,
     /// The Orchestrator's page: its tab, its run and its pictures.
     pub factory: factory::FactoryState,
-    /// What could be worked on, as the Orchestrator's page lists it.
+    /// The Orchestrator's inbox as its page draws it, and what is held besides.
     pub inbox: crate::inbox_items::InboxState,
+    pub inbox_held: orch_inbox::Held,
     /// The Services layout: the folder's run commands, dev ports, resource history and packages.
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
@@ -1414,6 +1416,9 @@ pub enum Msg {
     Knowledge(knowledge::KnowledgeMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
+    OrchInbox(crate::inbox_items::InboxMsg),
+    /// What agents added to the inbox was written.
+    InboxSaved(Result<(), String>),
     /// The top bar's "In a new worktree" switch.
     ToggleWorktreeLaunch,
     /// A worktree for a launcher was made, or could not be; the folder is the one it was made in.
@@ -2473,7 +2478,8 @@ impl App {
             missions: MissionsState::default(),
             orch: crate::orch::Screen::default(),
             factory: factory::FactoryState::default(),
-            inbox: crate::inbox_items::InboxState::default(),
+            inbox: Default::default(),
+            inbox_held: Default::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
             work: crate::work_ui::WorkState::default(),
@@ -3160,6 +3166,15 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
         Msg::SessionTools(message) => return session_tools::update(app, message),
         Msg::Orchestrator(message) => return orchestrator::update(app, message),
+        Msg::OrchInbox(message) => {
+            let task = orch_inbox::update(app, message);
+            return Task::batch([task, factory::drain(app)]);
+        }
+        Msg::InboxSaved(result) => {
+            if let Err(error) = result {
+                app.status = error;
+            }
+        }
         Msg::Notebook(message) => return notebook::update(app, message),
         Msg::Drawing(message) => return drawing::update(app, message),
         Msg::Knowledge(message) => return knowledge::update(app, message),
@@ -3401,6 +3416,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let team_board = team_board::tick(app, now);
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
+            orch_inbox::settle(app);
             cli_tasks.push(sidebar::tick(app, now));
             gutters::tick(app, now);
             tabs::tick(app, now);

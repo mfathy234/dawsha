@@ -272,10 +272,12 @@ fn finish(app: &mut App) -> Task<Msg> {
     if app.delivery.planning || !app.delivery.pending.is_empty() {
         return Task::none();
     }
-    let path = cache_path(app);
     let state = &mut app.delivery;
     state.loading = false;
     state.read_at = Some(Instant::now());
+    super::orch_inbox::changed(app);
+    let path = cache_path(app);
+    let state = &mut app.delivery;
     let closed = state
         .armed
         .as_ref()
@@ -550,6 +552,7 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
                     team_board::fill(&mut state.projects, &data, &state.sources, &state.pending);
                 }
                 rebuild(app);
+                super::orch_inbox::changed(app);
             }
         }
         Dm::Planned { request, result } => {

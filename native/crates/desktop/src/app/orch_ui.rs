@@ -403,8 +403,10 @@ fn example(app: &mut App, kind: &str) -> Task<Msg> {
             return task;
         }
         if kind == "inbox" {
-            app.inbox = crate::orch::example::inbox(&project);
             app.factory.tab = super::factory::Tab::Inbox;
+            // The made-up list stands in place of what would be gathered.
+            app.factory.made_up_inbox = true;
+            app.inbox = crate::orch::example::inbox(&project);
             return super::update(app, Msg::SetLayout(super::Layout::Orchestrator));
         }
         app.orch.open = Some("empty".to_owned());
