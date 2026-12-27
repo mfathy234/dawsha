@@ -308,6 +308,7 @@ pub(super) fn commit(app: &mut App, next: Vec<HomeTodo>) -> Task<Msg> {
     }
     app.settings.home_todos = next;
     mark(app);
+    super::orch_inbox::changed(app);
     save(app)
 }
 

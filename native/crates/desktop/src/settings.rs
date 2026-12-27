@@ -644,6 +644,10 @@ pub struct Settings {
     pub db_grants: Vec<DbGrant>,
     /// Which projects share facts with their sessions, and with whom.
     pub knowledge: crate::knowledge_settings::KnowledgeSettings,
+    /// Which sources the Orchestrator's inbox collects.
+    pub inbox_sources: crate::factory_settings::InboxSources,
+    /// Where `dawsha-factory` is on; nowhere until the person says so.
+    pub factory_tools: crate::factory_settings::FactoryTools,
     /// The Orchestrator's switches.
     pub orchestrator: crate::orchestrator_settings::OrchestratorSettings,
     /// Dawsha 1's `http`: what agents may do with the HTTP workspace.
@@ -823,6 +827,8 @@ impl Default for Settings {
             mission_agent_access: false,
             session_tools: SessionToolAccess::default(),
             knowledge: Default::default(),
+            inbox_sources: Default::default(),
+            factory_tools: Default::default(),
             db_grants: Vec::new(),
             orchestrator: Default::default(),
             http: Default::default(),
@@ -1412,6 +1418,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     if let Some(v) = obj.get("knowledge") {
         settings.knowledge = crate::knowledge_settings::KnowledgeSettings::parse(v);
     }
+    if let Some(v) = obj.get("inboxSources") {
+        settings.inbox_sources = crate::factory_settings::InboxSources::parse(v);
+    }
+    if let Some(v) = obj.get("factoryTools") {
+        settings.factory_tools = crate::factory_settings::FactoryTools::parse(v);
+    }
     if let Some(v) = obj.get("orchestrator") {
         settings.orchestrator = crate::orchestrator_settings::OrchestratorSettings::from_json(v);
     }
@@ -1724,6 +1736,9 @@ pub fn to_json(settings: &Settings) -> String {
             "blur": settings.background_image.blur
         }
     });
+    // The macro above is at its limit of keys.
+    val["inboxSources"] = settings.inbox_sources.to_json();
+    val["factoryTools"] = settings.factory_tools.to_json();
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     val["triedProjects"] = settings.tried_projects.iter().cloned().collect();
     if let Some(object) = val.as_object_mut() {
