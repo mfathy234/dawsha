@@ -57,6 +57,12 @@ jobs:
         run: pwsh packaging/reuse-build.ps1 -Repo ${{ github.repository }}
       - uses: dtolnay/rust-toolchain@stable
         if: steps.reuse.outputs.reused != 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.reuse.outputs.reused != 'true'
+        with:
+          workspaces: native
+          shared-key: installer
+          save-if: false
       - uses: actions/setup-dotnet@v4
         if: steps.reuse.outputs.reused != 'true'
         with:
