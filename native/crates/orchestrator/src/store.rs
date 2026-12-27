@@ -1,10 +1,12 @@
 //! The runs and the rules on disk, in the app's own data folder: one JSON file per run. A damaged file is set aside and
 //! reported, never overwritten.
 
+use crate::factory::{is_picture, Finding, Shot, Weed, ROUNDS_MAX, SHOTS_MAX, WEEDS_MAX};
 use crate::flow::check_agent;
-use crate::model::Run;
+use crate::model::{Run, Task};
 use crate::paths;
 use crate::rules::Rules;
+use crate::steps::{is_commit, FINDINGS_MAX, WEED_FILES};
 use dawsha_core::local_path::is_local;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,6 +15,9 @@ const RULES_FILE: &str = "rules.json";
 const FILE_MAX: u64 = 4 * 1024 * 1024;
 /// The most runs read back.
 const RUNS_MAX: usize = 100;
+/// The most characters kept of a line and of a longer text an agent wrote.
+const TEXT_MAX: usize = 300;
+const LONG_MAX: usize = 1_200;
 
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -42,6 +47,69 @@ fn branch(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c))
 }
 
+fn short(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+/// A picture's id as far as it is one Dawsha made.
+fn picture(id: &str) -> String {
+    Some(id)
+        .filter(|id| is_picture(id))
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn shots(task: &Task) -> Vec<Shot> {
+    let skip = task.shots.len().saturating_sub(SHOTS_MAX);
+    task.shots
+        .iter()
+        .skip(skip)
+        .map(|shot| Shot {
+            title: short(&shot.title, TEXT_MAX),
+            note: short(&shot.note, TEXT_MAX),
+            picture: picture(&shot.picture),
+            ..shot.clone()
+        })
+        .collect()
+}
+
+fn findings(run: &Run) -> Vec<Finding> {
+    let task = |id: &Option<String>| id.clone().filter(|id| safe_id(id));
+    run.findings
+        .iter()
+        .filter(|finding| safe_id(&finding.id))
+        .take(FINDINGS_MAX)
+        .map(|finding| Finding {
+            title: short(&finding.title, TEXT_MAX),
+            what: short(&finding.what, LONG_MAX),
+            steps: short(&finding.steps, LONG_MAX),
+            picture: finding.picture.clone().filter(|id| is_picture(id)),
+            about: task(&finding.about),
+            fix: task(&finding.fix),
+            check: finding.check.as_deref().map(|line| short(line, TEXT_MAX)),
+            ..finding.clone()
+        })
+        .collect()
+}
+
+fn weeds(run: &Run) -> Vec<Weed> {
+    run.weeds
+        .iter()
+        .filter(|weed| safe_id(&weed.id) && is_commit(&weed.commit))
+        .take(WEEDS_MAX)
+        .map(|weed| Weed {
+            title: short(&weed.title, TEXT_MAX),
+            files: weed
+                .files
+                .iter()
+                .take(WEED_FILES)
+                .filter_map(|file| paths::clean(file))
+                .collect(),
+            ..weed.clone()
+        })
+        .collect()
+}
+
 /// A run read back keeps only what the rules of a plan would let in.
 fn sanitized(run: Run) -> Option<Run> {
     let local = |path: &str| is_local(Path::new(path));
@@ -58,7 +126,7 @@ fn sanitized(run: Run) -> Option<Run> {
         .tasks
         .iter()
         .filter(|task| safe_id(&task.id))
-        .map(|task| crate::model::Task {
+        .map(|task| Task {
             may_change: task
                 .may_change
                 .iter()
@@ -71,10 +139,40 @@ fn sanitized(run: Run) -> Option<Run> {
             } else {
                 run.planner.clone()
             },
+            shots: shots(task),
             ..task.clone()
         })
         .collect();
-    Some(Run { tasks, ..run })
+    Some(Run {
+        tasks,
+        round: run.round.min(ROUNDS_MAX),
+        findings: findings(&run),
+        weeds: weeds(&run),
+        ..run
+    })
+}
+
+/// Where a picture of a run is kept: `shots/<run>/<id>.jpg` in the Orchestrator's folder. None unless both names are
+/// ones Dawsha made, so nothing an agent wrote ever becomes part of a path.
+pub fn shot_file(folder: &Path, run: &str, id: &str) -> Option<PathBuf> {
+    (safe_id(run) && is_picture(id)).then(|| shots_folder(folder, run).join(format!("{id}.jpg")))
+}
+
+fn shots_folder(folder: &Path, run: &str) -> PathBuf {
+    folder.join("shots").join(run)
+}
+
+/// Takes the pictures of a run off the disk. Reads and writes the disk: never on the window's thread.
+pub fn remove_shots(folder: &Path, run: &str) -> Result<(), String> {
+    if !safe_id(run) {
+        return Ok(());
+    }
+    match fs::remove_dir_all(shots_folder(folder, run)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("Could not remove the run's pictures: {error}"))
+        }
+        _ => Ok(()),
+    }
 }
 
 impl Store {

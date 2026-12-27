@@ -1,6 +1,7 @@
 //! The plan the Orchestrator writes: what a task list must be, and what writing it does to a run. Writing a plan never
 //! starts anything.
 
+use crate::factory::Role;
 use crate::model::{Agent, Run, RunState, Size, Task, TaskState};
 use crate::paths;
 use serde::{Deserialize, Serialize};
@@ -49,7 +50,8 @@ pub fn started(task: &Task) -> bool {
 
 /// Names the plan as it is shown, so agreeing to it cannot agree to one written after.
 pub fn revision(run: &Run) -> u64 {
-    let parts = run.tasks.iter().map(|t| {
+    // Only the tasks the plan names: what Dawsha adds after building changes nothing the person agreed to.
+    let parts = run.tasks.iter().filter(|t| t.role == Role::Build).map(|t| {
         serde_json::json!([
             t.id,
             t.title,
@@ -212,6 +214,12 @@ pub fn set(run: &Run, drafts: &[Draft]) -> Result<Run, String> {
     for draft in drafts {
         let draft = checked(draft)?;
         let held = run.task(&draft.id);
+        if held.is_some_and(|held| held.role != Role::Build) {
+            return Err(format!(
+                "Task {} is one Dawsha added after building. Choose another id.",
+                draft.id
+            ));
+        }
         match held.filter(|held| started(held)) {
             Some(held) if same(held, &draft) => tasks.push(held.clone()),
             Some(held) => {
@@ -223,20 +231,30 @@ pub fn set(run: &Run, drafts: &[Draft]) -> Result<Run, String> {
             None => tasks.push(fresh(run, draft, held)),
         }
     }
-    // Started work is never dropped from the plan.
+    // Started work is never dropped from the plan, nor what Dawsha added after building.
     let left: Vec<Task> = run
         .tasks
         .iter()
-        .filter(|held| started(held) && !tasks.iter().any(|t| t.id == held.id))
+        .filter(|held| started(held) || held.role != Role::Build)
+        .filter(|held| !tasks.iter().any(|t| t.id == held.id))
         .cloned()
         .collect();
     let tasks: Vec<Task> = left.into_iter().chain(tasks).collect();
-    if tasks.len() > TASKS_MAX {
+    let own = |task: &&Task| task.role == Role::Build;
+    if tasks.iter().filter(own).count() > TASKS_MAX {
         return Err(format!("A plan holds at most {TASKS_MAX} tasks."));
     }
     check_order(&tasks)?;
+    let added = |id: &String| tasks.iter().any(|t| t.id == *id && t.role != Role::Build);
+    if let Some(task) = tasks.iter().filter(own).find(|t| t.needs.iter().any(added)) {
+        return Err(format!(
+            "Task {} needs a task Dawsha added after building. Name tasks of your plan.",
+            task.id
+        ));
+    }
     let more = tasks
         .iter()
+        .filter(own)
         .any(|task| !started(task) && widened(run.task(&task.id), task));
     let state = match run.state {
         RunState::Planning => RunState::NeedsApproval,

@@ -3,14 +3,15 @@
 
 use super::actions::add_rule;
 use super::change::{advance, change, now_ms, open_session, put, run_of, tell};
-use super::{finish, launch};
+use super::{factory, finish, launch, weeding};
 use crate::app::files::scm::baseline_key;
 use crate::app::{App, Msg};
 use dawsha_cli::orchestrator_mcp::{PLANNER_TOOLS, WORKER_TOOLS};
 use dawsha_cli::{Reply, Request};
 use dawsha_core::ids::SessionId;
+use dawsha_orchestrator::factory::Role;
 use dawsha_orchestrator::{
-    flow, plan, questions, schedule, AnsweredBy, Check, Run, RunState, TaskState,
+    flow, plan, questions, schedule, steps, AnsweredBy, Check, Run, RunState, TaskState,
 };
 use iced::Task;
 use serde::Deserialize;
@@ -20,7 +21,7 @@ use std::time::{Duration, Instant};
 
 /// How long `ask` waits before it tells the worker to ask again; agents give a tool call 150 seconds.
 const ASK_WAIT: Duration = Duration::from_secs(110);
-const WRONG: &str = "Invalid tool arguments.";
+pub(super) const WRONG: &str = "Invalid tool arguments.";
 
 /// A worker's `ask` that has no answer yet.
 pub(super) struct PendingAsk {
@@ -32,13 +33,28 @@ pub(super) struct PendingAsk {
 }
 
 #[derive(Debug, Clone)]
-struct Caller {
-    run: String,
+pub(super) struct Caller {
+    pub run: String,
     /// None for the Orchestrator's own session.
-    task: Option<String>,
+    pub task: Option<String>,
 }
 
-fn send(app: &App, reply: &Sender<Reply>, result: Result<Value, String>) {
+/// Why a task's session may not use a tool that is another kind of session's; None when it may.
+fn not_its_own(app: &App, caller: &Caller, tool: &str) -> Option<&'static str> {
+    let run = app.orchestrator.run(&caller.run)?;
+    let role = run.task(caller.task.as_deref()?)?.role;
+    if steps::tools_of(role).contains(&tool) {
+        return None;
+    }
+    Some(match tool {
+        "tried" => "Only a session that builds or fixes a task shows what it tried.",
+        "found" => "Only a session that tries to break the finished work reports findings.",
+        "weed" => "Only the night's clean-up session hands in clean-ups.",
+        _ => "This session works alone and cannot ask. Take the careful way, and say what you chose in `report`.",
+    })
+}
+
+pub(super) fn send(app: &App, reply: &Sender<Reply>, result: Result<Value, String>) {
     let ok = result.is_ok();
     let text = match result {
         Ok(value) => json!({ "ok": true, "result": value }),
@@ -108,6 +124,8 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
         Some("The Orchestrator is off.")
     } else if !tools.contains(tool) {
         Some("This session cannot use that tool.")
+    } else if let Some(why) = not_its_own(app, &caller, tool) {
+        Some(why)
     } else if !app.settings.orchestrator.tool_on(tool) {
         Some("The person turned this tool off.")
     } else if app
@@ -124,8 +142,12 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
         send(app, &reply, Err(why.into()));
         return Task::none();
     }
-    if *tool == "ask" {
-        return ask(app, &caller, arguments, reply);
+    match *tool {
+        "ask" => return ask(app, &caller, arguments, reply),
+        "tried" => return factory::tried(app, &caller, arguments, reply),
+        "found" => return factory::found(app, &caller, arguments, reply),
+        "weed" => return weeding::begin(app, &caller, arguments, reply),
+        _ => {}
     }
     let (result, task) = match carry_out(app, &caller, tool, arguments) {
         Ok((value, task)) => (Ok(value), task),
@@ -135,7 +157,7 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
     task
 }
 
-fn read<'a, T: Deserialize<'a>>(arguments: &'a str) -> Result<T, String> {
+pub(super) fn read<'a, T: Deserialize<'a>>(arguments: &'a str) -> Result<T, String> {
     serde_json::from_str(arguments).map_err(|_| WRONG.to_string())
 }
 
@@ -168,6 +190,7 @@ struct Said {
     steps: Vec<ReportedStep>,
     summary: Option<String>,
     finished: bool,
+    check: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -220,6 +243,10 @@ fn ask(app: &mut App, caller: &Caller, arguments: &str, reply: Sender<Reply>) ->
     let asked = read::<Question>(arguments).and_then(|asked| {
         own_words(&asked)?;
         let run = run_of(app, &caller.run).ok_or("This work has ended.")?;
+        let fixes = run.task(&task).is_some_and(|t| t.role == Role::Fix);
+        if fixes && !asked.files.is_empty() {
+            return Err("A fix stays inside the files of the agreed plan. If it cannot be fixed there, say so in `report`.".into());
+        }
         match asked.question_id {
             Some(id) => run
                 .questions
@@ -356,6 +383,15 @@ fn state_word(state: &TaskState) -> &'static str {
     }
 }
 
+fn role_word(role: Role) -> &'static str {
+    match role {
+        Role::Build => "builds",
+        Role::Fix => "fixes a finding",
+        Role::Break => "tries to break the work",
+        Role::Weed => "cleans up",
+    }
+}
+
 fn work(run: &Run, caller: &Caller) -> Value {
     let tasks: Vec<Value> = run
         .tasks
@@ -363,12 +399,15 @@ fn work(run: &Run, caller: &Caller) -> Value {
         .map(|task| {
             let mut row = json!({
                 "id": task.id, "title": task.title, "goal": task.goal, "state": state_word(&task.state),
+                "does": role_word(task.role),
                 "may_change": task.may_change, "needs": task.needs, "agent": task.agent.kind,
                 "summary": task.summary,
             });
             if caller.task.is_none() {
                 row["worktree"] = json!(task.worktree);
                 row["changed"] = json!(task.changed);
+                let tried: Vec<&str> = task.shots.iter().map(|shot| shot.title.as_str()).collect();
+                row["tried"] = json!(tried);
             }
             row
         })
@@ -381,9 +420,15 @@ fn work(run: &Run, caller: &Caller) -> Value {
             json!({ "id": q.id, "task": q.task, "question": q.text, "answer": q.answer, "for_person": q.for_person })
         })
         .collect();
+    // Titles only: what another agent wrote is listed, never passed on as words to follow.
+    let findings: Vec<Value> = run
+        .findings
+        .iter()
+        .map(|f| json!({ "id": f.id, "title": f.title, "about": f.about, "fix": f.fix, "round": f.round }))
+        .collect();
     json!({
         "goal": run.goal, "branch": run.branch, "your_task": caller.task,
-        "tasks": tasks, "questions": questions,
+        "tasks": tasks, "questions": questions, "findings": findings,
     })
 }
 
@@ -409,8 +454,17 @@ fn carry_out(
                 app,
                 flow::report(&run, task, &steps, summary, said.finished, now_ms())?,
             );
+            factory::note_check(app, id, task, said.check.as_deref());
             if !said.finished {
                 return quiet(json!({ "noted": true }));
+            }
+            let added = run
+                .task(task)
+                .is_some_and(|t| matches!(t.role, Role::Break | Role::Weed));
+            if added {
+                let next = "Noted. You are done; this session ends now.";
+                let ended = factory::ended(app, id, task, None);
+                return Ok((json!({ "noted": true, "next": next }), ended));
             }
             let next = "Dawsha now checks your files and runs the checks. Stop here; you are told if something must change.";
             Ok((

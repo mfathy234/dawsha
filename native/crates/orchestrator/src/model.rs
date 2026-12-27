@@ -294,13 +294,11 @@ fn yes() -> bool {
 }
 
 impl Run {
-    /// How many tasks are done, of how many.
+    /// How many tasks of the plan are done, of how many. The steps after building do not count.
     pub fn progress(&self) -> (usize, usize) {
-        let done = self
-            .tasks
-            .iter()
-            .filter(|task| task.state == TaskState::Done);
-        (done.count(), self.tasks.len())
+        let plan = || self.tasks.iter().filter(|task| task.role == Role::Build);
+        let done = plan().filter(|task| task.state == TaskState::Done);
+        (done.count(), plan().count())
     }
 
     /// The oldest question that waits for the person.

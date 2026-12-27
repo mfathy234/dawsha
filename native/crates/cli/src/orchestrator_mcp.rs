@@ -8,8 +8,17 @@ use serde_json::{json, Value};
 
 /// The most bytes of one call's arguments.
 pub const ARGUMENTS_MAX: usize = 100_000;
-/// The tools of a task's session.
-pub const WORKER_TOOLS: [&str; 4] = ["ask", "report", "work_get", "rules_get"];
+/// The tools of a task's session. Which of them one session may use depends on what it is there for; the window says
+/// so plainly when a session calls one that is not its own.
+pub const WORKER_TOOLS: [&str; 7] = [
+    "ask",
+    "report",
+    "work_get",
+    "rules_get",
+    "tried",
+    "found",
+    "weed",
+];
 /// The tools of the Orchestrator's own session.
 pub const PLANNER_TOOLS: [&str; 7] = [
     "plan_set",
@@ -59,7 +68,7 @@ fn definition(name: &str) -> Value {
         ),
         "report" => tool(
             name,
-            "Say where your task stands: every step with its done flag and one line of summary. Set finished to true when the work is complete.",
+            "Say where your task stands: every step with its done flag and one line of summary. Set finished to true when the work is complete. When you fixed a finding, say in check, in one line, what the test you added guards.",
             json!({
                 "steps": { "type": "array", "maxItems": 30, "items": {
                     "type": "object",
@@ -68,9 +77,34 @@ fn definition(name: &str) -> Value {
                     "additionalProperties": false
                 } },
                 "summary": text(),
-                "finished": { "type": "boolean" }
+                "finished": { "type": "boolean" },
+                "check": text()
             }),
             &[],
+        ),
+        "tried" => tool(
+            name,
+            "Show what you tried in the app once Dawsha asks for it: a title, whether it worked, and the path of a picture saved in your worktree or the temp folder. With worked false, say what went wrong in note. When there is nothing to see or the app cannot be opened, set nothing_to_see and give the reason in note.",
+            json!({
+                "title": text(), "worked": { "type": "boolean" }, "picture": text(), "note": text(),
+                "nothing_to_see": { "type": "boolean" }
+            }),
+            &[],
+        ),
+        "found" => tool(
+            name,
+            "Only for a session that tries to break the finished work: report one problem. Give a title, what goes wrong, the steps with what you expected and what came, shown true only when you saw it happen, the path of a picture when there is something to see, and in about the id of the task it belongs to.",
+            json!({
+                "title": text(), "what": text(), "steps": text(), "shown": { "type": "boolean" },
+                "picture": text(), "about": text()
+            }),
+            &["title", "what", "shown"],
+        ),
+        "weed" => tool(
+            name,
+            "Only for the night's clean-up session: hand in the one small clean-up you just made, with a short title. Dawsha runs the checks and commits it, or puts it back and says why. The person keeps it or drops it.",
+            json!({ "title": text() }),
+            &["title"],
         ),
         "work_get" => tool(name, "Read the goal, the tasks of the plan, who does what and the open questions.", json!({}), &[]),
         "rules_get" => tool(name, "Read the project rules.", json!({}), &[]),
