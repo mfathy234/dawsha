@@ -2,6 +2,12 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [Unreleased]
+
+### Fixed
+
+- **Session info:** with it on, Claude sessions show their context and cost. The script it installs was cut short since 2.0.0 and never ran. Dawsha repairs it when it starts.
+
 ## [2.0.6] - 2026-12-27
 
 ### Added

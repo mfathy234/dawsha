@@ -563,6 +563,14 @@ pub fn bridge_status(where_: &BridgeLocations) -> BridgeStatus {
         },
     }
 }
+/// Brings an installed script up to this version's: 2.0.0 to 2.0.6 installed one that was cut short.
+pub fn refresh_bridge(where_: &BridgeLocations) {
+    let script = where_.bin_dir.join(BRIDGE_SCRIPT_NAME);
+    let old = fs::read(&script).is_ok_and(|held| held != BRIDGE_SCRIPT.as_bytes());
+    if old && bridge_status(where_).installed {
+        let _ = fs::write(script, BRIDGE_SCRIPT);
+    }
+}
 /// Installs the status script and settings command, preserving prior settings and backup behavior.
 pub fn install_bridge(where_: &BridgeLocations) -> BridgeResult {
     if where_.node_path.is_none() {
