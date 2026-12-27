@@ -1,9 +1,10 @@
 name: Native
 
-# Lint, tests and the installer. Runs only when the app or what it is built from changes.
+# Lint, tests and the installer. Runs only when the app or what it is built from changes. It runs on main too: only
+# what main saves can be used by every pull request, so each one starts with the libraries already compiled.
 on:
   push:
-    branches: ['feat/**']
+    branches: [main, 'feat/**']
     paths: ['native/**', 'tools/**', 'LICENSE', 'THIRD_PARTY_NOTICES.md', '.github/workflows/native.yml']
   pull_request:
     branches: [main]
@@ -34,6 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # In batches: all files on one command line are too long for Windows.
       - shell: bash
         run: |
@@ -63,6 +65,7 @@ jobs:
         with:
           workspaces: native
           key: ${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --no-fail-fast ${{ matrix.packages }}
 
   installer:
@@ -76,6 +79,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
+          shared-key: installer
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install NSIS when the runner lacks it
         shell: pwsh
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }

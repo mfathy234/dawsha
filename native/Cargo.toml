@@ -20,6 +20,10 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
+# By far the largest crate: in one piece it kept a single core busy for 20 minutes.
+[profile.release.package.dawsha-desktop]
+codegen-units = 16
+
 # Test binaries without debug info: linking ~160 of them otherwise runs out of memory.
 [profile.test]
 debug = 0
