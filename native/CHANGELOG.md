@@ -7,6 +7,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 ### Added
 
 - **Mar3y**, a new companion: a white cat with one green eye and one blue eye, who treats the window as his sofa. Right-click him to rub his belly or hand him the remote, a cup, a box or a ful sandwich.
+- **Choose a server and database quickly:** in the database pane beside the terminals, click the name at the top. Every saved server is there with its databases, and typing finds one. Other servers connect only when you open them. PostgreSQL servers can switch database now too.
 
 ### Changed
 

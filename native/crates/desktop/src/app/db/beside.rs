@@ -97,6 +97,8 @@ pub enum BesideMsg {
     PutInto(usize),
     /// Leave for the Databases page.
     Page,
+    /// The popup that chooses a server and a database.
+    Pick(super::PickMsg),
 }
 
 /// The session the keyboard belongs to, or 0 when there is none.
@@ -523,6 +525,7 @@ pub(super) fn update(app: &mut App, message: BesideMsg) -> Task<Msg> {
                 return super::messages::switch(app, id);
             }
         }
+        BesideMsg::Pick(message) => return super::pick::update(app, message),
         BesideMsg::Show(to) => return show(app, to),
         BesideMsg::Query => return query(app),
         BesideMsg::Refresh => return refresh(app),
@@ -561,5 +564,6 @@ pub(crate) fn print(app: &App) -> impl std::fmt::Debug + '_ {
         doc.and_then(|doc| doc.result.as_deref())
             .map(|rows| rows.rows.len()),
         app.db.tables.len(),
+        super::pick::print(&app.db),
     )
 }

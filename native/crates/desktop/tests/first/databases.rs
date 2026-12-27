@@ -236,7 +236,13 @@ fn a_refused_value_or_save_keeps_the_typing_and_nothing_is_lost_without_asking()
     let second = app.db.connections.last().and_then(|c| c["id"].as_str());
     let second = second.expect("second").to_owned();
     send(&mut app, DbMsg::SwitchConnection(second.clone()));
-    assert_eq!(app.db.confirm, Some(DbConfirm::Switch { id: second }));
+    assert_eq!(
+        app.db.confirm,
+        Some(DbConfirm::Switch {
+            id: second,
+            database: String::new()
+        })
+    );
     send(&mut app, DbMsg::Answer(false));
     assert_eq!(app.db.pending_changes(), 1);
 }

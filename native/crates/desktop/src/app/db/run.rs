@@ -23,6 +23,10 @@ fn job(app: &mut App, op: DbOp, doc: Option<u64>) -> Job {
     let request = app.db.next_request();
     let own = doc.and_then(|id| app.db.docs.iter().find(|d| d.id == id));
     let connection = own.map_or_else(|| app.db.selected.clone(), |d| d.connection.clone());
+    let connection = match &op {
+        DbOp::Listing { connection } => connection.clone(),
+        _ => connection,
+    };
     let catalog = own.map_or_else(|| app.db.selected_database.clone(), |d| d.catalog.clone());
     match &op {
         DbOp::Explore { .. } => {

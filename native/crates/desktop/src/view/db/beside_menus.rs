@@ -2,7 +2,7 @@
 //! take rows.
 
 use super::db;
-use super::menus::{engine_name, item};
+use super::menus::item;
 use crate::app::db::{BesideMsg, DbMenu, DbMsg, DocKind, GridMsg, PaneTarget};
 use crate::app::{App, Msg};
 use crate::ui::{self, icons, Lead, Look};
@@ -23,27 +23,10 @@ fn entry<'a>(look: &Look, icon: icons::Icon, label: &str, message: DbMsg) -> Ele
     )
 }
 
-/// The connections when there are several, the tables with a filter, and the open queries.
+/// The tables with a filter, and the open queries.
 pub(super) fn tables<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
     let state = &app.db;
     let mut items = Vec::new();
-    if state.connections.len() > 1 {
-        items.push(ui::menu_group(look, "Connection"));
-        for value in &state.connections {
-            let id = value["id"].as_str().unwrap_or_default();
-            let name = value["name"].as_str().unwrap_or("Connection");
-            let engine = engine_name(value["engine"].as_str().unwrap_or_default());
-            items.push(ui::menu_item(
-                look,
-                Lead::Icon(icons::DATABASE),
-                name,
-                Some(engine.to_owned()),
-                id == state.selected,
-                Some(db(DbMsg::SwitchConnection(id.to_owned()))),
-            ));
-        }
-        items.push(ui::menu_separator(look));
-    }
     items.push(
         ui::field(look, "Filter tables", state.filter.as_str())
             .search()

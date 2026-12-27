@@ -19,6 +19,7 @@ mod keys;
 mod leave;
 mod messages;
 mod operations;
+mod pick;
 mod queries;
 pub mod rows_text;
 mod run;
@@ -40,6 +41,10 @@ pub(crate) use grid_update::{follow_ids, CELL_ID};
 pub(super) use keys::{dismiss, key};
 pub(crate) use leave::changes_to;
 pub(super) use messages::update;
+pub(crate) use pick::{current_database, pick_key, pick_open};
+pub use pick::{
+    pick_lines, Pick, PickLine, PickMsg, PickRow, PICK_FIELD, PICK_HEIGHT, PICK_LIST, PICK_ROW,
+};
 pub(super) use run::load;
 pub use types::{
     Confirm, Context, ContextMenu, DbMenu, DbMsg, DbOp, DbPayload, DbResult, GridMsg, PaneTarget,
@@ -162,6 +167,8 @@ pub struct DbState {
     pub demo: Option<(String, Option<String>)>,
     /// What the pane beside the terminals holds while it is open.
     pub pane: PaneUi,
+    /// The quick choice of a server and a database.
+    pub pick: Pick,
     /// What agents asked for and put in the pane.
     pub agents: DbAgents,
 }
@@ -213,6 +220,7 @@ impl Default for DbState {
             candidates: Vec::new(),
             demo: None,
             pane: PaneUi::default(),
+            pick: Pick::default(),
             agents: DbAgents::default(),
         }
     }

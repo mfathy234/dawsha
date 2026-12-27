@@ -73,6 +73,10 @@ impl PostgresClient {
         let _ = thread::spawn(move || token.cancel_query(NoTls)).join();
     }
 
+    /// Lists the databases of the server this login may connect to.
+    pub fn databases(&self) -> Result<Vec<String>, String> {
+        self.read_names("SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate AND has_database_privilege(datname, 'CONNECT') ORDER BY 1", &[])
+    }
     /// Lists non-system schemas.
     pub fn schemas(&self) -> Result<Vec<String>, String> {
         self.read_names("SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('pg_catalog','information_schema') AND schema_name NOT LIKE 'pg\\_toast%' AND schema_name NOT LIKE 'pg\\_temp%' ORDER BY 1", &[])

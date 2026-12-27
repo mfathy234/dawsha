@@ -136,7 +136,10 @@ fn explorer(app: &mut App, message: DbMsg) -> Task<Msg> {
             }
             app.db.hold_cells();
             if app.db.pending_changes() > 0 {
-                app.db.confirm = Some(Confirm::Switch { id });
+                app.db.confirm = Some(Confirm::Switch {
+                    id,
+                    database: String::new(),
+                });
                 return Task::none();
             }
             return switch(app, id);
@@ -309,7 +312,7 @@ fn table_query(app: &App) -> String {
 
 fn target(app: &App) -> String {
     let name = app.db.connection_text("name");
-    if app.db.engine() == "sqlserver" && !app.db.selected_database.is_empty() {
+    if super::pick::per_database(app.db.engine()) && !app.db.selected_database.is_empty() {
         format!("{name} · {}", app.db.selected_database)
     } else {
         name.to_owned()

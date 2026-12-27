@@ -224,7 +224,7 @@ impl Doc {
                 }
             }
         };
-        if engine == "sqlserver" && !self.catalog.is_empty() {
+        if super::pick::per_database(engine) && !self.catalog.is_empty() {
             format!("{name} · {}", self.catalog)
         } else {
             name

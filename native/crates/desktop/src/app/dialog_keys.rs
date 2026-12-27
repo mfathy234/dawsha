@@ -45,6 +45,11 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
             return Some(super::chat_box::picker_key(app, arrow));
         }
     }
+    if let (true, keyboard::Event::KeyPressed { key, .. }) = (super::db::pick_open(app), event) {
+        if let Some(message) = super::db::pick_key(key) {
+            return Some(update(app, message));
+        }
+    }
     // The pane menu moves its own mark; Tab still walks its rows.
     let tab = matches!(
         event,
@@ -264,6 +269,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     }
     if app.compare.dialog.is_some() {
         return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
+    }
+    if super::db::pick_open(app) {
+        return Some(Msg::Databases(super::db::DbMsg::Menu(None)));
     }
     if app.chat_shown() {
         if app.chat.picker.is_some() {
