@@ -320,6 +320,22 @@ fn at_work(name: &str, change: impl Fn(&Run) -> Run) -> App {
     app
 }
 
+#[test]
+fn a_paused_run_keeps_its_folders_out_of_the_cleanup() {
+    let held = |state: RunState| {
+        let app = at_work("folders", |run| {
+            let mut run = run.clone();
+            run.tasks[0].worktree = Some(r"C:\dawsha-test-projects\shop-preset-1".into());
+            Run { state, ..run }
+        });
+        app.orchestrator.folders()
+    };
+    let paused = held(RunState::Paused);
+    assert_eq!(paused[0], r"C:\dawsha-test-projects\shop-preset-1");
+    assert!(paused[1].ends_with("r1"), "where its work is collected");
+    assert!(held(RunState::Stopped).is_empty(), "a run that is over");
+}
+
 fn state_of(app: &App) -> (TaskState, u32) {
     let run = app.orchestrator.run("r1").expect("the run");
     let task = run.task("a").expect("the task");

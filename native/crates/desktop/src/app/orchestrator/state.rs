@@ -105,6 +105,30 @@ impl State {
         self.run_for(project).is_some_and(|run| run.is_open())
     }
 
+    /// The folders of every run that is not over: its tasks' worktrees and the one their work is collected in. A
+    /// paused run has no session in them, and still needs them.
+    pub fn folders(&self) -> Vec<String> {
+        let store = self.engine.saver.as_ref().map(|saver| &saver.store);
+        self.runs
+            .iter()
+            .filter(|run| run.is_open())
+            .flat_map(|run| {
+                let collected = store
+                    .map(|store| store.folder().join("work").join(&run.id))
+                    .map(|folder| folder.to_string_lossy().into_owned());
+                run.tasks
+                    .iter()
+                    .filter_map(|task| task.worktree.clone())
+                    .chain(collected)
+            })
+            .collect()
+    }
+
+    /// Whether the saved runs are known, or there are none to know because it is off.
+    pub fn settled(&self, enabled: bool) -> bool {
+        !enabled || self.engine.saver.is_some()
+    }
+
     pub fn run_of(&self, session: SessionId) -> Option<Place<'_>> {
         let (run, task) = self.places.get(&session)?;
         let run = self.run(run)?;

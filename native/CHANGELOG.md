@@ -25,6 +25,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Waiting for helpers:** a Claude session that waits for its background agents shows Working. Before, it could show Idle or Done while they worked.
 - **Start an Orchestrator:** the goal box has the cursor when the window opens.
 - **An Orchestrator run after a restart** no longer leaves a second, idle Orchestrator session beside it.
+- **Clean up worktrees** leaves the folders of a run alone until the run is over. A paused run's folders were offered for clean-up.
 - **Agents of a run, and agents that try your app,** are told to stop only the programs they started themselves, never whatever uses a port.
 
 ## [2.0.7] - 2026-12-27

@@ -355,12 +355,13 @@ fn merged(app: &mut App, result: Result<String, String>) {
     });
 }
 
-/// The worktrees of the chosen folder that a running session does not use, as the cleanup dialog needs them.
+/// The folders something still works in: the open sessions' and those of runs that are not over.
 fn open_paths(app: &App) -> Vec<String> {
     app.panes
         .iter()
         .filter(|pane| pane.exit.is_none())
         .filter_map(|pane| pane.launch.as_ref().map(|launch| launch.cwd.clone()))
+        .chain(app.orchestrator.folders())
         .collect()
 }
 
