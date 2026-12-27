@@ -11,6 +11,8 @@ pub const TITLE_MAX: usize = 160;
 pub const DETAIL_MAX: usize = 1_000;
 /// The longest goal a run takes.
 const GOAL_MAX: usize = 4_000;
+/// The most lines of one item's words in a goal, so one item always fits.
+const LINES_MAX: usize = 40;
 /// Room kept for the line that says what did not fit.
 const REST_ROOM: usize = 80;
 
@@ -134,6 +136,7 @@ fn entry(number: usize, item: &Item) -> String {
     let detail: String = cut(&item.detail, DETAIL_MAX, true)
         .lines()
         .filter(|line| !line.trim().is_empty())
+        .take(LINES_MAX)
         .map(|line| format!("\n   > {line}"))
         .collect();
     format!("\n{number}. {title}{place}{detail}")
@@ -204,6 +207,8 @@ mod tests {
         assert!(taken.len() < items.len() && !taken.is_empty());
         let left = items.len() - taken.len();
         assert!(goal.ends_with(&format!("{left} more did not fit and stay in the inbox.")));
+        let tall = item("tall", "p", &"x\n".repeat(900));
+        assert_eq!(goal_text(&[&tall]).1, ["tall"]);
     }
 
     #[test]
