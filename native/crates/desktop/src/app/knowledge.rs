@@ -249,6 +249,8 @@ pub enum KnowledgeMsg {
     Tool(usize, bool),
     AgentOn(Kind, bool),
     GiveAtStart(bool),
+    /// How many facts one session may suggest.
+    PerSession(u16),
     /// Ask a session to suggest what it learned.
     Learn(u64),
     LearnSubmit(u64),
@@ -762,6 +764,7 @@ pub(super) fn update(app: &mut App, message: KnowledgeMsg) -> Task<Msg> {
         }
         KnowledgeMsg::AgentOn(kind, on) => return agent_on(app, kind, on),
         KnowledgeMsg::GiveAtStart(on) => return switched(app, |s| s.knowledge.give_at_start = on),
+        KnowledgeMsg::PerSession(most) => change_settings(app, |s| s.knowledge.per_session = most),
         KnowledgeMsg::Learn(session) => return learn(app, session),
         KnowledgeMsg::LearnSubmit(session) => learn_submit(app, session),
         KnowledgeMsg::Loaded(asked, done) => loaded(app, asked, done),

@@ -41,6 +41,7 @@ pub struct Entry {
 /// The open store.
 pub struct Store {
     pub(crate) db: Connection,
+    pub(crate) per_session: usize,
 }
 
 fn word(state: State) -> &'static str {
@@ -224,7 +225,10 @@ impl Store {
         db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
         db.execute_batch("PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON;")?;
         db.execute_batch(SCHEMA)?;
-        Ok(Store { db })
+        Ok(Store {
+            db,
+            per_session: crate::PER_SESSION,
+        })
     }
 
     /// Runs `work` as one write: all of it is saved or none, and limits read inside it hold.

@@ -29,12 +29,11 @@ fn job(app: &mut App, op: DbOp, doc: Option<u64>) -> Job {
     };
     let catalog = own.map_or_else(|| app.db.selected_database.clone(), |d| d.catalog.clone());
     match &op {
-        DbOp::Explore { .. } => {
+        DbOp::Explore { .. } | DbOp::Catalogs => {
             app.db.explore_request = request;
             app.db.exploring = true;
             app.db.explorer_error = None;
         }
-        DbOp::Catalogs => app.db.explore_request = request,
         DbOp::Test(_) | DbOp::Save(_) | DbOp::Edit => {
             app.db.form_request = request;
             app.db.busy = true;

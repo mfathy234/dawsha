@@ -222,8 +222,8 @@ fn server<'a>(
     hits: &[usize],
 ) -> Element<'a, Msg> {
     let fold: Element<'a, Msg> = match open {
-        Some(true) => ui::icon_ink(look, icons::CHEVRON_DOWN, ICON_SM, Ink::Text3).into(),
-        Some(false) => ui::icon_ink(look, icons::CHEVRON_RIGHT, ICON_SM, Ink::Text3).into(),
+        Some(true) => ui::icon_ink(look, icons::CHEVRON_DOWN, ICON_SM, Ink::Text3),
+        Some(false) => ui::icon_ink(look, icons::CHEVRON_RIGHT, ICON_SM, Ink::Text3),
         None => Space::new().width(Length::Fixed(ICON_SM)).into(),
     };
     let ink = if current { Ink::Accent } else { Ink::Text2 };

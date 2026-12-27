@@ -46,9 +46,14 @@ pub(super) fn home_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg>
     let choices = Who::ALL
         .chunks(PER_ROW)
         .fold(column![].spacing(SP1), |rows, line| {
-            rows.push(line.iter().fold(row![].spacing(SP2), |list, &who| {
+            let list = line.iter().fold(row![].spacing(SP2), |list, &who| {
                 list.push(choice(app, &look, who, now))
-            }))
+            });
+            // A short last row keeps the width of the ones above.
+            rows.push(
+                (line.len()..PER_ROW)
+                    .fold(list, |list, _| list.push(Space::new().width(Length::Fill))),
+            )
         });
     let height = (app.window.height - AROUND_OPTIONS).max(LEAST_OPTIONS);
     let body = column![

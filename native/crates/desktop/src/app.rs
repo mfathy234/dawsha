@@ -4225,8 +4225,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Notified(Ok(())) => {}
         Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),
         Msg::TodoFeedScanned(read) => {
-            app.todo_cache = read.cache;
-            return todo_feed_loaded(app, read.rows);
+            let before = std::mem::replace(&mut app.todo_cache, read.cache);
+            let linked = todo_feed::link_opened(app, &before);
+            return Task::batch([linked, todo_feed_loaded(app, read.rows)]);
         }
         Msg::NotifyActivated(activation) => return notify::activated(app, activation),
         Msg::SetNotifyNeeds(on) => change_settings(app, |s| s.notify_needs = on),

@@ -215,6 +215,7 @@ pub(super) fn listed(app: &mut App, tag: &Tag, outcome: Result<DbPayload, String
 /// Forgets a server whose details changed or which is gone.
 pub(super) fn forget(app: &mut App, id: &str) {
     app.db.pick.listed.remove(id);
+    app.db.database_by_connection.remove(id);
 }
 
 /// What the window's picture of the popup depends on.

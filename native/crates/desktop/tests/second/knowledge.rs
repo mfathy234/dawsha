@@ -216,6 +216,7 @@ fn the_switches_survive_a_save_and_a_load_and_are_never_exported() {
         .with_reader("c:/b", "c:/c", true);
     mine.knowledge.codex = false;
     mine.knowledge.give_at_start = false;
+    mine.knowledge.per_session = 30;
     let loaded = settings::parse(&settings::to_json(&mine)).0;
     assert_eq!(loaded.knowledge, mine.knowledge);
     assert_eq!(loaded.session_tools, mine.session_tools);

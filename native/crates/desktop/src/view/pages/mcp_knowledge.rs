@@ -4,6 +4,7 @@ use super::mcp::{section as heading, switch_card, switches};
 use crate::app::knowledge::KnowledgeMsg;
 use crate::app::notebook::{Menu, NotebookMsg};
 use crate::app::{App, Msg};
+use crate::knowledge_settings::PER_SESSION;
 use crate::pane::Kind as Agent;
 use crate::ui::tokens::{SP1, SP2, SP3};
 use crate::ui::{self, icons, Ink, Kind, Lead, Look, Role, Size};
@@ -306,6 +307,28 @@ fn tools_card(app: &App, look: &Look) -> Element<'static, Msg> {
         ui::toggle(look, app.settings.knowledge.give_at_start, |on| {
             know(KnowledgeMsg::GiveAtStart(on))
         }),
+    ));
+    let most = app.settings.knowledge.per_session;
+    let choices = PER_SESSION
+        .into_iter()
+        .map(|choice| {
+            let label = match choice {
+                0 => "No limit".to_string(),
+                _ => choice.to_string(),
+            };
+            ui::segment(
+                label,
+                choice == most,
+                know(KnowledgeMsg::PerSession(choice)),
+            )
+        })
+        .collect();
+    rows.push(agent_row(
+        app,
+        look,
+        (None, "Each session"),
+        "How many facts it may suggest. At most 30 wait for you at once",
+        ui::segmented(look, ui::SegStyle::Quiet, true, choices),
     ));
     let words = switches(
         look,

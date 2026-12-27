@@ -9,7 +9,7 @@ use iced::{Element, Length, Padding};
 
 const MENU_WIDTH: f32 = 230.0;
 const MENU_HEIGHT: f32 = 370.0;
-const MENU_ROW: f32 = 30.0;
+const MENU_ROW: f32 = 34.0;
 const INTRO_WIDTH: f32 = 270.0;
 /// Two lines and the buttons.
 const INTRO_HEIGHT: f32 = 104.0;
