@@ -139,7 +139,8 @@ pub fn task_badge(run: &Run, task: &Task) -> Badge {
             badge(format!("Until {}", clock(*until)), Look::Asks)
         }
         TaskState::Limited { until: None } => badge("At its limit", Look::Asks),
-        TaskState::Failed if task.attempts >= 2 => badge("Failed twice", Look::Failed),
+        TaskState::Failed if task.attempts > 2 => badge("Failed 3 times", Look::Failed),
+        TaskState::Failed if task.attempts == 2 => badge("Failed twice", Look::Failed),
         TaskState::Failed => badge("Failed", Look::Failed),
         TaskState::Stopped => badge("Stopped", Look::Failed),
         TaskState::Done => badge("Done", Look::Done),
