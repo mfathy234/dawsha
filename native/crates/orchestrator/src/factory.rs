@@ -102,6 +102,9 @@ pub struct Finding {
     pub state: Found,
     #[serde(default)]
     pub round: u32,
+    /// The task whose agent found it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     /// The plan's task whose work it is about, when the agent named one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,

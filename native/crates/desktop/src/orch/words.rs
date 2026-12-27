@@ -44,6 +44,27 @@ pub fn cut(text: &str, max: usize) -> String {
     format!("{}…", kept.trim_end_matches([' ', ',', '.', ';', ':']))
 }
 
+/// The steps an agent wrote, a line each. Agents often write them in one go: "1. Open it. 2. Press
+/// Pay. Expected: one stamp. Came: two." Text that has its own lines is left as it is.
+pub fn step_lines(text: &str) -> String {
+    if text.trim().contains('\n') {
+        return text.to_owned();
+    }
+    let mut next = 2;
+    let mut lines = String::new();
+    for word in text.split_whitespace() {
+        let step = word == format!("{next}.");
+        next += u32::from(step);
+        if step || matches!(word, "Expected:" | "Came:") {
+            lines.push('\n');
+        } else if !lines.is_empty() {
+            lines.push(' ');
+        }
+        lines.push_str(word);
+    }
+    lines
+}
+
 /// [`cut`] that keeps the text's own lines.
 pub fn cut_lines(text: &str, max: usize) -> String {
     let lines: Vec<String> = text

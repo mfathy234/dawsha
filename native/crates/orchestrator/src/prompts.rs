@@ -157,7 +157,9 @@ fn fix(run: &Run, task: &Task, rules: &[String], again: Option<&str>) -> String 
          The problem:\n{report}\n\
          You may change only these files and folders, which the person already agreed to:\n{may}\n\
          Project rules:\n{rules}\n\
-         First write a test that fails without your fix, in the files you may change. Then fix the problem so the test \
+         Look first whether it still happens: another fix may have solved it. If it does not, change nothing and say so \
+         in `report`.\n\
+         Else first write a test that fails without your fix, in the files you may change. Then fix the problem so the test \
          passes. Change nothing else.\n",
         whole = run.goal,
         may = bullets(&task.may_change),

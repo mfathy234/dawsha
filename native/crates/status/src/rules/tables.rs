@@ -200,6 +200,18 @@ fn claude_rules() -> Vec<AgentRule> {
                 r"^[*·✢✶✻✽]\s+Waiting for [1-9][0-9]* background agents? to finish\s*$",
             )],
         ),
+        // Its helpers are listed under the prompt and push the line up. Right above the prompt
+        // box it is still the latest word.
+        rule(
+            "claude",
+            "background_agents_listed",
+            Working,
+            965,
+            BottomLines(30),
+            vec![regex(
+                r"^[*·✢✳✶✻✽]\s+Waiting for [1-9][0-9]* background agents? to finish[ \t]*\n[ \t]*─{3,}[^\n]*\n[ \t]*❯",
+            )],
+        ),
         rule(
             "claude",
             "background_mcp",

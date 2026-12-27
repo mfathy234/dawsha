@@ -229,15 +229,8 @@ fn since(at: Option<i64>, now: i64) -> String {
 }
 
 fn found_by(run: &Run, task: &Task) -> usize {
-    let round = task
-        .id
-        .split('-')
-        .nth(1)
-        .and_then(|round| round.parse::<u32>().ok());
-    run.findings
-        .iter()
-        .filter(|finding| finding.state != Found::NotShown)
-        .filter(|finding| round.is_none_or(|round| finding.round == round))
+    shown(run)
+        .filter(|finding| finding.by.as_deref() == Some(task.id.as_str()))
         .count()
 }
 
@@ -321,6 +314,7 @@ fn finding_back(run: &Run, finding: &Finding) -> Option<Back> {
     let about = finding.about.as_deref().and_then(|id| run.task(id))?;
     let end = match finding.state {
         Found::Fixed => "Fixed.",
+        Found::Fixing if fix_waits(run, finding) => "Its fix is next.",
         Found::Fixing => "Being fixed.",
         Found::Left => "Still open.",
         Found::Open | Found::NotShown => "Waits for its fix.",
@@ -377,11 +371,19 @@ pub fn shown(run: &Run) -> impl Iterator<Item = &Finding> {
         .filter(|finding| finding.state != Found::NotShown)
 }
 
+/// Whether agents are trying to break it right now.
+pub fn breaking(run: &Run) -> bool {
+    run.tasks
+        .iter()
+        .any(|task| task.role == Role::Break && !ended(task))
+}
+
 /// "2 found, 1 fixed".
 pub fn found_line(run: &Run) -> String {
     let found = shown(run).count();
     let fixed = shown(run).filter(|f| f.state == Found::Fixed).count();
     match (found, fixed) {
+        (0, _) if run.round == 0 || breaking(run) => "Nothing yet".to_owned(),
         (0, _) => "Nothing found".to_owned(),
         (found, 0) => format!("{found} found"),
         (found, fixed) => format!("{found} found, {fixed} fixed"),
@@ -410,6 +412,12 @@ pub fn break_sub(run: &Run) -> String {
     }
 }
 
+/// Whether the fix is planned but nobody works on it yet.
+pub fn fix_waits(run: &Run, finding: &Finding) -> bool {
+    let fix = finding.fix.as_deref().and_then(|id| run.task(id));
+    finding.state == Found::Fixing && fix.is_some_and(|task| task.state == TaskState::Waiting)
+}
+
 /// What became of a finding, in a sentence.
 pub fn finding_note(run: &Run, finding: &Finding) -> String {
     let name = |id: &Option<String>| {
@@ -419,15 +427,13 @@ pub fn finding_note(run: &Run, finding: &Finding) -> String {
     };
     match finding.state {
         Found::Open => "Shown. Its fix has not started yet.".to_owned(),
-        Found::Fixing => match name(&finding.fix) {
-            Some(fix) => format!("{fix} is working on it."),
-            None => "A fix is being made.".to_owned(),
-        },
+        Found::Fixing if fix_waits(run, finding) => "Its fix waits for its turn.".to_owned(),
+        Found::Fixing => "An agent is fixing it.".to_owned(),
         Found::Fixed => {
             let sent = name(&finding.about)
                 .map_or_else(String::new, |about| format!("Sent back to {about}. "));
             let check = if finding.check.is_some() {
-                " Now it is a check too."
+                " A test guards it now."
             } else {
                 ""
             };
@@ -565,6 +571,12 @@ mod tests {
         let broke = run("broke");
         assert_eq!(at(&broke, "break-1-a"), Some(Station::BreakIt));
         assert_eq!(found_line(&broke), "2 found, 1 fixed");
+        assert_eq!(
+            crate::orch::words::step_lines(
+                "1. Open the page. 2. Press Pay. Expected: 1 stamp. Came: 2. 3. Reload."
+            ),
+            "1. Open the page.\n2. Press Pay.\nExpected: 1 stamp.\nCame: 2.\n3. Reload."
+        );
         let back = went_back(&broke).expect("something went back");
         assert_eq!(back.target, Target::Findings);
         let mut weeds = run("weeds");

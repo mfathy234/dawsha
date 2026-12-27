@@ -31,6 +31,7 @@ fn pane(kind: Kind, folder: &str, session: u64, tab: (usize, bool), rank: u32) -
         starred: false,
         tab: Some(tab),
         chat: false,
+        of_run: false,
         rank: Some(rank),
     }
 }
@@ -286,6 +287,16 @@ fn a_session_opened_while_restoring_takes_no_saved_place() {
     let _ = update(&mut app, Msg::Restore(RestoreMsg::Checked(checked)));
     assert_eq!(app.restore.asked.len(), 4);
     assert_eq!(list::current(&app).panes.len(), 5);
+}
+
+#[test]
+fn a_session_of_an_open_run_is_left_to_the_run() {
+    let mut saved = four();
+    saved.panes[0].of_run = true;
+    let mut app = open(&saved, "of-run");
+    let _ = answered(&mut app, true);
+    let wanted: Vec<_> = app.restore.wanted.iter().map(|(place, _)| *place).collect();
+    assert_eq!(wanted, [1, 2, 3]);
 }
 
 #[test]

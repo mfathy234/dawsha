@@ -165,7 +165,8 @@ fn history<'a>(
         .iter()
         .filter(|t| matches!(t.state, TaskState::Working | TaskState::Checking))
         .count();
-    let count = run.tasks.len();
+    // The plan's own tasks: fixes and the agents that try to break it came later.
+    let (_, count) = run.progress();
     if count == 0 {
         return talk;
     }

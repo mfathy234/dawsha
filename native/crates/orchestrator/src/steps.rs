@@ -373,6 +373,7 @@ pub fn found(run: &Run, by: &str, said: &Said, now: i64) -> Result<(Run, Option<
             Found::NotShown
         },
         round: run.round,
+        by: Some(by.to_owned()),
         about: said
             .about
             .filter(|id| run.task(id).is_some_and(|t| t.role == Role::Build))

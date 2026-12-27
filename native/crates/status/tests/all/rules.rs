@@ -113,6 +113,24 @@ fn numbered_codex_approvals_above_a_newer_prompt_do_not_block() {
 }
 
 #[test]
+fn claude_waits_for_its_helpers_even_when_it_lists_them_under_the_prompt() {
+    let line = "─".repeat(60);
+    let screen = |above: &str| {
+        let list = (1..=6)
+            .map(|n| format!("  ◯ worker-{n}  Reading files   57s · ↓ 43.5k tokens"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!("● It works in the background.\n\n{above}\n\n{line}\n❯ \n{line}\n  ● main   ✻ claude  Haiku\n  ⏵⏵ auto mode on (shift+tab to cycle) · ↓ to manage\n\n  ● main\n{list}\n")
+    };
+    let state = |text: &str| activity_state("claude", Screen::new(text), &enhanced());
+    let waits = "✻ Waiting for 1 background agent to finish";
+    assert_eq!(state(&screen(waits)), Some(RuleState::Working));
+    // Once something newer stands between it and the prompt, it is over.
+    let over = format!("{waits}\n\n● All done.\n\n✻ Cogitated for 43s");
+    assert_ne!(state(&screen(&over)), Some(RuleState::Working));
+}
+
+#[test]
 fn claude_live_activity_is_anchored_at_column_zero() {
     let state = |text: &str| activity_state("claude", Screen::new(text), &enhanced());
     assert_eq!(

@@ -522,6 +522,7 @@ fn finding(id: &str, title: &str, what: &str, state: Found, now: i64) -> Finding
         picture: None,
         state,
         round: 1,
+        by: Some("break-1-a".to_owned()),
         about: None,
         fix: None,
         check: None,

@@ -204,6 +204,7 @@ fn start(app: &mut App, setup: &Setup) -> Result<Task<Msg>, String> {
     };
     let run = flow::new_run(setup, &id, &git::branch_of(&setup.goal), now_ms())?;
     put(app, run);
+    crate::app::factory::started(app, &id);
     Ok(launch::start_planner(app, &id, None))
 }
 

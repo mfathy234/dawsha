@@ -197,6 +197,7 @@ pub(super) fn answered(app: &mut App, full_answer: bool) -> Task<Msg> {
     for (place, (pane, at)) in panes.into_iter().zip(held).enumerate() {
         match at {
             Some(at) => keep_running(app, open[at], place, &pane),
+            None if pane.of_run => {}
             None => wanted.push((place, pane)),
         }
     }
@@ -618,6 +619,7 @@ fn relocate(app: &mut App, old: String, folder: String) {
                 starred: pane.mine.starred,
                 tab: None,
                 chat: app.chat.shown(pane.snapshot.session),
+                of_run: false,
                 rank: u32::try_from(pane.rank.0).ok(),
                 place: None,
             };

@@ -84,23 +84,33 @@ fn head<'a>(app: &App, look: &Look, run: &Run, now: i64) -> Element<'a, Msg> {
     ]
     .width(Length::Fill);
     let mut head = row![names].spacing(SP2).align_y(Alignment::Center);
-    if line::uses_break(run) {
+    // Before the plan is agreed to there is nothing to see there, and the last column asks for the yes.
+    let agreed = !matches!(run.state, RunState::Planning | RunState::NeedsApproval);
+    if agreed && line::uses_break(run) {
         head = head.push(
             ui::btn(look, Kind::Default, "See Break it").on_press(send(FactoryMsg::Broke(true))),
         );
     }
     let id = run.id.clone();
-    head = head.push(match run.state {
+    let button = match run.state {
+        RunState::NeedsApproval => None,
         RunState::Working => {
-            ui::btn(look, Kind::Default, "Pause").on_press(orch(OrchUiMsg::Pause(id)))
+            Some(ui::btn(look, Kind::Default, "Pause").on_press(orch(OrchUiMsg::Pause(id))))
         }
         RunState::Paused => {
-            ui::btn(look, Kind::Default, "Carry on").on_press(orch(OrchUiMsg::Resume(id)))
+            Some(ui::btn(look, Kind::Default, "Carry on").on_press(orch(OrchUiMsg::Resume(id))))
         }
-        RunState::Done | RunState::Stopped => ui::btn(look, Kind::Ghost, "Remove")
-            .on_press(orch(OrchUiMsg::Ask(Confirm::Dismiss { run: id }))),
-        _ => ui::btn(look, Kind::Default, "Open the plan").on_press(orch(OrchUiMsg::Open(id))),
-    });
+        RunState::Done | RunState::Stopped => Some(
+            ui::btn(look, Kind::Ghost, "Remove")
+                .on_press(orch(OrchUiMsg::Ask(Confirm::Dismiss { run: id }))),
+        ),
+        _ => {
+            Some(ui::btn(look, Kind::Default, "Open the plan").on_press(orch(OrchUiMsg::Open(id))))
+        }
+    };
+    if let Some(button) = button {
+        head = head.push(button);
+    }
     container(head)
         .padding(Padding {
             top: SP1,

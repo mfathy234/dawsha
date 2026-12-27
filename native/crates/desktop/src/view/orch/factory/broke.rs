@@ -31,7 +31,8 @@ pub(super) fn tab<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     if list.is_empty() {
         let none = match run.round {
             0 => "Nothing yet. The agents start when every task is in.",
-            _ => "Nothing could be broken so far.",
+            _ if line::breaking(run) => "They are trying it now. What they find shows here.",
+            _ => "Nothing could be broken.",
         };
         list.push(ui::factory::card(look, ui::tc(look, Role::Body, Ink::Text3, none)).into());
     }
@@ -89,8 +90,9 @@ fn head<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
         .into()
 }
 
-fn tag<'a>(look: &Look, state: Found) -> Element<'a, Msg> {
+fn tag<'a>(look: &Look, state: Found, waits: bool) -> Element<'a, Msg> {
     let (tone, word) = match state {
+        Found::Fixing if waits => (Tone::Neutral, "Next"),
         Found::Open => (Tone::Needs, "Found"),
         Found::Fixing => (Tone::Working, "Being fixed"),
         Found::Fixed => (Tone::Done, "Fixed"),
@@ -116,7 +118,7 @@ fn found<'a>(app: &App, look: &Look, run: &Run, finding: &Finding) -> Element<'a
             words::cut(&finding.title, GOAL_SHOWN)
         )
         .width(Length::Fill),
-        tag(look, finding.state),
+        tag(look, finding.state, line::fix_waits(run, finding)),
     ]
     .spacing(SP2)
     .align_y(Alignment::Start);
@@ -141,7 +143,7 @@ fn found<'a>(app: &App, look: &Look, run: &Run, finding: &Finding) -> Element<'a
     if !finding.steps.trim().is_empty() {
         parts = parts.push(ui::factory::steps(
             look,
-            words::cut_lines(&finding.steps, 1200),
+            words::cut_lines(&words::step_lines(&finding.steps), 1200),
         ));
     }
     let note = line::finding_note(run, finding);
@@ -171,16 +173,14 @@ fn breakers<'a>(app: &App, look: &Look, run: &Run) -> Vec<Element<'a, Msg>> {
         .into_iter()
         .take(4)
         .map(|task| {
+            // The card already says that they try to break it.
+            let way = task.title.strip_prefix("Break it as ");
+            let way = crate::delivery_detail::capitalize(way.unwrap_or(&task.title));
             row![
                 mark(app, look, &task.agent),
                 ui::tc(look, Role::Body, Ink::Text, agent_name(app, &task.agent))
                     .width(Length::Fill),
-                ui::line(
-                    look,
-                    Role::Body,
-                    Ink::Text3,
-                    words::cut(&task.title, WAY_SHOWN)
-                ),
+                ui::line(look, Role::Body, Ink::Text3, words::cut(&way, WAY_SHOWN)),
             ]
             .spacing(SP2)
             .align_y(Alignment::Center)

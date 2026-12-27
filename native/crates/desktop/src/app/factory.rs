@@ -186,6 +186,15 @@ pub(super) fn show(app: &mut App) -> Task<Msg> {
     Task::batch([inbox, load_pictures(app), drain(app)])
 }
 
+/// A run began: the page, when it is open, turns to it.
+pub(super) fn started(app: &mut App, run: &str) {
+    if app.layout == Layout::Orchestrator {
+        app.factory.tab = Tab::Running;
+        app.factory.run = Some(run.to_owned());
+        app.factory.broke = false;
+    }
+}
+
 /// Opens the start dialog for `project` with `goal` already written.
 pub fn open_setup(app: &mut App, project: &str, goal: &str) {
     let look = super::orch_ui::open_setup(app, project.to_owned());

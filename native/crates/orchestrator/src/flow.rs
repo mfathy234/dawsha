@@ -312,12 +312,12 @@ pub fn in_session(run: &Run, id: &str, session: &str) -> Run {
 }
 
 pub(crate) fn cut(text: &str, max: usize) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(max)
-        .collect()
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let kept: String = flat.chars().take(max.saturating_sub(1)).collect();
+    format!("{}…", kept.trim_end())
 }
 
 /// What a worker says about itself: its steps, one line of result and whether it is finished.
