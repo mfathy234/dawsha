@@ -1,5 +1,6 @@
 //! A made-up run in every state, so the screens can be tested and photographed without starting anything.
 
+use dawsha_orchestrator::factory::{Finding, Found, Role, Shot, Steps, Trying, Weed};
 use dawsha_orchestrator::{
     Agent, AnsweredBy, Check, Decision, Question, Report, Run, RunState, Size, Step, Task,
     TaskState, When,
@@ -8,9 +9,9 @@ use dawsha_orchestrator::{
 const MINUTE: i64 = 60_000;
 
 /// The states there is an example of.
-pub const KINDS: [&str; 12] = [
+pub const KINDS: [&str; 15] = [
     "planning", "plan", "main", "task", "finished", "morning", "limit", "failed", "paused",
-    "tonight", "long", "empty",
+    "tonight", "long", "empty", "line", "broke", "weeds",
 ];
 
 pub fn rules() -> Vec<String> {
@@ -64,6 +65,9 @@ fn task(id: &str, title: &str, agent: Agent, needs: &[&str], size: Size, state: 
         changed: Vec::new(),
         started: None,
         ended: None,
+        role: Default::default(),
+        trying: Default::default(),
+        shots: Vec::new(),
     }
 }
 
@@ -219,6 +223,10 @@ pub fn run(kind: &str, project: &str, now: i64) -> Option<Run> {
         created: now - 26 * MINUTE,
         started: Some(now - 25 * MINUTE),
         ended: None,
+        steps: Default::default(),
+        round: 0,
+        findings: Vec::new(),
+        weeds: Vec::new(),
     };
     match kind {
         "planning" => {
@@ -262,6 +270,9 @@ pub fn run(kind: &str, project: &str, now: i64) -> Option<Run> {
         "finished" => finished(&mut run, now),
         "morning" => morning(&mut run, now),
         "long" => long(&mut run),
+        "line" => line(&mut run, now),
+        "broke" => broke(&mut run, now),
+        "weeds" => weeds(&mut run, now),
         _ => {
             working(&mut run, now);
             run.tasks[4].state = TaskState::NeedsAnswer {
@@ -383,4 +394,267 @@ fn long(run: &mut Run) {
             task
         })
         .collect();
+}
+
+/// A made-up inbox, with one thing of every kind, a long title and an Arabic one.
+pub fn inbox(project: &str) -> crate::inbox_items::InboxState {
+    use crate::inbox_items::{InboxState, Item, Source};
+    let other = "C:\\work\\ledger";
+    let rows = [
+        (Source::Broken, "Tests fail on main: receipt.test.ts", project, None, "20 min ago"),
+        (Source::Broken, "Nightly build stopped at the installer", other, None, "today, 03:12"),
+        (
+            Source::Review,
+            "Round the total before it is saved",
+            project,
+            Some("pull request 41"),
+            "1 h ago",
+        ),
+        (
+            Source::Review,
+            "This list is empty on a new account, and the empty message is cut off when the window is narrow",
+            other,
+            Some("pull request 17"),
+            "yesterday",
+        ),
+        (Source::Story, "Pay with a gift card", project, Some("story 1204"), "this sprint"),
+        (
+            Source::Story,
+            "Export the month as a spreadsheet",
+            other,
+            Some("story 1188"),
+            "this sprint",
+        ),
+        (
+            Source::Note,
+            "Card should show the shop name in Arabic too: اسم المتجر",
+            project,
+            None,
+            "yesterday",
+        ),
+        (Source::Agent, "Receipt totals are rounded twice", project, None, "2 h ago"),
+    ];
+    let items: Vec<Item> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(at, (source, title, project, place, when))| Item {
+            key: format!("example-{at}"),
+            source,
+            title: title.to_owned(),
+            project: project.to_owned(),
+            place: place.map(str::to_owned),
+            when: when.to_owned(),
+            detail: String::new(),
+        })
+        .collect();
+    let picked = [0, 2, 6].into_iter().map(|at| format!("example-{at}"));
+    InboxState {
+        picked: picked.collect(),
+        items,
+        loading: false,
+        problems: Vec::new(),
+    }
+}
+
+/// A picture's made-up id: there is no file behind it, so the page draws its placeholder.
+fn picture(at: usize) -> String {
+    format!("exampleshot{at:09}")
+}
+
+fn shot(title: &str, at: usize, now: i64) -> Shot {
+    Shot {
+        title: title.to_owned(),
+        worked: true,
+        note: String::new(),
+        picture: picture(at),
+        at: now - MINUTE,
+    }
+}
+
+/// Every step in use, with a task in each column.
+fn line(run: &mut Run, now: i64) {
+    run.goal = "Loyalty card, end to end".to_owned();
+    run.steps = Steps {
+        try_it: true,
+        break_it: true,
+        weed: false,
+    };
+    run.started = Some(now - 21 * MINUTE);
+    let names = [
+        "Stamp rules",
+        "Lock the card",
+        "Card tests",
+        "Card in Arabic",
+        "Card at checkout",
+        "Card type",
+    ];
+    for (task, name) in run.tasks.iter_mut().zip(names) {
+        task.title = name.to_owned();
+        task.needs = Vec::new();
+    }
+    done(&mut run.tasks[0], "Ten stamps make a free drink.");
+    run.tasks[0].trying = Trying::Done;
+    run.tasks[1].state = TaskState::Working;
+    run.tasks[2].state = TaskState::Checking;
+    run.tasks[2].attempts = 2;
+    run.tasks[2].steps = Vec::new();
+    run.tasks[3].state = TaskState::Working;
+    run.tasks[3].started = Some(now - 2 * MINUTE);
+    run.tasks[3].steps = vec![
+        step("Read the receipt", false, None),
+        step("Mirror the card", false, None),
+    ];
+    run.tasks[4].state = TaskState::Checking;
+    run.tasks[4].trying = Trying::Now;
+    run.tasks[4].checks = vec![check("Build", true, ""), check("Tests", true, "")];
+    run.tasks[4].shots = vec![shot("Add a stamp at checkout", 1, now)];
+    done(&mut run.tasks[5], "A separate Card type.");
+    run.tasks[5].agent = codex();
+    run.tasks[5].trying = Trying::Skipped;
+}
+
+fn finding(id: &str, title: &str, what: &str, state: Found, now: i64) -> Finding {
+    Finding {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        what: what.to_owned(),
+        steps: String::new(),
+        picture: None,
+        state,
+        round: 1,
+        by: Some("break-1-a".to_owned()),
+        about: None,
+        fix: None,
+        check: None,
+        at: now - 5 * MINUTE,
+    }
+}
+
+fn findings(now: i64) -> Vec<Finding> {
+    let mut twice = finding(
+        "f1",
+        "Paying twice quickly adds two stamps",
+        "Pressing Pay again before the first answer comes back counts the order twice.",
+        Found::Fixed,
+        now - MINUTE,
+    );
+    twice.steps =
+        "Checkout, scan card, press Pay twice within half a second\nExpected 1 stamp, got 2"
+            .to_owned();
+    twice.about = Some("lock".to_owned());
+    twice.check = Some("One stamp per order".to_owned());
+    let mut edge = finding(
+        "f2",
+        "Arabic receipt runs past the edge",
+        "The last line does not fit when the customer has a long name. Shown in the picture.",
+        Found::Fixing,
+        now,
+    );
+    edge.picture = Some(picture(9));
+    edge.about = Some("words".to_owned());
+    edge.fix = Some("fix-f2".to_owned());
+    let offline = finding(
+        "f3",
+        "Card might be lost if the shop is offline",
+        "The agent tried it three ways and the card was kept each time.",
+        Found::NotShown,
+        now - 2 * MINUTE,
+    );
+    vec![twice, edge, offline]
+}
+
+/// All tasks are in; two agents try to break the whole and one finding is being mended.
+fn broke(run: &mut Run, now: i64) {
+    line(run, now);
+    for at in 0..run.tasks.len() {
+        if run.tasks[at].state != TaskState::Done {
+            done(&mut run.tasks[at], "Done and checked.");
+        }
+        run.tasks[at].trying = Trying::Done;
+    }
+    run.round = 1;
+    run.findings = findings(now);
+    let mut fix = task(
+        "fix-f2",
+        "Card in Arabic",
+        local(),
+        &[],
+        Size::Normal,
+        TaskState::Working,
+    );
+    fix.role = Role::Fix;
+    fix.started = Some(now - 3 * MINUTE);
+    run.tasks.push(fix);
+    for (id, name, agent) in [
+        ("break-1-a", "as a cashier in a hurry", claude()),
+        ("break-1-b", "with wrong input", codex()),
+    ] {
+        let mut breaker = task(id, name, agent, &[], Size::Hard, TaskState::Done);
+        breaker.role = Role::Break;
+        breaker.may_change = Vec::new();
+        breaker.started = Some(now - 11 * MINUTE);
+        run.tasks.push(breaker);
+    }
+}
+
+/// The morning after: pictures of the work, clean-ups to keep or drop, and a new check.
+fn weeds(run: &mut Run, now: i64) {
+    morning(run, now);
+    run.goal = "Loyalty card, end to end".to_owned();
+    run.state = RunState::Done;
+    run.ended = Some(now - 200 * MINUTE);
+    run.questions = Vec::new();
+    done(&mut run.tasks[5], "Nothing else to fix.");
+    run.steps = Steps {
+        try_it: true,
+        break_it: true,
+        weed: true,
+    };
+    let seen = [
+        "Add a stamp at checkout",
+        "Tenth stamp gives a free drink",
+        "Card keeps its stamps",
+    ];
+    for (at, title) in seen.into_iter().enumerate() {
+        run.tasks[at].shots = vec![shot(title, at + 1, now)];
+        run.tasks[at].trying = Trying::Done;
+    }
+    run.round = 2;
+    run.findings = findings(now);
+    run.findings.truncate(2);
+    run.findings[1].state = Found::Fixed;
+    run.decisions = vec![Decision {
+        task: None,
+        text: "Stamps are kept in the shop database.".to_owned(),
+        at: now - 300 * MINUTE,
+    }];
+    let weed = |id: &str, title: &str, files: &[&str], removed: u32| Weed {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        files: files.iter().map(|file| (*file).to_owned()).collect(),
+        added: 0,
+        removed,
+        commit: String::new(),
+        state: Default::default(),
+    };
+    run.weeds = vec![
+        weed(
+            "w1",
+            "Remove two helpers nobody uses",
+            &["src/receipt.ts"],
+            48,
+        ),
+        weed(
+            "w2",
+            "One price format in place of three",
+            &["a.ts", "b.ts", "c.ts", "d.ts"],
+            31,
+        ),
+        weed(
+            "w3",
+            "Test that never fails now checks the total",
+            &["cart.test.ts"],
+            0,
+        ),
+    ];
 }

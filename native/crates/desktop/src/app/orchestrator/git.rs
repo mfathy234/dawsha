@@ -344,6 +344,132 @@ pub fn merge(place: &TaskPlace, message: &str) -> Result<Merged, String> {
     Ok(Merged::Conflict(conflicts))
 }
 
+/// One clean-up as it was committed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeedMade {
+    pub commit: String,
+    pub files: Vec<String>,
+    pub added: u32,
+    pub removed: u32,
+}
+
+/// The files a worktree changed since its last commit, new ones included.
+pub fn uncommitted(worktree: &str) -> Result<Vec<String>, String> {
+    let folder = usable(worktree)?;
+    let mut files = names(
+        folder,
+        &["diff", "--name-only", "--no-renames", "-z", "HEAD"],
+    )?;
+    files.extend(names(
+        folder,
+        &["ls-files", "--others", "--exclude-standard", "-z"],
+    )?);
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+/// Puts files back as the worktree's last commit has them; the ones it does not have are taken away.
+/// A file reached through a linked folder is somewhere else, so it is never touched.
+pub fn put_back(worktree: &str, files: &[String]) -> Result<(), String> {
+    let folder = usable(worktree)?;
+    let root = std::fs::canonicalize(folder)
+        .map_err(|error| format!("Could not open the worktree: {error}"))?;
+    let inside = |path: &Path| {
+        let parent = path.parent().and_then(|p| std::fs::canonicalize(p).ok());
+        parent.is_some_and(|parent| parent.starts_with(&root))
+    };
+    for batch in files.chunks(BATCH) {
+        let listed: Vec<&str> = ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--"]
+            .into_iter()
+            .chain(batch.iter().map(String::as_str))
+            .collect();
+        let known = names(folder, &listed)?;
+        if !known.is_empty() {
+            let args: Vec<&str> = ["checkout", "-q", "HEAD", "--"]
+                .into_iter()
+                .chain(known.iter().map(String::as_str))
+                .collect();
+            git(folder, &args)?;
+        }
+        for new in batch.iter().filter(|file| !known.contains(file)) {
+            let path = folder.join(new);
+            let plain = Path::new(new)
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)));
+            if !plain || !is_local(&path) || !stays_local(&path) {
+                continue;
+            }
+            if !inside(&path) {
+                return Err(format!("{new} is reached through a linked folder."));
+            }
+            if path.is_file() {
+                std::fs::remove_file(&path)
+                    .map_err(|error| format!("Could not put {new} back: {error}"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What the worktree's last commit changed: its name, its files and the lines it added and removed.
+pub fn last_commit(worktree: &str) -> Result<WeedMade, String> {
+    let folder = usable(worktree)?;
+    let commit = commit_of(folder, "HEAD").ok_or("The clean-up could not be committed.")?;
+    let said = git(
+        folder,
+        &["show", "--numstat", "--no-renames", "--format=", "HEAD"],
+    )?;
+    let mut made = WeedMade {
+        commit,
+        files: Vec::new(),
+        added: 0,
+        removed: 0,
+    };
+    for line in said.lines() {
+        let mut parts = line.splitn(3, '\t');
+        let (Some(added), Some(removed), Some(file)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        // A file that is not text has no line counts.
+        made.added += added.parse::<u32>().unwrap_or(0);
+        made.removed += removed.parse::<u32>().unwrap_or(0);
+        made.files.push(file.to_string());
+    }
+    Ok(made)
+}
+
+/// Takes one clean-up into the collecting branch, through its own worktree. One that no longer fits leaves the branch
+/// exactly as it was.
+pub fn keep_weed(
+    project: &str,
+    collect: &Path,
+    run_branch: &str,
+    commit: &str,
+) -> Result<(), String> {
+    const NO_FIT: &str =
+        "This clean-up no longer fits the work, so it was left out. The work is as it was.";
+    let folder = usable(project)?;
+    if !dawsha_orchestrator::steps::is_commit(commit) {
+        return Err("That clean-up has no commit.".into());
+    }
+    let lock = repository(project);
+    let _lock = held(&lock);
+    collecting(folder, collect, run_branch)?;
+    if merging(collect) {
+        git(collect, &["merge", "--abort"])?;
+    }
+    commit_of(collect, commit).ok_or("That clean-up's commit is gone.")?;
+    if hooked(collect, &["cherry-pick", commit]).is_ok() {
+        return Ok(());
+    }
+    if commit_of(collect, "CHERRY_PICK_HEAD").is_some() {
+        git(collect, &["cherry-pick", "--abort"])?;
+    }
+    Err(NO_FIT.into())
+}
+
 /// Takes the merge folder of a run off the disk; the branch stays.
 pub fn remove_collecting(project: &str, collect: &Path) -> Result<(), String> {
     let folder = usable(project)?;

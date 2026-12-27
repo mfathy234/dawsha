@@ -69,6 +69,11 @@ fn boot() -> (App, Task<Msg>) {
             }
         });
     });
+    std::thread::spawn(|| {
+        if let Some(at) = dawsha_desktop::bridge::locations() {
+            dawsha_status::refresh_bridge(&at);
+        }
+    });
     let resumed = dawsha_desktop::app::resume_data_import(&dawsha_supervisor::paths::data_dir());
     let (mut settings, warnings) = load_settings();
     let may_save = !dawsha_desktop::app::settings_are_locked(&warnings);
@@ -209,6 +214,8 @@ fn boot() -> (App, Task<Msg>) {
     app.chat_search.folder = Some(dawsha_supervisor::paths::data_dir().join("chat-search"));
     app.knowledge.folder = Some(dawsha_supervisor::paths::data_dir().join("knowledge"));
     app.knowledge.home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
+    let orchestrator = dawsha_supervisor::paths::data_dir().join("orchestrator");
+    app.inbox_held.open(orchestrator.join("inbox.json"));
     app.slow.data = Some(dawsha_supervisor::paths::data_dir());
     app.slow.claude_cache = std::env::var_os("LOCALAPPDATA").map(|local| {
         std::path::PathBuf::from(local)

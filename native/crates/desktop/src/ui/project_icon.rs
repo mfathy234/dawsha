@@ -2,7 +2,7 @@
 
 use super::icons::{self, Icon};
 use super::look::{alpha, Look};
-use super::tokens::{R_BADGE, R_TILE};
+use super::tokens::{R_BADGE, R_TAB, R_TILE};
 use crate::project_picture::Picture;
 use iced::widget::text::LineHeight;
 use iced::widget::{container, image, text};
@@ -100,9 +100,20 @@ fn letters<'a, M: 'a>(letters: &str, size: f32, ink: Color) -> Element<'a, M> {
         .into()
 }
 
+/// Its rounding, about a third of its side at every size.
+fn corner(size: f32) -> f32 {
+    if size <= 24.0 {
+        R_BADGE
+    } else if size <= 32.0 {
+        R_TAB
+    } else {
+        R_TILE
+    }
+}
+
 fn picture<'a, M: 'a>(look: &Look, shown: &Picture, size: f32, opacity: f32) -> Element<'a, M> {
     let small = size <= 24.0;
-    let radius = if small { R_BADGE } else { R_TILE };
+    let radius = corner(size);
     let pad = match (shown.plate, small) {
         (false, _) => 0.0,
         (true, true) => 2.0,
@@ -139,7 +150,7 @@ pub fn project_face<'a, M: 'a>(
         Content::Letters(typed) => letters(typed, size, ink),
         Content::Symbol(icon) => super::icon_sized(*icon, (size * 0.6).round(), ink),
     };
-    let radius = if size <= 24.0 { R_BADGE } else { R_TILE };
+    let radius = corner(size);
     let fill = alpha(rgb(face.color), opacity * 100.0);
     filled(inside, size, fill, Color::TRANSPARENT, radius).into()
 }

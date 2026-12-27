@@ -195,6 +195,8 @@ pub fn divider<'a, M: 'a>(look: &Look) -> Element<'a, M> {
 pub struct RailTile {
     /// Its letters, symbol or picture.
     pub face: ProjectFace,
+    /// Its side in pixels.
+    pub side: f32,
     /// Its name and state, as the tooltip.
     pub tip: String,
     /// It has sessions, so it is not faded.
@@ -211,25 +213,28 @@ pub struct RailTile {
     pub hovered: bool,
 }
 
-/// A 40 px project tile of the folded sidebar.
+/// A project tile of the folded sidebar.
 pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) -> Element<'a, M> {
     let look = *look;
+    let side = tile.side;
+    // What is left beside the tile, up to the edge of the rail.
+    let beside = (crate::theme::RAIL - side) / 2.0;
     let selected = tile.selected;
     let opacity = if tile.open || selected || tile.hovered {
         1.0
     } else {
         QUIET
     };
-    let face = super::press::press(project_face(&look, &tile.face, 40.0, opacity))
-        .width(Length::Fixed(40.0))
-        .height(Length::Fixed(40.0))
+    let face = super::press::press(project_face(&look, &tile.face, side, opacity))
+        .width(Length::Fixed(side))
+        .height(Length::Fixed(side))
         .padding(0)
         .on_press(on_press)
         .style(|_, _| iced::widget::button::Style::default());
     let mark_height = if selected {
-        32.0
+        side * 0.8
     } else if tile.hovered {
-        20.0
+        side * 0.5
     } else if tile.unread {
         8.0
     } else {
@@ -243,11 +248,11 @@ pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) ->
     .style(move |_| filled(look.p.text, 2.0));
     let mut layers = stack![container(face)
         .width(Length::Fill)
-        .height(Length::Fixed(40.0))
+        .height(Length::Fixed(side))
         .center_x(Length::Fill)]
     .push(
         container(pill)
-            .height(Length::Fixed(40.0))
+            .height(Length::Fixed(side))
             .align_y(Vertical::Center),
     );
     if tile.working {
@@ -266,7 +271,7 @@ pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) ->
             container(dot)
                 .width(Length::Fill)
                 .padding(Padding {
-                    right: 7.0,
+                    right: beside - 5.0,
                     ..Padding::ZERO
                 })
                 .align_x(iced::alignment::Horizontal::Right),
@@ -281,9 +286,9 @@ pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) ->
         layers = layers.push(
             container(badge)
                 .width(Length::Fill)
-                .height(Length::Fixed(40.0))
+                .height(Length::Fixed(side))
                 .padding(Padding {
-                    right: 8.0,
+                    right: beside - 4.0,
                     ..Padding::ZERO
                 })
                 .align_x(iced::alignment::Horizontal::Right)

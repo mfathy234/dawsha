@@ -2,7 +2,7 @@
 
 use super::{update, App, Layout, Msg, SettingsSection};
 use crate::app::settings_typed::{LocalModels, MoreMsg, TypedRows};
-use crate::appearance::{Appearance, FrameStyle, PaneStyle};
+use crate::appearance::{Appearance, FrameStyle, PaneStyle, RailIcons};
 use crate::sessions_prefs::GridStyle;
 use crate::settings::{Accent, Theme};
 use crate::view::settings::{first_match, row_keys, scroll_id};
@@ -160,6 +160,8 @@ pub enum SettingsMsg {
     Panes(PaneStyle),
     /// Top bar or Sidebar frame.
     Frame(FrameStyle),
+    /// How large the folded sidebar's project icons are.
+    RailIcons(RailIcons),
     /// Whether the window buttons stand in Dawsha's bar.
     MergedTitleBar(bool),
     /// Quiet panes, Sidebar frame and Warm tone together, or back to Classic.
@@ -237,6 +239,7 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
             super::change_settings(app, |s| s.appearance.frame = frame);
             super::panes::resize_all(app);
         }
+        SettingsMsg::RailIcons(size) => super::change_settings(app, |s| s.rail_icons = size),
         SettingsMsg::MergedTitleBar(on) => super::change_settings(app, |s| s.merged_title_bar = on),
         SettingsMsg::DesktopStyle(on) => {
             super::change_settings(app, |s| {

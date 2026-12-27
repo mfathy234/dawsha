@@ -259,7 +259,7 @@ pub fn review_sentence(reviewers: &[Reviewer]) -> String {
     capitalize(&parts.join(" · "))
 }
 
-fn capitalize(text: &str) -> String {
+pub(crate) fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),

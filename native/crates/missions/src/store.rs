@@ -205,13 +205,18 @@ impl MissionStore {
         })
     }
 
-    /// Ends a running or paused mission for good. Every claim is dropped, so a late result of a stopped worker finds no
+    /// Ends a mission for good, a draft too. Every claim is dropped, so a late result of a stopped worker finds no
     /// owner and changes nothing. Returns the tokens of the dropped claims, for stopping their workers.
     pub fn abort(&mut self, id: &str, now: i64) -> Result<Vec<String>, String> {
         let mut tokens = Vec::new();
         self.change(id, |tx, m| {
-            if !matches!(m.status, MissionStatus::Running | MissionStatus::Paused) {
-                return Err("Only a running or paused mission can be aborted.".into());
+            let open = [
+                MissionStatus::Draft,
+                MissionStatus::Running,
+                MissionStatus::Paused,
+            ];
+            if !open.contains(&m.status) {
+                return Err("This mission has already ended.".into());
             }
             for p in &mut m.progress {
                 p.next = None;

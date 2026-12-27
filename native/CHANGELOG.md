@@ -2,6 +2,32 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.8] - 2026-12-28
+
+### Added
+
+- **The Orchestrator has its own page** in the top bar, with three parts: **Inbox**, **Running** and **Last night**. Running shows a run as a line, from the plan to the finished branch, and what each task is doing.
+- **Inbox:** things to work on, gathered from failed checks and builds, pull request comments, stories assigned to you, and your notes and tasks. Turn off any you don't want. Choose one to write a goal from it. Nothing starts until you agree to the plan.
+- **Try it:** once a task passes its checks, its agent opens your app, tries what it changed and leaves a picture.
+- **Break it:** when everything is built, two other agents try to break it. Each problem they show gets its own fix, only in the files you already agreed to, with a test that guards it.
+- **Weeding:** for work that runs at night, small clean-ups after the work is done. Each one waits for you to keep or drop it. It is off until you turn it on.
+- **Orchestrator tools for your own sessions:** a new MCP server lets an agent read and add to the inbox, look at runs and draft one. It cannot start a run or agree to a plan.
+- **Pictures of the work, in the Checks tab.** Turn on **Tried in the app** for a project, and after a change its new sessions open your app, try what they changed and leave a picture of each result. Open one to see it before and after with the steps the agent took, then press **Looks right** or send it back with a note. It is off until you turn it on, works with Claude and Codex, and is made for websites. The pictures stay in memory on this PC and go when Dawsha closes.
+
+### Changed
+
+- **Project icons in the folded sidebar** are smaller. Choose Small, Medium or Large in **Settings**, **Appearance**.
+
+### Fixed
+
+- **Session info:** with it on, Claude sessions show their context and cost. The script it installs was cut short since 2.0.0 and never ran. Dawsha repairs it when it starts.
+- **Missions:** a draft can be aborted too. Before, only a mission that had started showed the button.
+- **Waiting for helpers:** a Claude session that waits for its background agents shows Working. Before, it could show Idle or Done while they worked.
+- **Start an Orchestrator:** the goal box has the cursor when the window opens.
+- **An Orchestrator run after a restart** no longer leaves a second, idle Orchestrator session beside it.
+- **Clean up worktrees** leaves the folders of a run alone until the run is over. A paused run's folders were offered for clean-up.
+- **Agents of a run, and agents that try your app,** are told to stop only the programs they started themselves, never whatever uses a port.
+
 ## [2.0.7] - 2026-12-27
 
 ### Changed

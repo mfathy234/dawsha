@@ -4,6 +4,7 @@
 //! and draws the screens.
 
 pub mod action;
+pub mod factory;
 pub mod flow;
 pub mod ladder;
 pub mod model;
@@ -15,6 +16,7 @@ pub mod questions;
 pub mod report;
 pub mod rules;
 pub mod schedule;
+pub mod steps;
 pub mod store;
 
 pub use action::{Action, Setup};

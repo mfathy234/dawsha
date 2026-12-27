@@ -81,6 +81,10 @@ fn on_screen(app: &App, groups: &mut Vec<SessionId>) -> Vec<Entry> {
                     starred: pane.mine.starred,
                     tab: Some((at, !pane.behind)),
                     chat: app.chat.shown(session),
+                    of_run: app
+                        .orchestrator
+                        .run_of(session)
+                        .is_some_and(|place| place.run.is_open()),
                     rank: None,
                     place: pane.place.clone(),
                 },

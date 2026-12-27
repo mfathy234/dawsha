@@ -554,9 +554,45 @@ pub const ARROW_DASHED: Icon = line(
     14,
     r#"<path d="M4 12h2.5M10 12h2.5M16 12h4M15 7l5 5-5 5"/>"#,
 );
+/// The Orchestrator's page: a works with a saw-tooth roof.
+pub const NAV_ORCHESTRATOR: Icon = line(
+    16,
+    r#"<path d="M3 20V10l6 4v-4l6 4V5h5v15zM8 17h.01M12 17h.01M16 17h.01"/>"#,
+);
+/// A leaf: small clean-ups.
+pub const LEAF: Icon = line(
+    16,
+    r#"<path d="M5 19c0-9 5-14 15-14 0 10-5 15-14 15M5 19l7-7"/>"#,
+);
+/// A speech mark: asked in review.
+pub const SPEECH: Icon = line(16, r#"<path d="M4 5h16v11H9l-5 4z"/>"#);
+/// A crossed circle: broken.
+pub const CIRCLE_X: Icon = line(
+    16,
+    r#"<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>"#,
+);
+/// A card with its head line: a story.
+pub const STORY: Icon = line(16, r#"<path d="M4 6h16v12H4zM4 10h16"/>"#);
+/// A sheet with two lines: a note.
+pub const SHEET: Icon = line(16, r#"<path d="M5 4h14v16H5zM9 9h6M9 13h6"/>"#);
+/// A shield with a check: a check that guards.
+pub const SHIELD_CHECK: Icon = line(
+    16,
+    r#"<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4"/>"#,
+);
+/// An arrow that turns back on itself: went back.
+pub const TURN_BACK: Icon = line(16, r#"<path d="M20 12a8 8 0 1 1-2.6-5.9L20 8M20 4v4h-4"/>"#);
 
 /// Every icon with its name, for the gallery and tests.
 pub const ALL: &[(&str, Icon)] = &[
+    ("navOrchestrator", NAV_ORCHESTRATOR),
+    ("leaf", LEAF),
+    ("speech", SPEECH),
+    ("circleX", CIRCLE_X),
+    ("story", STORY),
+    ("sheet", SHEET),
+    ("shieldCheck", SHIELD_CHECK),
+    ("turnBack", TURN_BACK),
     ("arrow", ARROW),
     ("arrowDashed", ARROW_DASHED),
     ("box", BOX),

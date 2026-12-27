@@ -2,11 +2,12 @@
 //! silent sessions, and what may start next. With nothing on the list it does nothing.
 
 use super::change::{advance, change, now_ms, open_session, put, run_of, tell};
-use super::{finish, launch, tools};
+use super::{factory, finish, launch, tools};
 use crate::app::files::scm::baseline_key;
 use crate::app::{App, Msg};
 use crate::chat_compose::limit_of;
 use dawsha_core::ids::SessionId;
+use dawsha_orchestrator::factory::Role;
 use dawsha_orchestrator::{flow, questions, Run, RunState, TaskState};
 use dawsha_status::rules::RuleState;
 use iced::Task;
@@ -71,13 +72,15 @@ fn bind(app: &mut App, keys: &HashMap<String, SessionId>) {
     }
 }
 
-/// After a restart: sessions still open are found again, the others' tasks are stopped with Retry. Nothing starts
-/// here; an approved run goes on by itself from the next scan.
-fn recover(app: &mut App) {
+/// After a restart: sessions still open are found again, the others' tasks are stopped with Retry. An approved run goes
+/// on by itself from the next scan, so its Orchestrator is started again here: without it, finished work would be taken
+/// unread.
+fn recover(app: &mut App) -> Task<Msg> {
     let keys = keys(app);
     bind(app, &keys);
     let runs: Vec<_> = app.orchestrator.runs.clone();
     let now = now_ms();
+    let mut starts = Vec::new();
     for run in runs.iter().filter(|run| run.is_open()) {
         let next = flow::recover(run, |key| keys.contains_key(key), now);
         let planner = next.session.as_ref().is_some_and(|k| keys.contains_key(k));
@@ -87,9 +90,14 @@ fn recover(app: &mut App) {
         } else {
             next
         };
+        let alone = next.state == RunState::Working && !planner;
         put(app, next);
+        if alone {
+            starts.push(launch::start_planner(app, &run.id, None));
+        }
     }
     app.orchestrator.engine.recovered = true;
+    Task::batch(starts)
 }
 
 /// A plan that was never written waits for Carry on.
@@ -178,9 +186,11 @@ fn follow_all(app: &mut App, now: Instant) -> Task<Msg> {
         return Task::none();
     }
     app.orchestrator.engine.scanned = Some(now);
-    if !app.orchestrator.engine.recovered {
-        recover(app);
-    }
+    let recovered = if app.orchestrator.engine.recovered {
+        Task::none()
+    } else {
+        recover(app)
+    };
     if let Some(error) = app
         .orchestrator
         .engine
@@ -203,10 +213,11 @@ fn follow_all(app: &mut App, now: Instant) -> Task<Msg> {
         .filter(|run| run.is_open())
         .map(|run| run.id.clone())
         .collect();
-    let mut tasks = Vec::new();
+    let mut tasks = vec![recovered];
     for id in ids {
         launch::keep_hours(app, &id);
         tasks.extend(follow(app, &id, now));
+        tasks.extend(factory::follow_trials(app, &id, now));
         hand_to_person(app, &id);
         tasks.extend(overdue(app, &id, now));
         tasks.push(advance(app, &id));
@@ -274,6 +285,10 @@ fn follow(app: &mut App, id: &str, now: Instant) -> Vec<Task<Msg>> {
             .iter()
             .any(|l| l.of(id, Some(&task.id)));
         if starting {
+            continue;
+        }
+        if let Some(ended) = factory::cut(app, &run, task) {
+            tasks.push(ended);
             continue;
         }
         let session = open_session(app, id, Some(&task.id));
@@ -352,7 +367,10 @@ fn follow(app: &mut App, id: &str, now: Instant) -> Vec<Task<Msg>> {
                 flow::report(run, &task.id, &[], Some(flow::UNREPORTED), true, now_ms())
                     .unwrap_or_else(|_| run.clone())
             });
-            tasks.push(finish::inspect(app, id, &task.id));
+            // The next look at the run takes it from here: its checks, or its end when Dawsha added it.
+            if matches!(task.role, Role::Build | Role::Fix) {
+                tasks.push(finish::inspect(app, id, &task.id));
+            }
         }
     }
     tasks

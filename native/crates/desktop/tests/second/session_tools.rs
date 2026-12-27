@@ -126,8 +126,83 @@ fn a_switch_turned_off_refuses_at_once_and_checks_need_the_persons_pick() {
         &["plan", "todo-add", "x"],
         &["checks", "get", "true"],
         &["checks", "run"],
+        &["checks", "show", "{}"],
     ] {
         assert_eq!(ask(&mut app, 1, 1, args)["ok"], json!(false), "{args:?}");
     }
     assert!(app.settings.home_todos.is_empty());
+}
+
+fn picture(folder: &std::path::Path, name: &str) -> String {
+    let file = folder.join(name);
+    image::RgbaImage::from_pixel(30, 20, image::Rgba([1, 2, 3, 255]))
+        .save(&file)
+        .expect("a picture");
+    file.to_string_lossy().into_owned()
+}
+
+/// A picture is read only for a project the person turned on, and only from the session's folder or the temp folder.
+#[test]
+fn pictures_need_the_persons_switch_and_an_image_inside_the_allowed_folders() {
+    use dawsha_desktop::tried::{asked, read};
+    let mut app = app();
+    let shown =
+        |picture: &str| json!({ "title": "Pay", "worked": true, "picture": picture }).to_string();
+    let off = ask(&mut app, 1, 1, &["checks", "show", &shown("a.png")]);
+    assert!(off["error"]["message"]
+        .as_str()
+        .expect("why")
+        .contains("off"));
+    assert_eq!(
+        ask(&mut app, 1, 1, &["checks", "start"])["result"]["instructions"],
+        json!(null)
+    );
+
+    let root = std::env::temp_dir().join(format!("dawsha-tried-{}", std::process::id()));
+    let (folder, temp, other) = (root.join("shop"), root.join("temp"), root.join("other"));
+    for each in [&folder, &temp, &other] {
+        std::fs::create_dir_all(each).expect("folder");
+    }
+    picture(&folder, "a.png");
+    std::fs::write(folder.join("words.png"), "not a picture").expect("write");
+    let try_it = |path: &str| read(asked(&shown(path)).expect("asked"), &folder, &temp, 1);
+    assert!(try_it("a.png").is_ok());
+    assert!(try_it(&picture(&temp, "b.png")).is_ok());
+    picture(&other, "c.png");
+    for refused in [
+        "../other/c.png",
+        &other.join("c.png").to_string_lossy(),
+        "words.png",
+        "missing.png",
+        r"\\host\share\a.png",
+        "//host/share/a.png",
+        r"\\?\UNC\host\share\a.png",
+        r"\\.\pipe\x",
+    ] {
+        assert!(try_it(refused).is_err(), "{refused}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Trying a thing again takes the old picture's place, and what failed is what goes back to the agent.
+#[test]
+fn the_same_title_replaces_and_only_failures_are_sent_back() {
+    use dawsha_desktop::tried::{asked, failures, read, Tries};
+    let root = std::env::temp_dir().join(format!("dawsha-tries-{}", std::process::id()));
+    std::fs::create_dir_all(&root).expect("folder");
+    picture(&root, "a.png");
+    let tried = |title: &str, worked: bool| {
+        let words =
+            json!({ "title": title, "worked": worked, "picture": "a.png", "note": "cut off" });
+        read(asked(&words.to_string()).expect("asked"), &root, &root, 1).expect("read")
+    };
+    let mut tries = Tries::default();
+    tries.add(SessionId(1), tried("Pay", false));
+    tries.add(SessionId(1), tried("Refund", true));
+    let words = failures(tries.of(SessionId(1))).expect("one failed");
+    assert!(words.contains("“Pay”: cut off") && !words.contains("Refund"));
+    tries.add(SessionId(1), tried("Pay", true));
+    assert_eq!(tries.of(SessionId(1)).len(), 2);
+    assert!(failures(tries.of(SessionId(1))).is_none());
+    let _ = std::fs::remove_dir_all(&root);
 }

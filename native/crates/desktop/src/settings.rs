@@ -608,6 +608,8 @@ pub struct Settings {
     pub session_baselines: BTreeMap<String, serde_json::Value>,
     /// The checks that run after a reply, by project id (Dawsha 1's `turnChecks`).
     pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
+    /// The projects whose sessions try the app and leave pictures, by project id.
+    pub tried_projects: std::collections::BTreeSet<String>,
     /// Which agents start without their permission questions.
     pub full_access: FullAccess,
     /// Sessions kept under a name to start again.
@@ -618,6 +620,8 @@ pub struct Settings {
     pub warm_tone: bool,
     /// Whether the window buttons stand in Dawsha's own bar in place of Windows' title bar.
     pub merged_title_bar: bool,
+    /// How large the folded sidebar's project icons are.
+    pub rail_icons: crate::appearance::RailIcons,
     /// Dawsha 1's pane style and frame.
     pub appearance: crate::appearance::Appearance,
     /// The pages hidden from the bar.
@@ -640,6 +644,10 @@ pub struct Settings {
     pub db_grants: Vec<DbGrant>,
     /// Which projects share facts with their sessions, and with whom.
     pub knowledge: crate::knowledge_settings::KnowledgeSettings,
+    /// Which sources the Orchestrator's inbox collects.
+    pub inbox_sources: crate::factory_settings::InboxSources,
+    /// Where `dawsha-factory` is on; nowhere until the person says so.
+    pub factory_tools: crate::factory_settings::FactoryTools,
     /// The Orchestrator's switches.
     pub orchestrator: crate::orchestrator_settings::OrchestratorSettings,
     /// Dawsha 1's `http`: what agents may do with the HTTP workspace.
@@ -802,11 +810,13 @@ impl Default for Settings {
             session_baselines: BTreeMap::new(),
             review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
+            tried_projects: Default::default(),
             full_access: Default::default(),
             presets: Vec::new(),
             terminal_text: Default::default(),
             warm_tone: false,
             merged_title_bar: true,
+            rail_icons: Default::default(),
             appearance: Default::default(),
             pages: Default::default(),
             more: Default::default(),
@@ -817,6 +827,8 @@ impl Default for Settings {
             mission_agent_access: false,
             session_tools: SessionToolAccess::default(),
             knowledge: Default::default(),
+            inbox_sources: Default::default(),
+            factory_tools: Default::default(),
             db_grants: Vec::new(),
             orchestrator: Default::default(),
             http: Default::default(),
@@ -1234,6 +1246,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(projects) = obj.get("triedProjects").and_then(Value::as_array) {
+        settings.tried_projects = projects
+            .iter()
+            .filter_map(|id| id.as_str().map(str::to_owned))
+            .collect();
+    }
+
     if let Some(entries) = obj.get("turnChecks").and_then(|v| v.as_object()) {
         settings.turn_checks = entries
             .iter()
@@ -1370,6 +1389,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     settings.terminal_text = crate::settings_terminal::parse(obj);
     settings.warm_tone = crate::theme::tone::parse(obj);
     settings.merged_title_bar = crate::appearance::parse_merged(obj);
+    settings.rail_icons = crate::appearance::parse_rail(obj);
     settings.lantern = crate::theme::lantern::parse(obj);
     settings.appearance = crate::appearance::parse(obj);
     settings.pages = crate::page_bar::PagePrefs::parse(obj);
@@ -1397,6 +1417,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
     if let Some(v) = obj.get("knowledge") {
         settings.knowledge = crate::knowledge_settings::KnowledgeSettings::parse(v);
+    }
+    if let Some(v) = obj.get("inboxSources") {
+        settings.inbox_sources = crate::factory_settings::InboxSources::parse(v);
+    }
+    if let Some(v) = obj.get("factoryTools") {
+        settings.factory_tools = crate::factory_settings::FactoryTools::parse(v);
     }
     if let Some(v) = obj.get("orchestrator") {
         settings.orchestrator = crate::orchestrator_settings::OrchestratorSettings::from_json(v);
@@ -1710,7 +1736,11 @@ pub fn to_json(settings: &Settings) -> String {
             "blur": settings.background_image.blur
         }
     });
+    // The macro above is at its limit of keys.
+    val["inboxSources"] = settings.inbox_sources.to_json();
+    val["factoryTools"] = settings.factory_tools.to_json();
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
+    val["triedProjects"] = settings.tried_projects.iter().cloned().collect();
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
         crate::whats_new::write(
@@ -1727,6 +1757,7 @@ pub fn to_json(settings: &Settings) -> String {
             settings.appearance,
             settings.warm_tone,
             settings.merged_title_bar,
+            settings.rail_icons,
             object,
         );
         crate::theme::lantern::write(settings.lantern, object);

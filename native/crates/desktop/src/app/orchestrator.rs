@@ -4,14 +4,17 @@
 mod actions;
 mod change;
 pub mod checks;
+pub mod factory;
 pub mod finish;
 pub mod git;
 pub mod launch;
 pub(crate) mod phone;
 mod saver;
+pub mod shots;
 mod state;
 mod tools;
 mod watch;
+pub mod weeding;
 
 use super::{prefs::change_settings, App, Msg};
 use crate::mcp_attach::{self, McpEntry};
@@ -20,6 +23,7 @@ use dawsha_orchestrator::Action;
 use iced::Task;
 use std::path::PathBuf;
 
+pub(super) use state::BUSY;
 pub use state::{Place, State};
 
 /// Said when the plan waits for the person; it goes away once they agree.
@@ -58,6 +62,8 @@ pub enum OrchestratorMsg {
     Removed(Option<String>),
     /// A task's branch was merged into the run's.
     Merged(String, String, Result<git::Merged, String>),
+    /// A picture was read, or a clean-up checked or kept.
+    Factory(factory::FactoryMsg),
 }
 
 fn folder() -> PathBuf {
@@ -137,6 +143,7 @@ pub(super) fn update(app: &mut App, message: OrchestratorMsg) -> Task<Msg> {
         OrchestratorMsg::Merged(run, task, result) => {
             return finish::merged(app, &run, &task, result);
         }
+        OrchestratorMsg::Factory(message) => return factory::update(app, message),
     }
     Task::none()
 }

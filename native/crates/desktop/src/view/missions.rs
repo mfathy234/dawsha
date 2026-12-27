@@ -294,7 +294,7 @@ fn header<'a>(m: &MissionView, look: &Look, compact: bool) -> Element<'a, Msg> {
         ));
     }
     actions.extend(primary(m, look));
-    if matches!(m.status.as_str(), "running" | "paused") {
+    if matches!(m.status.as_str(), "draft" | "running" | "paused") {
         actions.push(parts::round(
             look,
             parts::Press::OnDark,

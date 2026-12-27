@@ -4,7 +4,7 @@
 use super::change::{advance, change, end_session, now_ms, open_session, put, run_of, tell};
 use super::checks::{self, Folders, Rewritten};
 use super::git::{self, Merged, TaskPlace};
-use super::{launch, OrchestratorMsg};
+use super::{factory, launch, OrchestratorMsg};
 use crate::app::{App, Msg};
 use dawsha_orchestrator::ladder::Next;
 use dawsha_orchestrator::{flow, paths, prompts, questions, AnsweredBy, Check, Run, TaskState};
@@ -98,7 +98,7 @@ pub fn look(input: &Look) -> Result<Inspected, String> {
 }
 
 /// The check definitions of a run the person answered about: agreed, and refused.
-fn answered(run: &Run) -> (Vec<String>, Vec<String>) {
+pub(super) fn answered(run: &Run) -> (Vec<String>, Vec<String>) {
     let mut both = (Vec::new(), Vec::new());
     for q in &run.questions {
         let (true, Some(AnsweredBy::Person)) =
@@ -243,6 +243,9 @@ pub(super) fn inspected(
     if !looked.passed() {
         return fail_round(app, id, task, &prompts::failures(&looked.checks));
     }
+    if factory::try_it(app, id, task) {
+        return Task::none();
+    }
     let files = looked.changed.join(", ");
     let words = format!(
         "The task {task} is finished and passed its checks. Files changed: {files}. Look at it in its worktree, then \
@@ -295,16 +298,23 @@ pub(super) fn merged(
     }
     match result {
         Ok(Merged::Yes) => {
+            let before = run_of(app, id);
+            factory::mended(app, id, task);
             change(app, id, |run| flow::done(run, task, now_ms()));
             app.orchestrator.engine.watches.remove(&key(id, task));
             end_session(app, id, Some(task));
             let finished = run_of(app, id).is_some_and(|run| !run.is_open());
-            let words = if finished {
-                "Every task is done and merged into the run's branch. Say in a few lines what was done.".to_string()
-            } else {
-                format!("The task {task} is done and merged.")
-            };
-            tell(app, id, None, &words);
+            if !finished {
+                tell(
+                    app,
+                    id,
+                    None,
+                    &format!("The task {task} is done and merged."),
+                );
+            }
+            if let Some(before) = before {
+                factory::moved(app, &before);
+            }
             advance(app, id)
         }
         Ok(Merged::Conflict(files)) => {
@@ -345,6 +355,7 @@ pub(super) fn fail_round(app: &mut App, id: &str, task: &str, why: &str) -> Task
     let (next_run, next) = flow::failed_round(&run, task, now_ms());
     app.orchestrator.engine.watches.remove(&key(id, task));
     app.orchestrator.engine.reviews.remove(&key(id, task));
+    factory::forget(app, id, task);
     put(app, next_run);
     match next {
         Next::SameAgain => {

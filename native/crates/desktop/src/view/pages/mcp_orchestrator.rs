@@ -11,6 +11,8 @@ use iced::{Element, Length, Padding};
 
 const ICON: f32 = 16.0;
 const TOOL_NAME: f32 = 126.0;
+/// The tools of the steps after a task's checks: each is used by the one kind of session it is for.
+const AFTER: [&str; 3] = ["tried", "found", "weed"];
 
 fn about(tool: &str) -> &'static str {
     match tool {
@@ -18,6 +20,9 @@ fn about(tool: &str) -> &'static str {
         "report" => "Say that a step is done or stuck",
         "work_get" => "Read the plan and who does what",
         "rules_get" => "Read the project rules",
+        "tried" => "Show a picture of the task tried in the app",
+        "found" => "Report a problem found while trying to break the work",
+        "weed" => "Hand in one small clean-up for you to keep or drop",
         "plan_set" => "Write the plan you agree to",
         "task_start" => "Start a task with an agent, in its own worktree",
         "task_accept" => "Accept work that passed its checks, or send it back",
@@ -48,7 +53,9 @@ pub(super) fn card(app: &App, look: &Look) -> Element<'static, Msg> {
     let own = PLANNER_TOOLS
         .iter()
         .filter(|tool| !WORKER_TOOLS.contains(tool));
-    let words = group(app, look, words, "Every worker", WORKER_TOOLS.iter());
+    let every = WORKER_TOOLS.iter().filter(|tool| !AFTER.contains(tool));
+    let words = group(app, look, words, "Every worker", every);
+    let words = group(app, look, words, "After the checks", AFTER.iter());
     let words = group(app, look, words, "Only the Orchestrator", own);
     ui::flat_card(
         look,

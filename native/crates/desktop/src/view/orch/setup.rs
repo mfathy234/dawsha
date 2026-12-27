@@ -5,7 +5,7 @@ use crate::app::start_chat::installed;
 use crate::app::{App, Msg};
 use crate::model_list::{full_name, kind_of, short_name};
 use crate::orch::words::NAME_SHOWN;
-use crate::orch::{OrchUiMsg, Pick, SetupForm, Slot};
+use crate::orch::{Extra, OrchUiMsg, Pick, SetupForm, Slot};
 use crate::ui::tokens::{SP1, SP2, SP3, SP4};
 use crate::ui::{self, icons, Ink, Kind, Look, Role, Tone};
 use dawsha_models::Model;
@@ -61,6 +61,7 @@ fn content<'a>(app: &'a App, look: &Look, form: &'a SetupForm) -> Element<'a, Ms
         crate::ui::field::send_box(
             look,
             &form.goal,
+            crate::orch::GOAL_ID,
             |action| send(OrchUiMsg::SetupGoal(action)),
             send(OrchUiMsg::SetupStart),
             GOAL_HEIGHT
@@ -114,7 +115,16 @@ fn content<'a>(app: &'a App, look: &Look, form: &'a SetupForm) -> Element<'a, Ms
         ],
     );
     let ask = ui::switch::switch(look, form.ask, |on| send(OrchUiMsg::SetupAsk(on)));
-    let mut rows = Column::new().spacing(SP3).push(goal);
+    let mut rows = Column::new()
+        .spacing(SP3)
+        .push(goal)
+        .push(ui::seam(look))
+        .push(line(
+            look,
+            "When",
+            "Tonight: 23:00 to 07:00, and it carries on after a usage limit.",
+            when,
+        ));
     for (slot, name, hint) in [
         (
             Slot::Planner,
@@ -150,18 +160,16 @@ fn content<'a>(app: &'a App, look: &Look, form: &'a SetupForm) -> Element<'a, Ms
         .push(ui::seam(look))
         .push(line(
             look,
-            "When",
-            "Tonight: 23:00 to 07:00, and it carries on after a usage limit.",
-            when,
-        ))
-        .push(ui::seam(look))
-        .push(line(
-            look,
             "Ask me when there is no rule",
             "Off: it decides alone and lists what it decided.",
             ask.into(),
-        ))
-        .push(ui::seam(look));
+        ));
+    for (extra, name, hint) in steps(form) {
+        rows =
+            rows.push(ui::seam(look))
+                .push(line(look, name, hint, step_switch(look, form, extra)));
+    }
+    rows = rows.push(ui::seam(look));
     let room = (app.window.height - AROUND - 40.0).max(160.0);
     let middle = ui::scroll_fit(look, rows, room);
     let blocked = form.blocked();
@@ -200,6 +208,36 @@ fn content<'a>(app: &'a App, look: &Look, form: &'a SetupForm) -> Element<'a, Ms
     .spacing(SP2)
     .align_y(Alignment::Center);
     column![title, middle, footer].spacing(SP4).into()
+}
+
+/// The three steps after a task's checks, with what each costs in a sentence.
+fn steps(form: &SetupForm) -> [(Extra, &'static str, &'static str); 3] {
+    let weed = match form.when {
+        When::Tonight => "At night only, up to 5 small clean-ups. You keep or drop each.",
+        When::Now => "At night only. Choose Tonight above to use it.",
+    };
+    [
+        (
+            Extra::TryIt,
+            "Try each task in the app",
+            "Leaves a picture of every result.",
+        ),
+        (
+            Extra::BreakIt,
+            "Break it before I see it",
+            "Two agents that did not write the code, up to 3 rounds.",
+        ),
+        (Extra::Weed, "Weed while it is quiet", weed),
+    ]
+}
+
+/// A step's switch. Weeding cannot be switched while the run starts now.
+fn step_switch<'a>(look: &Look, form: &SetupForm, extra: Extra) -> Element<'a, Msg> {
+    let on = form.step(extra);
+    if extra == Extra::Weed && form.when == When::Now {
+        return ui::switch::switch_maybe(look, on, None).into();
+    }
+    ui::switch::switch(look, on, move |on| send(OrchUiMsg::SetupStep(extra, on))).into()
 }
 
 fn line<'a>(

@@ -30,7 +30,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         return Task::none();
     }
     let due = *app.nudge.due.get_or_insert(now + DELAY);
-    if now < due {
+    if now < due || !app.orchestrator.settled(app.settings.orchestrator.enabled) {
         return Task::none();
     }
     app.nudge.asked = true;
@@ -58,6 +58,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         .panes
         .iter()
         .filter_map(|pane| pane.launch.as_ref().map(|launch| launch.cwd.clone()))
+        .chain(app.orchestrator.folders())
         .collect();
     crate::work::perform(
         async move {

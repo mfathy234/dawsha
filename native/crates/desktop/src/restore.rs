@@ -34,6 +34,9 @@ pub struct SavedPane {
     pub tab: Option<(usize, bool)>,
     /// The pane showed its chat.
     pub chat: bool,
+    /// It works for an Orchestrator run that is still open. The run starts such a session again
+    /// itself, with its tools, so it is not brought back as one of the person's own.
+    pub of_run: bool,
     /// Its place in the numbering of names, from one.
     pub rank: Option<u32>,
     /// The project it was launched in.
@@ -139,6 +142,7 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
                     tag: small(&pane["tag"]),
                     starred: pane["starred"].as_bool() == Some(true),
                     chat: pane["chat"].as_bool() == Some(true),
+                    of_run: pane["ofRun"].as_bool() == Some(true),
                     tab: pane["place"]
                         .as_u64()
                         .and_then(|at| usize::try_from(at).ok())
@@ -203,6 +207,7 @@ pub fn encode(saved: &Saved) -> String {
                 "tag": pane.tag,
                 "starred": pane.starred,
                 "chat": pane.chat,
+                "ofRun": pane.of_run,
                 "place": pane.tab.map(|(at, _)| at),
                 "front": pane.tab.map(|(_, front)| front),
                 "rank": pane.rank,

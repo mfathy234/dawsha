@@ -272,10 +272,12 @@ fn finish(app: &mut App) -> Task<Msg> {
     if app.delivery.planning || !app.delivery.pending.is_empty() {
         return Task::none();
     }
-    let path = cache_path(app);
     let state = &mut app.delivery;
     state.loading = false;
     state.read_at = Some(Instant::now());
+    super::orch_inbox::changed(app);
+    let path = cache_path(app);
+    let state = &mut app.delivery;
     let closed = state
         .armed
         .as_ref()
@@ -353,12 +355,13 @@ fn merged(app: &mut App, result: Result<String, String>) {
     });
 }
 
-/// The worktrees of the chosen folder that a running session does not use, as the cleanup dialog needs them.
+/// The folders something still works in: the open sessions' and those of runs that are not over.
 fn open_paths(app: &App) -> Vec<String> {
     app.panes
         .iter()
         .filter(|pane| pane.exit.is_none())
         .filter_map(|pane| pane.launch.as_ref().map(|launch| launch.cwd.clone()))
+        .chain(app.orchestrator.folders())
         .collect()
 }
 
@@ -550,6 +553,7 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
                     team_board::fill(&mut state.projects, &data, &state.sources, &state.pending);
                 }
                 rebuild(app);
+                super::orch_inbox::changed(app);
             }
         }
         Dm::Planned { request, result } => {

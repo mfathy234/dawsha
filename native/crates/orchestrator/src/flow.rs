@@ -1,6 +1,7 @@
 //! Every change of a run and its tasks. Each takes the run as it is and gives the run as it becomes.
 
 use crate::action::Setup;
+use crate::factory::{Role, Trying};
 use crate::ladder::{self, Next};
 use crate::model::{Agent, Check, Report, Run, RunState, Step, Task, TaskState, When};
 
@@ -67,6 +68,10 @@ pub fn new_run(setup: &Setup, id: &str, branch: &str, now: i64) -> Result<Run, S
         created: now,
         started: None,
         ended: None,
+        steps: setup.steps,
+        round: 0,
+        findings: Vec::new(),
+        weeds: Vec::new(),
     })
 }
 
@@ -125,7 +130,7 @@ pub fn clock(run: &Run, night: bool, now: i64) -> Run {
     }
 }
 
-fn map_task(run: &Run, id: &str, change: impl Fn(&Task) -> Task) -> Run {
+pub(crate) fn map_task(run: &Run, id: &str, change: impl Fn(&Task) -> Task) -> Run {
     let tasks = run
         .tasks
         .iter()
@@ -175,22 +180,11 @@ fn closed(run: &Run, id: &str, now: i64) -> Run {
     }
 }
 
-/// Done once every task is.
+/// Done once every task of the plan is, and the steps after building are over. Until then it adds what comes next.
 pub fn settle(run: &Run, now: i64) -> Run {
-    let open = matches!(
-        run.state,
-        RunState::Working | RunState::Paused | RunState::Scheduled
-    );
-    let all = !run.tasks.is_empty() && run.tasks.iter().all(|t| t.state == TaskState::Done);
-    if open && all {
-        Run {
-            state: RunState::Done,
-            ended: Some(now),
-            ..run.clone()
-        }
-    } else {
-        run.clone()
-    }
+    let weeds = run.steps.weed && run.when == When::Tonight;
+    let night = weeds && crate::night::open(now, &chrono::Local);
+    crate::steps::onward(run, night, now)
 }
 
 /// The person ends the run. Worktrees and branches stay.
@@ -248,6 +242,7 @@ pub fn retry(run: &Run, id: &str) -> Result<Run, String> {
         session: None,
         checks: Vec::new(),
         ended: None,
+        trying: Trying::No,
         ..task.clone()
     }))
 }
@@ -316,13 +311,13 @@ pub fn in_session(run: &Run, id: &str, session: &str) -> Run {
     })
 }
 
-fn cut(text: &str, max: usize) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(max)
-        .collect()
+pub(crate) fn cut(text: &str, max: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let kept: String = flat.chars().take(max.saturating_sub(1)).collect();
+    format!("{}…", kept.trim_end())
 }
 
 /// What a worker says about itself: its steps, one line of result and whether it is finished.
@@ -411,6 +406,15 @@ pub fn failed_round(run: &Run, id: &str, now: i64) -> (Run, Next) {
     let run = closed(run, id, now);
     let run = map_task(&run, id, |task| {
         let attempts = task.attempts + 1;
+        // What changes now is tried in the app again; a try that was skipped stays skipped.
+        let trying = match task.trying {
+            Trying::Skipped => Trying::Skipped,
+            _ => Trying::No,
+        };
+        let task = &Task {
+            trying,
+            ..task.clone()
+        };
         match next {
             Next::SameAgain => Task {
                 state: TaskState::Working,
@@ -485,8 +489,11 @@ pub fn carried_on(run: &Run, id: &str, now: i64) -> Run {
     })
 }
 
-/// After the app restarts: a task whose session is not open any more is stopped, with Retry. Nothing starts.
+/// After the app restarts: a task of the plan whose session is not open any more is stopped, with Retry, and holds the
+/// run. One that Dawsha added waits to start again: stopped, it would count as over, and work nobody tried to break
+/// would look finished. One that was being tried in the app goes on without a picture. Nothing starts here.
 pub fn recover(run: &Run, open: impl Fn(&str) -> bool, now: i64) -> Run {
+    let there = |task: &Task| task.session.as_deref().is_some_and(&open);
     let lost: Vec<String> = run
         .tasks
         .iter()
@@ -496,12 +503,27 @@ pub fn recover(run: &Run, open: impl Fn(&str) -> bool, now: i64) -> Run {
                 TaskState::Working | TaskState::Limited { .. } => true,
                 _ => false,
             };
-            needs_session && !task.session.as_deref().is_some_and(&open)
+            needs_session && !there(task)
         })
         .map(|task| task.id.clone())
         .collect();
-    lost.iter()
-        .fold(run.clone(), |run, id| stopped(&run, id, LOST, now))
+    let untried: Vec<String> = run
+        .tasks
+        .iter()
+        .filter(|task| task.trying == Trying::Now && !there(task))
+        .map(|task| task.id.clone())
+        .collect();
+    let run = untried.iter().fold(run.clone(), |run, id| {
+        crate::steps::try_ended(&run, id, Trying::Skipped)
+    });
+    lost.iter().fold(run, |run, id| {
+        let run = stopped(&run, id, LOST, now);
+        let added = run.task(id).is_some_and(|task| task.role != Role::Build);
+        match added.then(|| retry(&run, id)) {
+            Some(Ok(again)) => again,
+            _ => run,
+        }
+    })
 }
 
 /// The worktree a start made for a task that no longer waits for it.

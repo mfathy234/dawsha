@@ -35,7 +35,7 @@ fn draws(app: &mut App) {
 #[test]
 fn every_run_and_task_state_draws_at_normal_and_narrow_widths() {
     let folder = project_folder("screens");
-    let extra = ["stop", "end", "setup", "sessions"];
+    let extra = ["stop", "end", "setup", "sessions", "inbox"];
     for kind in example::KINDS.iter().copied().chain(extra) {
         let mut app = app_in(&folder);
         let _ = update(&mut app, Msg::OrchUi(OrchUiMsg::Example(kind.to_owned())));
@@ -287,4 +287,73 @@ fn attached_files_go_with_the_message() {
         }]
     );
     assert!(screen.files.is_empty());
+}
+
+#[test]
+fn the_page_asks_before_a_clean_up_is_dropped_and_frees_its_pictures_when_left() {
+    use dawsha_desktop::app::factory::{Ask, FactoryMsg, Tab};
+    use dawsha_desktop::app::Layout;
+    let folder = project_folder("page");
+    let mut app = app_in(&folder);
+    let _ = update(&mut app, Msg::OrchUi(OrchUiMsg::Example("weeds".into())));
+    assert_eq!(app.layout, Layout::Orchestrator);
+    assert_eq!(app.factory.tab, Tab::Night);
+    let run = app.orch.example[0].id.clone();
+    let drop = Ask::DropWeed {
+        run: run.clone(),
+        weed: "w1".into(),
+    };
+    let _ = update(&mut app, Msg::Factory(FactoryMsg::Ask(drop.clone())));
+    assert_eq!(app.factory.ask, Some(drop));
+    draws(&mut app);
+    let _ = update(&mut app, Msg::Factory(FactoryMsg::Cancel));
+    assert_eq!(app.factory.ask, None);
+
+    let picture = app.orch.example[0].tasks[0].shots[0].picture.clone();
+    let open = FactoryMsg::Picture(Some((run, picture, "Add a stamp".into())));
+    let _ = update(&mut app, Msg::Factory(open));
+    assert!(app.factory.large.is_some());
+    draws(&mut app);
+    let _ = update(&mut app, Msg::SetLayout(Layout::Home));
+    assert!(app.factory.large.is_none() && app.factory.pictures.is_empty());
+}
+
+#[test]
+fn weeding_is_asked_for_only_at_night_and_the_other_two_steps_start_on() {
+    use dawsha_desktop::orch::Extra;
+    use dawsha_orchestrator::When;
+    let folder = project_folder("steps");
+    let mut app = app_in(&folder);
+    let _ = update(&mut app, Msg::OrchUi(OrchUiMsg::Example("setup".into())));
+    let form = app.orch.setup.as_mut().expect("the start dialog");
+    form.folder = Some(Ok(()));
+    form.has_agent = true;
+    let steps = |app: &App| {
+        let form = app.orch.setup.as_ref().expect("the start dialog");
+        form.setup().expect("it can start").steps
+    };
+    let now = steps(&app);
+    assert!(now.try_it && now.break_it && !now.weed);
+    let weed = OrchUiMsg::SetupStep(Extra::Weed, true);
+    let _ = update(&mut app, Msg::OrchUi(weed));
+    assert!(!steps(&app).weed, "weeding needs the night");
+    let tonight = OrchUiMsg::SetupWhen(When::Tonight);
+    let _ = update(&mut app, Msg::OrchUi(tonight));
+    assert!(steps(&app).weed);
+    draws(&mut app);
+}
+
+#[test]
+fn planning_the_picked_items_opens_the_start_dialog_for_their_project() {
+    use dawsha_desktop::inbox_items::InboxMsg;
+    let folder = project_folder("inbox");
+    let mut app = app_in(&folder);
+    let _ = update(&mut app, Msg::OrchUi(OrchUiMsg::Example("inbox".into())));
+    assert_eq!(app.inbox.picked.len(), 3);
+    let plan = Msg::OrchInbox(InboxMsg::Plan);
+    let _ = update(&mut app, plan);
+    let form = app.orch.setup.as_ref().expect("the start dialog");
+    assert_eq!(form.project, folder.to_string_lossy());
+    assert!(form.goal.text().contains("Round the total"));
+    draws(&mut app);
 }

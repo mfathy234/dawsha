@@ -109,6 +109,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if let Some(message) = app.orch.dismiss() {
         return Some(Msg::OrchUi(message));
     }
+    if let Some(message) = super::factory::dismiss(app) {
+        return Some(message);
+    }
     if app.data_import.is_some() {
         let close = crate::data_import::ImportMsg::Close;
         return Some(Msg::DataImport(Box::new(close)));
@@ -289,6 +292,10 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         if app.chat.compose.preview.is_some() {
             return Some(Msg::Compose(super::ComposeMsg::ClosePreview));
         }
+    }
+    if app.turns.tries.opened().is_some() {
+        let close = super::turns::TriedMsg::Open(None);
+        return Some(Msg::Turn(super::turns::TurnMsg::Tried(close)));
     }
     let rewind = &app.turns.rewind;
     let rewind_close = if rewind.ask.is_some() {

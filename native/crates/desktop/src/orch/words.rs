@@ -44,6 +44,37 @@ pub fn cut(text: &str, max: usize) -> String {
     format!("{}…", kept.trim_end_matches([' ', ',', '.', ';', ':']))
 }
 
+/// The steps an agent wrote, a line each. Agents often write them in one go: "1. Open it. 2. Press
+/// Pay. Expected: one stamp. Came: two." Text that has its own lines is left as it is.
+pub fn step_lines(text: &str) -> String {
+    if text.trim().contains('\n') {
+        return text.to_owned();
+    }
+    let mut next = 2;
+    let mut lines = String::new();
+    for word in text.split_whitespace() {
+        let step = word == format!("{next}.");
+        next += u32::from(step);
+        if step || matches!(word, "Expected:" | "Came:") {
+            lines.push('\n');
+        } else if !lines.is_empty() {
+            lines.push(' ');
+        }
+        lines.push_str(word);
+    }
+    lines
+}
+
+/// [`cut`] that keeps the text's own lines.
+pub fn cut_lines(text: &str, max: usize) -> String {
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| cut(line, max))
+        .filter(|line| !line.is_empty())
+        .collect();
+    cut_end(&lines.join("\n"), max)
+}
+
 pub fn run_badge(run: &Run) -> Badge {
     if run.asks_person().is_some() && run.is_open() {
         return badge("Asks you", Look::Asks);
@@ -108,7 +139,8 @@ pub fn task_badge(run: &Run, task: &Task) -> Badge {
             badge(format!("Until {}", clock(*until)), Look::Asks)
         }
         TaskState::Limited { until: None } => badge("At its limit", Look::Asks),
-        TaskState::Failed if task.attempts >= 2 => badge("Failed twice", Look::Failed),
+        TaskState::Failed if task.attempts > 2 => badge("Failed 3 times", Look::Failed),
+        TaskState::Failed if task.attempts == 2 => badge("Failed twice", Look::Failed),
         TaskState::Failed => badge("Failed", Look::Failed),
         TaskState::Stopped => badge("Stopped", Look::Failed),
         TaskState::Done => badge("Done", Look::Done),

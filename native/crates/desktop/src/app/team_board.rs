@@ -592,6 +592,7 @@ fn finish(app: &mut App) -> Task<Msg> {
     }
     app.team_board.loading = false;
     app.team_board.read_at = Some(Instant::now());
+    super::orch_inbox::changed(app);
     let scope = app.team_board.scope;
     let content = app
         .team_board

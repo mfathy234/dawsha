@@ -9,6 +9,7 @@ mod http;
 mod menu;
 pub(super) mod panel;
 pub(super) mod strip;
+pub(super) mod tried;
 
 pub(super) use menu::{overlays, view_items, WIDTH};
 

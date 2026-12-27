@@ -41,6 +41,10 @@ pub(super) struct Engine {
     /// Passed work that waits for the Orchestrator's word, and until when.
     pub reviews: HashMap<TaskKey, Instant>,
     pub watches: HashMap<TaskKey, Watch>,
+    /// The tasks whose agents try them in the app now.
+    pub trials: HashMap<TaskKey, super::factory::Trial>,
+    /// What a fix said its new test guards, until the fix is merged.
+    pub said: HashMap<TaskKey, String>,
     pub requests: u64,
     /// The sessions the person typed into while a start was under way.
     pub typed: BTreeSet<SessionId>,
@@ -52,6 +56,9 @@ pub(super) struct Engine {
     /// What a phone's request started, for the next tick to run.
     pub later: Vec<iced::Task<crate::app::Msg>>,
 }
+
+/// Why a second run cannot start in a project.
+pub(in crate::app) const BUSY: &str = "This project already has work under way.";
 
 #[derive(Default)]
 pub struct State {
@@ -91,6 +98,35 @@ impl State {
             .iter()
             .rev()
             .find(|run| dawsha_orchestrator::rules::key(&run.project) == wanted)
+    }
+
+    /// Whether a project has a run that is not over yet. It can have one at a time.
+    pub fn has_open_run(&self, project: &str) -> bool {
+        self.run_for(project).is_some_and(|run| run.is_open())
+    }
+
+    /// The folders of every run that is not over: its tasks' worktrees and the one their work is collected in. A
+    /// paused run has no session in them, and still needs them.
+    pub fn folders(&self) -> Vec<String> {
+        let store = self.engine.saver.as_ref().map(|saver| &saver.store);
+        self.runs
+            .iter()
+            .filter(|run| run.is_open())
+            .flat_map(|run| {
+                let collected = store
+                    .map(|store| store.folder().join("work").join(&run.id))
+                    .map(|folder| folder.to_string_lossy().into_owned());
+                run.tasks
+                    .iter()
+                    .filter_map(|task| task.worktree.clone())
+                    .chain(collected)
+            })
+            .collect()
+    }
+
+    /// Whether the saved runs are known, or there are none to know because it is off.
+    pub fn settled(&self, enabled: bool) -> bool {
+        !enabled || self.engine.saver.is_some()
     }
 
     pub fn run_of(&self, session: SessionId) -> Option<Place<'_>> {

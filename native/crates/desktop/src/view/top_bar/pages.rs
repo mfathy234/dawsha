@@ -21,10 +21,11 @@ fn pages(message: PagesMsg) -> Msg {
     Msg::Pages(message)
 }
 
-/// What waits on a page; only suggested facts do, on Notes.
+/// What waits on a page: suggested facts on Notes, and the runs that ask the person.
 fn waiting(app: &App, page: Page) -> usize {
     match page {
         Page::Notes => app.knowledge.waiting,
+        Page::Orchestrator => app.orch_asks().count(),
         _ => 0,
     }
 }

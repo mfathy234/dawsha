@@ -229,8 +229,13 @@ fn model_for(app: &App, wanted: &str) -> dawsha_models::Model {
         .unwrap_or_else(|| crate::model_list::as_set(dawsha_models::Maker::Claude))
 }
 
-fn open_setup(app: &mut App, folder: String) -> Task<Msg> {
+pub(super) fn open_setup(app: &mut App, folder: String) -> Task<Msg> {
     app.sidebar.menu = None;
+    // Said before a goal is written, not after.
+    if app.orchestrator.has_open_run(&folder) {
+        app.status = super::orchestrator::BUSY.into();
+        return Task::none();
+    }
     let has_agent = [Kind::Claude, Kind::Codex, Kind::Antigravity]
         .into_iter()
         .any(|kind| super::start_chat::installed(app, kind));
@@ -251,7 +256,7 @@ fn open_setup(app: &mut App, folder: String) -> Task<Msg> {
         look,
         super::start_flow::check_agents(app),
         super::chat_box::read_models(app),
-        iced::widget::operation::focus_next(),
+        iced::widget::operation::focus(crate::orch::GOAL_ID),
     ])
 }
 
@@ -384,7 +389,7 @@ fn example(app: &mut App, kind: &str) -> Task<Msg> {
         "stop" | "task" => "main",
         "end" => "main",
         "sessions" => "main",
-        "setup" => "empty",
+        "setup" | "inbox" => "empty",
         other => other,
     };
     app.orch.example_rules = crate::orch::example::rules();
@@ -402,6 +407,13 @@ fn example(app: &mut App, kind: &str) -> Task<Msg> {
             }
             return task;
         }
+        if kind == "inbox" {
+            app.factory.tab = super::factory::Tab::Inbox;
+            // The made-up list stands in place of what would be gathered.
+            app.factory.made_up_inbox = true;
+            app.inbox = crate::orch::example::inbox(&project);
+            return super::update(app, Msg::SetLayout(super::Layout::Orchestrator));
+        }
         app.orch.open = Some("empty".to_owned());
         return Task::none();
     };
@@ -412,6 +424,14 @@ fn example(app: &mut App, kind: &str) -> Task<Msg> {
             app.panel.open = true;
         }
         "morning" => app.orch.morning = Some(run),
+        "line" | "broke" | "weeds" => {
+            app.factory.tab = match kind {
+                "weeds" => super::factory::Tab::Night,
+                _ => super::factory::Tab::Running,
+            };
+            app.factory.broke = kind == "broke";
+            return super::update(app, Msg::SetLayout(super::Layout::Orchestrator));
+        }
         "task" => {
             app.orch.task = Some((run.clone(), lock));
             app.orch.open = Some(run);

@@ -1,9 +1,10 @@
 //! Changing a run, telling its sessions, and starting what may start.
 
-use super::{finish, launch};
+use super::{factory, finish, launch};
 use crate::app::{App, Msg};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_orchestrator::factory::{Role, Trying};
 use dawsha_orchestrator::{schedule, Run, RunState, TaskState};
 use iced::Task;
 use std::sync::Arc;
@@ -109,22 +110,31 @@ pub(super) fn advance(app: &mut App, id: &str) -> Task<Msg> {
     if !app.settings.orchestrator.enabled || !engine.recovered {
         return Task::none();
     }
+    let settled = factory::settle(app, id);
     let Some(run) = run_of(app, id) else {
-        return Task::none();
+        return settled;
     };
     if run.state != RunState::Working {
-        return Task::none();
+        return settled;
     }
     let mut tasks: Vec<Task<Msg>> = schedule::startable(&run, now_ms())
         .into_iter()
         .map(|task| launch::start_task(app, id, &task, None))
         .collect();
+    tasks.push(settled);
     for task in run.tasks.iter().filter(|t| t.state == TaskState::Checking) {
         let key = (run.id.clone(), task.id.clone());
         let engine = &app.orchestrator.engine;
         let idle = !engine.jobs.contains(&key) && !engine.reviews.contains_key(&key);
-        if idle && !finish::waits_for_person(&run, &task.id) {
-            tasks.push(finish::inspect(app, id, &task.id));
+        if !idle || finish::waits_for_person(&run, &task.id) {
+            continue;
+        }
+        match task.role {
+            // Nothing of theirs is checked, committed or merged.
+            Role::Break | Role::Weed => tasks.push(factory::ended(app, id, &task.id, None)),
+            // Its agent tries it in the app; the tick follows that.
+            _ if task.trying == Trying::Now => {}
+            _ => tasks.push(finish::inspect(app, id, &task.id)),
         }
     }
     Task::batch(tasks)

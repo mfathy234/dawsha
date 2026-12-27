@@ -33,6 +33,7 @@ pub(in crate::view) fn layers(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     {
         layers.push(ui::dialog_layer(&look, ask));
     }
+    layers.extend(super::factory::layers(app, &look));
     layers
 }
 

@@ -1092,6 +1092,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::Slow {
         return slow::page(app, p);
     }
+    if app.layout == Layout::Orchestrator {
+        return orch::factory_page(app, p);
+    }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
     }

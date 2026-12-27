@@ -36,6 +36,9 @@ pub(super) fn page<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, M
             .on_press(send(OrchUiMsg::Review(run.id.clone()))),
         ui::btn(look, Kind::Default, "Open the Orchestrator")
             .on_press(send(OrchUiMsg::Open(run.id.clone()))),
+        ui::btn(look, Kind::Ghost, "See the whole night").on_press(Msg::Factory(
+            crate::app::factory::FactoryMsg::Night(run.id.clone())
+        )),
     ]
     .spacing(SP2)
     .wrap();
@@ -61,6 +64,9 @@ fn number(count: usize) -> String {
 /// "Good morning. Five of six tasks are done."
 pub(super) fn title(run: &Run) -> String {
     let (done, all) = run.progress();
+    if done == all && all > 1 {
+        return format!("Good morning. All {} tasks are done.", number(all));
+    }
     let mut first = number(done);
     if let Some(initial) = first.get_mut(0..1) {
         initial.make_ascii_uppercase();
@@ -88,7 +94,7 @@ fn heading<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
     .into()
 }
 
-fn waiting<'a>(look: &Look, run: &Run, question: &Question) -> Element<'a, Msg> {
+pub(super) fn waiting<'a>(look: &Look, run: &Run, question: &Question) -> Element<'a, Msg> {
     let answer = |text: &str| {
         send(OrchUiMsg::Answer {
             run: run.id.clone(),
@@ -138,7 +144,12 @@ fn waiting<'a>(look: &Look, run: &Run, question: &Question) -> Element<'a, Msg> 
     )
 }
 
-fn timeline<'a>(app: &App, look: &Look, run: &Run, hours: &[night::Hour]) -> Element<'a, Msg> {
+pub(super) fn timeline<'a>(
+    app: &App,
+    look: &Look,
+    run: &Run,
+    hours: &[night::Hour],
+) -> Element<'a, Msg> {
     let empty = look.fill_neutral;
     let mut bars = Row::new().spacing(SP1);
     for hour in hours {
@@ -188,7 +199,7 @@ fn timeline<'a>(app: &App, look: &Look, run: &Run, hours: &[night::Hour]) -> Ele
     column![bars, legend.wrap()].spacing(SP2).into()
 }
 
-fn done<'a>(app: &App, look: &Look, run: &Run) -> Element<'a, Msg> {
+pub(super) fn done<'a>(app: &App, look: &Look, run: &Run) -> Element<'a, Msg> {
     let mut list = Column::new();
     let finished = run
         .tasks

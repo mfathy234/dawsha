@@ -24,6 +24,7 @@ fn run() -> Run {
         checks: Vec::new(),
         when: When::Now,
         ask: true,
+        steps: Default::default(),
     };
     flow::new_run(&setup, "r1", "dawsha/loyalty", 1).expect("a run")
 }

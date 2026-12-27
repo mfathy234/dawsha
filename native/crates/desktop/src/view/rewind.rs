@@ -105,6 +105,7 @@ pub(super) fn edit_box<'a>(look: &Look, edit: &'a Edit) -> Element<'a, Msg> {
         ui::field::send_box(
             look,
             &edit.content,
+            "rewind-prompt",
             |action| act(RewindMsg::EditText(action)),
             act(RewindMsg::EditSend),
             72.0
