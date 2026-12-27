@@ -361,7 +361,7 @@ pub fn went_back(run: &Run) -> Option<Back> {
             _ => "Fixed in the end.".to_owned(),
         },
         TaskState::Failed => format!("{}.", failed_note(task)),
-        _ => "It is at it again.".to_owned(),
+        _ => "It is working on it again.".to_owned(),
     };
     Some(Back {
         name: cut(&task.title, NAME_SHOWN),
@@ -400,7 +400,7 @@ pub fn break_sub(run: &Run) -> String {
     match agents {
         0 if run.round == 0 => "Starts when every task is in".to_owned(),
         0 => format!(
-            "{} of {ROUNDS_MAX} done",
+            "Agents that did not write this code, {} of {ROUNDS_MAX} done",
             plural(run.round.min(ROUNDS_MAX) as usize, "round", "rounds")
         ),
         1 => format!("One agent that did not write this code, round {round} of {ROUNDS_MAX}"),

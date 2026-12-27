@@ -47,7 +47,7 @@ pub fn card<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
 ) -> container::Container<'a, M> {
     let (fill, ink) = (look.fill_neutral, look.p.text);
-    container(content)
+    container(super::surface::card_body(content))
         .width(Length::Fill)
         .padding(Padding::from([SP3, CARD_SIDE]))
         .style(move |_| container::Style {
@@ -85,8 +85,13 @@ pub fn ticket<'a, M: Clone + 'a>(
     content: impl Into<Element<'a, M>>,
     on_press: Option<M>,
 ) -> Element<'a, M> {
-    let rest = look.p.pop;
-    let over = super::look::mix(look.p.text, look.p.pop, 6.0);
+    // A pale card stands out by being lighter than its column, a dark one by being deeper.
+    let rest = if look.light {
+        look.p.pop
+    } else {
+        super::look::mix(look.p.well, look.p.pop, 55.0)
+    };
+    let over = super::look::mix(look.p.text, rest, 6.0);
     press(content)
         .width(Length::Fill)
         .padding(TICKET)

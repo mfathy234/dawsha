@@ -213,7 +213,13 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Floating<'_, '_, M> {
         } else {
             self.anchor.y - size.height - SP1
         };
-        let x = self.anchor.x.min(bounds.width - size.width - SP2).max(SP2);
+        // Without room to the right it ends where its button ends, not at the window's edge.
+        let x = if self.anchor.x + size.width + SP2 <= bounds.width {
+            self.anchor.x
+        } else {
+            (self.anchor.x + self.anchor.width - size.width).min(bounds.width - size.width - SP2)
+        };
+        let x = x.max(SP2);
         self.above.set(y < self.anchor.y);
         node.move_to(Point::new(x, y.max(SP1)))
     }

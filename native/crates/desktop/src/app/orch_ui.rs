@@ -251,7 +251,7 @@ pub(super) fn open_setup(app: &mut App, folder: String) -> Task<Msg> {
         look,
         super::start_flow::check_agents(app),
         super::chat_box::read_models(app),
-        iced::widget::operation::focus_next(),
+        iced::widget::operation::focus(crate::orch::GOAL_ID),
     ])
 }
 

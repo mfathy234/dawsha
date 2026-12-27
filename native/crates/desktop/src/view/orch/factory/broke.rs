@@ -139,7 +139,10 @@ fn found<'a>(app: &App, look: &Look, run: &Run, finding: &Finding) -> Element<'a
         None => parts = parts.push(what),
     }
     if !finding.steps.trim().is_empty() {
-        parts = parts.push(ui::factory::steps(look, words::cut(&finding.steps, 1200)));
+        parts = parts.push(ui::factory::steps(
+            look,
+            words::cut_lines(&finding.steps, 1200),
+        ));
     }
     let note = line::finding_note(run, finding);
     parts = parts.push(ui::tc(look, Role::Secondary, Ink::Text3, note).width(Length::Fill));

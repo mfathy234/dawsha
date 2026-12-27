@@ -44,6 +44,16 @@ pub fn cut(text: &str, max: usize) -> String {
     format!("{}…", kept.trim_end_matches([' ', ',', '.', ';', ':']))
 }
 
+/// [`cut`] that keeps the text's own lines.
+pub fn cut_lines(text: &str, max: usize) -> String {
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| cut(line, max))
+        .filter(|line| !line.is_empty())
+        .collect();
+    cut_end(&lines.join("\n"), max)
+}
+
 pub fn run_badge(run: &Run) -> Badge {
     if run.asks_person().is_some() && run.is_open() {
         return badge("Asks you", Look::Asks);

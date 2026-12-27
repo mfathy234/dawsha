@@ -11,6 +11,8 @@ pub mod words;
 
 pub use screen::{Confirm, Extra, Msg as OrchUiMsg, Pick, Pr, Screen, SetupForm, Slot};
 
+/// The goal in the start dialog.
+pub const GOAL_ID: &str = "orchestrator-goal";
 /// The message box of the Orchestrator's page.
 pub const COMPOSER_ID: &str = "orchestrator-message";
 /// The field of the person's own answer.

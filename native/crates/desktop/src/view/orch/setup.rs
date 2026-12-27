@@ -61,6 +61,7 @@ fn content<'a>(app: &'a App, look: &Look, form: &'a SetupForm) -> Element<'a, Ms
         crate::ui::field::send_box(
             look,
             &form.goal,
+            crate::orch::GOAL_ID,
             |action| send(OrchUiMsg::SetupGoal(action)),
             send(OrchUiMsg::SetupStart),
             GOAL_HEIGHT
