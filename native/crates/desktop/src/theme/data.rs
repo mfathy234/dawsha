@@ -50,7 +50,14 @@ pub(super) fn base(theme: Theme) -> Palette {
         term_fg,
         terminal_data,
     ) = match theme {
-        Theme::Lantern | Theme::LanternLight => {
+        Theme::Lantern
+        | Theme::LanternLight
+        | Theme::Harbor
+        | Theme::HarborLight
+        | Theme::Hearth
+        | Theme::HearthLight
+        | Theme::Aurora
+        | Theme::AuroraLight => {
             return super::lantern::palette(theme, super::lantern::Prefs::default(), false)
         }
         Theme::GridDark => (

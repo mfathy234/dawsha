@@ -8,6 +8,7 @@ fn key(light: bool, home: bool, mood: Mood) -> Key {
     };
     Key {
         light,
+        member: Member::Lantern,
         scene: Scene { home, mood },
         base,
         main,
@@ -41,7 +42,6 @@ fn stretched(small: &[u8], width: u32, height: u32) -> Vec<u8> {
 /// half a step over whole blocks.
 #[test]
 fn the_light_falls_without_bands() {
-    const BLOCK: u32 = 16;
     for (light, home, mood) in [
         (false, true, Mood::Calm),
         (false, true, Mood::Needs),
@@ -49,31 +49,43 @@ fn the_light_falls_without_bands() {
         (true, true, Mood::Calm),
         (true, false, Mood::Needs),
     ] {
-        let key = key(light, home, mood);
-        let lamps = lamps(key);
-        let small = pixels(key, WIDTH, HEIGHT);
-        let mut worst = 0.0_f32;
-        for by in 0..HEIGHT / BLOCK {
-            for bx in 0..WIDTH / BLOCK {
-                let (mut drawn, mut meant) = ([0.0_f32; 3], [0.0_f32; 3]);
-                for y in by * BLOCK..(by + 1) * BLOCK {
-                    for x in bx * BLOCK..(bx + 1) * BLOCK {
-                        let u = (x as f32 + 0.5) / WIDTH as f32;
-                        let v = (y as f32 + 0.5) / HEIGHT as f32;
-                        let ideal = shade(key, &lamps, u, v);
-                        for c in 0..3 {
-                            drawn[c] += f32::from(small[((y * WIDTH + x) * 4) as usize + c]);
-                            meant[c] += ideal[c];
-                        }
+        assert_no_bands(key(light, home, mood));
+    }
+    for member in [Member::Harbor, Member::Hearth, Member::Aurora] {
+        for light in [false, true] {
+            assert_no_bands(Key {
+                member,
+                ..key(light, true, Mood::Calm)
+            });
+        }
+    }
+}
+
+fn assert_no_bands(key: Key) {
+    const BLOCK: u32 = 16;
+    let lamps = lamps(key);
+    let small = pixels(key, WIDTH, HEIGHT);
+    let mut worst = 0.0_f32;
+    for by in 0..HEIGHT / BLOCK {
+        for bx in 0..WIDTH / BLOCK {
+            let (mut drawn, mut meant) = ([0.0_f32; 3], [0.0_f32; 3]);
+            for y in by * BLOCK..(by + 1) * BLOCK {
+                for x in bx * BLOCK..(bx + 1) * BLOCK {
+                    let u = (x as f32 + 0.5) / WIDTH as f32;
+                    let v = (y as f32 + 0.5) / HEIGHT as f32;
+                    let ideal = shade(key, &lamps, u, v);
+                    for c in 0..3 {
+                        drawn[c] += f32::from(small[((y * WIDTH + x) * 4) as usize + c]);
+                        meant[c] += ideal[c];
                     }
                 }
-                for c in 0..3 {
-                    worst = worst.max((drawn[c] - meant[c]).abs() / (BLOCK * BLOCK) as f32);
-                }
+            }
+            for c in 0..3 {
+                worst = worst.max((drawn[c] - meant[c]).abs() / (BLOCK * BLOCK) as f32);
             }
         }
-        assert!(worst < 0.2, "{key:?} is off by {worst} of a step");
     }
+    assert!(worst < 0.2, "{key:?} is off by {worst} of a step");
 }
 
 #[test]
