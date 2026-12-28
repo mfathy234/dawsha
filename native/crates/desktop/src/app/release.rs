@@ -262,6 +262,7 @@ fn stepped(app: &mut App, folder: String, mut run: Run, how: Advance) -> Task<Ms
     if finished {
         run.finished_at = u64::try_from(now_millis()).ok();
     }
+    let news = super::news::release_news(&folder, &run, now_millis());
     let Some(saved) = app.releases.saved.as_mut() else {
         return Task::none();
     };
@@ -269,6 +270,9 @@ fn stepped(app: &mut App, folder: String, mut run: Run, how: Advance) -> Task<Ms
     project.run = Some(run);
     if finished {
         project.finish_draft();
+    }
+    if let Some(news) = news {
+        super::news::tell(app, news);
     }
     let going = app.releases.active.contains(&folder);
     match how {
@@ -305,6 +309,9 @@ fn stuck(app: &mut App, folder: String, why: String) {
     if let Some(run) = run {
         let step = run.next().unwrap_or(Step::Merge);
         run.failed = Some(dawsha_devops::release_run::Failure { step, message: why });
+        if let Some(news) = super::news::release_news(&folder, run, now_millis()) {
+            super::news::tell(app, news);
+        }
     }
 }
 

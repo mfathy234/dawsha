@@ -1,0 +1,240 @@
+//! Reads the helpers of the open agent sessions, with the reader In this chat uses: it keeps how far each log was
+//! read, so a session that did not change is only looked at, never read again.
+
+use super::{
+    maker_name, maker_of_kind, minutes, refresh, running, tell, Msg, NewsMsg, READ_BUSY, READ_QUIET,
+};
+use crate::app::chat_reader::ChatReader;
+use crate::app::App;
+use crate::news::{Kind, News, Open, Show};
+use dawsha_agents::worker_logs::WorkerState;
+use dawsha_agents::workers::AgentKind;
+use dawsha_models::Maker;
+use dawsha_sessions::SessionHomes;
+use iced::Task;
+use std::time::Instant;
+
+const SESSIONS_MAX: usize = 16;
+
+/// A helper as its log last showed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub(super) id: String,
+    pub(super) maker: Maker,
+    pub(super) name: String,
+    pub(super) state: WorkerState,
+    pub(super) started_ms: i64,
+    pub(super) ended_ms: i64,
+}
+
+/// One session's helpers; None when they could not be read.
+pub type Read = (u64, Option<Vec<Found>>);
+
+/// Reads the helpers of the open agent sessions off the window's thread.
+pub(super) fn read(app: &mut App, now: Instant) -> Task<Msg> {
+    if app.news.reading || app.settings.news.show == Show::Off {
+        return Task::none();
+    }
+    let busy = app.news.spans.values().any(|s| s.stopped_ms.is_none()) || running(app) > 0;
+    let every = if busy { READ_BUSY } else { READ_QUIET };
+    if app
+        .news
+        .read_at
+        .is_some_and(|at| now.saturating_duration_since(at) < every)
+    {
+        return Task::none();
+    }
+    app.news.read_at = Some(now);
+    let Some(homes) = app.locations.sessions.clone() else {
+        return Task::none();
+    };
+    let sessions: Vec<_> = app
+        .panes
+        .iter()
+        .filter(|pane| !pane.ended())
+        .filter_map(|pane| {
+            let request = crate::app::session::request_for(pane)?;
+            let agent = crate::chat_log::agent_name(request.agent);
+            let id = request.session_id?;
+            Some((pane.snapshot.session.0, agent, id, request.folder))
+        })
+        .take(SESSIONS_MAX)
+        .collect();
+    if sessions.is_empty() {
+        return Task::none();
+    }
+    app.news.reading = true;
+    let reader = app.panel.session.reader.clone();
+    crate::work::perform(
+        async move {
+            tokio::task::spawn_blocking(move || {
+                sessions
+                    .into_iter()
+                    .map(|(session, agent, id, folder)| {
+                        // Held for one session at a time, so In this chat does not wait for them all.
+                        let each = reader
+                            .lock()
+                            .ok()
+                            .and_then(|mut r| found(&mut r, &homes, agent, &id, &folder));
+                        (session, each)
+                    })
+                    .collect()
+            })
+            .await
+            .unwrap_or_default()
+        },
+        |reads| Msg::News(NewsMsg::Read(reads)),
+    )
+}
+
+/// The other agent's workers and the session's own sub-agents, each once, as In this chat lists them.
+fn found(
+    reader: &mut ChatReader,
+    homes: &SessionHomes,
+    agent: &str,
+    id: &str,
+    folder: &str,
+) -> Option<Vec<Found>> {
+    let data = dawsha_supervisor::paths::data_dir();
+    let now = Instant::now();
+    let workers = reader
+        .workers(homes, &data, agent, id, folder, now)
+        .unwrap_or_default();
+    let helpers = reader.helpers_of(homes, agent, id, folder, now).ok()?;
+    let mut found: Vec<Found> = workers
+        .into_iter()
+        .map(|worker| Found {
+            maker: match worker.agent {
+                AgentKind::Claude => Maker::Claude,
+                AgentKind::Codex => Maker::Codex,
+            },
+            id: worker.id,
+            name: worker.title,
+            state: worker.state,
+            started_ms: worker.started_at_ms,
+            ended_ms: worker.ended_at_ms,
+        })
+        .collect();
+    for helper in helpers {
+        if found.iter().any(|each| each.id == helper.id) {
+            continue;
+        }
+        let name = if helper.label.is_empty() {
+            helper.activity
+        } else {
+            helper.label
+        };
+        found.push(Found {
+            maker: maker_of_kind(agent),
+            id: helper.id,
+            name,
+            state: match helper.status.as_str() {
+                "running" => WorkerState::Running,
+                "failed" => WorkerState::Failed,
+                "stopped" => WorkerState::Stopped,
+                _ => WorkerState::Done,
+            },
+            started_ms: helper.started_at_ms,
+            ended_ms: helper.ended_at_ms,
+        });
+    }
+    Some(found)
+}
+
+/// The helpers that ended since the last read of their session. The first read of a session says nothing.
+fn ended<'a>(before: Option<&[Found]>, found: &'a [Found]) -> Vec<&'a Found> {
+    let Some(before) = before else {
+        return Vec::new();
+    };
+    found
+        .iter()
+        .filter(|each| each.state != WorkerState::Running)
+        .filter(|each| {
+            before
+                .iter()
+                .find(|was| was.id == each.id)
+                .is_none_or(|was| was.state == WorkerState::Running)
+        })
+        .collect()
+}
+
+pub(super) fn loaded(app: &mut App, reads: Vec<Read>) {
+    app.news.reading = false;
+    let mut over = Vec::new();
+    for (session, found) in reads {
+        let Some(found) = found else {
+            continue;
+        };
+        let before = app.news.helpers.get(&session).map(Vec::as_slice);
+        over.extend(
+            ended(before, &found)
+                .into_iter()
+                .map(|each| (session, each.clone())),
+        );
+        app.news.helpers.insert(session, found);
+    }
+    let panes = &app.panes;
+    app.news
+        .helpers
+        .retain(|session, _| panes.iter().any(|p| p.snapshot.session.0 == *session));
+    for (session, each) in over {
+        let left = running(app);
+        let news = match each.state {
+            WorkerState::Done => {
+                let mut line = maker_name(each.maker).to_string();
+                if each.ended_ms > each.started_ms {
+                    line = format!("{line}, {}", minutes(each.started_ms, each.ended_ms));
+                }
+                if left > 0 {
+                    line = format!("{line}. {left} still working");
+                }
+                News::new(Kind::Done, format!("helper:{}", each.id), &each.name).line(&line)
+            }
+            WorkerState::Failed => {
+                News::new(Kind::Failed, format!("helper:{}", each.id), &each.name)
+                    .line("It reported an error")
+            }
+            WorkerState::Running | WorkerState::Stopped => continue,
+        };
+        tell(
+            app,
+            news.by(each.maker).worker().opens(Open::Session(session)),
+        );
+    }
+    refresh(app, Instant::now());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn helper(id: &str, state: WorkerState) -> Found {
+        Found {
+            id: id.to_string(),
+            maker: Maker::Claude,
+            name: id.to_string(),
+            state,
+            started_ms: 0,
+            ended_ms: 0,
+        }
+    }
+
+    #[test]
+    fn a_helper_is_news_when_it_ends_and_not_when_first_read() {
+        let first = [
+            helper("a", WorkerState::Running),
+            helper("b", WorkerState::Done),
+        ];
+        assert!(ended(None, &first).is_empty());
+        let next = [
+            helper("a", WorkerState::Done),
+            helper("b", WorkerState::Done),
+            helper("c", WorkerState::Failed),
+        ];
+        let over: Vec<&str> = ended(Some(&first), &next)
+            .iter()
+            .map(|each| each.id.as_str())
+            .collect();
+        assert_eq!(over, ["a", "c"]);
+    }
+}

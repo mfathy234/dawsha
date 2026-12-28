@@ -5,18 +5,23 @@ use crate::app::news::{Face, NewsMsg, Row};
 use crate::app::{App, Msg};
 use crate::news::{together, Kind, News, Open, Place};
 use crate::theme::Palette;
+use crate::ui::beat::beating_dot;
 use crate::ui::island::{island, Anchor};
-use crate::ui::island_ring::ring;
+use crate::ui::island_ring::{ring, share_ring};
+use crate::ui::slide_in::slide_in;
 use crate::ui::{self, tokens::*, Ink, Look, Role};
 use dawsha_models::Maker;
 use iced::widget::{column, container, mouse_area, row, text, Column, Row as Line, Space};
 use iced::{Alignment, Color, Element, Length, Padding, Point, Rectangle};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::Duration;
 
 const JOB_WIDTH: f32 = 440.0;
 const LIST_WIDTH: f32 = 400.0;
 const TILE: f32 = 28.0;
 const TILE_SMALL: f32 = 24.0;
+/// How long after the badge before it each badge of a merged pill sets off.
+const BADGE_APART: Duration = Duration::from_millis(80);
 /// Where the pill hangs from the top of the window.
 const TOP: f32 = 6.0;
 
@@ -230,9 +235,9 @@ fn single(app: &App, look: &Look, item: &News, key: u64) -> Element<'static, Msg
         }
         Kind::Job => job(app, look, item, key),
         Kind::Ask => {
-            let ink = look.needs_ink;
-            let dot = container(Space::new().width(10).height(10)).style(move |_| filled(ink, 5.0));
-            let lead = container(dot).padding([0.0, SP1]).into();
+            let lead = container(beating_dot(look.needs_ink))
+                .padding([0.0, 1.0])
+                .into();
             message(Some(lead), said, open("Open", true))
         }
         Kind::Failed => {
@@ -256,7 +261,12 @@ fn job(app: &App, look: &Look, item: &News, key: u64) -> Element<'static, Msg> {
     };
     let said = words(app, look, &item.title(), &item.line)
         .push(Space::new().height(SP3))
-        .push(button(look, label, true, item, item.open.clone()));
+        .push(
+            Line::new()
+                .spacing(SP2)
+                .push(button(look, label, true, item, item.open.clone()))
+                .extend(review(app, look, item)),
+        );
     let body = row![finished_ring(look, key), said.width(Length::Fill)].spacing(14);
     container(body)
         .padding(Padding {
@@ -269,14 +279,36 @@ fn job(app: &App, look: &Look, item: &News, key: u64) -> Element<'static, Msg> {
         .into()
 }
 
+/// "Review N files" for a session whose folder has changed files.
+fn review(app: &App, look: &Look, item: &News) -> Option<Element<'static, Msg>> {
+    let Open::Session(session) = item.open else {
+        return None;
+    };
+    let pane = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session.0 == session)?;
+    let label = match super::pane_words::changed_files(app, pane) {
+        0 => return None,
+        1 => "Review 1 file".to_string(),
+        many => format!("Review {many} files"),
+    };
+    Some(button(look, &label, false, item, Open::Changes(session)))
+}
+
 fn several(app: &App, look: &Look, items: &[News], key: u64) -> Element<'static, Msg> {
     let (title, line) = together(items);
+    let pop = look.p.pop;
     let pile = items
         .iter()
         .filter_map(|item| item.maker)
         .take(3)
-        .fold(Line::new().spacing(-7.0), |pile, maker| {
-            pile.push(tile(app, maker, TILE))
+        .zip(0_u32..)
+        .fold(Line::new().spacing(-11.0), |pile, (maker, at)| {
+            let badge = container(tile(app, maker, TILE))
+                .padding(2)
+                .style(move |_| filled(pop, TILE * 0.29 + 2.0));
+            pile.push(slide_in(badge, BADGE_APART * at, key))
         });
     message(
         Some(pile.into()),
@@ -289,10 +321,17 @@ fn list(app: &App, look: &Look, rows: &[Row], more: usize) -> Element<'static, M
     let most = letters(app).min(34);
     let mut list = Column::new();
     for each in rows {
-        let mark: Element<'static, Msg> = if each.running {
-            ui::spinner::working(look)
-        } else {
-            ring(16.0, look.p.accent, look.line, false, 0)
+        let mark: Element<'static, Msg> = match each.progress {
+            Some((done, total)) if each.running => {
+                let share = done as f32 / total.max(1) as f32;
+                share_ring(16.0, look.p.working, look.line, share)
+            }
+            None if each.running => ui::spinner::working(look),
+            _ => {
+                let mut row = DefaultHasher::new();
+                (each.session, &each.name).hash(&mut row);
+                ring(16.0, look.p.accent, look.line, false, row.finish())
+            }
         };
         let face = row![
             tile(app, each.maker, TILE_SMALL),

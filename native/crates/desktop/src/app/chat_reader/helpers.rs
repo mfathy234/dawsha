@@ -392,13 +392,16 @@ impl ChatReader {
         };
         self.left = super::tail::READ_BUDGET;
         let mut inventory = ChatInventory::default();
-        match agent {
-            AgentKind::Claude => self.claude_helpers(&mut inventory, &path, session_id)?,
+        // In this chat keeps the totals of the session it shows; this pass must not throw them away.
+        let fold = std::mem::take(&mut self.helpers.fold);
+        let read = match agent {
+            AgentKind::Claude => self.claude_helpers(&mut inventory, &path, session_id),
             AgentKind::Codex => {
                 let sessions = homes.codex.join("sessions");
-                self.codex_helpers(&mut inventory, &sessions, session_id, now)?;
+                self.codex_helpers(&mut inventory, &sessions, session_id, now)
             }
-        }
-        Ok(inventory.helpers)
+        };
+        self.helpers.fold = fold;
+        read.map(|()| inventory.helpers)
     }
 }
