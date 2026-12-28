@@ -274,10 +274,7 @@ fn ask_session(
 ) -> bool {
     app.tabs.requests += 1;
     let request = REQUESTS + app.tabs.requests;
-    let capped = join
-        .member
-        .as_ref()
-        .is_some_and(|member| app.limit_switch.capped.contains(&member.owner));
+    let capped = join.member.as_ref().is_some_and(|member| member.capped);
     app.tabs.asked.push((request, join));
     super::launch::spawn_capped(app, launcher, extra, folder, Some(request), capped).is_some()
 }

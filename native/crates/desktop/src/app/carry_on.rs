@@ -89,6 +89,17 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     Task::batch(tasks)
 }
 
+/// This limit is dealt with for this session, whether or not a message waited for it.
+pub(super) fn done_with(app: &mut App, session: SessionId, resets_at: i64) {
+    let agent = pane_of(app, session).and_then(|pane| pane.agent_session.clone());
+    let Some(agent) = agent else {
+        return;
+    };
+    recall(app);
+    app.carry_on.limits.done_with(session, &agent, resets_at);
+    remember(app, chrono::Utc::now().timestamp_millis());
+}
+
 /// Takes in what was dealt with before the app last closed.
 fn recall(app: &mut App) {
     if app.carry_on.saved.is_some() {

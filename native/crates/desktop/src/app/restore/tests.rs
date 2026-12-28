@@ -21,6 +21,8 @@ fn text(folder: &std::path::Path) -> String {
 
 fn pane(kind: Kind, folder: &str, session: u64, tab: (usize, bool), rank: u32) -> SavedPane {
     SavedPane {
+        handed: false,
+        capped: false,
         place: None,
         kind,
         folder: folder.to_string(),
@@ -370,4 +372,43 @@ fn a_session_found_again_keeps_the_project_it_was_launched_in() {
     assert_ne!(app.panes[0].place.as_ref(), Some(&launched));
     let _ = answered(&mut app, true);
     assert_eq!(app.panes[0].place.as_ref(), Some(&launched));
+}
+
+#[test]
+fn a_handed_on_chat_stays_capped_over_a_rename_and_a_restart() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    for session in [1, 2] {
+        let snapshot = Snapshot {
+            session: SessionId(session),
+            generation: 0,
+            seq: 0,
+            cols: 80,
+            rows: 24,
+            lines: Vec::new(),
+            styles: Vec::new(),
+            cursor: Cursor { row: 0, col: 0 },
+        };
+        app.panes
+            .push(crate::pane::Pane::new(snapshot, Kind::Claude));
+    }
+    app.panes[0].handed = true;
+    let chat = app.chat.ensure(SessionId(1));
+    chat.start(SessionId(1), Kind::Claude);
+    crate::app::chat_switch::renamed(&mut app, SessionId(1), SessionId(2));
+    app.panes.remove(0);
+    app.chat.select(Some(SessionId(2)));
+    assert!(crate::app::chat_switch::capped_chat(&app));
+
+    let file = temp("capped").join("open-panes.json");
+    let kept = restore::encode(&list::current(&app));
+    for text in [
+        kept.clone(),
+        kept.replace("\"capped\":true", "\"capped\":\"?\""),
+    ] {
+        std::fs::write(&file, text).expect("saved panes");
+        let restore::Loaded::Saved(saved) = restore::load(&file) else {
+            panic!("the list is readable");
+        };
+        assert!(saved.panes[0].handed && saved.panes[0].capped);
+    }
 }

@@ -171,6 +171,12 @@ impl CarryOn {
         wait.ticket.is_some()
     }
 
+    /// As [`Self::cancel`], and the limit counts as dealt with even when nothing waited for it.
+    pub fn done_with(&mut self, session: SessionId, agent: &str, resets_at: i64) {
+        self.waits.remove(&session);
+        self.handled.insert(agent.into(), resets_at);
+    }
+
     /// The person took over, so earlier tries no longer count.
     pub fn person_typed(&mut self, session: SessionId, agent: Option<&str>) -> bool {
         if let Some(agent) = agent {

@@ -76,8 +76,10 @@ fn start(
     let launcher = super::LAUNCHERS
         .iter()
         .position(|(kind, _, _)| *kind == Kind::Claude);
-    let command = launcher
-        .and_then(|index| super::launch::spawn_launcher(app, index, args.clone(), cwd.clone()));
+    let capped = capped(app, old);
+    let command = launcher.and_then(|index| {
+        super::launch::spawn_capped(app, index, args.clone(), cwd.clone(), None, capped)
+    });
     match command {
         Some(command) => app.panel.accounts.resuming.push(PendingResume {
             old,
@@ -95,6 +97,13 @@ fn start(
             reason: "Claude Code's launcher is unavailable.".into(),
         }),
     }
+}
+
+/// Whether the program of `session` may only be started again without full access.
+fn capped(app: &App, session: SessionId) -> bool {
+    app.panes
+        .iter()
+        .any(|p| p.snapshot.session == session && (p.handed || p.capped))
 }
 
 /// Starts an ended pane's program again in its place, on the same conversation where the agent can.
@@ -126,8 +135,10 @@ pub(super) fn restart_pane(app: &mut App, i: usize) {
         }
         _ => Vec::new(),
     };
+    let capped = capped(app, session);
     app.send(Message::Kill { session });
-    if let Some(command) = super::launch::spawn_launcher(app, index, args.clone(), cwd.clone()) {
+    let spawned = super::launch::spawn_capped(app, index, args.clone(), cwd.clone(), None, capped);
+    if let Some(command) = spawned {
         app.panel.accounts.resuming.push(PendingResume {
             old: session,
             cwd,
@@ -165,6 +176,8 @@ pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) -> bool {
     pane.rank = app.panes[old].rank;
     pane.agent_session = pending.conversation;
     pane.mine = app.panes[old].mine.clone();
+    pane.handed = app.panes[old].handed;
+    pane.capped = app.panes[old].handed || app.panes[old].capped;
     carry_opener(app, pending.old, &pane);
     super::chat_switch::renamed(app, pending.old, pane.snapshot.session);
     super::care::forget(app, old);

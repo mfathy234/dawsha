@@ -28,6 +28,8 @@ pub(super) type TaskKey = (String, String);
 pub(super) struct Engine {
     /// None until the saved runs were read; nothing starts before.
     pub saver: Option<Saver>,
+    /// Chat messages still queued for a task that is moving to another agent, with their send times.
+    pub carried: HashMap<TaskKey, Vec<(String, Option<i64>)>>,
     /// The server entries of the Orchestrator's session and of a task's.
     pub entries: Option<(McpEntry, McpEntry)>,
     /// Sessions that outlived the window have been looked for.

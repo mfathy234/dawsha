@@ -139,6 +139,10 @@ pub struct Pane {
     pub place: Option<dawsha_knowledge::place::Place>,
     /// When the program last printed something.
     pub output_at: std::time::Instant,
+    /// Its chat was handed to another agent at a usage limit: nothing started for it again has full access.
+    pub handed: bool,
+    /// Started without full access for that reason.
+    pub capped: bool,
 }
 
 impl Pane {
@@ -147,6 +151,8 @@ impl Pane {
         let rank = snapshot.session;
         Self {
             output_at: std::time::Instant::now(),
+            handed: false,
+            capped: false,
             rank,
             snapshot,
             kind,

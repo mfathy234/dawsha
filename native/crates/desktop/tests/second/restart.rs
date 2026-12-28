@@ -16,6 +16,8 @@ fn folder(name: &str) -> PathBuf {
 
 fn pane(kind: Kind, session: u64, conversation: Option<&str>) -> SavedPane {
     SavedPane {
+        handed: false,
+        capped: false,
         chat: false,
         of_run: false,
         kind,

@@ -30,6 +30,8 @@ mod agents;
 mod deliver;
 mod join;
 
+#[cfg(test)]
+pub(in crate::app) use agents::capped_chat;
 use agents::*;
 pub(crate) use agents::{chosen, current, members};
 pub(super) use agents::{elsewhere, sync};
@@ -57,6 +59,8 @@ pub enum SwitchMsg {
 pub struct Joining {
     pub owner: SessionId,
     pub replace: Option<SessionId>,
+    /// Never with full access: the chat was handed on at a usage limit.
+    pub capped: bool,
 }
 
 pub(super) fn update(app: &mut App, message: SwitchMsg) -> Task<Msg> {
@@ -227,7 +231,9 @@ fn begin(app: &mut App, to: Choice) -> Task<Msg> {
         join(app, to, active);
         return Task::none();
     };
-    let changes = differs(&to, &current(app, member));
+    // One that may have more access than the chat is allowed is started again without it.
+    let wide = capped_chat(app) && pane_at(app, member).is_some_and(|p| !p.capped);
+    let changes = differs(&to, &current(app, member)) || wide;
     if to.model.local.is_some() {
         // The server frees an idle model, and by itself would load it again with too small a window.
         if let Some(load) = load(app, &to) {
