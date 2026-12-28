@@ -339,7 +339,7 @@ How to build: repeating gradients are not available, so draw on a canvas. (1) Tr
 - Segment: height 28 (compact 24 inside toolbars and pane headers), padding 0 14 (compact 0 10), radius pill, `label` 13/500, `text_2`. Optional 14 px leading icon, gap 6.
 - Hover: `hover`, `text`. Selected: fill `accent`, ink `on_accent`; hover on selected does nothing.
 - Quiet variant (pane header "Terminal | Chat", file "File | Changes"): track `fill_neutral` at 6% with no ring; selected segment is `surface` with `ring` and `text` ink, not accent. Use quiet when an accent segment would compete with an accent element already in the same bar.
-- Tinted variant (settings rows): the quiet track; the selected segment is `accent_soft` with `accent_ink` and an `accent_ink`@45 edge, as the open entry of the Settings menu.
+- Tinted variant (settings rows): the quiet track; the selected segment is `accent_soft` with `accent_ink` and no edge, as the open entry of the Settings menu.
 - 2 to 5 options, one word each. More than 5, or long labels, is a select or tabs.
 - Replaces every pair of On/Off buttons that is really a choice between modes. A plain on/off is a toggle (3.12).
 - Disabled segment: 55% alpha, skipped by arrow keys.

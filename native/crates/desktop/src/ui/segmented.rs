@@ -151,7 +151,7 @@ pub fn segmented<'a, M: Clone + 'a>(
         },
         SegStyle::Tinted => super::slide::Mark::Pill {
             fill: look.accent_soft,
-            edge: super::look::alpha(look.accent_ink, 45.0),
+            edge: Color::TRANSPARENT,
             radius: R_PILL,
         },
         SegStyle::Quiet => super::slide::Mark::Pill {
