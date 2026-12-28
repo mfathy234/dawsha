@@ -163,7 +163,7 @@ impl Drawing {
 
 /// Lays the transparent `marks` (premultiplied) over the picture.
 fn over(picture: &mut RgbaImage, marks: &[u8]) {
-    for (under, top) in picture.pixels_mut().zip(marks.chunks_exact(4)) {
+    for (under, top) in picture.pixels_mut().zip(marks.as_chunks::<4>().0) {
         let left = 255 - u16::from(top[3]);
         for channel in 0..3 {
             let mixed = u16::from(top[channel]) + u16::from(under.0[channel]) * left / 255;
@@ -182,7 +182,7 @@ fn prune(folder: &Path) {
         .filter(|entry| entry.file_name().to_string_lossy().starts_with("marked-"))
         .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
         .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|file| std::cmp::Reverse(file.0));
     let age = std::time::Duration::from_secs(KEPT_DAYS * 86_400);
     for (at, (changed, path)) in files.into_iter().enumerate() {
         if at >= KEPT_MAX || changed.elapsed().is_ok_and(|since| since > age) {
