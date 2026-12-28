@@ -11,7 +11,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Switch at a limit:** when an agent reaches its limit, another one can go on from its notes. Choose the order, or be asked each time. The new agent never gets more permissions than the one it replaces.
 - **Clean up,** a new page in **Tools:** old worktrees, merged branches and build folders, with their sizes. Anything with unsaved work or an open session is locked, and the last question names every folder.
 - **A mockup beside the real screen:** attach a mockup to a picture in **Checks** and Dawsha marks what differs. Send the differences back, or say it looks right.
-- **Draw on a picture** in Checks, pin comments on it and send them to the agent. Browse the pictures with next and previous, and remove one or all of them.
+- **Draw on a picture** in Checks, pin comments on it and send them to the agent. Browse the pictures with next and previous, and remove one or all of them. A chip says whether each one is a **Mockup** or **Real**.
 - **While you were away:** Home shows what needs you, what went wrong and what is done since you left. Allow a command from there only when all of it is shown.
 - **The companion tells you** when a worker, a job or a release finishes, when something fails and when an agent has a question. Choose what it tells you, or use the top bar, in **Settings**, **Appearance**.
 - **Three new themes,** each in dark and light: **Harbor**, **Hearth** and **Aurora**.
@@ -26,6 +26,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 ### Fixed
 
 - **Notes in In this chat:** when a suggested fact is waiting, one press opens it. The button of the session stays lit while Notes is open.
+- **The number beside Notes** counts suggested facts in all projects. Pressing it now opens the project that has them.
 - **Allowing a command:** where only part of a command can be shown, Dawsha offers Deny and Open, not Allow.
 - **Services:** the column titles stand over their values.
 - **What is slow:** hooks whose name the agent does not log show their number, and the page says where hooks come from.

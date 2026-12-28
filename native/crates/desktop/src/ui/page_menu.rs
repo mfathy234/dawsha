@@ -6,7 +6,7 @@ use super::typo::{line, plain, Role};
 use super::{icon_sized, icons};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{button, container, row, stack};
-use iced::{Background, Border, Color, Element, Font, Length, Padding};
+use iced::{Background, Border, Color, Element, Length, Padding};
 
 const PIN_PILL: f32 = 22.0;
 const PIN_RADIUS: f32 = 6.0;
@@ -27,11 +27,7 @@ pub fn more_pill<'a, M: Clone + 'a>(
     };
     let mut inside = row![lead].spacing(SP1).align_y(Vertical::Center);
     if count > 0 {
-        let count = line(&look, Role::MonoSm, Ink::Needs, count.min(99).to_string());
-        inside = inside.push(count.font(Font {
-            weight: iced::font::Weight::Medium,
-            ..super::fonts::mono()
-        }));
+        inside = inside.push(super::nav::page_count(&look, super::Tone::Needs, count));
     }
     if !as_icon {
         inside = inside.push(icon_sized(icons::CHEVRON_DOWN, ICON_SM, look.p.text2));

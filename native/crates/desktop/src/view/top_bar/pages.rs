@@ -23,7 +23,7 @@ fn pages(message: PagesMsg) -> Msg {
 }
 
 /// What waits on a page: suggested facts on Notes, and the runs that ask the person.
-fn waiting(app: &App, page: Page) -> usize {
+pub(super) fn waiting(app: &App, page: Page) -> usize {
     match page {
         Page::Notes => app.knowledge.waiting,
         Page::Orchestrator => app.orch_asks().count(),

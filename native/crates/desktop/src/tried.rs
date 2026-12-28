@@ -36,6 +36,8 @@ pub struct Shot {
 pub struct Tried {
     pub title: String,
     pub worked: bool,
+    /// A drawing of how it should look, not the running app.
+    pub drawn: bool,
     /// What was wrong.
     pub note: Option<String>,
     pub steps: Vec<String>,
@@ -64,6 +66,7 @@ pub struct Tried {
 pub struct Asked {
     title: String,
     worked: bool,
+    drawn: bool,
     note: Option<String>,
     steps: Vec<String>,
     picture: String,
@@ -160,13 +163,16 @@ impl Tries {
             }
             None => held.push(tried),
         }
-        // The oldest without unsent marks makes room.
+        // The oldest without unsent marks makes room; marks nobody sent yet are never dropped.
         while held.len() > HELD_MAX {
             let older = &held[..held.len() - 1];
             let unmarked = older
                 .iter()
                 .position(|t| !self.marking.unsent(session, &t.title));
-            held.remove(unmarked.unwrap_or(0));
+            let Some(at) = unmarked else {
+                break;
+            };
+            held.remove(at);
         }
     }
 
@@ -273,6 +279,12 @@ fn text(value: &Value) -> Option<String> {
     fits.then(|| text.to_owned())
 }
 
+/// Whether the title itself says it is a mockup, for an agent that forgot to say so apart.
+fn says_mockup(title: &str) -> bool {
+    let first = title.split(|c: char| !c.is_alphanumeric()).next();
+    first.is_some_and(|word| word.eq_ignore_ascii_case("mockup"))
+}
+
 /// Reads what the tool sent. The program that sent it is not trusted to have checked it.
 pub fn asked(words: &str) -> Result<Asked, String> {
     let wrong = || "Give a title, whether it worked, and a picture.".to_string();
@@ -281,8 +293,10 @@ pub fn asked(words: &str) -> Result<Asked, String> {
     if steps.len() > SHOW_STEPS_MAX {
         return Err(format!("Give at most {SHOW_STEPS_MAX} steps."));
     }
+    let title = text(&value["title"]).ok_or_else(wrong)?;
     Ok(Asked {
-        title: text(&value["title"]).ok_or_else(wrong)?,
+        drawn: value["mockup"].as_bool().unwrap_or(false) || says_mockup(&title),
+        title,
         worked: value["worked"].as_bool().ok_or_else(wrong)?,
         note: text(&value["note"]),
         steps: steps
@@ -303,6 +317,7 @@ pub fn read(asked: Asked, folder: &Path, temp: &Path, at: i64) -> Result<Tried, 
     Ok(Tried {
         title: asked.title,
         worked: asked.worked,
+        drawn: asked.drawn,
         note: asked.note,
         steps: asked.steps,
         after,
@@ -444,6 +459,7 @@ mod tests {
         Tried {
             title: title.into(),
             worked,
+            drawn: false,
             note: None,
             steps: Vec::new(),
             after: Shot {
@@ -494,6 +510,17 @@ mod tests {
             .show(session, "Pay", Which::Built, first.clone(), 1.0);
         let shown = tries.marking.open().map(|(_, d)| d.picture.id());
         assert_eq!(shown, Some(first.id()));
+    }
+
+    #[test]
+    fn a_mockup_is_told_from_the_running_app() {
+        let drawn = |words: &str| asked(words).map(|asked| asked.drawn);
+        let real = r#"{"title":"Pay","worked":true,"picture":"a.png"}"#;
+        assert_eq!(drawn(real), Ok(false));
+        let said = r#"{"title":"Pay","worked":true,"mockup":true,"picture":"a.png"}"#;
+        assert_eq!(drawn(said), Ok(true));
+        let named = r#"{"title":"Mockup: pay","worked":true,"picture":"a.png"}"#;
+        assert_eq!(drawn(named), Ok(true));
     }
 
     #[test]

@@ -59,6 +59,7 @@ fn head<'a>(look: &Look, tried: &Tried, at: usize, count: usize) -> Element<'a, 
     let mut head = row![ui::tc(look, Role::DialogTitle, Ink::Text, title).width(Length::Fill)]
         .spacing(ui::tokens::SP3)
         .align_y(Alignment::Center);
+    head = head.push(super::tried::kind_chip(look, tried));
     if count > 1 {
         let words = format!("{} of {count}", at + 1);
         head = head.push(ui::line(look, Role::Secondary, Ink::Text3, words));

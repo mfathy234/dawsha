@@ -190,6 +190,10 @@ fn speaking(app: &App) -> bool {
 
 fn spans(app: &mut App) {
     let now = now_ms();
+    let panes = &app.panes;
+    app.news
+        .spans
+        .retain(|session, _| panes.iter().any(|p| p.snapshot.session.0 == *session));
     for pane in &app.panes {
         let session = pane.snapshot.session.0;
         if crate::mini::pill_for(pane) == Pill::Working {

@@ -60,11 +60,14 @@ fn facts_choice(app: &App) -> ui::SegItem<Msg> {
         0 => "Knowledge".to_string(),
         waiting => format!("Knowledge · {waiting}"),
     };
-    ui::segment(
-        label,
-        app.notebook.shown == Shown::Knowledge,
-        send(NotebookMsg::Show(Shown::Knowledge)),
-    )
+    // The number counts every project, so where the shown one has none a press goes to one that has.
+    let here = notebook::facts_folder(app).map_or(0, |folder| app.knowledge.waits_in(&folder));
+    let press = if app.knowledge.waiting > 0 && here == 0 {
+        NotebookMsg::WaitingFacts
+    } else {
+        NotebookMsg::Show(Shown::Knowledge)
+    };
+    ui::segment(label, app.notebook.shown == Shown::Knowledge, send(press))
 }
 
 /// The projects Knowledge offers: the shown one first, then the added ones.

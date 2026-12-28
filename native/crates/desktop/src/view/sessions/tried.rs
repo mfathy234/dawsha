@@ -5,7 +5,7 @@ use crate::app::{App, Msg};
 use crate::markup::Which;
 use crate::pane::{Kind as Agent, Pane};
 use crate::tried::{Shot, Tried};
-use crate::ui::{self, icons, Ink, Kind, Look, Role};
+use crate::ui::{self, icons, ChipSize, Ink, Kind, Look, Role, Tone};
 use dawsha_core::ids::SessionId;
 use iced::widget::{column, image, row, Column, Space};
 use iced::{Alignment, ContentFit, Element, Length};
@@ -34,8 +34,12 @@ pub(super) fn card<'a>(app: &'a App, pane: &Pane, look: &Look) -> Option<Element
     .spacing(ui::tokens::SP2)
     .align_y(Alignment::Center);
     if !list.is_empty() {
-        let worked = list.iter().filter(|tried| tried.worked).count();
-        let words = format!("{worked} of {} worked", list.len());
+        let real = || list.iter().filter(|tried| !tried.drawn);
+        let worked = real().filter(|tried| tried.worked).count();
+        let words = match real().count() {
+            0 => "Only mockups".to_owned(),
+            all => format!("{worked} of {all} worked"),
+        };
         head = head.push(ui::line(look, Role::Secondary, Ink::Text3, words));
     }
     let mut body = Column::new().spacing(ui::tokens::SP3).push(head);
@@ -126,6 +130,16 @@ fn sent_words(comments: usize) -> String {
     }
 }
 
+/// Whether a picture is of the running app or a drawing of it, as its agent said.
+pub(super) fn kind_chip<'a>(look: &Look, tried: &Tried) -> Element<'a, Msg> {
+    let (tone, words) = if tried.drawn {
+        (Tone::Needs, "Mockup")
+    } else {
+        (Tone::Accent, "Real")
+    };
+    ui::chip(look, tone, words).size(ChipSize::Sm).into()
+}
+
 fn item<'a>(
     look: &Look,
     session: SessionId,
@@ -139,6 +153,7 @@ fn item<'a>(
         }
         (_, false) if tried.told => (Ink::Accent, sent_words(tried.asked.len())),
         (_, true) => (Ink::Done, "You said it looks right".to_owned()),
+        _ if tried.drawn => (Ink::Text3, format!("Added {} ago", age(tried.at))),
         (true, _) => (Ink::Text3, format!("Worked, {} ago", age(tried.at))),
         (false, _) => (
             Ink::Danger,
@@ -155,8 +170,14 @@ fn item<'a>(
             picture,
             column![
                 ui::tc(look, Role::Body, Ink::Text, tried.title.clone()),
-                ui::tc(look, Role::Secondary, ink, words),
+                row![
+                    kind_chip(look, tried),
+                    ui::tc(look, Role::Secondary, ink, words).width(Length::Fill),
+                ]
+                .spacing(ui::tokens::SP2)
+                .align_y(Alignment::Center),
             ]
+            .spacing(ui::tokens::SP1)
             .width(Length::Fill),
             ui::icon_ink(look, icons::CHEVRON_RIGHT, ui::tokens::ICON_SM, Ink::Text3),
         ]

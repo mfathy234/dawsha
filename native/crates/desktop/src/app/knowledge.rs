@@ -177,6 +177,12 @@ impl Knowledge {
         self.waits.get(&self.key_of(folder)).copied().unwrap_or(0)
     }
 
+    /// The first project that holds a suggestion, by its folder.
+    pub fn any_waiting(&self) -> Option<String> {
+        let waiting = self.waits.iter().filter(|(_, count)| **count > 0);
+        waiting.map(|(folder, _)| folder).min().cloned()
+    }
+
     /// The facts the search field and the kind filter leave, the newest first.
     pub fn listed(&self) -> Vec<&Row> {
         let query = self.filter.query.trim().to_lowercase();

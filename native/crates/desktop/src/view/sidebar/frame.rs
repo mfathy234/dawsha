@@ -60,19 +60,14 @@ pub(super) fn rail_height(app: &App) -> f32 {
     SP2 + 5.0 * (H_LG + SP1) + rows(app, true) as f32 * (NAV_ROW + 1.0) + SP2
 }
 
-/// The end of a page's row: what waits on it.
-fn count<'a>(look: &Look, ink: ui::Ink, count: usize) -> Element<'a, Msg> {
-    ui::line(look, Role::MonoSm, ink, count.min(99).to_string()).into()
-}
-
 /// The More row: how many pages are hidden or folded, or what waits on them.
 fn more_row<'a>(app: &'a App, look: &Look, folded: &[Page]) -> Element<'a, Msg> {
     let waiting = top_bar::more_waiting(app, folded);
     let number = if waiting > 0 {
-        count(look, ui::Ink::Needs, waiting)
+        ui::nav::page_count(look, ui::Tone::Needs, waiting)
     } else {
         let away = app.settings.pages.hidden().count() + folded.len();
-        count(look, ui::Ink::Text3, away)
+        ui::line(look, Role::Secondary, ui::Ink::Text3, away.to_string()).into()
     };
     let chevron = ui::icon_sized(icons::CHEVRON_RIGHT, ICON_SM, look.p.text3);
     let trailing = row![number, chevron]
@@ -146,7 +141,8 @@ pub(super) fn top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         let line = if entry.current {
             nav_current(look, entry.icon, entry.label, entry.on_press)
         } else {
-            let number = (entry.count > 0).then(|| count(look, ui::Ink::Text3, entry.count));
+            let number = (entry.count > 0)
+                .then(|| ui::nav::page_count(look, ui::Tone::Neutral, entry.count));
             nav_row_ending(
                 look,
                 ui::icon_sized(entry.icon, ICON_MD, look.p.text2),

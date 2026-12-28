@@ -770,7 +770,10 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
             ui.editing = None;
             let near = facts_folder(app);
             let folders = near.into_iter().chain(app.settings.project_folders());
-            if let Some(folder) = first_waiting(folders, |folder| app.knowledge.waits_in(folder)) {
+            // A project that is no longer in the list still counts, so it can be opened too.
+            let found = first_waiting(folders, |folder| app.knowledge.waits_in(folder))
+                .or_else(|| app.knowledge.any_waiting());
+            if let Some(folder) = found {
                 app.notebook.scope = Scope::Project(folder);
             }
             return super::update(app, Msg::SetLayout(Layout::Notes));
