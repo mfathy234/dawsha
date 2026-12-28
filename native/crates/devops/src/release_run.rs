@@ -1,7 +1,7 @@
 //! A release once the person has confirmed it: one step at a time, each reading the host again before it changes
 //! anything, and never repeating what is already done.
 
-use crate::release::check_counts;
+use crate::release::{check_counts, TOO_MANY_CHECKS};
 use crate::watch::WatchCheck;
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +29,8 @@ pub struct PullState {
     pub base: String,
     pub open: bool,
     pub draft: bool,
+    /// When the host last saw the pull request change, a push included.
+    pub updated_at: String,
     pub conflicts: bool,
     /// Its branch lives in another repository, so it is never deleted.
     pub fork: bool,
@@ -218,6 +220,13 @@ fn gate(host: &dyn ReleaseHost, run: &Run) -> Result<PullState, String> {
     let (_, running, failed) = check_counts(&pull.checks);
     if failed > 0 {
         return Err("A check failed since you pressed Release.".into());
+    }
+    if pull
+        .checks
+        .iter()
+        .any(|check| check.name == TOO_MANY_CHECKS)
+    {
+        return Err("There are more than 500 checks, more than Dawsha reads.".into());
     }
     if running > 0 || (run.expects_checks && pull.checks.is_empty()) {
         return Err("The checks have not finished.".into());

@@ -5,6 +5,10 @@ use crate::watch::{Bucket, WatchCheck};
 
 /// The most characters drafted or suggested notes hold.
 pub const NOTES_LIMIT: usize = 8_000;
+/// The most pages of a hundred checks read for one pull request.
+pub const CHECK_PAGES: usize = 5;
+/// The entry that stands for the checks past those pages, so they never count as passed.
+pub const TOO_MANY_CHECKS: &str = "More than 500 checks";
 /// The files a project writes its version in, at its top folder.
 pub const MANIFESTS: [&str; 3] = ["package.json", "Cargo.toml", "pyproject.toml"];
 const RELEASE_WORKFLOW_MARKS: [&str; 6] = [

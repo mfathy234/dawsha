@@ -3,13 +3,14 @@
 use crate::release_load::{Read, Unsupported};
 use crate::release_store::{Project, Saved};
 use chrono::{DateTime, Utc};
-use dawsha_devops::release::{check_counts, proposals, tag_of, Version};
+use dawsha_devops::release::{check_counts, proposals, tag_of, Version, TOO_MANY_CHECKS};
 use dawsha_devops::release_github::Page;
 use dawsha_devops::release_run::{Advance, PullState, Run, Step, Verdict};
 use iced::widget::text_editor;
 use std::collections::BTreeSet;
 use std::time::Instant;
 
+const QUIET_MS: i64 = 3 * 60 * 1000;
 const SHOWN_LIVE_MS: u64 = 10 * 60 * 1000;
 
 #[derive(Debug, Clone)]
@@ -98,6 +99,8 @@ pub struct ReleaseState {
     pub loading: bool,
     pub request: u64,
     pub read_at: Option<Instant>,
+    /// The head commit last read and when this window first saw it.
+    pub seen_head: Option<(String, i64)>,
     pub chosen_pull: Option<u64>,
     pub notes: text_editor::Content,
     /// Changed notes not yet written.
@@ -173,13 +176,36 @@ impl ReleaseState {
         (!decided).then(|| (file.clone(), written.clone()))
     }
 
+    /// Keeps when a head commit was first seen, for a host that gives no time.
+    pub fn saw(&mut self, head: &str, now_ms: i64) {
+        if self.seen_head.as_ref().is_none_or(|(seen, _)| seen != head) {
+            self.seen_head = Some((head.to_owned(), now_ms));
+        }
+    }
+
+    /// Whether checks may still be on their way: the project has workflows and the head is fresh.
+    pub fn waits_for_checks(&self) -> bool {
+        let Some(page) = self.page().filter(|page| page.expects_checks) else {
+            return false;
+        };
+        let Some(pull) = &page.pull else {
+            return false;
+        };
+        let seen = self
+            .seen_head
+            .as_ref()
+            .filter(|(head, _)| *head == pull.head_sha)
+            .map(|(_, at)| *at);
+        !quiet(&pull.updated_at, seen, crate::services::now_millis())
+    }
+
     pub fn standing(&self) -> Standing {
         let Some(page) = self.page() else {
             return Standing::NoPull;
         };
         match &page.pull {
             None => Standing::NoPull,
-            Some(pull) => standing_of(pull, page.expects_checks, self.mismatch().is_some()),
+            Some(pull) => standing_of(pull, self.waits_for_checks(), self.mismatch().is_some()),
         }
     }
 
@@ -238,7 +264,7 @@ impl ReleaseState {
                 && !pull.fork
                 && pull.head != page.default_branch,
             workflow: page.workflow,
-            expects_checks: page.expects_checks,
+            expects_checks: self.waits_for_checks(),
             ..Run::default()
         };
         Some(Ask { folder, run })
@@ -257,11 +283,18 @@ pub enum Standing {
     NoPull,
 }
 
-fn standing_of(pull: &PullState, expects_checks: bool, mismatch: bool) -> Standing {
+/// Whether a head has been still long enough that no check is coming.
+fn quiet(updated_at: &str, first_seen: Option<i64>, now_ms: i64) -> bool {
+    stamp_ms(updated_at)
+        .or(first_seen)
+        .is_some_and(|since| now_ms.saturating_sub(since) > QUIET_MS)
+}
+
+fn standing_of(pull: &PullState, waits: bool, mismatch: bool) -> Standing {
     let (_, running, failed) = check_counts(&pull.checks);
     if failed > 0 {
         Standing::Failed
-    } else if running > 0 || (expects_checks && pull.checks.is_empty()) {
+    } else if running > 0 || (waits && pull.checks.is_empty()) {
         Standing::Running
     } else if pull.draft {
         Standing::Draft
@@ -301,6 +334,9 @@ pub fn headline(state: &ReleaseState) -> (String, String) {
     let version = state.version();
     let sub = match state.standing() {
         Standing::Ready => ready_words(&pull.title, page.fixes, since),
+        Standing::Running if pull.checks.iter().any(|c| c.name == TOO_MANY_CHECKS) => {
+            "There are more than 500 checks, more than Dawsha reads.".to_owned()
+        }
         Standing::Running if running == 0 => "The checks have not started yet.".to_owned(),
         Standing::Running if running == 1 => "One check is still running".to_owned(),
         Standing::Running => format!("{} checks are still running", counted(running)),
@@ -401,6 +437,17 @@ pub fn stamp_ms(stamp: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_checks_is_ready_only_after_three_quiet_minutes() {
+        let pushed = "2026-01-01T10:00:00Z";
+        let at = stamp_ms(pushed).unwrap_or_default();
+        assert!(!quiet(pushed, Some(0), at + QUIET_MS));
+        assert!(quiet(pushed, None, at + QUIET_MS + 1));
+        assert!(!quiet("", Some(at), at + 1_000));
+        assert!(quiet("", Some(at), at + QUIET_MS + 1));
+        assert!(!quiet("", None, at));
+    }
 
     #[test]
     fn trying_again_sends_the_notes_on_screen() {

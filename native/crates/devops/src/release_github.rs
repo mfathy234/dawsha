@@ -5,7 +5,8 @@ use crate::cli::GhCredential;
 use crate::github::GithubProvider;
 use crate::provider::encode_component as encode;
 use crate::release::{
-    check_counts, draft_notes, manifest_version, newest_tag, releases_on_tag, MANIFESTS,
+    check_counts, draft_notes, manifest_version, newest_tag, releases_on_tag, CHECK_PAGES,
+    MANIFESTS, TOO_MANY_CHECKS,
 };
 use crate::release_run::{plain_name, Asset, Published, PullState, ReleaseHost, Workflow};
 use crate::tasks::failed_logs;
@@ -19,7 +20,7 @@ use std::path::Path;
 
 const DOWNLOAD_MS: u64 = 600_000;
 const EARLIER: usize = 3;
-const PULL_FIELDS: &str = "number title headRefName headRefOid baseRefName state isDraft isCrossRepository mergeable mergeCommit { oid } latestReviews(first:20) { nodes { state author { login } } } commits(last:1) { nodes { commit { oid statusCheckRollup { contexts(first:100) { pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } } } } } }";
+const PULL_FIELDS: &str = "number title headRefName headRefOid baseRefName state isDraft updatedAt isCrossRepository mergeable mergeCommit { oid } latestReviews(first:20) { nodes { state author { login } } } commits(last:1) { nodes { commit { oid statusCheckRollup { contexts(first:100) { pageInfo { hasNextPage endCursor } nodes { __typename ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } } } } } }";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Earlier {
@@ -68,9 +69,15 @@ fn checks_of(node: &Value) -> Vec<WatchCheck> {
     } else {
         parse_rollup(Some(&contexts["nodes"]))
     };
-    if other || contexts["pageInfo"]["hasNextPage"] == true {
+    let more = contexts["pageInfo"]["hasNextPage"] == true;
+    if other || more {
+        let name = if other {
+            "Checks not read yet"
+        } else {
+            TOO_MANY_CHECKS
+        };
         checks.push(WatchCheck {
-            name: "Checks not read yet".to_owned(),
+            name: name.to_owned(),
             workflow: String::new(),
             bucket: Bucket::Pending,
             link: String::new(),
@@ -89,6 +96,7 @@ fn pull_of(node: &Value) -> PullState {
         base: text(&node["baseRefName"]),
         open: node["state"] == "OPEN",
         draft: node["isDraft"] == true,
+        updated_at: text(&node["updatedAt"]),
         conflicts: node["mergeable"] == "CONFLICTING",
         fork: node["isCrossRepository"] == true,
         merge_sha: (node["state"] == "MERGED")
@@ -268,6 +276,38 @@ impl GithubProvider<'_> {
             .collect()
     }
 
+    /// Adds the further pages of checks to `node`, one call each.
+    fn more_checks(&self, number: u64, node: &mut Value) -> Result<(), String> {
+        let fields = "pullRequest(number:$id) { commits(last:1) { nodes { commit { oid statusCheckRollup { contexts(first:100, after:$cursor) { pageInfo { hasNextPage endCursor } nodes { __typename ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } } } } } }";
+        for _ in 1..CHECK_PAGES {
+            let commit = &node["commits"]["nodes"][0]["commit"];
+            let page = &commit["statusCheckRollup"]["contexts"]["pageInfo"];
+            if page["hasNextPage"] != true {
+                break;
+            }
+            let oid = commit["oid"].clone();
+            let asked = json!({ "id": number, "cursor": page["endCursor"] });
+            let mut data: Value = self
+                .repo_graph(fields, ",$id:Int!,$cursor:String", asked)
+                .map_err(|error| error.message)?;
+            let next = &mut data["pullRequest"]["commits"]["nodes"][0]["commit"];
+            if next["oid"] != oid {
+                return Err("The pull request changed while its checks were read.".into());
+            }
+            let mut next = next["statusCheckRollup"]["contexts"].take();
+            let contexts =
+                &mut node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"];
+            if let (Some(all), Some(found)) = (
+                contexts["nodes"].as_array_mut(),
+                next["nodes"].as_array_mut(),
+            ) {
+                all.append(found);
+            }
+            contexts["pageInfo"] = next["pageInfo"].take();
+        }
+        Ok(())
+    }
+
     /// The object a ref points at, only for the exact name.
     fn ref_sha(&self, kind: &str, name: &str) -> Result<Option<String>, String> {
         let refs = self.get(&format!("/git/matching-refs/{kind}/{}", path_of(name)))?;
@@ -325,13 +365,14 @@ fn hash_file(path: &Path, limit: u64) -> Result<String, String> {
 impl ReleaseHost for GithubProvider<'_> {
     fn pull(&self, number: u64) -> Result<PullState, String> {
         let fields = format!("pullRequest(number:$id) {{ {PULL_FIELDS} }}");
-        let data: Value = self
+        let mut data: Value = self
             .repo_graph(&fields, ",$id:Int!", json!({ "id": number }))
             .map_err(|error| error.message)?;
-        let node = &data["pullRequest"];
+        let node = &mut data["pullRequest"];
         if node["number"].as_u64() != Some(number) {
             return Err("Could not read the pull request.".into());
         }
+        self.more_checks(number, node)?;
         Ok(pull_of(node))
     }
 

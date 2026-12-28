@@ -43,7 +43,7 @@ fn pull_step(run: Option<&Run>, pull: Option<&PullState>) -> (String, String, Ma
     (title, words, Mark::Done)
 }
 
-fn checks_step(run: Option<&Run>, pull: Option<&PullState>) -> (String, String, Mark) {
+fn checks_step(run: Option<&Run>, pull: Option<&PullState>, waits: bool) -> (String, String, Mark) {
     let title = "Checks".to_string();
     if run.is_some_and(|run| run.merge_sha.is_some()) {
         return (title, "Passed".into(), Mark::Done);
@@ -54,8 +54,10 @@ fn checks_step(run: Option<&Run>, pull: Option<&PullState>) -> (String, String, 
         (format!("{passed} passed, {failed} failed"), Mark::Bad)
     } else if running > 0 {
         (format!("{passed} passed, {running} running"), Mark::Now)
+    } else if checks.is_empty() && waits {
+        ("Waiting for checks".into(), Mark::Now)
     } else if checks.is_empty() {
-        ("No checks".into(), Mark::Done)
+        ("No checks ran".into(), Mark::Done)
     } else {
         (format!("{passed} passed"), Mark::Done)
     };
@@ -109,7 +111,7 @@ fn five(app: &App, run: Option<&Run>) -> Vec<(String, String, Mark)> {
     };
     vec![
         pull_step(run, pull),
-        checks_step(run, pull),
+        checks_step(run, pull, state.waits_for_checks()),
         (
             "Merge and tag".into(),
             merge,
@@ -437,7 +439,7 @@ fn outward(app: &App, run: &Run) -> Vec<String> {
         .and_then(|page| page.pull.as_ref())
         .is_some_and(|pull| pull.checks.is_empty());
     if unchecked && run.merge_sha.is_none() {
-        lines.push("No checks run on this pull request".to_string());
+        lines.push("No checks ran on this pull request.".to_string());
     }
     lines
 }
