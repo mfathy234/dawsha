@@ -344,23 +344,10 @@ pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
     if !focused {
         app.files.bottom_panel_drag_start = None;
         app.files.column_drag_start = None;
-        if app.settings.catch_up {
+        // Losing focus again during an absence does not start it over.
+        if app.away_since.is_none() {
             app.away_since = Some(std::time::Instant::now());
-            app.away_worked.clear();
-            app.away_unread.clear();
-            app.away_limit_before = five_hour_limit(app);
-            let blocked = app
-                .panes
-                .iter()
-                .filter(|pane| pane.activity == Some(dawsha_status::rules::RuleState::Blocked))
-                .map(|pane| (pane.snapshot.session, 0))
-                .collect();
-            app.away_needs_since = blocked;
-            app.away_snapshot_seq = app
-                .panes
-                .iter()
-                .map(|pane| (pane.snapshot.session, pane.snapshot.seq))
-                .collect();
+            super::away_card::left(app);
             app.away_watch_at = Some(std::time::Instant::now());
         }
         return Task::none();
@@ -371,85 +358,7 @@ pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
     let away = std::time::Instant::now().saturating_duration_since(since);
     app.away_watch_at = None;
     let away_ms = u64::try_from(away.as_millis()).unwrap_or(u64::MAX);
-    if !app.settings.catch_up || away_ms < dawsha_system::away::AWAY_MIN_MS {
-        app.away_worked.clear();
-        app.away_unread.clear();
-        app.away_limit_before = None;
-        app.away_needs_since.clear();
-        app.away_snapshot_seq.clear();
-        return Task::none();
-    }
-    let now = away_ms;
-    let sessions = app
-        .panes
-        .iter()
-        .filter(|pane| pane.kind.agent().is_some())
-        .map(|pane| dawsha_system::away::CatchUpSession {
-            pane_id: pane.snapshot.session.0.to_string(),
-            name: pane.name.clone(),
-            state: if pane.activity == Some(dawsha_status::rules::RuleState::Blocked) {
-                dawsha_system::away::CatchUpState::Needs
-            } else if pane.activity == Some(dawsha_status::rules::RuleState::Working) {
-                dawsha_system::away::CatchUpState::Working
-            } else if pane.ended() {
-                dawsha_system::away::CatchUpState::Done
-            } else {
-                dawsha_system::away::CatchUpState::Idle
-            },
-            unread: app.away_unread.contains(&pane.snapshot.session)
-                || app
-                    .away_snapshot_seq
-                    .get(&pane.snapshot.session)
-                    .is_some_and(|seq| *seq != pane.snapshot.seq),
-            since: app
-                .away_needs_since
-                .get(&pane.snapshot.session)
-                .copied()
-                .unwrap_or(away_ms),
-            line: pane
-                .snapshot
-                .lines
-                .last()
-                .map_or_else(|| "No recent output.".to_string(), Clone::clone),
-            worked: app.away_worked.contains(&pane.snapshot.session),
-            ci_failed: app
-                .pr_watch
-                .states
-                .get(&pane.snapshot.session.0.to_string())
-                .filter(|state| state.phase == "failed")
-                .map_or_else(String::new, dawsha_devops::watch_text::pr_line),
-            changed: None,
-        })
-        .collect::<Vec<_>>();
-    let rows = dawsha_system::away::catch_up_rows(&sessions, now);
-    if dawsha_system::away::catch_up_wanted(away_ms, app.settings.catch_up, &rows) {
-        let count = app.away_worked.len();
-        let rows = rows
-            .into_iter()
-            .filter_map(|row| {
-                row.pane_id
-                    .parse::<u64>()
-                    .ok()
-                    .map(|session| super::CatchUpRow {
-                        session: dawsha_core::ids::SessionId(session),
-                        name: row.name,
-                        label: row.label,
-                        what: row.what,
-                    })
-            })
-            .collect();
-        let limit =
-            dawsha_system::away::limit_sentence(app.away_limit_before, five_hour_limit(app));
-        app.catch_up = Some(super::CatchUp {
-            headline: dawsha_system::away::catch_up_headline(away_ms, count, &limit),
-            rows,
-        });
-    }
-    app.away_worked.clear();
-    app.away_unread.clear();
-    app.away_limit_before = None;
-    app.away_needs_since.clear();
-    app.away_snapshot_seq.clear();
+    super::away_card::returned(app, away_ms);
     Task::none()
 }
 
@@ -461,7 +370,7 @@ pub(super) fn away_poll(app: &mut App, facts: dawsha_system::away::AwayFacts) ->
     };
     let away = dawsha_system::away::is_away(facts) || !app.window_visible;
     if away {
-        if app.away_since.is_none() && app.settings.catch_up {
+        if app.away_since.is_none() {
             let task = focus_changed(app, false);
             // After a sleep the time away began before the PC woke, even to its lock screen.
             if facts.window_focused && (!facts.locked || facts.suspended) {
@@ -482,68 +391,17 @@ pub(super) fn away_poll(app: &mut App, facts: dawsha_system::away::AwayFacts) ->
     Task::none()
 }
 
-fn five_hour_limit(app: &App) -> Option<f64> {
-    let claude = app
-        .panel
-        .accounts
-        .view
-        .as_ref()
-        .into_iter()
-        .flat_map(|view| &view.rows)
-        .flat_map(|row| &row.limits)
-        .filter(|bar| bar.label == "5-hour")
-        .map(|bar| bar.percent);
-    let other = app
-        .other_limits
-        .known
-        .as_ref()
-        .into_iter()
-        .flat_map(|known| [&known.codex, &known.agy])
-        .flatten()
-        .flat_map(|entry| &entry.windows)
-        .filter(|window| window.key == "five_hour")
-        .map(|window| window.percent);
-    claude.chain(other).reduce(f64::max)
-}
-
-/// Records working agent sessions no more than once every four seconds during an absence.
+/// Looks at the sessions no more than once every four seconds during an absence.
 pub(super) fn track_away_work(app: &mut App, now: std::time::Instant) {
-    if app.away_since.is_none() || app.away_watch_at.is_some_and(|at| now < at) {
+    if app.away_since.is_none() {
+        super::away_card::sweep(app);
+        return;
+    }
+    if app.away_watch_at.is_some_and(|at| now < at) {
         return;
     }
     app.away_watch_at = Some(now + std::time::Duration::from_secs(4));
-    app.away_unread.extend(app.panes.iter().filter_map(|pane| {
-        app.away_snapshot_seq
-            .get(&pane.snapshot.session)
-            .is_some_and(|seq| *seq != pane.snapshot.seq)
-            .then_some(pane.snapshot.session)
-    }));
-    let elapsed = app
-        .away_since
-        .map(|since| {
-            u64::try_from(now.saturating_duration_since(since).as_millis()).unwrap_or(u64::MAX)
-        })
-        .unwrap_or(0);
-    let blocked = app
-        .panes
-        .iter()
-        .filter(|pane| pane.activity == Some(dawsha_status::rules::RuleState::Blocked))
-        .map(|pane| pane.snapshot.session)
-        .collect::<std::collections::HashSet<_>>();
-    app.away_needs_since
-        .retain(|session, _| blocked.contains(session));
-    for session in blocked {
-        app.away_needs_since.entry(session).or_insert(elapsed);
-    }
-    app.away_worked.extend(
-        app.panes
-            .iter()
-            .filter(|pane| {
-                pane.kind.agent().is_some()
-                    && pane.activity == Some(dawsha_status::rules::RuleState::Working)
-            })
-            .map(|pane| pane.snapshot.session),
-    );
+    super::away_card::sample(app);
 }
 
 /// Stops the Missions engine before the app exits.

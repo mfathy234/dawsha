@@ -221,6 +221,7 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
                 };
                 super::pip_life::happened(app, event);
             }
+            super::away_card::pull_changed(app, &update.key, update.state.as_ref());
             apply_state(app, *update);
             toast
         }

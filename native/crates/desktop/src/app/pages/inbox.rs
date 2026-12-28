@@ -50,7 +50,7 @@ pub struct InboxState {
     pub drafts: HashMap<u64, String>,
     pub detail: Option<(u64, Detail)>,
     /// The session and screen last answered, so one screen is answered once.
-    answered: Option<(u64, String)>,
+    pub(crate) answered: Option<(u64, String)>,
     /// The session whose pasted reply has not been sent yet.
     sending: Option<u64>,
     detail_read: Option<(u64, Instant)>,
