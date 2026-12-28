@@ -92,12 +92,18 @@ fn about(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             vec![arg("ids", WORDS_MAX, true), arg("why", WORDS_MAX, false)],
         ),
         "mockup_suggest" => (
-            "Suggest a picture as the mockup of one check from checks_get. Only the person can approve it.",
+            "Suggest a picture as the mockup of one check you showed with checks_show, by its title. Only the person can approve it.",
             vec![arg("check", NAME_MAX, true), arg("path", WORDS_MAX, true)],
         ),
         "mockup_compare" => (
-            "Read where the built screen differs from the approved mockup of a check, and what the person sent back.",
-            vec![arg("check", NAME_MAX, true)],
+            "Read where the built screen differs from the approved mockup of a check, and what the person sent back. You may name places with lines such as \"1: Stamps are smaller\".",
+            vec![
+                arg("check", NAME_MAX, true),
+                Arg {
+                    lines: true,
+                    ..arg("names", WORDS_MAX, false)
+                },
+            ],
         ),
         "away_summary" => (
             "Read what happened in this project while the person was away: what waits for them, what failed and what got done.",

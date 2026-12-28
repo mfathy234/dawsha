@@ -79,6 +79,7 @@ pub mod marks;
 pub mod menu;
 mod meter;
 pub mod mission;
+pub mod mockup;
 pub mod motion;
 mod moves;
 pub mod nav;

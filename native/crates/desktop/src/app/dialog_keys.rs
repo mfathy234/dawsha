@@ -24,6 +24,11 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
     let Some(dismiss) = dismiss_message(app) else {
         return skips_intro.then(|| update(app, Msg::Pip(super::PipMsg::IntroSkip)));
     };
+    let arrows =
+        super::turns::mockup_key(app, event).or_else(|| super::turns::tried_key(app, event));
+    if let Some(message) = arrows {
+        return Some(update(app, message));
+    }
     if app.drawing.open.is_some() {
         return Some(super::drawing::key(app, event));
     }
@@ -297,6 +302,13 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         if app.chat.compose.preview.is_some() {
             return Some(Msg::Compose(super::ComposeMsg::ClosePreview));
         }
+    }
+    if app.turns.tries.removing.is_some() {
+        let cancel = super::turns::TriedMsg::RemoveCancel;
+        return Some(Msg::Turn(super::turns::TurnMsg::Tried(cancel)));
+    }
+    if let Some(message) = super::turns::mockup_escape(app) {
+        return Some(message);
     }
     if app.turns.tries.opened().is_some() {
         let close = super::turns::TriedMsg::Open(None);
