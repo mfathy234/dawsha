@@ -96,7 +96,7 @@ fn about(name: &str) -> Option<(&'static str, Vec<Arg>)> {
             vec![arg("check", NAME_MAX, true), arg("path", WORDS_MAX, true)],
         ),
         "mockup_compare" => (
-            "Read where the built screen differs from the approved mockup of a check, and what the person sent back. You may name places with lines such as \"1: Stamps are smaller\".",
+            "Read where the built screen differs from the approved mockup of a check, and what the person sent back. You may name places with lines such as \"1: Stamps are smaller\". The person can also send comments on a picture.",
             vec![
                 arg("check", NAME_MAX, true),
                 Arg {

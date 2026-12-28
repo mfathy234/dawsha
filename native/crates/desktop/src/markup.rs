@@ -58,6 +58,8 @@ pub fn sheet(ratio: f32) -> Size {
 /// The unsent marks of one picture.
 #[derive(Debug)]
 pub struct Drawing {
+    /// The picture the marks were made on; a newer one never takes them.
+    pub picture: Handle,
     pub editor: Editor,
     pub pins: Vec<Pin>,
     /// The comment tool is the one in use.
@@ -69,11 +71,12 @@ pub struct Drawing {
 }
 
 impl Drawing {
-    pub fn new(ratio: f32) -> Self {
+    pub fn new(picture: Handle, ratio: f32) -> Self {
         let mut editor = Editor::new("", Vec::new());
         editor.ink = Ink::Red;
         editor.frame = Some(sheet(ratio));
         Self {
+            picture,
             editor,
             pins: Vec::new(),
             commenting: false,
@@ -303,14 +306,36 @@ impl Marking {
         self.drawings.get_mut(&of)
     }
 
-    /// Opens the drawing of a picture, keeping what is already on it.
-    pub fn show(&mut self, session: SessionId, title: &str, which: Which, ratio: f32) {
-        let drawing = self
-            .drawings
-            .entry((session, title.to_owned(), which))
-            .or_insert_with(|| Drawing::new(ratio));
-        // A newer picture may have another shape.
-        drawing.editor.frame = Some(sheet(ratio));
+    /// Whether marks not yet sent sit on another picture than `current`.
+    pub fn older(&self, session: SessionId, title: &str, which: Which, current: &Handle) -> bool {
+        self.get(session, title, which)
+            .is_some_and(|d| d.marked() && d.picture.id() != current.id())
+    }
+
+    /// Whether any picture of a check has marks not yet sent.
+    pub fn unsent(&self, session: SessionId, title: &str) -> bool {
+        [Which::Built, Which::Mockup]
+            .into_iter()
+            .any(|which| self.get(session, title, which).is_some_and(Drawing::marked))
+    }
+
+    /// Opens the drawing of a picture. Unsent marks come with the picture they were made on.
+    pub fn show(
+        &mut self,
+        session: SessionId,
+        title: &str,
+        which: Which,
+        picture: Handle,
+        ratio: f32,
+    ) {
+        let of = (session, title.to_owned(), which);
+        let stale = self.drawings.get(&of);
+        if stale.is_some_and(|d| !d.marked() && d.picture.id() != picture.id()) {
+            self.drawings.remove(&of);
+        }
+        self.drawings
+            .entry(of)
+            .or_insert_with(|| Drawing::new(picture, ratio));
         self.view = Some(MarkupView {
             session,
             title: title.to_owned(),
@@ -391,7 +416,8 @@ mod tests {
 
     fn drawn() -> (Marking, SessionId) {
         let (mut marking, session) = (Marking::default(), SessionId(1));
-        marking.show(session, "Pay", Which::Built, 0.5);
+        let picture = Handle::from_bytes(Vec::new());
+        marking.show(session, "Pay", Which::Built, picture, 0.5);
         if let Some(drawing) = marking.open_mut() {
             drawing.pin([600.0, 100.0]);
             drawing.field = Some((0, "Too low".into()));

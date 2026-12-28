@@ -2,7 +2,7 @@
 //! Pictures come from paths an agent names, so only plain image files of the session's folder or the temp folder are
 //! read, and only shrunk copies are kept, in memory.
 
-use crate::markup::{Comment, Marking};
+use crate::markup::{Comment, Marking, Which};
 use crate::mockup::{Mockup, Suggestion};
 use dawsha_cli::session_mcp::{SHOW_STEPS_MAX, TEXT_MAX};
 use dawsha_core::ids::SessionId;
@@ -160,8 +160,24 @@ impl Tries {
             }
             None => held.push(tried),
         }
-        let over = held.len().saturating_sub(HELD_MAX);
-        held.drain(..over);
+        // The oldest without unsent marks makes room.
+        while held.len() > HELD_MAX {
+            let older = &held[..held.len() - 1];
+            let unmarked = older
+                .iter()
+                .position(|t| !self.marking.unsent(session, &t.title));
+            held.remove(unmarked.unwrap_or(0));
+        }
+    }
+
+    /// The side of a check whose unsent marks sit on an earlier picture.
+    pub fn older_marks(&self, session: SessionId, tried: &Tried) -> Option<Which> {
+        let mockup = tried.mockup.as_ref().map(|m| (Which::Mockup, &m.shot.full));
+        [Some((Which::Built, &tried.after.full)), mockup]
+            .into_iter()
+            .flatten()
+            .find(|(which, now)| self.marking.older(session, &tried.title, *which, now))
+            .map(|(which, _)| which)
     }
 
     /// Where the open one stands among its session's, and how many there are.
@@ -445,6 +461,39 @@ mod tests {
             asked: Vec::new(),
             told: false,
         }
+    }
+
+    #[test]
+    fn marks_stay_with_the_picture_they_were_made_on() {
+        let (mut tries, session) = (Tries::default(), SessionId(1));
+        tries.add(session, tried("Pay", true));
+        let first = tried("Pay", true).after.full;
+        tries.add(session, tried("Pay", true));
+        let now = tries.of(session)[0].after.full.clone();
+        tries
+            .marking
+            .show(session, "Pay", Which::Built, now.clone(), 1.0);
+        if let Some(drawing) = tries.marking.open_mut() {
+            drawing.pin([10.0, 10.0]);
+        }
+        assert!(!tries.marking.older(session, "Pay", Which::Built, &now));
+        tries.add(session, tried("Pay", true));
+        assert_eq!(
+            tries.older_marks(session, &tries.of(session)[0]),
+            Some(Which::Built)
+        );
+        tries.marking.keep_marks();
+        tries
+            .marking
+            .show(session, "Pay", Which::Built, first.clone(), 1.0);
+        let shown = tries.marking.open().map(|(_, d)| d.picture.id());
+        assert_eq!(shown, Some(now.id()));
+        tries.marking.discard();
+        tries
+            .marking
+            .show(session, "Pay", Which::Built, first.clone(), 1.0);
+        let shown = tries.marking.open().map(|(_, d)| d.picture.id());
+        assert_eq!(shown, Some(first.id()));
     }
 
     #[test]
