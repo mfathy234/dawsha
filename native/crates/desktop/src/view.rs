@@ -607,11 +607,6 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
             .map(|dialog| dialogs_import::data_import_dialog(dialog, app.old_app.is_some(), p)),
     );
     slots.push(
-        app.catch_up
-            .as_ref()
-            .map(|catch_up| dialogs::catch_up_dialog(catch_up, p)),
-    );
-    slots.push(
         app.control
             .asking_on
             .then(|| agent_control::turn_on_dialog(p)),

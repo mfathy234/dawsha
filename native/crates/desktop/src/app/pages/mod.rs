@@ -25,8 +25,6 @@ pub enum PageMsg {
     Tasks(TasksMsg),
     Instructions(InstructionsMsg),
     Inbox(InboxMsg),
-    /// The catch-up dialog's "Open inbox".
-    InboxFromCatchUp,
 }
 
 /// What the full pages have loaded and what is open on them.
@@ -46,11 +44,6 @@ pub(super) fn update(app: &mut App, message: PageMsg) -> Task<Msg> {
         PageMsg::Tasks(message) => tasks::update(app, message),
         PageMsg::Instructions(message) => instructions::update(app, message),
         PageMsg::Inbox(message) => inbox::update(app, message),
-        PageMsg::InboxFromCatchUp => {
-            let dismissed = super::update(app, Msg::DismissCatchUp);
-            let shown = super::update(app, Msg::SetLayout(Layout::Inbox));
-            Task::batch([dismissed, shown])
-        }
     }
 }
 

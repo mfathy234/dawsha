@@ -20,6 +20,7 @@ pub mod ask_agent;
 mod ask_mask;
 pub mod automation;
 pub mod awake;
+pub mod away_card;
 pub mod background_image;
 pub mod board_cache;
 pub mod board_load;

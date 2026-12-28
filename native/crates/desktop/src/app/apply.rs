@@ -104,6 +104,7 @@ pub(super) fn drain_output(app: &mut App) -> (bool, Task<Msg>) {
         }
         if let Some((session, exit_code, duration_ms, command, folder)) = finished {
             super::pip_play::command_ended(app, &command, exit_code);
+            super::away_card::command_ended(app, session, &command, exit_code);
             tasks.push(super::terminal::completed(
                 app,
                 session,

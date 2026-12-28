@@ -19,6 +19,7 @@ pub use self::agent_update::AgentUpdateMsg;
 mod apply;
 mod ask;
 pub mod automation;
+pub mod away_card;
 pub mod background;
 mod bridge;
 pub mod broadcast;
@@ -560,15 +561,6 @@ impl Layout {
     }
 }
 
-/// The catch-up rows shown after the window has been unfocused for at least twenty minutes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CatchUp {
-    /// The absence, worked-session count and any limit change shown in the heading.
-    pub headline: String,
-    /// Waiting or completed sessions to review.
-    pub rows: Vec<CatchUpRow>,
-}
-
 /// A completed shell command received from shell integration output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FinishedCommand {
@@ -582,19 +574,6 @@ pub struct FinishedCommand {
     pub exit_code: i32,
     /// Elapsed time reported by the shell, in milliseconds.
     pub duration_ms: u64,
-}
-
-/// One session shown in the return-from-away dialog.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CatchUpRow {
-    /// The session to focus when selected.
-    pub session: SessionId,
-    /// The session name.
-    pub name: String,
-    /// Why the session is in the list.
-    pub label: String,
-    /// One line describing what it waits for or completed.
-    pub what: String,
 }
 
 /// The pane's cached Git lookup, with a separate not-a-repository state for the chip view.
@@ -1126,20 +1105,10 @@ pub struct App {
     pub preset_dialog: Option<presets::PresetDialog>,
     /// When the main window last lost focus, while catch-up is enabled.
     pub away_since: Option<std::time::Instant>,
-    /// Sessions observed working during this absence.
-    pub away_worked: std::collections::HashSet<SessionId>,
-    /// Sessions whose terminal output changed while the owner was away.
-    pub away_unread: std::collections::HashSet<SessionId>,
-    /// Elapsed absence time when each session first needed the owner.
-    pub away_needs_since: HashMap<SessionId, u64>,
-    /// The highest known 5-hour limit percentage when the owner left.
-    pub away_limit_before: Option<f64>,
-    /// Snapshot sequence numbers from the start of the absence.
-    pub away_snapshot_seq: HashMap<SessionId, u64>,
-    /// Next time the away-work set may inspect panes.
+    /// What the sessions did during this absence.
+    pub away_watch: Option<crate::away_card::Watch>,
+    /// When the sessions are next looked at during an absence.
     pub away_watch_at: Option<std::time::Instant>,
-    /// Sessions needing attention when returning from a long absence.
-    pub catch_up: Option<CatchUp>,
     /// Most recent completed shell commands, received from the supervisor.
     pub finished_commands: Vec<FinishedCommand>,
     /// Current taskbar progress reported by each terminal session.
@@ -2054,10 +2023,8 @@ pub enum Msg {
     SetLongCommandNotifications(bool),
     /// Whether to show a catch-up card after a long absence.
     SetCatchUp(bool),
-    /// Dismiss the return-from-away catch-up card.
-    DismissCatchUp,
-    /// Focus a session from the return-from-away catch-up card.
-    FocusCatchUp(SessionId),
+    /// A button of the "While you were away" card.
+    Away(away_card::AwayMsg),
     /// Start with Windows was read or changed.
     StartupLoaded(Result<StartupState, String>),
     /// Start the native preview with Windows, or not.
@@ -2570,13 +2537,8 @@ impl App {
             highlights: Default::default(),
             todo_stalled: Default::default(),
             away_since: None,
-            away_worked: std::collections::HashSet::new(),
-            away_unread: std::collections::HashSet::new(),
-            away_needs_since: HashMap::new(),
-            away_limit_before: None,
-            away_snapshot_seq: HashMap::new(),
+            away_watch: None,
             away_watch_at: None,
-            catch_up: None,
             finished_commands: Vec::new(),
             terminal_progress: HashMap::new(),
             needs: NeedsWatch::new(),
@@ -4301,30 +4263,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetLongCommandNotifications(on) => {
             change_settings(app, |s| s.notify_long_commands = on)
         }
-        Msg::SetCatchUp(on) => {
-            change_settings(app, |s| s.catch_up = on);
-            if !on {
-                app.away_since = None;
-                app.away_worked.clear();
-                app.away_unread.clear();
-                app.away_needs_since.clear();
-                app.away_limit_before = None;
-                app.away_snapshot_seq.clear();
-                app.away_watch_at = None;
-                app.catch_up = None;
-            }
-        }
-        Msg::DismissCatchUp => app.catch_up = None,
-        Msg::FocusCatchUp(session) => {
-            app.catch_up = None;
-            if let Some(index) = app
-                .panes
-                .iter()
-                .position(|pane| pane.snapshot.session == session)
-            {
-                app.focused = index;
-            }
-        }
+        Msg::SetCatchUp(on) => change_settings(app, |s| {
+            s.home_layout = if on {
+                s.home_layout.with("away")
+            } else {
+                s.home_layout.without("away")
+            };
+        }),
+        Msg::Away(message) => return away_card::handle(app, message),
         Msg::StartupLoaded(result) => startup_loaded(app, result),
         Msg::SetStartWithWindows(on) => {
             return startup_set(on, windows::hides_at_login(&app.settings))

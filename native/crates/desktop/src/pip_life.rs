@@ -8,8 +8,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-/// How long away from the window before Pip has a recap.
-pub const RECAP_AWAY: Duration = Duration::from_secs(10 * 60);
 /// How long a recap, a nudge and a cheer stay.
 pub const RECAP_FOR: Duration = Duration::from_secs(45);
 pub const NUDGE_FOR: Duration = Duration::from_secs(60);
@@ -99,6 +97,8 @@ pub enum PipAct {
     OpenRun(String, String),
     /// Continue the chat with Codex, in this session.
     Switch(u64),
+    /// Show Home, where the "While you were away" card is.
+    Home,
     Dismiss,
 }
 
@@ -193,7 +193,6 @@ pub struct PipLife {
     /// The Orchestrator question already opened from the note.
     pub put_off: Option<(String, String)>,
     pub nudged: HashSet<u64>,
-    pub away_since: Option<Instant>,
     pub walk: Option<Walk>,
     /// How far up from the window's bottom Pip keeps clear for a notice in the corner.
     pub over_notice: f32,

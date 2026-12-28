@@ -510,6 +510,8 @@ pub struct Settings {
     pub notify_long_commands: bool,
     /// Whether returning after a long absence shows waiting and finished agent sessions.
     pub catch_up: bool,
+    /// The "While you were away" card, until "Got it".
+    pub away_card: Option<crate::away_card::Card>,
     /// Whether Windows startup launches the main window hidden with the tray icon available.
     pub start_hidden: bool,
     /// What the main window's close button does (Dawsha 1's `desktop.closeBehavior`).
@@ -762,6 +764,7 @@ impl Default for Settings {
             notification_sound: false,
             notify_long_commands: true,
             catch_up: false,
+            away_card: None,
             start_hidden: false,
             close_behavior: CloseBehavior::Quit,
             highlights: Highlights::default(),
@@ -1036,6 +1039,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    settings.away_card = obj
+        .get("awayCard")
+        .and_then(crate::away_card::Card::from_value);
     if let Some(v) = obj.get("catchUp") {
         match v.as_bool() {
             Some(b) => settings.catch_up = b,
@@ -1777,6 +1783,11 @@ pub fn to_json(settings: &Settings) -> String {
         crate::sessions_prefs::write(&settings.sessions, object);
         crate::settings_more::write(&settings.more, object);
         settings.ticket_notes.write(object);
+        let away = settings
+            .away_card
+            .as_ref()
+            .map(crate::away_card::Card::to_value);
+        object.insert("awayCard".into(), away.unwrap_or_default());
     }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
