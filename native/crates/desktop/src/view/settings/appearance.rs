@@ -2,8 +2,10 @@
 
 use super::{action, choice, line, subhead, toggle, Block, Item, Keys};
 use super::{app_style, behaviour, family, pages};
+use crate::app::news::NewsMsg;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
+use crate::news::{Place, Show};
 use crate::sessions_prefs::GridStyle;
 use crate::settings::{Accent, Theme};
 use crate::theme::lantern::{self, Change, Member, Tint};
@@ -402,6 +404,36 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             Some(s.pip.who.settings_line().into()),
             s.companion,
             Some(Msg::SetCompanion(!s.companion)),
+        ),
+        choice(
+            look,
+            "Tell me when something finishes",
+            None,
+            [
+                ("Everything", Show::All),
+                ("Needs me or all done", Show::Key),
+                ("Off", Show::Off),
+            ]
+            .into_iter()
+            .map(|(label, show)| {
+                let message = Msg::News(NewsMsg::Show(show));
+                (label, s.news.show == show, message)
+            })
+            .collect(),
+            true,
+        ),
+        choice(
+            look,
+            "Where",
+            None,
+            [("Companion", Place::Companion), ("Top bar", Place::TopBar)]
+                .into_iter()
+                .map(|(label, place)| {
+                    let message = Msg::News(NewsMsg::Place(place));
+                    (label, s.news.place == place, message)
+                })
+                .collect(),
+            true,
         ),
         action(
             look,

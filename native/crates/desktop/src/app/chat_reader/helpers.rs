@@ -4,6 +4,7 @@ use super::{ChatReader, Role};
 use dawsha_agents::inventory::{merge_helper, ChatInventory, InventoryHelper, InventoryParser};
 use dawsha_agents::worker_logs::{WorkerRow, WorkerState};
 use dawsha_agents::workers::AgentKind;
+use dawsha_sessions::SessionHomes;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -374,4 +375,30 @@ fn codex_head(line: &str) -> Option<CodexHelper> {
             .unwrap_or(0),
         id: meta.session_id,
     })
+}
+
+impl ChatReader {
+    /// The session's own helpers, without reading the rest of what it used.
+    pub(in crate::app) fn helpers_of(
+        &mut self,
+        homes: &SessionHomes,
+        agent_name: &str,
+        session_id: &str,
+        folder: &str,
+        now: Instant,
+    ) -> Result<Vec<InventoryHelper>, String> {
+        let Some((agent, path)) = self.session_log(homes, agent_name, session_id, folder)? else {
+            return Ok(Vec::new());
+        };
+        self.left = super::tail::READ_BUDGET;
+        let mut inventory = ChatInventory::default();
+        match agent {
+            AgentKind::Claude => self.claude_helpers(&mut inventory, &path, session_id)?,
+            AgentKind::Codex => {
+                let sessions = homes.codex.join("sessions");
+                self.codex_helpers(&mut inventory, &sessions, session_id, now)?;
+            }
+        }
+        Ok(inventory.helpers)
+    }
 }

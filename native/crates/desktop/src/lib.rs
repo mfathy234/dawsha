@@ -130,6 +130,7 @@ pub mod missions_ui;
 pub mod mockup;
 pub mod model_list;
 pub mod model_search;
+pub mod news;
 pub mod note_blocks;
 pub mod notebook;
 pub mod notify;

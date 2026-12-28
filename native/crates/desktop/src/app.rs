@@ -114,6 +114,7 @@ mod missions_wizard;
 mod notes_history;
 pub(crate) use self::notes_history::action as notice_action;
 pub mod factory;
+pub mod news;
 mod notify;
 mod ops;
 mod orch_ui;
@@ -1012,6 +1013,8 @@ pub struct App {
     pub moves: moves::Moves,
     /// Pip's walk, note and events.
     pub pip_life: crate::pip_life::PipLife,
+    /// What the companion has to tell.
+    pub news: news::State,
     /// Pip in the hand, its menu, nap and introduction.
     pub pip_ui: PipUi,
     /// Set while Home draws Pip's card in view, so the floating Pip stays away.
@@ -2186,6 +2189,7 @@ pub enum Msg {
     HomeCard(HomeCardMsg),
     /// A button on Pip's note.
     PipNote(crate::pip_life::PipAct),
+    News(news::NewsMsg),
     /// Pip was dragged, right-clicked or chosen from.
     Pip(PipMsg),
 }
@@ -2495,6 +2499,7 @@ impl App {
             reduced_motion,
             moves: Default::default(),
             pip_life: Default::default(),
+            news: Default::default(),
             pip_ui: Default::default(),
             pip_seated: Default::default(),
             notice_reach: Default::default(),
@@ -3350,6 +3355,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let clicks = notify_clicks();
             let todos = todo_feed_tick(app, std::time::Instant::now());
             companion_tick(app);
+            cli_tasks.push(news::tick(app, std::time::Instant::now()));
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let ops = ops::tick(app, now);
@@ -3528,6 +3534,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
         Msg::PipNote(act) => return pip_life::act(app, act),
+        Msg::News(message) => return news::news_update(app, message),
         Msg::Pip(message) => return pip_ui::update_pip(app, message),
         Msg::HomeBoard(message) => return home::home_board_update(app, message),
         Msg::HomeCard(message) => return home_cards::update_cards(app, message),

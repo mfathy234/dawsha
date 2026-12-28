@@ -229,6 +229,8 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
         crate::app::orch_inbox::changed(app);
     }
     for (session, results) in timed {
+        let failed = results.iter().filter(|r| r.status == CheckStatus::Failed);
+        crate::app::news::checks_failed(app, session, failed.count());
         tasks.push(crate::app::slow::note_checks(app, session, &results));
     }
     Task::batch(tasks)

@@ -94,6 +94,8 @@ fn setting_label(key: &str) -> &str {
         "chatSearch" => "Search your chats",
         "companionEnabled" => "Companion",
         "companion" => "Companion look and behaviour",
+        "newsShow" => "Tell me when something finishes",
+        "newsWhere" => "Where the companion's news shows",
         "showAllPorts" => "Show system and background ports",
         "boardFilters" => "Board filters",
         "miniFolded" => "Fold Mini",

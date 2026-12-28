@@ -34,6 +34,7 @@ pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
     let open: Vec<SessionId> = app.panes.iter().map(|p| p.snapshot.session).collect();
     app.needs.retain(&open);
     let completed = done_notices(app);
+    super::news::finished(app, &completed);
     let mut alerts = Vec::new();
     let mut done = Vec::new();
     // A snoozed session is quiet until it wakes; one that needs the owner wakes first.

@@ -67,6 +67,8 @@ mod hung_menu;
 pub mod icons;
 pub mod ime;
 pub mod inventory;
+pub mod island;
+pub mod island_ring;
 pub mod key_card;
 pub mod keyed_rows;
 pub mod layout;

@@ -46,6 +46,8 @@ pub(crate) const KEYS: &[&str] = &[
     "chatSearch",
     "companionEnabled",
     "companion",
+    "newsShow",
+    "newsWhere",
     "showAllPorts",
     "boardFilters",
     "miniFolded",

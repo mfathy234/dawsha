@@ -127,6 +127,10 @@ pub(super) fn missions_loaded(app: &mut App, result: Result<Loaded, String>) {
                     .map(|mission| mission.plan.title.clone())
                     .collect();
             for name in done {
+                let key = format!("mission:{name}");
+                let news = crate::news::News::new(crate::news::Kind::Job, key, &name)
+                    .opens(crate::news::Open::Missions);
+                super::news::tell(app, news);
                 super::pip_life::happened(app, crate::pip_life::PipEvent::Mission { name });
             }
             app.missions.engine = Some(loaded.engine);
