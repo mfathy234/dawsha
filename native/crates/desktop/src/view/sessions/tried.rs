@@ -2,6 +2,7 @@
 
 use crate::app::turns::{place, MockupMsg, TriedMsg, TurnMsg};
 use crate::app::{App, Msg};
+use crate::markup::Which;
 use crate::pane::{Kind as Agent, Pane};
 use crate::tried::{Shot, Tried};
 use crate::ui::{self, icons, Ink, Kind, Look, Role};
@@ -51,7 +52,8 @@ pub(super) fn card<'a>(app: &'a App, pane: &Pane, look: &Look) -> Option<Element
         body = body.push(ui::empty_line(look, "Nothing tried yet."));
     }
     for tried in list {
-        body = body.push(item(look, session, tried));
+        let older = app.turns.tries.older_marks(session, tried);
+        body = body.push(item(look, session, tried, older));
         if let Some(offer) = &tried.suggested {
             body = body.push(suggestion(look, session, tried, &offer.shot));
         }
@@ -124,8 +126,17 @@ fn sent_words(comments: usize) -> String {
     }
 }
 
-fn item<'a>(look: &Look, session: SessionId, tried: &Tried) -> Element<'a, Msg> {
+fn item<'a>(
+    look: &Look,
+    session: SessionId,
+    tried: &Tried,
+    older: Option<Which>,
+) -> Element<'a, Msg> {
     let (ink, words) = match (tried.worked, tried.right) {
+        _ if older.is_some() => {
+            let why = older.map_or("", super::markup::older_words);
+            (Ink::Needs, format!("{why} Your marks are not sent."))
+        }
         (_, false) if tried.told => (Ink::Accent, sent_words(tried.asked.len())),
         (_, true) => (Ink::Done, "You said it looks right".to_owned()),
         (true, _) => (Ink::Text3, format!("Worked, {} ago", age(tried.at))),

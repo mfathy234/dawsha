@@ -86,7 +86,7 @@ fn checks_tools() -> Value {
         ),
         tool(
             "checks_show",
-            "Show the person one thing you tried in the running app, with a picture of the result (PNG, JPEG or WebP, saved in the project's folder or the temp folder). Works only where the person turned it on. title: what a person does, in a few words; the same title replaces the earlier picture. worked: false when it did not, with what is wrong in note. steps: what you did. before: a picture from before the change.",
+            "Show the person one thing you tried in the running app, with a picture of the result (PNG, JPEG or WebP, saved in the project's folder or the temp folder). Works only where the person turned it on. title: what a person does, in a few words; the same title replaces the earlier picture. worked: false when it did not, with what is wrong in note. steps: what you did. before: a picture from before the change. The person can draw on a picture and send you comments about it.",
             json!({
                 "title": text, "worked": { "type": "boolean" }, "picture": path, "before": path, "note": text,
                 "steps": { "type": "array", "maxItems": SHOW_STEPS_MAX, "items": text }

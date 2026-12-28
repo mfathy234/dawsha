@@ -48,8 +48,8 @@ use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use diff::DiffRead;
 use diff::{diff_read, read_diff};
 pub use found::Offer;
+pub use markup::MarkupMsg;
 pub(super) use markup::{escape as markup_escape, key as markup_key};
-pub use markup::{picture_of, MarkupMsg};
 pub(super) use mockup::{escape as mockup_escape, key as mockup_key};
 pub use mockup::{MockupMsg, Picked};
 pub(in crate::app) use rewind::restore_mark;
@@ -278,17 +278,27 @@ pub(super) fn checkpoint_refs(
     dawsha_turns::checkpoint_store::list_checkpoints(folder, session, ids)
 }
 
-/// Whether nothing may be typed at the session: it is gone or has a permission question up.
-fn say_blocked(app: &App, session: SessionId) -> bool {
-    position(app, session).is_none_or(|index| {
-        let pane = &app.panes[index];
-        pane.ended() || pane.activity == Some(dawsha_status::rules::RuleState::Blocked)
-    })
+const CANNOT: &str = "The agent cannot take a message right now.";
+const TYPED_FIRST: &str = "Finish or clear what you typed in the session first.";
+
+/// Why nothing may be typed at the session now: it is gone, it asks something, or a draft is there.
+fn held_back(app: &App, session: SessionId) -> Option<String> {
+    let Some(index) = position(app, session) else {
+        return Some(CANNOT.into());
+    };
+    let pane = &app.panes[index];
+    if pane.ended() || pane.activity == Some(dawsha_status::rules::RuleState::Blocked) {
+        return Some(CANNOT.into());
+    }
+    if super::carry_on::drafted(app, session) {
+        return Some(TYPED_FIRST.into());
+    }
+    super::pr_watch::refusal_of(pane)
 }
 
 /// Types a message into an agent and presses Enter; false when the agent cannot take one.
 fn say(app: &mut App, session: SessionId, text: &str) -> Option<Task<Msg>> {
-    if say_blocked(app, session) {
+    if held_back(app, session).is_some() {
         return None;
     }
     let index = position(app, session)?;

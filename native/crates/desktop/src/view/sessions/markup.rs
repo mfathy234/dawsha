@@ -1,6 +1,6 @@
 //! Drawing on a picture: the tools, the picture with its marks, and the numbered comments.
 
-use crate::app::turns::{picture_of, MarkupMsg, TurnMsg};
+use crate::app::turns::{MarkupMsg, TurnMsg};
 use crate::app::{App, Msg};
 use crate::drawing::canvas::Sheet;
 use crate::drawing::editor::{EditorMsg, Tool};
@@ -68,7 +68,7 @@ fn dialog<'a>(
     };
     let under = if beside { 0.0 } else { LIST_TALL };
     let tall = (app.window.height - AROUND - under).max(PICTURE_LEAST);
-    let picture = stage(look, view, drawing, tried, room, tall);
+    let picture = stage(look, drawing, room, tall);
     let middle: Element<'a, Msg> = if beside {
         row![
             container(picture).center_x(Length::Fixed(room)),
@@ -84,18 +84,32 @@ fn dialog<'a>(
         .spacing(ui::tokens::SP3)
         .into()
     };
-    let body = column![
-        head(look, view, tried),
-        tools(look, drawing),
-        middle,
-        foot(look, drawing)
-    ]
-    .spacing(ui::tokens::SP3);
+    let older = app
+        .turns
+        .tries
+        .older_marks(view.session, tried)
+        .filter(|which| *which == view.which)
+        .map(|which| ui::tc(look, Role::Secondary, Ink::Needs, older_words(which)));
+    let mut body = column![head(look, view, tried)].spacing(ui::tokens::SP3);
+    if let Some(older) = older {
+        body = body.push(older);
+    }
+    let body = body
+        .push(tools(look, drawing))
+        .push(middle)
+        .push(foot(look, drawing));
     let most = app.window.height - 2.0 * (ui::tokens::SP4 + ui::tokens::SP6);
     ui::dialog_layer(
         look,
         ui::dialog_card(look, width, ui::scroll_fit(look, body, most)),
     )
+}
+
+pub(super) fn older_words(which: Which) -> &'static str {
+    match which {
+        Which::Built => "The agent made a newer picture.",
+        Which::Mockup => "The mockup was changed.",
+    }
 }
 
 fn head<'a>(look: &Look, view: &MarkupView, tried: &Tried) -> Element<'a, Msg> {
@@ -159,20 +173,13 @@ fn fitted(frame: Size, width: f32, tall: f32) -> Size {
     Size::new(frame.width * scale, frame.height * scale)
 }
 
-fn stage<'a>(
-    look: &Look,
-    view: &MarkupView,
-    drawing: &'a Drawing,
-    tried: &Tried,
-    room: f32,
-    tall: f32,
-) -> Element<'a, Msg> {
-    let Some((picture, ratio)) = picture_of(tried, view.which) else {
+fn stage<'a>(look: &Look, drawing: &'a Drawing, room: f32, tall: f32) -> Element<'a, Msg> {
+    let Some(frame) = drawing.editor.frame else {
         return Space::new().into();
     };
-    let size = fitted(crate::markup::sheet(ratio), room, tall);
+    let size = fitted(frame, room, tall);
     let (width, height) = (Length::Fixed(size.width), Length::Fixed(size.height));
-    let under = image(picture)
+    let under = image(drawing.picture.clone())
         .width(width)
         .height(height)
         .content_fit(ContentFit::Fill);
@@ -256,7 +263,8 @@ fn foot<'a>(look: &Look, drawing: &Drawing) -> Element<'a, Msg> {
     let ready = drawing.marked() && !drawing.busy;
     let back = ui::btn(look, Kind::Primary, "Send back")
         .on_press_maybe(ready.then(|| send(MarkupMsg::Send)));
-    let said = "The agent gets a copy with your marks. The picture itself is not changed.";
+    let usual = "The agent gets a copy with your marks. The picture itself is not changed.";
+    let said = drawing.editor.said.clone().unwrap_or_else(|| usual.into());
     row![
         back,
         ui::tc(look, Role::Secondary, Ink::Text3, said).width(Length::Fill)

@@ -1,6 +1,6 @@
 //! Drawing on a picture of a check and sending a marked copy back to its session.
 
-use super::{say_blocked, TurnMsg};
+use super::{held_back, TurnMsg};
 use crate::app::{App, Msg};
 use crate::drawing::editor::{EditorMsg, Tool};
 use crate::drawing::model::Pt;
@@ -38,8 +38,8 @@ fn msg(message: MarkupMsg) -> Msg {
     Msg::Turn(TurnMsg::Markup(message))
 }
 
-/// The picture that is drawn on and how tall it is for its width.
-pub fn picture_of(tried: &Tried, which: Which) -> Option<(Handle, f32)> {
+/// The picture as it is now and how tall it is for its width.
+fn picture_of(tried: &Tried, which: Which) -> Option<(Handle, f32)> {
     match which {
         Which::Built => Some((tried.after.full.clone(), tried.after.ratio)),
         Which::Mockup => {
@@ -51,8 +51,9 @@ pub fn picture_of(tried: &Tried, which: Which) -> Option<(Handle, f32)> {
 
 fn show(app: &mut App, session: SessionId, title: &str, which: Which) {
     let tried = app.turns.tries.get(session, title);
-    if let Some((_, ratio)) = tried.and_then(|tried| picture_of(tried, which)) {
-        app.turns.tries.marking.show(session, title, which, ratio);
+    if let Some((picture, ratio)) = tried.and_then(|tried| picture_of(tried, which)) {
+        let marking = &mut app.turns.tries.marking;
+        marking.show(session, title, which, picture, ratio);
     }
 }
 
@@ -77,14 +78,10 @@ fn send(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let (session, title, which) = (view.session, view.title.clone(), view.which);
-    if say_blocked(app, session) {
-        app.status = "The agent cannot take a message right now.".into();
+    if let Some(why) = held_back(app, session) {
+        refused(app, why);
         return Task::none();
     }
-    let tried = app.turns.tries.get(session, &title);
-    let Some((picture, _)) = tried.and_then(|tried| picture_of(tried, which)) else {
-        return Task::none();
-    };
     let colors = Colors::of(&crate::theme::palette_of(&app.settings));
     let Some(drawing) = app.turns.tries.marking.open_mut() else {
         return Task::none();
@@ -95,6 +92,8 @@ fn send(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     drawing.busy = true;
+    drawing.editor.said = None;
+    let picture = drawing.picture.clone();
     let overlay = drawing.overlay(&colors);
     let folder = dawsha_supervisor::paths::data_dir().join("marked");
     crate::work::perform(
@@ -108,6 +107,14 @@ fn send(app: &mut App) -> Task<Msg> {
             ))
         },
     )
+}
+
+/// Says under the picture why the marks did not go; they stay.
+fn refused(app: &mut App, why: String) {
+    if let Some(drawing) = app.turns.tries.marking.open_mut() {
+        drawing.editor.said = Some(why.clone());
+    }
+    app.status = why;
 }
 
 /// Sends the written copy. When the agent cannot take it, the marks stay as they were.
@@ -136,6 +143,8 @@ fn written(
     let marking = &mut app.turns.tries.marking;
     marking.sent(session, title, which, &path, task.is_some());
     let Some(task) = task else {
+        let why = app.status.clone();
+        refused(app, why);
         return delete(vec![path]);
     };
     if let Some(tried) = app.turns.tries.get_mut(session, title) {

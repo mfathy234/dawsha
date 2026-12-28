@@ -1,7 +1,7 @@
 //! "Tried in the app": the switch per project, what the agent shows and what the person answers.
 
 use super::checks::project_of;
-use super::{folder_of, say, sidebar, TurnMsg};
+use super::{folder_of, held_back, say, sidebar, TurnMsg};
 use crate::app::prefs::change_settings;
 use crate::app::{position, App, Msg};
 use crate::tried::{self, Tried};
@@ -103,11 +103,11 @@ fn keep(app: &mut App, session: SessionId, tried: Tried) -> Result<serde_json::V
 
 /// Types `words` at the agent; false when it cannot take them now.
 pub(super) fn tell(app: &mut App, session: SessionId, words: &str) -> Option<Task<Msg>> {
-    let task = say(app, session, words);
-    if task.is_none() {
-        app.status = "The agent cannot take a message right now.".into();
+    if let Some(why) = held_back(app, session) {
+        app.status = why;
+        return None;
     }
-    task
+    say(app, session, words)
 }
 
 fn opened(app: &mut App) -> Option<&mut Tried> {
