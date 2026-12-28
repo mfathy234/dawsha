@@ -77,8 +77,12 @@ pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'
     } else {
         column![pictures, list].spacing(ui::tokens::SP4).into()
     };
-    let body = column![head(look, view, tried), middle, actions(look, view, held)]
-        .spacing(ui::tokens::SP4);
+    let body = column![
+        head(look, view, tried),
+        middle,
+        actions(look, view, held, beside)
+    ]
+    .spacing(ui::tokens::SP4);
     let most = app.window.height - 2.0 * (ui::tokens::SP4 + ui::tokens::SP6);
     Some(ui::dialog_layer(
         look,
@@ -269,21 +273,14 @@ fn place<'a>(look: &Look, view: &CompareView, compared: &Compared, at: usize) ->
         }
     };
     let fill = place.ticked.then_some(look.accent_soft);
-    container(row![tick, name].spacing(ui::tokens::SP3))
+    let words = row![tick, name].spacing(ui::tokens::SP3);
+    ui::fills::on_fill(words, fill, ui::tokens::R_TILE)
         .padding([ui::tokens::SP2, ui::tokens::SP3])
         .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: fill.map(Into::into),
-            border: iced::Border {
-                radius: ui::tokens::R_TILE.into(),
-                ..iced::Border::default()
-            },
-            ..container::Style::default()
-        })
         .into()
 }
 
-fn actions<'a>(look: &Look, view: &CompareView, held: &Mockup) -> Element<'a, Msg> {
+fn actions<'a>(look: &Look, view: &CompareView, held: &Mockup, one_row: bool) -> Element<'a, Msg> {
     let ticked = held
         .found()
         .map(|c| c.places.iter().filter(|p| p.ticked).count());
@@ -308,10 +305,12 @@ fn actions<'a>(look: &Look, view: &CompareView, held: &Mockup) -> Element<'a, Ms
     let draw = ui::btn(look, Kind::Ghost, "Draw on it").on_press(Msg::Turn(TurnMsg::Markup(draw)));
     let another = ui::btn(look, Kind::Ghost, "Use another mockup")
         .on_press(send(MockupMsg::Pick(view.session, view.title.clone())));
-    actions
-        .push(Space::new().width(Length::Fill))
-        .push(draw)
-        .push(another)
-        .wrap()
+    let more = row![draw, another].spacing(ui::tokens::SP2);
+    // A filling space inside a wrapping row would always break the line.
+    if one_row {
+        return row![actions, Space::new().width(Length::Fill), more].into();
+    }
+    column![actions.wrap(), more]
+        .spacing(ui::tokens::SP2)
         .into()
 }

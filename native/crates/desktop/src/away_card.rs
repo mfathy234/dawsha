@@ -391,7 +391,7 @@ pub fn summary(card: &Card, cost: Option<f64>) -> String {
 
 pub fn headline(needs: usize) -> String {
     match needs {
-        0 => "Nothing needs you now.".to_string(),
+        0 => "While you were away".to_string(),
         1 => "One thing needs you.".to_string(),
         n => match NUMBERS.get(n - 1) {
             Some(word) => format!("{word} things need you."),

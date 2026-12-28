@@ -5,12 +5,11 @@ use crate::app::{App, Msg};
 use crate::away_card::{headline, summary, waits};
 use crate::home_needs::QuickReply;
 use crate::theme::Palette;
-use crate::ui::tokens::{R_CARD, R_TILE, SP1, SP2, SP3, SP4, SP6};
+use crate::ui::tokens::{R_TILE, SP1, SP2, SP3, SP4, SP6};
 use crate::ui::{self, icons, Ink, Kind, Look, Role};
-use iced::gradient::Linear;
 use iced::widget::text::Wrapping;
 use iced::widget::{column, container, row, Column};
-use iced::{Alignment, Background, Border, Degrees, Element, Gradient, Length, Padding};
+use iced::{Alignment, Element, Length, Padding};
 
 use super::super::home_edit::remove_tool;
 use super::super::home_marks::agent_mark;
@@ -83,24 +82,8 @@ fn spaced(card: Element<'static, Msg>) -> Element<'static, Msg> {
 }
 
 fn hero(look: &Look, content: Element<'static, Msg>) -> Element<'static, Msg> {
-    let look = *look;
-    container(content)
-        .width(Length::Fill)
+    ui::fills::washed(look, look.needs_soft, content)
         .padding(Padding::from([20.0, SP6]))
-        .style(move |_| {
-            let gradient = Linear::new(Degrees(120.0))
-                .add_stop(0.0, look.needs_soft)
-                .add_stop(0.6, look.card_fill());
-            container::Style {
-                background: Some(Background::Gradient(Gradient::Linear(gradient))),
-                border: Border {
-                    color: look.line,
-                    width: 1.0,
-                    radius: (R_CARD + 2.0).into(),
-                },
-                ..container::Style::default()
-            }
-        })
         .into()
 }
 
@@ -229,23 +212,13 @@ fn need(app: &App, look: &Look, one: NeedRow) -> Element<'static, Msg> {
 }
 
 fn code(look: &Look, command: String) -> Element<'static, Msg> {
-    let fill = look.p.well;
-    container(
-        ui::t(look, Role::Mono, command)
-            .wrapping(Wrapping::WordOrGlyph)
-            .width(Length::Fill),
-    )
-    .width(Length::Fill)
-    .padding(Padding::from([10.0, 14.0]))
-    .style(move |_| container::Style {
-        background: Some(Background::Color(fill)),
-        border: Border {
-            radius: R_TILE.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    })
-    .into()
+    let words = ui::t(look, Role::Mono, command)
+        .wrapping(Wrapping::WordOrGlyph)
+        .width(Length::Fill);
+    ui::fills::on_fill(words, Some(look.p.well), R_TILE)
+        .width(Length::Fill)
+        .padding(Padding::from([10.0, 14.0]))
+        .into()
 }
 
 fn wrong(look: &Look, rows: Vec<Row>) -> Element<'static, Msg> {

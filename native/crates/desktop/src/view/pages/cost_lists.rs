@@ -5,15 +5,14 @@ use crate::app::{App, Msg};
 use crate::cost_page::{CostData, SessionRow};
 use crate::format::cost_text;
 use crate::pane::Kind;
-use crate::ui::tokens::{R_TAB, SP1, SP2, SP3, SP4};
+use crate::ui::tokens::{SP1, SP2, SP3, SP4};
 use crate::ui::{self, BarSize, Ink, Level, Look, Role};
 use dawsha_usage::agent::Agent;
 use dawsha_usage::charge::Work;
 use dawsha_usage::ledger::{Amount, Release};
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::button::{Status, Style};
 use iced::widget::{column, container, row, Column, Row, Space};
-use iced::{Background, Border, Element, Length, Padding};
+use iced::{Element, Length, Padding};
 
 const HELPERS: f32 = 70.0;
 const AMOUNT: f32 = 80.0;
@@ -47,25 +46,12 @@ fn head<'a>(look: &Look, words: &'static str, width: Length, right: bool) -> Ele
 
 /// A row of a table that can be pressed; the open one stays filled.
 fn pressed<'a>(look: &Look, cells: Row<'a, Msg>, on: bool, message: Msg) -> Element<'a, Msg> {
-    let (hover, fill) = (look.hover, look.fill_neutral);
-    ui::press::press(cells.spacing(SP3).align_y(Vertical::Center))
+    let press = ui::press::press(cells.spacing(SP3).align_y(Vertical::Center))
         .on_press(message)
         .width(Length::Fill)
         .padding(Padding::from([SP2, SP3]))
-        .row()
-        .style(move |_, status| {
-            let lit = matches!(status, Status::Hovered | Status::Pressed);
-            let shown = if on { Some(fill) } else { lit.then_some(hover) };
-            Style {
-                background: shown.map(Background::Color),
-                border: Border {
-                    radius: R_TAB.into(),
-                    ..Border::default()
-                },
-                ..Style::default()
-            }
-        })
-        .into()
+        .row();
+    ui::fills::table_row(look, press, on).into()
 }
 
 fn headings<'a>(cells: Vec<Element<'a, Msg>>) -> Element<'a, Msg> {

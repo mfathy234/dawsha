@@ -45,6 +45,7 @@ pub mod field;
 pub mod file_mark;
 pub mod file_row;
 pub mod files_icons;
+pub mod fills;
 pub mod fit_row;
 pub mod focus;
 pub mod focus_nav;

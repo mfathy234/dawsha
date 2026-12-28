@@ -20,6 +20,8 @@ const CELL: u32 = 8;
 const CELL_LEAST: u16 = 4;
 /// Boxes closer than this are one place.
 const NEAR: u32 = 16;
+/// A box this small may be the corner of something whose roundness changed.
+const CORNER_MOST: u32 = 40;
 /// Pictures whose shapes differ more than this are said to.
 const SHAPE_SLACK: f32 = 1.1;
 
@@ -219,6 +221,40 @@ fn merged(mut boxes: Vec<Area>, gap: u32) -> Vec<Area> {
     }
 }
 
+/// Four small boxes at the corners of one rectangle are one place: a button or card with other corners.
+fn corners_joined(mut boxes: Vec<Area>) -> Vec<Area> {
+    let small = |area: &Area| area.w <= CORNER_MOST && area.h <= CORNER_MOST;
+    let level = |a: u32, b: u32| a.abs_diff(b) <= CELL;
+    let mut at = 0;
+    while at < boxes.len() {
+        let one = boxes[at];
+        let find = |wanted: &dyn Fn(&Area) -> bool| {
+            boxes.iter().position(|other| small(other) && wanted(other))
+        };
+        let right = find(&|b| b.x > one.x + one.w && level(b.y, one.y));
+        let below = find(&|b| b.y > one.y + one.h && level(b.x, one.x));
+        let last = right.zip(below).and_then(|(right, below)| {
+            let (right, below) = (boxes[right], boxes[below]);
+            find(&|b| level(b.x, right.x) && level(b.y, below.y))
+        });
+        if let (true, Some(right), Some(below), Some(last)) = (small(&one), right, below, last) {
+            let four = [at, right, below, last];
+            let whole = four.iter().fold(one, |held, i| held.joined(boxes[*i]));
+            boxes = boxes
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| !four.contains(i))
+                .map(|(_, area)| *area)
+                .chain([whole])
+                .collect();
+            at = 0;
+        } else {
+            at += 1;
+        }
+    }
+    boxes
+}
+
 /// The places where two pictures of one size differ, at most [`PLACES_MAX`], top to bottom.
 pub fn differences(a: &RgbaImage, b: &RgbaImage) -> Vec<Area> {
     if a.dimensions() != b.dimensions() || a.width() == 0 || a.height() == 0 {
@@ -250,7 +286,7 @@ pub fn differences(a: &RgbaImage, b: &RgbaImage) -> Vec<Area> {
         boxes.extend(area);
     }
     let mut gap = NEAR;
-    let mut boxes = merged(boxes, gap);
+    let mut boxes = corners_joined(merged(boxes, gap));
     while boxes.len() > PLACES_MAX {
         gap *= 2;
         boxes = merged(boxes, gap);
@@ -394,6 +430,16 @@ mod tests {
         let found = differences(&approved, &gone);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(where_at(found[0], 240, 160), "right");
+    }
+
+    #[test]
+    fn a_buttons_four_corners_are_one_place_and_unrelated_spots_stay_apart() {
+        let corners = [(60, 40, 6), (160, 40, 6), (60, 90, 6), (160, 90, 6)];
+        let found = differences(&screen(&[]), &screen(&corners));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].w >= 100 && found[0].h >= 50, "{found:?}");
+        let apart = differences(&screen(&[]), &screen(&corners[..3]));
+        assert_eq!(apart.len(), 3, "{apart:?}");
     }
 
     #[test]

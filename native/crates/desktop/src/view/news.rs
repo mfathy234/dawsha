@@ -2,7 +2,7 @@
 //! or under the top bar.
 
 use crate::app::news::{Face, NewsMsg, Row};
-use crate::app::{App, Msg};
+use crate::app::{App, Layout, Msg};
 use crate::news::{together, Kind, News, Open, Place};
 use crate::theme::Palette;
 use crate::ui::beat::beating_dot;
@@ -11,8 +11,8 @@ use crate::ui::island_ring::{ring, share_ring};
 use crate::ui::slide_in::slide_in;
 use crate::ui::{self, tokens::*, Ink, Look, Role};
 use dawsha_models::Maker;
-use iced::widget::{column, container, mouse_area, row, text, Column, Row as Line, Space};
-use iced::{Alignment, Color, Element, Length, Padding, Point, Rectangle};
+use iced::widget::{column, container, mouse_area, row, Column, Row as Line, Space};
+use iced::{Alignment, Element, Length, Padding, Point, Rectangle};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
@@ -46,7 +46,8 @@ pub(super) fn layer(app: &App, p: Palette, pet: bool) -> Element<'static, Msg> {
         return Space::new().into();
     };
     let look = Look::new(p);
-    let beside = pet && app.settings.news.place == Place::Companion;
+    // On Home the companion is large and part of the page, so a pill over it would hide it.
+    let beside = pet && app.layout != Layout::Home && app.settings.news.place == Place::Companion;
     let anchor = if beside {
         Anchor::Over(pet_room(app))
     } else {
@@ -147,21 +148,7 @@ fn count(look: &Look, running: usize, beside: bool) -> Element<'static, Msg> {
 
 fn tile(app: &App, maker: Maker, side: f32) -> Element<'static, Msg> {
     let (letter, fill, ink) = crate::theme::maker_mark(maker, app.settings.theme);
-    container(text(letter).size(13).font(ui::fonts::ui_semi()).color(ink))
-        .center(Length::Fixed(side))
-        .style(move |_| filled(fill, side * 0.29))
-        .into()
-}
-
-fn filled(fill: Color, radius: f32) -> container::Style {
-    container::Style {
-        background: Some(fill.into()),
-        border: iced::Border {
-            radius: radius.into(),
-            ..iced::Border::default()
-        },
-        ..container::Style::default()
-    }
+    ui::fills::letter(letter, fill, ink, side).into()
 }
 
 fn words(app: &App, look: &Look, title: &str, line: &str) -> Column<'static, Msg> {
@@ -305,9 +292,8 @@ fn several(app: &App, look: &Look, items: &[News], key: u64) -> Element<'static,
         .take(3)
         .zip(0_u32..)
         .fold(Line::new().spacing(-11.0), |pile, (maker, at)| {
-            let badge = container(tile(app, maker, TILE))
-                .padding(2)
-                .style(move |_| filled(pop, TILE * 0.29 + 2.0));
+            let badge = tile(app, maker, TILE);
+            let badge = ui::fills::on_fill(badge, Some(pop), TILE * 0.29 + 2.0).padding(2);
             pile.push(slide_in(badge, BADGE_APART * at, key))
         });
     message(

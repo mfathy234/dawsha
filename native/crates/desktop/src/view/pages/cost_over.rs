@@ -13,7 +13,7 @@ use dawsha_usage::ledger::Bucket;
 use dawsha_usage::time::key_date;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, row, Column, Row, Space};
-use iced::{Background, Border, Color, Element, Length, Padding};
+use iced::{Color, Element, Length, Padding};
 
 const PLOT: f32 = 200.0;
 const BAR: f32 = 24.0;
@@ -174,17 +174,9 @@ fn chosen(app: &App, data: &CostData) -> usize {
 }
 
 fn block<'a>(height: f32, color: Color) -> Element<'a, Msg> {
-    container(Space::new())
+    ui::fills::on_fill(Space::new(), Some(color), R_MICRO)
         .width(Length::Fill)
         .height(Length::Fixed(height))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(color)),
-            border: Border {
-                radius: R_MICRO.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
         .into()
 }
 
@@ -196,17 +188,13 @@ fn bar<'a>(look: &Look, bucket: &Bucket, top: f64, on: bool, word: String) -> El
             0.0
         }
     };
-    let shade = |color: Color| Color {
-        a: if on { 1.0 } else { 0.55 },
-        ..color
-    };
     let mut stack = Column::new().spacing(2).width(Length::Fixed(BAR));
     for (usd, color) in [
         (bucket.agents.codex.usd, look.p.working),
         (bucket.agents.claude.usd, look.p.accent),
     ] {
         if usd > 0.0 {
-            stack = stack.push(block(tall(usd), shade(color)));
+            stack = stack.push(block(tall(usd), ui::fills::dimmed(color, on)));
         }
     }
     let value = if on {

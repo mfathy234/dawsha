@@ -64,13 +64,9 @@ pub(super) fn actions(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
 
 fn filled<'a>(color: Color, parts: u64) -> Element<'a, Msg> {
     let width = u16::try_from(parts).unwrap_or(0);
-    container(Space::new())
+    ui::fills::on_fill(Space::new(), Some(color), 0.0)
         .width(Length::FillPortion(width.max(1)))
         .height(Length::Fixed(METER))
-        .style(move |_| container::Style {
-            background: Some(color.into()),
-            ..container::Style::default()
-        })
         .into()
 }
 

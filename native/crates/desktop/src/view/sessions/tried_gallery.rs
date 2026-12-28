@@ -19,6 +19,11 @@ const PICTURE_LEAST: f32 = 120.0;
 const PICTURE_MOST: f32 = 420.0;
 const SMALL: (f32, f32) = (64.0, 40.0);
 const STRIP_TALL: f32 = 56.0;
+/// The title, the note field and one row of buttons with the space between them; these never scroll.
+const PINNED: f32 = 152.0;
+const ROW_TALL: f32 = 40.0;
+/// From this width every button fits in one row.
+const ONE_ROW: f32 = 760.0;
 
 /// The open picture.
 pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
@@ -30,23 +35,23 @@ pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'
     let strip_shown = count > 1 && room - STRIP_TALL >= PICTURE_LEAST;
     let strip_tall = if strip_shown { STRIP_TALL } else { 0.0 };
     let tall = (room - strip_tall).clamp(PICTURE_LEAST, PICTURE_MOST);
-    let mut body = column![
-        head(look, tried, at, count),
-        pictures(look, tried, at, count, tall)
-    ]
-    .spacing(ui::tokens::SP4);
+    let mut body = column![pictures(look, tried, at, count, tall)].spacing(ui::tokens::SP4);
     if strip_shown {
         body = body.push(strip(look, session, app.turns.tries.of(session), at));
     }
-    let body = body
-        .push(details(look, tried))
-        .push(field(look, tried))
-        .push(actions(look, session, tried));
-    let most = app.window.height - 2.0 * (ui::tokens::SP4 + ui::tokens::SP6);
-    Some(ui::dialog_layer(
-        look,
-        ui::dialog_card(look, width, ui::scroll_fit(look, body, most)),
-    ))
+    let one_row = width >= ONE_ROW;
+    let pinned = if one_row { PINNED } else { PINNED + ROW_TALL };
+    let most = app.window.height - 2.0 * (ui::tokens::SP4 + ui::tokens::SP6) - pinned;
+    let body = body.push(details(look, tried));
+    // Only the middle scrolls, so the buttons are always in sight.
+    let whole = column![
+        head(look, tried, at, count),
+        ui::scroll_fit(look, body, most.max(PICTURE_LEAST)),
+        field(look, tried),
+        actions(look, session, tried, one_row),
+    ]
+    .spacing(ui::tokens::SP4);
+    Some(ui::dialog_layer(look, ui::dialog_card(look, width, whole)))
 }
 
 fn head<'a>(look: &Look, tried: &Tried, at: usize, count: usize) -> Element<'a, Msg> {
@@ -121,21 +126,8 @@ fn small<'a>(look: &Look, session: SessionId, tried: &Tried, open: bool) -> Elem
         .height(Length::Fixed(SMALL.1))
         .content_fit(ContentFit::Fill)
         .border_radius(ui::tokens::R_BADGE);
-    let edge = if open {
-        look.p.accent
-    } else {
-        iced::Color::TRANSPARENT
-    };
-    let marked = container(picture)
-        .padding(2)
-        .style(move |_| container::Style {
-            border: iced::Border {
-                color: edge,
-                width: 2.0,
-                radius: ui::tokens::R_CONTROL.into(),
-            },
-            ..container::Style::default()
-        });
+    let edge = open.then_some(look.p.accent);
+    let marked = ui::fills::picked(picture, edge, ui::tokens::R_CONTROL);
     let jump = Some((session, tried.title.clone()));
     let press = ui::press::press(marked)
         .padding(0.0)
@@ -199,22 +191,23 @@ fn field<'a>(look: &Look, tried: &Tried) -> Element<'a, Msg> {
         .into()
 }
 
-fn actions<'a>(look: &Look, session: SessionId, tried: &Tried) -> Element<'a, Msg> {
+fn actions<'a>(look: &Look, session: SessionId, tried: &Tried, one_row: bool) -> Element<'a, Msg> {
     let written = !tried.draft.trim().is_empty();
     let right = ui::btn(look, Kind::Primary, "Looks right").on_press(send(TriedMsg::Right));
     let back = ui::btn(look, Kind::Default, "Send back with the note")
         .on_press_maybe(written.then(|| send(TriedMsg::Back)));
     let draw = MarkupMsg::Open(session, tried.title.clone(), Which::Built);
     let draw = ui::btn(look, Kind::Ghost, "Draw on it").on_press(Msg::Turn(TurnMsg::Markup(draw)));
-    row![
-        right,
-        back,
-        Space::new().width(Length::Fill),
+    let first = row![right, back].spacing(ui::tokens::SP2);
+    let more = row![
         draw,
         mockup_button(look, session, tried),
         remove_button(look, session, tried)
     ]
-    .spacing(ui::tokens::SP2)
-    .wrap()
-    .into()
+    .spacing(ui::tokens::SP2);
+    // A filling space inside a wrapping row would always break the line.
+    if one_row {
+        return row![first, Space::new().width(Length::Fill), more].into();
+    }
+    column![first, more.wrap()].spacing(ui::tokens::SP2).into()
 }
