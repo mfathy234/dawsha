@@ -4,7 +4,7 @@ use crate::app::turns::{picture_of, MarkupMsg, TurnMsg};
 use crate::app::{App, Msg};
 use crate::drawing::canvas::Sheet;
 use crate::drawing::editor::{EditorMsg, Tool};
-use crate::drawing::model::{Ink as Pen, WORDS_SIZE};
+use crate::drawing::model::{Ink as Pen, Pt, WORDS_SIZE};
 use crate::drawing::parts;
 use crate::drawing::svg::Colors;
 use crate::markup::{Drawing, MarkupView, Which};
@@ -26,6 +26,10 @@ const WORDS_WIDTH: f32 = 220.0;
 
 fn send(message: MarkupMsg) -> Msg {
     Msg::Turn(TurnMsg::Markup(message))
+}
+
+fn pin(at: Pt) -> Msg {
+    send(MarkupMsg::Pin(at))
 }
 
 fn edit(message: EditorMsg) -> Msg {
@@ -181,8 +185,7 @@ fn stage<'a>(
     .width(width)
     .height(height);
     let at = drawing.pins.iter().map(|pin| pin.at).collect();
-    let on_pin: Option<fn(crate::drawing::model::Pt) -> Msg> =
-        drawing.commenting.then_some(|at| send(MarkupMsg::Pin(at)));
+    let on_pin = drawing.commenting.then_some(pin as fn(Pt) -> Msg);
     let pins = canvas(Pins::new(look, at, on_pin))
         .width(width)
         .height(height);
@@ -221,6 +224,7 @@ fn comment<'a>(look: &Look, drawing: &Drawing, at: usize) -> Element<'a, Msg> {
         Some((open, words)) if *open == at => ui::field(look, "What is wrong here", words.clone())
             .on_input(|words| send(MarkupMsg::PinText(words)))
             .on_submit(send(MarkupMsg::PinDone))
+            .id(iced::widget::Id::new(crate::markup::FIELD_ID))
             .into(),
         _ => {
             let text = drawing.pins.get(at).map_or("", |pin| pin.text.as_str());
