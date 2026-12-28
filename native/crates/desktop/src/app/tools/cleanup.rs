@@ -4,8 +4,9 @@ use super::{ToolPage, ToolsMsg};
 use crate::app::{App, Layout, Msg};
 use crate::cleanup_rows::{bytes_of, lock_of, rows, Row};
 use dawsha_cli::Reply;
+use dawsha_core::message::Message;
 use dawsha_workspace::leftovers::{
-    delete_leftover, list_leftovers, measure, InUse, Leftover, Listing, Measured,
+    delete_leftover, inside_folder, list_leftovers, measure, InUse, Leftover, Listing, Measured,
 };
 use iced::Task;
 use serde_json::Value;
@@ -13,7 +14,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// The space on one disk.
@@ -62,6 +63,10 @@ pub struct CleanupPage {
     /// The rows the last question names.
     pub ask: Option<Vec<Row>>,
     deleting: Option<Deleting>,
+    /// What is working now, for the delete that runs off the window's thread.
+    live: Arc<Mutex<InUse>>,
+    /// Session requests turned away, still to be answered.
+    refused: Vec<u64>,
     pub report: Option<Report>,
     pub disks: Vec<Disk>,
     /// Item id to the name of the session that suggested it.
@@ -90,6 +95,16 @@ pub enum CleanupMsg {
 impl CleanupPage {
     pub fn deleting(&self) -> bool {
         self.deleting.is_some()
+    }
+
+    /// Whether a session starting in `cwd` would be inside a folder waiting to be deleted.
+    fn queued(&self, cwd: &str) -> bool {
+        self.deleting.as_ref().is_some_and(|deleting| {
+            deleting
+                .queue
+                .iter()
+                .any(|(_, item)| inside_folder(&item.path, cwd))
+        })
     }
 
     fn shown(&self, item: &Leftover) -> bool {
@@ -179,6 +194,43 @@ pub(crate) fn in_use(app: &App) -> InUse {
         runs,
         merged_heads,
     }
+}
+
+const BEING_DELETED: &str =
+    "That folder is being deleted by Clean up, so no session was started there.";
+
+/// Turns away a session that would start in a folder waiting to be deleted. Every start the window asks for comes
+/// through here.
+pub(crate) fn refuses(app: &mut App, message: &Message) -> bool {
+    let (cwd, request) = match message {
+        Message::Spawn { cwd, .. } => (cwd, None),
+        Message::SpawnAsk { cwd, request, .. } => (cwd, Some(*request)),
+        _ => return false,
+    };
+    if !app.tools.cleanup.queued(cwd) {
+        return false;
+    }
+    app.tools.cleanup.refused.extend(request);
+    app.status = BEING_DELETED.into();
+    true
+}
+
+/// After each message: answers the turned away requests, and tells a running delete what is in use.
+pub(crate) fn keep_current(app: &mut App) {
+    for request in std::mem::take(&mut app.tools.cleanup.refused) {
+        let session = None;
+        crate::app::apply(app, Message::SpawnAskResult { request, session });
+        app.status = BEING_DELETED.into();
+    }
+    if app.tools.cleanup.deleting() {
+        publish(app);
+    }
+}
+
+fn publish(app: &mut App) {
+    let used = in_use(app);
+    let live = &app.tools.cleanup.live;
+    *live.lock().unwrap_or_else(PoisonError::into_inner) = used;
 }
 
 /// The drive or share a folder is on.
@@ -325,9 +377,9 @@ fn confirm(app: &mut App) -> Task<Msg> {
     delete_next(app)
 }
 
-/// Deletes the item at the front, with what is in use as it is at this moment.
+/// Deletes the item at the front; what is in use stays current while it runs.
 fn delete_next(app: &mut App) -> Task<Msg> {
-    let busy = in_use(app);
+    publish(app);
     let page = &mut app.tools.cleanup;
     let Some(deleting) = page.deleting.as_ref() else {
         return Task::none();
@@ -336,6 +388,7 @@ fn delete_next(app: &mut App) -> Task<Msg> {
         return finish(app);
     };
     let item = item.clone();
+    let live = page.live.clone();
     let Some(log) = crate::bridge::user_data_dir().map(|dir| dir.join("deleted-branches.log"))
     else {
         return Task::done(wrap(CleanupMsg::Deleted(Err(
@@ -343,7 +396,7 @@ fn delete_next(app: &mut App) -> Task<Msg> {
         ))));
     };
     crate::work::perform(
-        async move { delete_leftover(&item, &busy, &log) },
+        async move { delete_leftover(&item, &live, &log) },
         |result| wrap(CleanupMsg::Deleted(result)),
     )
 }

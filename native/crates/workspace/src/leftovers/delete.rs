@@ -1,13 +1,15 @@
-//! Deleting one item. It is listed again and every lock checked right before, and nothing is ever forced.
+//! Deleting one item. The slow walk comes first; the item is listed again and every lock checked right before it is
+//! removed, and nothing is ever forced.
 
 use super::builds::inside_project;
-use super::{list_leftovers, measure, InUse, LeftKind, Leftover};
+use super::{any_inside, list_leftovers, measure, InUse, LeftKind, Leftover};
 use crate::repo_lock::{try_lock_repo, REPO_BUSY};
 use crate::worktree_folder::remove_worktree_folder;
 use crate::worktree_git::{git, GIT_TIMEOUT};
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const CHANGED: &str = "It changed since the list was made.";
@@ -28,6 +30,19 @@ fn still_free(item: &Leftover, in_use: &InUse) -> Result<Leftover, String> {
         return Err(CHANGED.into());
     }
     Ok(now)
+}
+
+fn read(live: &Mutex<InUse>) -> InUse {
+    live.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// The last look at what is working, taken after the checks that need git.
+fn not_taken(root: &str, live: &Mutex<InUse>) -> Result<(), String> {
+    let used = read(live);
+    if any_inside(root, &used.sessions) || any_inside(root, &used.runs) {
+        return Err("Something started working in it.".into());
+    }
+    Ok(())
 }
 
 fn nothing_nested(item: &Leftover) -> Result<(), String> {
@@ -54,9 +69,12 @@ fn build_folder(item: &Leftover) -> Result<(), String> {
     }
 }
 
-fn worktree(item: &Leftover) -> Result<(), String> {
+fn worktree(item: &Leftover, live: &Mutex<InUse>) -> Result<(), String> {
+    nothing_nested(item)?;
     let _lock = try_lock_repo(&item.repo).ok_or(REPO_BUSY)?;
-    match remove_worktree_folder(Path::new(&item.repo), Path::new(&item.path), false) {
+    let now = still_free(item, &read(live))?;
+    not_taken(&now.path, live)?;
+    match remove_worktree_folder(Path::new(&now.repo), Path::new(&now.path), false) {
         Some(problem) => Err(problem),
         None => Ok(()),
     }
@@ -109,18 +127,17 @@ fn branch(item: &Leftover, log: &Path) -> Result<(), String> {
     }
 }
 
-/// Deletes one listed item, or says why it was skipped. `log` records deleted branches.
-pub fn delete_leftover(item: &Leftover, in_use: &InUse, log: &Path) -> Result<(), String> {
-    let now = still_free(item, in_use)?;
-    match now.kind {
-        LeftKind::Worktree => {
-            nothing_nested(&now)?;
-            worktree(&now)
-        }
+/// Deletes one listed item, or says why it was skipped. `live` is what is working now, kept current by the caller and
+/// read again right before the removal. `log` records deleted branches.
+pub fn delete_leftover(item: &Leftover, live: &Mutex<InUse>, log: &Path) -> Result<(), String> {
+    match item.kind {
+        LeftKind::Worktree => worktree(item, live),
         LeftKind::Build => {
-            nothing_nested(&now)?;
+            nothing_nested(item)?;
+            let now = still_free(item, &read(live))?;
+            not_taken(&now.project, live)?;
             build_folder(&now)
         }
-        LeftKind::Branch => branch(&now, log),
+        LeftKind::Branch => branch(&still_free(item, &read(live))?, log),
     }
 }

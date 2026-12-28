@@ -5,7 +5,7 @@ use crate::worktree_git::{git, is_full_sha, GIT_TIMEOUT};
 use crate::worktree_health::{ignored_summary, is_safe, CleanupCandidate};
 use crate::worktree_inspect::{default_bases, inspect_unsized, map_limited, InspectContext};
 use crate::worktree_list::{linked_worktrees, parse_worktree_list, ListedWorktree};
-use crate::worktree_paths::same_folder;
+use crate::worktree_paths::{drive_connected, same_folder};
 use crate::worktree_plural::plural;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -131,12 +131,18 @@ fn tree_lock(
     if candidate.locked {
         return Some("git has it locked".into());
     }
+    if !drive_connected(Path::new(&candidate.path)) {
+        return Some("Its drive is not connected".into());
+    }
     if candidate.missing {
         return candidate
             .branch
             .is_empty()
             .then(|| detached_lock(main, sha))
             .flatten();
+    }
+    if candidate.hidden_edits {
+        return Some("Has files Git is told to ignore changes in".into());
     }
     let unchecked = || Some("Could not be checked".to_string());
     if !candidate.status_known || !is_full_sha(sha) {

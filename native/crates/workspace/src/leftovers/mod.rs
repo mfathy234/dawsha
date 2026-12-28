@@ -111,6 +111,11 @@ fn any_inside(root: &str, folders: &[String]) -> bool {
         })
 }
 
+/// Whether `folder` is `root` or lies inside it. Nothing lies inside an empty root.
+pub fn inside_folder(root: &str, folder: &str) -> bool {
+    !root.is_empty() && any_inside(root, &[folder.to_string()])
+}
+
 fn main_checkout(project: &str) -> Option<String> {
     let listed = git(
         Path::new(project),
