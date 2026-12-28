@@ -69,11 +69,6 @@ impl Shown {
     }
 }
 
-/// What the time away cost at API prices. None until prices are known.
-pub fn cost(_app: &App, _from: i64, _until: i64) -> Option<f64> {
-    None
-}
-
 fn project_of(app: &App, session: SessionId) -> String {
     super::notebook_links::pane_project(app, session).unwrap_or_default()
 }

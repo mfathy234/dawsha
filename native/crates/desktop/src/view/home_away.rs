@@ -1,6 +1,6 @@
 //! The "While you were away" card at the top of Home.
 
-use crate::app::away_card::{cost, shown, AwayMsg, NeedRow, Row, Shown};
+use crate::app::away_card::{shown, AwayMsg, NeedRow, Row, Shown};
 use crate::app::{App, Msg};
 use crate::away_card::{headline, summary, waits};
 use crate::home_needs::QuickReply;
@@ -54,7 +54,10 @@ pub(super) fn away_card(app: &App, width: f32, p: Palette) -> Option<Element<'st
             &look,
             Role::Body,
             Ink::Text2,
-            summary(card, cost(app, card.from, card.until))
+            summary(
+                card,
+                crate::app::pages::cost_links::away(app, card.from, card.until)
+            )
         ),
     ]
     .width(Length::Fill);

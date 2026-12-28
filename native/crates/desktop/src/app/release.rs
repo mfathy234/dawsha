@@ -423,8 +423,10 @@ pub(super) fn update(app: &mut App, message: Rm) -> Task<Msg> {
         } => {
             if request == app.releases.request {
                 app.releases.loading = false;
+                let cost = super::pages::cost_links::read_release(app, &folder);
                 app.releases.read = Some((folder, *load));
                 refill(app);
+                return cost;
             }
         }
         Rm::Pull(number) => {

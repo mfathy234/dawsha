@@ -1,6 +1,7 @@
 //! The messages and state of the Usage, Projects and Inbox pages.
 
 pub mod cost;
+pub mod cost_links;
 mod inbox;
 mod instructions;
 mod projects;

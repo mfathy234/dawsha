@@ -12,11 +12,6 @@ use std::time::Instant;
 
 const SHOWN_LIVE_MS: u64 = 10 * 60 * 1000;
 
-/// What one release cost. Cost by release is not known yet, so the row stays hidden.
-pub fn release_cost(_folder: &str, _since_tag: Option<&str>) -> Option<f64> {
-    None
-}
-
 #[derive(Debug, Clone)]
 pub enum ReleaseMsg {
     Stored(Box<Saved>),

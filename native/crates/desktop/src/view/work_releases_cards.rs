@@ -2,7 +2,7 @@
 
 use super::work_releases::act;
 use crate::app::{App, Msg};
-use crate::release_ui::{ago, release_cost, stamp_ms, ReleaseMsg as Rm};
+use crate::release_ui::{ago, stamp_ms, ReleaseMsg as Rm};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, SegStyle, Verb};
 use dawsha_devops::release::check_counts;
@@ -350,10 +350,13 @@ fn this_release<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         card = card.push(line_of(look, "Delete the branch after", delete));
     }
     let folder = state.project.clone().unwrap_or_default();
-    let since = state.page().and_then(|page| page.newest_tag.clone());
-    if let Some(cost) = release_cost(&folder, since.as_deref()) {
-        let words = ui::line(look, Role::Body, Ink::Text2, format!("${cost:.2}"));
-        card = card.push(line_of(look, "What it cost", words));
+    if let Some(cost) = crate::app::pages::cost_links::release(app, &folder) {
+        use crate::app::pages::{cost::CostMsg, PageMsg, UsageMsg};
+        let open = Msg::Page(PageMsg::Usage(UsageMsg::Cost(CostMsg::OpenRelease(folder))));
+        let amount = ui::btn(look, ui::Kind::Ghost, crate::format::format_usd(cost))
+            .size(ui::Size::Sm)
+            .on_press(open);
+        card = card.push(line_of(look, "What it cost", amount));
     }
     let now = crate::services::now_millis();
     let earlier = state.page().map(|page| page.earlier.clone());

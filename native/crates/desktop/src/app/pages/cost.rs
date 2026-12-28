@@ -54,6 +54,10 @@ pub enum CostMsg {
     Report(Result<Value, String>, Sender<Reply>),
     /// Each project's name and what it used this week.
     Week(Result<Vec<(String, String, f64)>, String>),
+    /// Show the releases of the project in this folder.
+    OpenRelease(String),
+    ReleaseCost(String, Option<f64>),
+    AwayCost((i64, i64), Option<f64>),
 }
 
 #[derive(Default)]
@@ -67,12 +71,13 @@ pub struct CostState {
     pub release: usize,
     /// The amount being typed, while its dialog is open.
     pub typing: Option<String>,
+    pub(super) links: super::cost_links::Links,
     request: u64,
     due: Option<Instant>,
     reading_week: bool,
 }
 
-fn send(message: CostMsg) -> Msg {
+pub(super) fn send(message: CostMsg) -> Msg {
     Msg::Page(PageMsg::Usage(UsageMsg::Cost(message)))
 }
 
@@ -142,6 +147,9 @@ pub(super) fn update(app: &mut App, message: CostMsg) -> Task<Msg> {
             }
         }
         CostMsg::Release(at) => state.release = at,
+        CostMsg::OpenRelease(folder) => return super::cost_links::open_release(app, &folder),
+        CostMsg::ReleaseCost(folder, cost) => state.links.released(folder, cost),
+        CostMsg::AwayCost(span, cost) => state.links.came_back(span, cost),
         CostMsg::WarnProject(on) => {
             if on && app.settings.tell_early.amount_usd.is_none() {
                 return update(app, CostMsg::AskAmount);
@@ -323,10 +331,11 @@ fn tell(app: &mut App, lines: Vec<String>) -> Task<Msg> {
 
 /// Looks, every few minutes and only for what is on, whether there is something to tell.
 pub(in crate::app) fn tell_tick(app: &mut App, now: Instant) -> Task<Msg> {
+    let away = super::cost_links::read_away(app);
     if app.pages.usage.cost.due.is_some_and(|due| now < due) {
-        return Task::none();
+        return away;
     }
     app.pages.usage.cost.due = Some(now + TELL_EVERY);
     let limits = tell_limits(app);
-    Task::batch([limits, week_spending(app)])
+    Task::batch([away, limits, week_spending(app)])
 }
