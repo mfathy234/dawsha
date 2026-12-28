@@ -33,7 +33,7 @@ pub struct CliReply {
 }
 
 /// One program run: an argument vector (never a shell string), its environment additions, and optional stdin.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct CliCall<'a> {
     pub cwd: &'a str,
     pub program: &'a str,
@@ -41,6 +41,19 @@ pub struct CliCall<'a> {
     pub env: &'a [(String, String)],
     pub stdin: Option<&'a str>,
     pub timeout_ms: u64,
+}
+
+/// The environment holds a token, so only its names are shown, and stdin not at all.
+impl std::fmt::Debug for CliCall<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.env.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("CliCall")
+            .field("cwd", &self.cwd)
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("env", &names)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Runs a program using an argument vector rather than a shell command string.

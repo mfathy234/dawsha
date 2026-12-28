@@ -227,15 +227,15 @@ fn gate(host: &dyn ReleaseHost, run: &Run) -> Result<PullState, String> {
 
 fn merge(host: &dyn ReleaseHost, run: &mut Run) -> Result<(), String> {
     let pull = gate(host, run)?;
+    if pull.base != run.base {
+        return Err("The pull request now goes into another branch.".into());
+    }
     if let Some(sha) = pull.merge_sha {
         run.merge_sha = Some(sha);
         return Ok(());
     }
     if !pull.open || pull.draft {
         return Err("The pull request is closed or a draft.".into());
-    }
-    if pull.base != run.base {
-        return Err("The pull request now goes into another branch.".into());
     }
     if host.tag_commit(&run.tag)?.is_some() {
         return Err(format!("The tag {} already exists.", run.tag));
@@ -304,9 +304,17 @@ fn publish(host: &dyn ReleaseHost, run: &mut Run, now_ms: u64) -> Result<bool, S
     Ok(true)
 }
 
+/// The release says what the person confirmed.
+fn with_notes(host: &dyn ReleaseHost, run: &Run, found: Published) -> Result<Published, String> {
+    if found.notes.trim() != run.notes.trim() {
+        host.set_notes(found.id, &run.notes)?;
+    }
+    Ok(found)
+}
+
 fn by_hand(host: &dyn ReleaseHost, run: &Run) -> Result<Published, String> {
     if let Some(found) = host.published(&run.tag)? {
-        return Ok(found);
+        return with_notes(host, run, found);
     }
     let sent = host.publish(&run.tag, &run.tag, &run.notes);
     match host.published(&run.tag)? {
@@ -331,12 +339,7 @@ fn by_workflow(
     }
     let found = host.published(&run.tag)?;
     match found {
-        Some(found) if workflow != Workflow::Running => {
-            if found.notes.trim() != run.notes.trim() {
-                host.set_notes(found.id, &run.notes)?;
-            }
-            Ok(Some(found))
-        }
+        Some(found) if workflow != Workflow::Running => with_notes(host, run, found).map(Some),
         _ => {
             let until = *run.wait_until.get_or_insert(now_ms.saturating_add(WAIT_MS));
             if now_ms >= until {

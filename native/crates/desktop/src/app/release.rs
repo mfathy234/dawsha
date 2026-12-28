@@ -6,7 +6,7 @@ use super::pr_watch::{insert_into_pane, merge_command_of};
 use super::{App, Layout, Msg};
 use crate::release_load::{self, with_github};
 use crate::release_store::{self as store, Project, Saved};
-use crate::release_ui::{AgentAsk, Ask, ReleaseMsg as Rm, Want};
+use crate::release_ui::{resumed, AgentAsk, Ask, ReleaseMsg as Rm, Want};
 use crate::services::now_millis;
 use crate::work_ui::WorkMode;
 use dawsha_devops::release_run::{advance, Advance, Run, Step};
@@ -168,6 +168,7 @@ fn resume_ask(app: &App) -> Option<Ask> {
     run.next()?;
     run.failed = None;
     run.wait_until = None;
+    let run = resumed(run, &app.releases.notes.text());
     Some(Ask { folder, run })
 }
 
@@ -208,7 +209,9 @@ fn confirm(app: &mut App) -> Task<Msg> {
     if !app.releases.active.insert(ask.folder.clone()) {
         return Task::none();
     }
-    saved.projects.entry(ask.folder.clone()).or_default().run = Some(ask.run);
+    let project = saved.projects.entry(ask.folder.clone()).or_default();
+    project.notes = Some(ask.run.notes.clone());
+    project.run = Some(ask.run);
     step(app, ask.folder)
 }
 

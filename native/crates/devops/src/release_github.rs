@@ -5,12 +5,11 @@ use crate::cli::GhCredential;
 use crate::github::GithubProvider;
 use crate::provider::encode_component as encode;
 use crate::release::{
-    check_counts, checks_pull_requests, draft_notes, manifest_version, newest_tag, releases_on_tag,
-    MANIFESTS,
+    check_counts, draft_notes, manifest_version, newest_tag, releases_on_tag, MANIFESTS,
 };
 use crate::release_run::{plain_name, Asset, Published, PullState, ReleaseHost, Workflow};
 use crate::tasks::failed_logs;
-use crate::watch::{parse_rollup, Bucket};
+use crate::watch::{parse_rollup, Bucket, WatchCheck};
 use crate::watch_text::FixLog;
 use base64::Engine as _;
 use serde_json::{json, Value};
@@ -20,7 +19,7 @@ use std::path::Path;
 
 const DOWNLOAD_MS: u64 = 600_000;
 const EARLIER: usize = 3;
-const PULL_FIELDS: &str = "number title headRefName headRefOid baseRefName state isDraft isCrossRepository mergeable mergeCommit { oid } latestReviews(first:20) { nodes { state author { login } } } commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:100) { nodes { __typename ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } } } } } }";
+const PULL_FIELDS: &str = "number title headRefName headRefOid baseRefName state isDraft isCrossRepository mergeable mergeCommit { oid } latestReviews(first:20) { nodes { state author { login } } } commits(last:1) { nodes { commit { oid statusCheckRollup { contexts(first:100) { pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } } } } } }";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Earlier {
@@ -59,8 +58,29 @@ fn path_of(name: &str) -> String {
     name.split('/').map(encode).collect::<Vec<_>>().join("/")
 }
 
+/// The checks of the head commit. Checks of another commit, or more than were read, count as still running.
+fn checks_of(node: &Value) -> Vec<WatchCheck> {
+    let commit = &node["commits"]["nodes"][0]["commit"];
+    let contexts = &commit["statusCheckRollup"]["contexts"];
+    let other = commit["oid"] != node["headRefOid"];
+    let mut checks = if other {
+        Vec::new()
+    } else {
+        parse_rollup(Some(&contexts["nodes"]))
+    };
+    if other || contexts["pageInfo"]["hasNextPage"] == true {
+        checks.push(WatchCheck {
+            name: "Checks not read yet".to_owned(),
+            workflow: String::new(),
+            bucket: Bucket::Pending,
+            link: String::new(),
+            run_id: String::new(),
+        });
+    }
+    checks
+}
+
 fn pull_of(node: &Value) -> PullState {
-    let rollup = &node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"];
     PullState {
         number: node["number"].as_u64().unwrap_or(0),
         title: text(&node["title"]),
@@ -79,7 +99,7 @@ fn pull_of(node: &Value) -> PullState {
             .filter(|review| review["state"] == "APPROVED")
             .map(|review| text(&review["author"]["login"]))
             .collect(),
-        checks: parse_rollup(Some(rollup)),
+        checks: checks_of(node),
     }
 }
 
@@ -142,9 +162,9 @@ impl GithubProvider<'_> {
         let messages = messages.iter().map(String::as_str);
         (page.drafted, page.fixes) = draft_notes(messages, &pull.title);
         page.manifests = self.manifests(&pull.head_sha);
-        let workflows = self.workflow_texts(&pull.head_sha);
+        let workflows = self.workflow_texts(&pull.head_sha)?;
         page.workflow = workflows.iter().any(|w| releases_on_tag(w));
-        page.expects_checks = workflows.iter().any(|w| checks_pull_requests(w));
+        page.expects_checks = !workflows.is_empty();
         if check_counts(&pull.checks).2 > 0 {
             let failed: Vec<_> = pull
                 .checks
@@ -227,15 +247,24 @@ impl GithubProvider<'_> {
             .collect()
     }
 
-    fn workflow_texts(&self, at: &str) -> Vec<String> {
-        let path = format!("/contents/.github/workflows?ref={}", encode(at));
-        let Ok(found) = self.get(&path) else {
-            return Vec::new();
+    /// The project's workflows. No folder means none; a folder that cannot be read is an error.
+    fn workflow_texts(&self, at: &str) -> Result<Vec<String>, String> {
+        let path = format!(
+            "{}/contents/.github/workflows?ref={}",
+            self.repo(),
+            encode(at)
+        );
+        let Some(found) = self.api_if_there(&path).map_err(|error| error.message)? else {
+            return Ok(Vec::new());
         };
         list(&found)
             .iter()
             .take(20)
-            .filter_map(|entry| self.file(entry["path"].as_str()?, at))
+            .filter_map(|entry| entry["path"].as_str())
+            .map(|path| {
+                self.file(path, at)
+                    .ok_or_else(|| "Could not read a workflow of this project.".to_owned())
+            })
             .collect()
     }
 
@@ -404,3 +433,7 @@ impl ReleaseHost for GithubProvider<'_> {
         hash
     }
 }
+
+#[cfg(test)]
+#[path = "release_github_tests.rs"]
+mod tests;

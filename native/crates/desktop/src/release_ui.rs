@@ -58,6 +58,12 @@ pub enum ReleaseMsg {
     ),
 }
 
+/// A stopped run as it is asked about again: with the notes the editor shows now.
+pub fn resumed(mut run: Run, notes: &str) -> Run {
+    run.notes = notes.trim().to_owned();
+    run
+}
+
 /// What a session asked, kept until there is something to answer from. It can only read or suggest.
 #[derive(Debug, Clone)]
 pub struct AgentAsk {
@@ -390,4 +396,21 @@ pub fn stamp_ms(stamp: &str) -> Option<i64> {
     DateTime::parse_from_rfc3339(stamp)
         .ok()
         .map(|at| at.with_timezone(&Utc).timestamp_millis())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trying_again_sends_the_notes_on_screen() {
+        let run = Run {
+            notes: "Old words.".into(),
+            tagged: true,
+            ..Run::default()
+        };
+        let again = resumed(run, "New words.\n");
+        assert_eq!(again.notes, "New words.");
+        assert!(again.tagged);
+    }
 }

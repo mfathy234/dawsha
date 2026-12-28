@@ -82,6 +82,27 @@ impl<'a> GithubProvider<'a> {
             .map_err(|_| DevopsError::unavailable("GitHub could not complete the request."))
     }
 
+    /// A GET of something that may not exist: only a 404 is None, any other failure is an error.
+    pub(crate) fn api_if_there(&self, path: &str) -> Result<Option<Value>, DevopsError> {
+        let args = ["api", "--hostname", self.remote.host.as_str(), path];
+        let credential = self.token.as_deref().map(|token| GhCredential {
+            host: &self.remote.host,
+            token,
+        });
+        let reply = self
+            .tools
+            .gh_with(&self.cwd, &args, QUICK_MS, credential, None);
+        if !reply.ok {
+            if reply.message.to_ascii_lowercase().contains("http 404") {
+                return Ok(None);
+            }
+            return Err(self.failure(reply.missing, &reply.message));
+        }
+        serde_json::from_str(reply.stdout.trim())
+            .map(Some)
+            .map_err(|_| DevopsError::unavailable("GitHub could not complete the request."))
+    }
+
     /// Maps a failed gh call to the account state the settings page shows. The message is read, never returned.
     fn failure(&self, missing: bool, message: &str) -> DevopsError {
         if missing {

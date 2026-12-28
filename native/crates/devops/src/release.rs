@@ -97,16 +97,6 @@ pub fn releases_on_tag(workflow: &str) -> bool {
             .any(|mark| workflow.contains(mark))
 }
 
-/// Whether this workflow puts checks on a pull request.
-pub fn checks_pull_requests(workflow: &str) -> bool {
-    workflow.lines().any(|line| {
-        let line = line.trim();
-        line.starts_with("pull_request:")
-            || (line.starts_with("on:") && line.contains("pull_request"))
-            || line == "- pull_request"
-    })
-}
-
 /// Notes written from the merged work, and how many fixes it holds.
 pub fn draft_notes<'a>(
     messages: impl IntoIterator<Item = &'a str>,
