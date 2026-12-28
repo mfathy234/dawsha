@@ -209,10 +209,10 @@ fn which<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         .iter()
         .find(|project| Some(&project.id) == shown.as_ref())
         .map_or_else(String::new, |project| project.name.clone());
-    let title = ui::line(look, Role::CardTitle, Ink::Text, ui::ltr(&name));
     if known.len() < 2 {
-        return title.into();
+        return ui::line(look, Role::CardTitle, Ink::Text, ui::ltr(&name)).into();
     }
+    let title = ui::line(look, Role::CardTitle, Ink::Text, "Cost by release");
     let choices = known
         .iter()
         .map(|project| ui::Choice::new(project.name.clone(), project.name.clone()))

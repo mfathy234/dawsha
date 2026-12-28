@@ -1,5 +1,5 @@
-//! The dot beside a question: it beats slowly for as long as its pill is up, and stays still under reduced
-//! motion.
+//! The dot beside a question: it beats a few times when its pill comes up and then rests, so a question left
+//! waiting costs nothing. It stays still under reduced motion.
 
 use super::motion;
 use iced::widget::canvas::{self, Frame, Path};
@@ -8,6 +8,8 @@ use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
 const BEAT: Duration = Duration::from_millis(1800);
+/// Whole beats, so it comes to rest at its own size.
+const BEATS: u32 = 5;
 const FRAME: Duration = Duration::from_millis(33);
 const DOT: f32 = 10.0;
 /// How much larger and fainter it is at the top of a beat.
@@ -40,8 +42,8 @@ impl<M> canvas::Program<M> for Beat {
         let Event::Window(window::Event::RedrawRequested(now)) = event else {
             return None;
         };
-        state.get_or_insert(*now);
-        (!motion::reduced()).then(|| canvas::Action::request_redraw_at(*now + FRAME))
+        let since = *state.get_or_insert(*now);
+        motion::moving(since, BEAT * BEATS).then(|| canvas::Action::request_redraw_at(*now + FRAME))
     }
 
     fn draw(
@@ -54,7 +56,7 @@ impl<M> canvas::Program<M> for Beat {
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let share = match state {
-            Some(since) if !motion::reduced() => {
+            Some(since) if motion::moving(*since, BEAT * BEATS) => {
                 let t = since.elapsed().as_secs_f32() / BEAT.as_secs_f32();
                 (1.0 - (t.fract() * TAU).cos()) / 2.0
             }

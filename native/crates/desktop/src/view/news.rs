@@ -126,7 +126,7 @@ fn count(look: &Look, running: usize, beside: bool) -> Element<'static, Msg> {
     };
     let height = if beside { 26.0 } else { 32.0 };
     let inside = row![
-        ui::spinner::working(look),
+        ui::spinner::working_rests(look, running as u64),
         ui::line(look, Role::CardTitle, Ink::Text, words)
     ]
     .spacing(6)
@@ -312,7 +312,7 @@ fn list(app: &App, look: &Look, rows: &[Row], more: usize) -> Element<'static, M
                 let share = done as f32 / total.max(1) as f32;
                 share_ring(16.0, look.p.working, look.line, share)
             }
-            None if each.running => ui::spinner::working(look),
+            None if each.running => ui::spinner::working_rests(look, 0),
             _ => {
                 let mut row = DefaultHasher::new();
                 (each.session, &each.name).hash(&mut row);

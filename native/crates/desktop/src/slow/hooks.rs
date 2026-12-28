@@ -217,6 +217,11 @@ fn count(hour: &mut Hour, event: &str, tool: &str, command: &str, ms: u64) {
     sum.1 += ms;
 }
 
+/// The number of a hook the agent's log names only as "command hook 11".
+pub fn numbered(command: &str) -> Option<u32> {
+    command.strip_prefix("command hook ")?.trim().parse().ok()
+}
+
 /// The name of the script a command runs, else of its program; nothing else of the command.
 pub fn script_name(command: &str) -> String {
     const SCRIPTS: [&str; 10] = [

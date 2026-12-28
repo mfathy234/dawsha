@@ -5,7 +5,7 @@ use crate::app::{App, Msg};
 use crate::release_ui::{ago, stamp_ms, ReleaseMsg as Rm};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, SegStyle, Verb};
-use dawsha_devops::release::check_counts;
+use dawsha_devops::release::{check_counts, tag_of};
 use dawsha_devops::release_run::{PullState, Run, Step, Verdict};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, responsive, row, Space};
@@ -81,7 +81,8 @@ fn five(app: &App, run: Option<&Run>) -> Vec<(String, String, Mark)> {
             Mark::Waits
         }
     };
-    let tag = run.map_or_else(|| format!("v{}", state.version()), |run| run.tag.clone());
+    let newest = page.and_then(|page| page.newest_tag.as_deref());
+    let tag = run.map_or_else(|| tag_of(&state.version(), newest), |run| run.tag.clone());
     let base = run
         .map(|run| run.base.clone())
         .or_else(|| page.map(|page| page.default_branch.clone()))
@@ -245,12 +246,13 @@ pub(super) fn suggestion<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>>
 
 fn notes_card<'a>(app: &'a App, look: &Look, stacked: bool) -> Element<'a, Msg> {
     let title = ui::line(look, Role::CardTitle, Ink::Text, "What people will read");
-    let hint = ui::tc(
-        look,
-        Role::Secondary,
-        Ink::Text3,
-        "Written from the merged work. Change anything.",
-    );
+    // Once a release has started its words are on their way out.
+    let words = if app.releases.run().is_none() {
+        "Written from the merged work. Change anything."
+    } else {
+        ""
+    };
+    let hint = ui::tc(look, Role::Secondary, Ink::Text3, words);
     let head: Element<'a, Msg> = if stacked {
         column![title, hint].into()
     } else {
@@ -308,7 +310,7 @@ fn pull_line<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
             let words = format!("{number} {title}");
             ui::Choice::new(
                 number.to_string(),
-                ui::fit_width(&words, 150.0, Role::Body, None),
+                ui::fit_width(&words, 136.0, Role::Body, None),
             )
         })
         .collect();
@@ -321,8 +323,12 @@ fn pull_line<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
 
 fn this_release<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     let state = &app.releases;
-    let mut card = column![ui::line(look, Role::CardTitle, Ink::Text, "This release")]
-        .spacing(ui::tokens::SP3);
+    let folder = state.project.clone().unwrap_or_default();
+    let cost = crate::app::pages::cost_links::release(app, &folder);
+    let mut card = column![].spacing(ui::tokens::SP3);
+    if state.run().is_none() || cost.is_some() {
+        card = card.push(ui::line(look, Role::CardTitle, Ink::Text, "This release"));
+    }
     if state.run().is_none() {
         card = card.push(pull_line(app, look));
         if !state.versions().is_empty() {
@@ -333,8 +339,7 @@ fn this_release<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         });
         card = card.push(line_of(look, "Delete the branch after", delete));
     }
-    let folder = state.project.clone().unwrap_or_default();
-    if let Some(cost) = crate::app::pages::cost_links::release(app, &folder) {
+    if let Some(cost) = cost {
         use crate::app::pages::{cost::CostMsg, PageMsg, UsageMsg};
         let open = Msg::Page(PageMsg::Usage(UsageMsg::Cost(CostMsg::OpenRelease(folder))));
         let amount = ui::btn(look, ui::Kind::Ghost, crate::format::format_usd(cost))
@@ -354,6 +359,8 @@ fn this_release<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
                 ui::tc(look, Role::Secondary, Ink::Text3, when),
             ]);
         }
+    } else if state.run().is_some() && cost.is_none() {
+        return Space::new().into();
     }
     ui::card(look, card).width(Length::Fill).into()
 }

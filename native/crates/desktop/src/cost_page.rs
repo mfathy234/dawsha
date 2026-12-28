@@ -147,7 +147,14 @@ pub fn project_releases(
     let listed = git_text(
         folder,
         &["for-each-ref", "--sort=-creatordate", format, "refs/tags"],
-    )?;
+    )
+    .map_err(|why| {
+        if why.contains("not a git repository") {
+            "This project has no Git history, so its cost cannot be split by release.".to_owned()
+        } else {
+            why
+        }
+    })?;
     let mut tags = parse_tags(&listed);
     tags.truncate(RELEASES_SHOWN + 1);
     let head = git_text(folder, &["log", "-1", "--format=%s"]).unwrap_or_default();
