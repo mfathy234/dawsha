@@ -216,7 +216,6 @@ mod work_releases_cards;
 mod work_rows;
 mod work_sessions;
 mod work_tickets;
-mod worktrees;
 
 use self::clips::{clip_dialog, clips_menu};
 use self::companion::floating;
@@ -413,11 +412,9 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(leaving_status(app, p).and_then(|toast| notice(app, toast)));
     slots.push(limit_notice_toast(app, p).and_then(|toast| notice(app, toast)));
     slots.push(leaving_limit(app, p).and_then(|toast| notice(app, toast)));
-    let now = crate::services_ui::now_millis();
     slots.push(group(delivery::delivery_dialogs(
         &app.delivery,
         app.settings.full_access,
-        now,
         p,
     )));
     slots.push(group(scheduled_dialogs::layers(app, p)));

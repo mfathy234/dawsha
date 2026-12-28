@@ -270,7 +270,38 @@ fn section<'a>(
     let lines = mine
         .into_iter()
         .map(|row| row_view(page, look, row, narrow));
-    Some(column![heading(look, words), Column::with_children(lines)].into())
+    let mut head = row![heading(look, words)]
+        .spacing(ui::tokens::SP2)
+        .align_y(Alignment::Center);
+    if !page.deleting() {
+        head = head.extend(tick_all(page, look, rows, kind));
+    }
+    Some(column![head, Column::with_children(lines)].into())
+}
+
+/// "Tick all", or "Untick all" once every row that can go is ticked. Locked rows are left alone, and so is a folder
+/// that will not be measured.
+fn tick_all<'a>(
+    page: &CleanupPage,
+    look: &Look,
+    rows: &[Row],
+    kind: LeftKind,
+) -> Option<Element<'a, Msg>> {
+    let free: Vec<&Row> = rows
+        .iter()
+        .filter(|row| row.kind == kind && !row.locked)
+        .filter(|row| page.measuring || row.bytes.is_some())
+        .collect();
+    if free.is_empty() {
+        return None;
+    }
+    let all = free.iter().all(|row| row.ticked(&page.ticked));
+    let words = if all { "Untick all" } else { "Tick all" };
+    let ids = free.iter().flat_map(|row| row.ids()).collect();
+    let button = ui::btn(look, Kind::Ghost, words)
+        .size(ui::Size::Sm)
+        .on_press(act(CleanupMsg::Tick(ids, !all)));
+    Some(button.into())
 }
 
 /// Lines under a heading: what went, and what stayed with its reason.

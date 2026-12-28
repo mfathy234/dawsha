@@ -401,13 +401,7 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         let cancel = super::tools::cleanup::CleanupMsg::Cancel;
         return Some(Msg::Tools(super::tools::ToolsMsg::Cleanup(cancel)));
     }
-    if app.delivery.ask.is_some()
-        || app
-            .delivery
-            .cleanup
-            .as_ref()
-            .is_some_and(|cleanup| cleanup.ask.is_some())
-    {
+    if app.delivery.ask.is_some() {
         return Some(Msg::Delivery(DeliveryMsg::CancelAsk));
     }
     if app.branch_picker.is_some() {
