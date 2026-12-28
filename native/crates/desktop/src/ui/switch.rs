@@ -57,7 +57,7 @@ impl<'a, M> Widget<M, Theme, Renderer> for Switch<'a, M> {
     fn state(&self) -> tree::State {
         tree::State::new(State {
             shown: None,
-            thumb: motion::flag(self.on, motion::TOGGLE),
+            thumb: motion::spring(self.on, motion::TOGGLE),
             hover: motion::flag(false, motion::HOVER),
             pressed: false,
         })
@@ -147,7 +147,7 @@ impl<'a, M> Widget<M, Theme, Renderer> for Switch<'a, M> {
         let look = &self.look;
         let off = mix(look.p.text, look.p.surface, 18.0 + 6.0 * h);
         let on = mix(look.p.accent, look.accent_hover, 100.0 * h);
-        let mut track = mix(on, off, 100.0 * t);
+        let mut track = mix(on, off, 100.0 * t.clamp(0.0, 1.0));
         if self.on_toggle.is_none() {
             track.a *= 0.5;
         }

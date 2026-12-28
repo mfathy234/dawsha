@@ -139,7 +139,7 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Enter<'a, M> {
         let state = tree.state.downcast_mut::<State>();
         match &state.progress {
             None => {
-                state.progress = Some(motion::flag(false, self.duration).go(true, now));
+                state.progress = Some(motion::spring(false, self.duration).go(true, now));
                 shell.request_redraw();
             }
             Some(p)
@@ -170,7 +170,7 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Enter<'a, M> {
                     ..renderer::Quad::default()
                 },
                 Background::Color(Color {
-                    a: scrim.a * t,
+                    a: scrim.a * t.clamp(0.0, 1.0),
                     ..scrim
                 }),
             );

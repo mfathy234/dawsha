@@ -53,7 +53,7 @@ pub fn leave<'a, M: 'a>(
     Element::new(Shift {
         content: content.into(),
         since,
-        duration,
+        duration: duration.min(motion::LEAVE),
         way,
         leaving: true,
     })
@@ -61,11 +61,23 @@ pub fn leave<'a, M: 'a>(
 
 impl<M> Shift<'_, M> {
     fn offset(&self, size: Size) -> Vector {
-        let gone = motion::eased(self.since, self.duration);
-        let away = if self.leaving { gone } else { 1.0 - gone };
+        let gone = if self.leaving {
+            motion::eased(self.since, self.duration)
+        } else if matches!(self.way, Way::Right(_)) {
+            motion::settled(self.since, self.duration)
+        } else {
+            motion::sprung(self.since, self.duration)
+        };
+        let away = |far: f32| {
+            if self.leaving {
+                far * gone
+            } else {
+                motion::between(far, 0.0, gone)
+            }
+        };
         match self.way {
-            Way::Below(far) => Vector::new(0.0, far * away),
-            Way::Right(more) => Vector::new((size.width + more) * away, 0.0),
+            Way::Below(far) => Vector::new(0.0, away(far)),
+            Way::Right(more) => Vector::new(away(size.width + more), 0.0),
         }
     }
 }
