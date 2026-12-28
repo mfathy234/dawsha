@@ -3164,7 +3164,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             sessions::resize_to(app, position.x);
             app.cursor_position = position;
             if let Some((start_y, start_height)) = app.files.bottom_panel_drag_start {
-                let max = (app.window.height * 0.7).max(160.0);
+                let max = files::bottom_panel_max(app);
                 app.files.bottom_panel_height =
                     (start_height + start_y - position.y).clamp(160.0, max);
             }

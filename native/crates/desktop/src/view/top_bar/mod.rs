@@ -9,7 +9,7 @@ mod plan;
 
 pub(super) use framed::{frame_bar, rings_room};
 pub(super) use menus::{more_menu, new_session_menu, status_toast, tone, view_menu};
-pub(super) use pages::{entries, has_more, more_anchor, more_waiting, page_anchor, rows};
+pub(super) use pages::{entries, has_more, more_anchor, more_waiting, page_anchor};
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::{App, Layout, Msg};

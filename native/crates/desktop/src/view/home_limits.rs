@@ -207,21 +207,17 @@ fn card_head(item: &LimitCard, theme: crate::settings::Theme, p: Palette) -> Ele
 fn used(percent: String, words: String, under: bool, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let number = ui::tc(&look, Role::Display, Ink::Text, percent);
+    let words = ui::tc(&look, Role::Secondary, Ink::Text3, words);
     if under {
-        let words = words.trim_start().to_string();
-        column![
-            number,
-            ui::fill_line(&look, Role::Secondary, Ink::Text3, words)
-        ]
-        .into()
+        column![number, words].into()
     } else {
-        row![
-            number,
-            ui::fill_line(&look, Role::Secondary, Ink::Text3, words)
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::End)
-        .into()
+        // Words that do not fit beside the number go under it whole.
+        row![number, words]
+            .spacing(ui::tokens::SP2)
+            .align_y(iced::Alignment::End)
+            .wrap()
+            .vertical_spacing(0)
+            .into()
     }
 }
 

@@ -31,6 +31,8 @@ use std::collections::HashSet;
 
 /// The height of the head with the find field.
 const HEAD: f32 = 50.0;
+/// The height of the row under the list: Add project and Manage.
+const FOOT: f32 = 44.0;
 
 /// Everything the list is drawn from.
 pub(super) struct Data {
@@ -351,7 +353,7 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
         container(body).height(Length::Fill),
         ui::seam(&look),
         container(foot)
-            .height(Length::Fixed(44.0))
+            .height(Length::Fixed(FOOT))
             .padding(iced::Padding::from([0.0, ui::tokens::SP2]))
             .align_y(iced::alignment::Vertical::Center),
     ]);

@@ -45,13 +45,11 @@ fn entry(app: &App, page: Page) -> NavEntry<Msg> {
     }
 }
 
-/// The pages standing in the bar, in their order.
-pub(in crate::view) fn entries(app: &App) -> Vec<(Page, NavEntry<Msg>)> {
-    app.settings
-        .pages
-        .in_bar(open_page(app))
-        .into_iter()
-        .map(|page| (page, entry(app, page)))
+/// The entries of `listed`, in their order.
+pub(in crate::view) fn entries(app: &App, listed: &[Page]) -> Vec<(Page, NavEntry<Msg>)> {
+    listed
+        .iter()
+        .map(|page| (*page, entry(app, *page)))
         .collect()
 }
 
@@ -237,9 +235,4 @@ pub(super) fn strip<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, M
     };
     let more = has_more(app, &plan.folded).then(|| more_pill(app, look, plan));
     ui::nav::nav(look, entries, plan.icons, wrap, more)
-}
-
-/// How many rows of pages the frame lists, More included.
-pub(in crate::view) fn rows(app: &App) -> usize {
-    app.settings.pages.in_bar(open_page(app)).len() + usize::from(has_more(app, &[]))
 }

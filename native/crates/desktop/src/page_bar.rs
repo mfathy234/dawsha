@@ -109,6 +109,23 @@ impl Page {
     }
 }
 
+/// Splits `shown` into the pages that stand and those folded for want of room, when `room` rows fit and `more` says
+/// a More row is there anyway. Folds from the end; Home, Sessions and `open` always stand.
+pub fn fold(shown: &[Page], open: Option<Page>, more: bool, room: usize) -> (Vec<Page>, Vec<Page>) {
+    let mut stand = shown.to_vec();
+    let mut folded = Vec::new();
+    if stand.len() + usize::from(more) > room {
+        let stays = |page: Page| matches!(page, Page::Home | Page::Sessions) || open == Some(page);
+        while stand.len() + 1 > room {
+            let Some(at) = stand.iter().rposition(|page| !stays(*page)) else {
+                break;
+            };
+            folded.insert(0, stand.remove(at));
+        }
+    }
+    (stand, folded)
+}
+
 /// What the settings keep about the bar.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PagePrefs {
@@ -204,6 +221,27 @@ impl PagePrefs {
 mod tests {
     use super::*;
     use crate::settings;
+
+    #[test]
+    fn folding_takes_from_the_end_and_keeps_home_sessions_and_the_open_page() {
+        let all = Page::ALL;
+        assert_eq!(fold(&all, None, false, all.len()), (all.to_vec(), vec![]));
+        let (stand, folded) = fold(&all, Some(Page::Slow), false, 6);
+        assert_eq!(
+            stand,
+            [
+                Page::Home,
+                Page::Board,
+                Page::Sessions,
+                Page::Orchestrator,
+                Page::Slow
+            ]
+        );
+        assert_eq!(folded.len(), all.len() - stand.len());
+        assert_eq!(folded.first(), Some(&Page::Notes));
+        let (least, _) = fold(&all, Some(Page::Files), false, 0);
+        assert_eq!(least, [Page::Home, Page::Sessions, Page::Files]);
+    }
 
     #[test]
     fn a_saved_list_never_hides_sessions_and_skips_unknown_names() {

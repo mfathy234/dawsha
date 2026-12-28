@@ -2,25 +2,62 @@
 
 use super::super::top_bar;
 use crate::app::clips::ClipsMsg;
-use crate::app::page_bar::{PageMenu, PagesMsg};
+use crate::app::page_bar::{open_page, PageMenu, PagesMsg};
 use crate::app::palette::CommandMsg;
 use crate::app::{App, Msg};
+use crate::page_bar::{fold, Page};
 use crate::ui::frame::{nav_current, nav_row, nav_row_ending, new_pill, NAV_ROW, NEW_PILL};
-use crate::ui::tokens::{H_LG, ICON_MD, ICON_SM, SP1, SP2};
+use crate::ui::tokens::{H_LG, H_MD, ICON_MD, ICON_SM, SP1, SP2};
 use crate::ui::{self, icons, IconSize, Look, Role};
 use iced::widget::{column, container, row, Space};
 use iced::{Alignment, Element, Length, Padding};
 
 const HEAD_ROW: f32 = 36.0;
+/// Kept for the list of projects and sessions before pages fold into More.
+const LIST_ROOM: f32 = 200.0;
+
+/// What the open sidebar holds besides the rows of pages and the list.
+fn around_list(app: &App) -> f32 {
+    let head = SP2 + HEAD_ROW + NEW_PILL + 1.0 + NAV_ROW + 1.0 + SP1;
+    let account = usize::from(top_bar::account_name(app).is_some());
+    let foot = 1.0 + 2.0 * SP1 + (1 + account) as f32 * NAV_ROW;
+    head + super::HEAD + 1.0 + super::FOOT + foot
+}
+
+/// What the rail holds besides the marks of pages: its other marks, the dividers and the gaps between.
+fn around_tiles() -> f32 {
+    let marks = 8.0 * (H_LG + SP1);
+    SP2 + SP1 + marks + 2.0 * (1.0 + SP1) + SP1 + SP1
+}
+
+/// The pages that stand in the frame and those folded into More for want of height, in the sidebar or its rail.
+fn stood(app: &App, rail: bool) -> (Vec<Page>, Vec<Page>) {
+    let (around, row) = if rail {
+        (around_tiles(), H_MD + SP1)
+    } else {
+        (around_list(app), NAV_ROW + 1.0)
+    };
+    let room = ((app.window.height - around - LIST_ROOM) / row).max(0.0) as usize;
+    let open = open_page(app);
+    let pages = &app.settings.pages;
+    let more = pages.hidden().next().is_some();
+    fold(&pages.in_bar(open), open, more, room)
+}
+
+fn rows(app: &App, rail: bool) -> usize {
+    let (listed, folded) = stood(app, rail);
+    listed.len() + usize::from(top_bar::has_more(app, &folded))
+}
+
 /// The height of the frame's head in the open sidebar: Search and the pages listed.
 pub(super) fn top_height(app: &App) -> f32 {
-    let rows = top_bar::rows(app) + 1;
+    let rows = rows(app, false) + 1;
     SP2 + HEAD_ROW + NEW_PILL + 1.0 + rows as f32 * (NAV_ROW + 1.0) + SP1
 }
 
 /// Where the rail's project tiles start under the frame's marks.
 pub(super) fn rail_height(app: &App) -> f32 {
-    SP2 + 5.0 * (H_LG + SP1) + top_bar::rows(app) as f32 * (NAV_ROW + 1.0) + SP2
+    SP2 + 5.0 * (H_LG + SP1) + rows(app, true) as f32 * (NAV_ROW + 1.0) + SP2
 }
 
 /// The end of a page's row: what waits on it.
@@ -28,13 +65,14 @@ fn count<'a>(look: &Look, ink: ui::Ink, count: usize) -> Element<'a, Msg> {
     ui::line(look, Role::MonoSm, ink, count.min(99).to_string()).into()
 }
 
-/// The More row: how many pages are hidden, or what waits on them.
-fn more_row<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let waiting = top_bar::more_waiting(app, &[]);
+/// The More row: how many pages are hidden or folded, or what waits on them.
+fn more_row<'a>(app: &'a App, look: &Look, folded: &[Page]) -> Element<'a, Msg> {
+    let waiting = top_bar::more_waiting(app, folded);
     let number = if waiting > 0 {
         count(look, ui::Ink::Needs, waiting)
     } else {
-        count(look, ui::Ink::Text3, app.settings.pages.hidden().count())
+        let away = app.settings.pages.hidden().count() + folded.len();
+        count(look, ui::Ink::Text3, away)
     };
     let chevron = ui::icon_sized(icons::CHEVRON_RIGHT, ICON_SM, look.p.text3);
     let trailing = row![number, chevron]
@@ -48,7 +86,7 @@ fn more_row<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         false,
         Msg::Pages(PagesMsg::Menu(Some(PageMenu::More))),
     );
-    top_bar::more_anchor(app, look, &[], face)
+    top_bar::more_anchor(app, look, folded, face)
 }
 
 fn main_press() -> Msg {
@@ -103,7 +141,8 @@ pub(super) fn top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         Msg::Commands(CommandMsg::Open),
     );
     let mut list = column![head, new, search].spacing(1);
-    for (page, entry) in top_bar::entries(app) {
+    let (listed, folded) = stood(app, false);
+    for (page, entry) in top_bar::entries(app, &listed) {
         let line = if entry.current {
             nav_current(look, entry.icon, entry.label, entry.on_press)
         } else {
@@ -120,8 +159,8 @@ pub(super) fn top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         let line = ui::spotlight::mark_view(entry.label, line);
         list = list.push(top_bar::page_anchor(app, look, page, line));
     }
-    if top_bar::has_more(app, &[]) {
-        list = list.push(more_row(app, look));
+    if top_bar::has_more(app, &folded) {
+        list = list.push(more_row(app, look, &folded));
     }
     container(list)
         .height(Length::Fixed(top_height(app)))
@@ -180,7 +219,8 @@ pub(super) fn rail_top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     ]
     .spacing(SP1)
     .align_x(Alignment::Center);
-    for (page, entry) in top_bar::entries(app) {
+    let (listed, folded) = stood(app, true);
+    for (page, entry) in top_bar::entries(app, &listed) {
         let tool = ui::icon_btn(
             look,
             entry.icon,
@@ -192,7 +232,7 @@ pub(super) fn rail_top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         let tool = ui::spotlight::mark_view(entry.label, tool);
         marks = marks.push(top_bar::page_anchor(app, look, page, tool));
     }
-    if top_bar::has_more(app, &[]) {
+    if top_bar::has_more(app, &folded) {
         let more = ui::icon_btn_badged(
             look,
             icons::MORE,
@@ -200,9 +240,9 @@ pub(super) fn rail_top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             IconSize::Md,
             app.pages_bar.menu == Some(PageMenu::More),
             Some(Msg::Pages(PagesMsg::Menu(Some(PageMenu::More)))),
-            top_bar::more_waiting(app, &[]),
+            top_bar::more_waiting(app, &folded),
         );
-        marks = marks.push(top_bar::more_anchor(app, look, &[], more));
+        marks = marks.push(top_bar::more_anchor(app, look, &folded, more));
     }
     marks.into()
 }

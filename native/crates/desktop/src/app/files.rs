@@ -730,7 +730,7 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::BottomPanelResizeStart => {
             if app.files.bottom_panel_open {
                 app.files.bottom_panel_drag_start =
-                    Some((app.cursor_position.y, app.files.bottom_panel_height));
+                    Some((app.cursor_position.y, bottom_panel_shown(app)));
             }
         }
         FilesMsg::BottomPanelResizeEnd => {
@@ -849,6 +849,30 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         _ => {}
     }
     Task::none()
+}
+
+/// Windows lower than this keep the bottom panel to a share of the page.
+const SHORT_WINDOW: f32 = 900.0;
+const SHORT_SHARE: f32 = 0.45;
+/// The panel's tab row and edge, above its body.
+const PANEL_HEAD: f32 = 39.0;
+
+/// The tallest the bottom panel's body may be now.
+pub(crate) fn bottom_panel_max(app: &App) -> f32 {
+    let height = app.window.height;
+    let max = if height < SHORT_WINDOW {
+        (height - app.top_height()) * SHORT_SHARE - PANEL_HEAD
+    } else {
+        height * 0.7
+    };
+    max.max(160.0)
+}
+
+/// The height the bottom panel's body is drawn at; the saved height is not changed by a short window.
+pub(crate) fn bottom_panel_shown(app: &App) -> f32 {
+    app.files
+        .bottom_panel_height
+        .clamp(160.0, bottom_panel_max(app))
 }
 
 fn save_panel_settings(app: &mut App) {

@@ -172,11 +172,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         };
         panel = panel.push(
             ui::region(p.chrome, body)
-                .height(Length::Fixed(
-                    app.files
-                        .bottom_panel_height
-                        .clamp(160.0, (app.window.height * 0.7).max(160.0)),
-                ))
+                .height(Length::Fixed(crate::app::files::bottom_panel_shown(app)))
                 .width(Length::Fill),
         );
     }
