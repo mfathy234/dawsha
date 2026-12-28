@@ -1,7 +1,8 @@
 //! The approved mockup beside the built screen: slide or side by side, the places that differ, and what goes back.
 
-use crate::app::turns::{MockupMsg, TurnMsg};
+use crate::app::turns::{MarkupMsg, MockupMsg, TurnMsg};
 use crate::app::{App, Msg};
+use crate::markup::Which;
 use crate::mockup::{self, By, Compared, Mockup};
 use crate::tried::{CompareView, Tried};
 use crate::ui::mockup::{Mark, Over};
@@ -303,10 +304,14 @@ fn actions<'a>(look: &Look, view: &CompareView, held: &Mockup) -> Element<'a, Ms
                 .push(right("Looks right anyway"));
         }
     }
+    let draw = MarkupMsg::Open(view.session, view.title.clone(), Which::Built);
+    let draw = ui::btn(look, Kind::Ghost, "Draw on it").on_press(Msg::Turn(TurnMsg::Markup(draw)));
     let another = ui::btn(look, Kind::Ghost, "Use another mockup")
         .on_press(send(MockupMsg::Pick(view.session, view.title.clone())));
     actions
         .push(Space::new().width(Length::Fill))
+        .push(draw)
         .push(another)
+        .wrap()
         .into()
 }

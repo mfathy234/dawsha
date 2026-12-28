@@ -1,8 +1,9 @@
 //! One tried thing shown large, before and after, with the way to the others.
 
 use super::tried::{mockup_button, remove_button, send};
-use crate::app::turns::TriedMsg;
+use crate::app::turns::{MarkupMsg, TriedMsg, TurnMsg};
 use crate::app::{App, Msg};
+use crate::markup::Which;
 use crate::tried::{Shot, Tried};
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
 use dawsha_core::ids::SessionId;
@@ -163,6 +164,14 @@ fn details<'a>(look: &Look, tried: &Tried) -> Element<'a, Msg> {
         let words = "You said it looks right";
         details = details.push(ui::line(look, Role::Secondary, Ink::Done, words));
     }
+    // Shown once the agent has tried it again.
+    if !tried.told && !tried.asked.is_empty() {
+        details = details.push(ui::line(look, Role::Label, Ink::Text, "You asked for"));
+        for comment in &tried.asked {
+            let words = format!("{}. {}", comment.number, comment.text);
+            details = details.push(ui::tc(look, Role::Body, Ink::Text2, words));
+        }
+    }
     if !tried.steps.is_empty() {
         let steps = tried.steps.iter().map(|step| {
             row![
@@ -195,13 +204,17 @@ fn actions<'a>(look: &Look, session: SessionId, tried: &Tried) -> Element<'a, Ms
     let right = ui::btn(look, Kind::Primary, "Looks right").on_press(send(TriedMsg::Right));
     let back = ui::btn(look, Kind::Default, "Send back with the note")
         .on_press_maybe(written.then(|| send(TriedMsg::Back)));
+    let draw = MarkupMsg::Open(session, tried.title.clone(), Which::Built);
+    let draw = ui::btn(look, Kind::Ghost, "Draw on it").on_press(Msg::Turn(TurnMsg::Markup(draw)));
     row![
         right,
         back,
         Space::new().width(Length::Fill),
+        draw,
         mockup_button(look, session, tried),
         remove_button(look, session, tried)
     ]
     .spacing(ui::tokens::SP2)
+    .wrap()
     .into()
 }

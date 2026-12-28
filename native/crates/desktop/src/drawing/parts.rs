@@ -48,6 +48,25 @@ pub fn tools<'a, M: Clone + 'a>(
     current: Tool,
     send: impl Fn(EditorMsg) -> M,
 ) -> Vec<Element<'a, M>> {
+    let all = [
+        Tool::Select,
+        Tool::Pen,
+        Tool::Line,
+        Tool::Arrow,
+        Tool::Box,
+        Tool::Words,
+        Tool::Eraser,
+    ];
+    tools_of(look, &all, Some(current), send)
+}
+
+/// The buttons of the tools in `shown`.
+pub fn tools_of<'a, M: Clone + 'a>(
+    look: &Look,
+    shown: &[Tool],
+    current: Option<Tool>,
+    send: impl Fn(EditorMsg) -> M,
+) -> Vec<Element<'a, M>> {
     [
         (Tool::Select, icons::CURSOR, "Select and move"),
         (Tool::Pen, icons::PEN, "Pen"),
@@ -62,12 +81,20 @@ pub fn tools<'a, M: Clone + 'a>(
         ),
     ]
     .into_iter()
+    .filter(|(tool, ..)| shown.contains(tool))
     .map(|(tool, icon, tip)| {
         let message = send(EditorMsg::Tool(tool));
         let ink = (16.0, look.p.text);
-        choice(look, icon, ink, tip, tool == current, Some(message))
+        choice(look, icon, ink, tip, current == Some(tool), Some(message))
     })
     .collect()
+}
+
+/// The tool that drops a numbered comment.
+pub fn comment<'a, M: Clone + 'a>(look: &Look, on: bool, message: M) -> Element<'a, M> {
+    let ink = (16.0, look.p.text);
+    let icon = crate::ui::icons::SPEECH;
+    choice(look, icon, ink, "Comment", on, Some(message))
 }
 
 pub fn inks<'a, M: Clone + 'a>(
@@ -75,9 +102,20 @@ pub fn inks<'a, M: Clone + 'a>(
     current: Ink,
     send: impl Fn(EditorMsg) -> M,
 ) -> Vec<Element<'a, M>> {
+    inks_of(look, &Ink::ALL, current, send)
+}
+
+/// The colour buttons, in the order of `shown`.
+pub fn inks_of<'a, M: Clone + 'a>(
+    look: &Look,
+    shown: &[Ink],
+    current: Ink,
+    send: impl Fn(EditorMsg) -> M,
+) -> Vec<Element<'a, M>> {
     let colors = Colors::of(&look.p);
-    Ink::ALL
-        .into_iter()
+    shown
+        .iter()
+        .copied()
         .map(|ink| {
             let tip = match ink {
                 Ink::Ink => "Ink",

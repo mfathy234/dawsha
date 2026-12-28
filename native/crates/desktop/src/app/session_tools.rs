@@ -234,7 +234,11 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
             answer(app, &reply, result);
             return saved;
         }
-        ["checks", "get", output] => Ok(checks_json(app, session, *output == "true")),
+        ["checks", "get", output] => Ok(with_comments(
+            app,
+            session,
+            checks_json(app, session, *output == "true"),
+        )),
         ["checks", "start"] => Ok(json!({ "instructions": turns::tried_told(app, session) })),
         ["checks", "show", shown] => match turns::show_tried(app, session, shown, &reply) {
             Ok(task) => return task,
@@ -248,6 +252,22 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
     };
     answer(app, &reply, result);
     Task::none()
+}
+
+/// Adds what the person wrote on pictures of what was tried, when they did.
+fn with_comments(app: &App, session: SessionId, mut checks: Value) -> Value {
+    let sent: Vec<Value> = app
+        .turns
+        .tries
+        .of(session)
+        .iter()
+        .filter(|tried| !tried.asked.is_empty())
+        .map(|tried| json!({ "title": tried.title, "comments": crate::markup::listed(&tried.asked) }))
+        .collect();
+    if !sent.is_empty() {
+        checks["sent_comments"] = sent.into();
+    }
+    checks
 }
 
 fn read_steps(text: &str) -> Result<Vec<PlanLine>, String> {

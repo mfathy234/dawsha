@@ -2,6 +2,7 @@
 //! Pictures come from paths an agent names, so only plain image files of the session's folder or the temp folder are
 //! read, and only shrunk copies are kept, in memory.
 
+use crate::markup::{Comment, Marking};
 use crate::mockup::{Mockup, Suggestion};
 use dawsha_cli::session_mcp::{SHOW_STEPS_MAX, TEXT_MAX};
 use dawsha_core::ids::SessionId;
@@ -52,6 +53,10 @@ pub struct Tried {
     pub suggested: Option<Suggestion>,
     /// What the person is writing about it.
     pub draft: String,
+    /// The numbered comments last sent about it, until the person says it looks right.
+    pub asked: Vec<Comment>,
+    /// A marked copy of this picture was sent.
+    pub told: bool,
 }
 
 /// What an agent asks to show, before its pictures are read.
@@ -76,6 +81,8 @@ pub struct Tries {
     pub compare: Option<CompareView>,
     /// What the person is being asked about removing: one title, or all of the session's.
     pub removing: Option<(SessionId, Option<String>)>,
+    /// The marks drawn on pictures.
+    pub marking: Marking,
 }
 
 /// The compare dialog of one check.
@@ -142,7 +149,9 @@ impl Tries {
                 });
                 let suggested = old.suggested.take();
                 let draft = std::mem::take(&mut old.draft);
+                let asked = std::mem::take(&mut old.asked);
                 *old = Tried {
+                    asked,
                     mockup,
                     suggested,
                     draft,
@@ -191,6 +200,7 @@ impl Tries {
         };
         if let Some(tried) = self.get_mut(session, &title) {
             tried.right = true;
+            tried.asked.clear();
         }
         match at {
             _ if count == 1 => self.open = None,
@@ -200,7 +210,7 @@ impl Tries {
     }
 
     /// Takes away one, or all of a session's. Only Dawsha's copies go; no file is touched.
-    pub fn remove(&mut self, session: SessionId, title: Option<&str>) {
+    pub fn remove(&mut self, session: SessionId, title: Option<&str>) -> Vec<PathBuf> {
         let gone = |held: &str| title.is_none_or(|title| title == held);
         let stood = self.place().map(|(at, _)| at);
         if let Some(held) = self.held.get_mut(&session) {
@@ -229,12 +239,14 @@ impl Tries {
         {
             self.compare = None;
         }
+        self.marking.forget(shown)
     }
 
     /// Forgets the sessions that are gone.
-    pub fn keep(&mut self, live: &[SessionId]) {
+    pub fn keep(&mut self, live: &[SessionId]) -> Vec<PathBuf> {
         self.held.retain(|session, _| live.contains(session));
         self.sent.retain(|session| live.contains(session));
+        self.marking.forget(|session, _| !live.contains(&session))
     }
 }
 
@@ -285,6 +297,8 @@ pub fn read(asked: Asked, folder: &Path, temp: &Path, at: i64) -> Result<Tried, 
         mockup: None,
         suggested: None,
         draft: String::new(),
+        asked: Vec::new(),
+        told: false,
     })
 }
 
@@ -428,6 +442,8 @@ mod tests {
             mockup: None,
             suggested: None,
             draft: String::new(),
+            asked: Vec::new(),
+            told: false,
         }
     }
 

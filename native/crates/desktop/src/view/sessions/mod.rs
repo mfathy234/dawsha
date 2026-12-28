@@ -6,6 +6,7 @@ mod card;
 mod changes;
 mod checks;
 mod http;
+pub(super) mod markup;
 mod menu;
 pub(super) mod mockup;
 pub(super) mod panel;

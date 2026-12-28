@@ -116,8 +116,17 @@ fn age(at: i64) -> String {
     crate::live_info::age(u64::try_from(ms).unwrap_or(0))
 }
 
+fn sent_words(comments: usize) -> String {
+    match comments {
+        0 => "Sent back".to_owned(),
+        1 => "Sent back, 1 comment".to_owned(),
+        n => format!("Sent back, {n} comments"),
+    }
+}
+
 fn item<'a>(look: &Look, session: SessionId, tried: &Tried) -> Element<'a, Msg> {
     let (ink, words) = match (tried.worked, tried.right) {
+        (_, false) if tried.told => (Ink::Accent, sent_words(tried.asked.len())),
         (_, true) => (Ink::Done, "You said it looks right".to_owned()),
         (true, _) => (Ink::Text3, format!("Worked, {} ago", age(tried.at))),
         (false, _) => (

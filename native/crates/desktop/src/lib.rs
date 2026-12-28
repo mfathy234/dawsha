@@ -119,6 +119,7 @@ pub mod limits_worker;
 pub mod link;
 pub mod live_info;
 pub mod live_requests;
+pub mod markup;
 pub mod mcp_attach;
 pub mod mcp_details;
 pub mod mcp_form;
