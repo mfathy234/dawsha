@@ -32,6 +32,7 @@ pub(super) mod checks;
 mod commit;
 mod diff;
 mod found;
+mod mockup;
 mod rewind;
 mod tried;
 mod try_again;
@@ -46,8 +47,11 @@ use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use diff::DiffRead;
 use diff::{diff_read, read_diff};
 pub use found::Offer;
+pub(super) use mockup::{escape as mockup_escape, key as mockup_key};
+pub use mockup::{MockupMsg, Picked};
 pub(in crate::app) use rewind::restore_mark;
 pub use rewind::{Preview, RewindMsg, Row};
+pub(super) use tried::{key as tried_key, on as tried_on, OFF as TRIED_OFF};
 pub use tried::{place, TriedMsg};
 pub(super) use tried::{show as show_tried, told as tried_told};
 pub(super) use try_again::tick as name_tried;
@@ -94,6 +98,7 @@ pub enum TurnMsg {
     Snapshot(Result<(), String>),
     Rewind(RewindMsg),
     Tried(TriedMsg),
+    Mockup(MockupMsg),
     Compact(SessionId),
     ClearAsk(SessionId),
     ClearCancel,
@@ -390,6 +395,7 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
         TurnMsg::ShowOutput(key) => app.turns.output = key,
         TurnMsg::Rewind(message) => return rewind::update(app, message),
         TurnMsg::Tried(message) => return tried::update(app, message),
+        TurnMsg::Mockup(message) => return mockup::update(app, message),
         TurnMsg::Snapshot(result) => {
             // A stored snapshot gives its message the actions.
             app.turns.rewind.listed = None;

@@ -2,6 +2,7 @@
 //! Pictures come from paths an agent names, so only plain image files of the session's folder or the temp folder are
 //! read, and only shrunk copies are kept, in memory.
 
+use crate::mockup::{Mockup, Suggestion};
 use dawsha_cli::session_mcp::{SHOW_STEPS_MAX, TEXT_MAX};
 use dawsha_core::ids::SessionId;
 use dawsha_core::local_path::{is_local, stays_local};
@@ -38,11 +39,19 @@ pub struct Tried {
     pub note: Option<String>,
     pub steps: Vec<String>,
     pub after: Shot,
+    /// The after picture's path, as the agent named it.
+    pub picture: String,
     pub before: Option<Shot>,
     /// Unix milliseconds.
     pub at: i64,
     /// The person said it looks right.
     pub right: bool,
+    /// The mockup the person approved for it.
+    pub mockup: Option<Mockup>,
+    /// The mockup an agent suggests, until the person answers.
+    pub suggested: Option<Suggestion>,
+    /// What the person is writing about it.
+    pub draft: String,
 }
 
 /// What an agent asks to show, before its pictures are read.
@@ -61,9 +70,36 @@ pub struct Asked {
 pub struct Tries {
     held: HashMap<SessionId, Vec<Tried>>,
     pub open: Option<(SessionId, String)>,
-    pub note: String,
     /// The sessions whose failures went to the agent.
     pub sent: HashSet<SessionId>,
+    /// The mockup and the built screen shown together.
+    pub compare: Option<CompareView>,
+    /// What the person is being asked about removing: one title, or all of the session's.
+    pub removing: Option<(SessionId, Option<String>)>,
+}
+
+/// The compare dialog of one check.
+#[derive(Debug, Clone)]
+pub struct CompareView {
+    pub session: SessionId,
+    pub title: String,
+    pub side: bool,
+    /// Where the slider stands, 0 to 1.
+    pub at: f32,
+    /// The place being renamed and what is written.
+    pub renaming: Option<(usize, String)>,
+}
+
+impl CompareView {
+    pub fn new(session: SessionId, title: String) -> Self {
+        Self {
+            session,
+            title,
+            side: false,
+            at: 0.52,
+            renaming: None,
+        }
+    }
 }
 
 impl Tries {
@@ -74,8 +110,23 @@ impl Tries {
     /// The one shown large.
     pub fn opened(&self) -> Option<(SessionId, &Tried)> {
         let (session, title) = self.open.as_ref()?;
-        let tried = self.of(*session).iter().find(|t| t.title == *title)?;
+        let tried = self.get(*session, title)?;
         Some((*session, tried))
+    }
+
+    pub fn get(&self, session: SessionId, title: &str) -> Option<&Tried> {
+        self.of(session).iter().find(|t| t.title == title)
+    }
+
+    pub fn get_mut(&mut self, session: SessionId, title: &str) -> Option<&mut Tried> {
+        let held = self.held.get_mut(&session)?;
+        held.iter_mut().find(|t| t.title == title)
+    }
+
+    /// The one the compare dialog shows.
+    pub fn compared(&self) -> Option<(&CompareView, &Tried)> {
+        let view = self.compare.as_ref()?;
+        Some((view, self.get(view.session, &view.title)?))
     }
 
     /// Adds one; trying the same thing again takes the old one's place.
@@ -83,20 +134,100 @@ impl Tries {
         self.sent.remove(&session);
         let held = self.held.entry(session).or_default();
         match held.iter_mut().find(|t| t.title == tried.title) {
-            Some(old) => *old = tried,
+            Some(old) => {
+                // The mockup stays with the check; its places are looked for again.
+                let mockup = old.mockup.take().map(|mockup| Mockup {
+                    compared: None,
+                    ..mockup
+                });
+                let suggested = old.suggested.take();
+                let draft = std::mem::take(&mut old.draft);
+                *old = Tried {
+                    mockup,
+                    suggested,
+                    draft,
+                    ..tried
+                };
+            }
             None => held.push(tried),
         }
         let over = held.len().saturating_sub(HELD_MAX);
         held.drain(..over);
     }
 
-    pub fn mark_right(&mut self) {
-        let Some((session, title)) = self.open.take() else {
+    /// Where the open one stands among its session's, and how many there are.
+    pub fn place(&self) -> Option<(usize, usize)> {
+        let (session, title) = self.open.as_ref()?;
+        let list = self.of(*session);
+        Some((list.iter().position(|t| t.title == *title)?, list.len()))
+    }
+
+    /// Opens the one `by` places on; at either end it stays.
+    pub fn step(&mut self, by: isize) {
+        let Some((at, _)) = self.place() else {
             return;
         };
-        let held = self.held.get_mut(&session);
-        if let Some(tried) = held.and_then(|list| list.iter_mut().find(|t| t.title == title)) {
+        if let Some(to) = at.checked_add_signed(by) {
+            self.open_at(to);
+        }
+    }
+
+    fn open_at(&mut self, at: usize) {
+        let Some(session) = self.open.as_ref().map(|open| open.0) else {
+            return;
+        };
+        if let Some(title) = self.of(session).get(at).map(|t| t.title.clone()) {
+            self.open = Some((session, title));
+        }
+    }
+
+    /// Marks the open one and moves to the next, or the one before at the end.
+    pub fn mark_right(&mut self) {
+        let Some((at, count)) = self.place() else {
+            return;
+        };
+        let Some((session, title)) = self.open.clone() else {
+            return;
+        };
+        if let Some(tried) = self.get_mut(session, &title) {
             tried.right = true;
+        }
+        match at {
+            _ if count == 1 => self.open = None,
+            _ if at + 1 == count => self.step(-1),
+            _ => self.step(1),
+        }
+    }
+
+    /// Takes away one, or all of a session's. Only Dawsha's copies go; no file is touched.
+    pub fn remove(&mut self, session: SessionId, title: Option<&str>) {
+        let gone = |held: &str| title.is_none_or(|title| title == held);
+        let stood = self.place().map(|(at, _)| at);
+        if let Some(held) = self.held.get_mut(&session) {
+            held.retain(|tried| !gone(&tried.title));
+        }
+        if self.of(session).iter().all(|tried| tried.worked) {
+            self.sent.remove(&session);
+        }
+        let shown = |at: SessionId, held: &str| at == session && gone(held);
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|(at, held)| shown(*at, held))
+        {
+            // The one that took its place, or the last; none when nothing is left.
+            let left = self.of(session).len();
+            match stood.filter(|_| left > 0) {
+                Some(at) => self.open_at(at.min(left - 1)),
+                None => self.open = None,
+            }
+        }
+        if self
+            .compare
+            .as_ref()
+            .is_some_and(|v| shown(v.session, &v.title))
+        {
+            self.compare = None;
         }
     }
 
@@ -138,6 +269,7 @@ pub fn asked(words: &str) -> Result<Asked, String> {
 /// Reads the pictures of `asked` from `folder` or `temp`. Reads the disk: call it off the window's thread.
 pub fn read(asked: Asked, folder: &Path, temp: &Path, at: i64) -> Result<Tried, String> {
     let after = shot(&asked.picture, folder, temp)?;
+    let picture = asked.picture;
     let before = asked.before.as_deref();
     let before = before.map(|path| shot(path, folder, temp)).transpose()?;
     Ok(Tried {
@@ -146,9 +278,13 @@ pub fn read(asked: Asked, folder: &Path, temp: &Path, at: i64) -> Result<Tried, 
         note: asked.note,
         steps: asked.steps,
         after,
+        picture,
         before,
         at,
         right: false,
+        mockup: None,
+        suggested: None,
+        draft: String::new(),
     })
 }
 
@@ -179,7 +315,8 @@ pub(crate) fn allowed(path: &str, folder: &Path, temp: &Path) -> Result<PathBuf,
     }
 }
 
-fn shot(path: &str, folder: &Path, temp: &Path) -> Result<Shot, String> {
+/// Both sizes of the picture `path` names. Reads the disk: call it off the window's thread.
+pub(crate) fn shot(path: &str, folder: &Path, temp: &Path) -> Result<Shot, String> {
     let picture = picture(path, folder, temp)?;
     let small = thumb(&picture);
     let ratio = picture.height() as f32 / picture.width().max(1) as f32;
@@ -266,4 +403,71 @@ pub fn failures(list: &[Tried]) -> Option<String> {
 /// What to send the agent when the person says what is wrong with one.
 pub fn sent_back(title: &str, note: &str) -> String {
     format!("About “{title}” in the app: {note}. Fix it, try it again and show it with checks_show under the same title.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tried(title: &str, worked: bool) -> Tried {
+        let picture = Handle::from_rgba(1, 1, vec![0; 4]);
+        Tried {
+            title: title.into(),
+            worked,
+            note: None,
+            steps: Vec::new(),
+            after: Shot {
+                thumb: picture.clone(),
+                full: picture,
+                ratio: 1.0,
+            },
+            picture: String::new(),
+            before: None,
+            at: 0,
+            right: false,
+            mockup: None,
+            suggested: None,
+            draft: String::new(),
+        }
+    }
+
+    #[test]
+    fn stepping_stops_at_the_ends_and_removal_opens_the_neighbour() {
+        let session = SessionId(1);
+        let mut tries = Tries::default();
+        for title in ["a", "b", "c"] {
+            tries.add(session, tried(title, true));
+        }
+        tries.open = Some((session, "a".into()));
+        tries.step(-1);
+        assert_eq!(tries.place(), Some((0, 3)));
+        tries.step(1);
+        tries.step(1);
+        tries.step(1);
+        assert_eq!(tries.place(), Some((2, 3)));
+        tries.remove(session, Some("c"));
+        assert_eq!(tries.open, Some((session, "b".into())));
+        tries.remove(session, Some("b"));
+        assert_eq!(tries.open, Some((session, "a".into())));
+        tries.remove(session, Some("a"));
+        assert!(tries.open.is_none());
+    }
+
+    #[test]
+    fn removing_takes_only_what_was_named_and_forgets_what_was_sent() {
+        let (session, other) = (SessionId(1), SessionId(2));
+        let mut tries = Tries::default();
+        tries.add(session, tried("Pay", false));
+        tries.add(session, tried("Stamp", true));
+        tries.add(other, tried("Pay", false));
+        tries.sent.insert(session);
+        tries.open = Some((session, "Pay".into()));
+        tries.remove(session, Some("Pay"));
+        assert_eq!(tries.of(session).len(), 1);
+        assert_eq!(tries.of(other).len(), 1);
+        assert_eq!(tries.open, Some((session, "Stamp".into())));
+        assert!(!tries.sent.contains(&session));
+        tries.remove(session, None);
+        assert!(tries.of(session).is_empty());
+    }
 }

@@ -19,7 +19,9 @@ fn turn(message: TurnMsg) -> Msg {
 pub(super) fn layers<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
     let mut layers = Vec::new();
     layers.extend(super::plan_dialog::layer(app, look));
-    layers.extend(super::sessions::tried::dialog(app, look));
+    layers.extend(super::sessions::tried_gallery::dialog(app, look));
+    layers.extend(super::sessions::mockup::dialog(app, look));
+    layers.extend(super::sessions::tried::removal(app, look));
     if let Some(picker) = &app.turns.picker {
         layers.push(picker_dialog(look, picker));
     }

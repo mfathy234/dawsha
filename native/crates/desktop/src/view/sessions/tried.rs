@@ -1,21 +1,17 @@
-//! "Tried in the app" in the Checks tab, and one of its pictures shown large with what it was before.
+//! "Tried in the app" in the Checks tab, what is asked before a picture goes, and the buttons of the large view.
 
-use crate::app::turns::{place, TriedMsg, TurnMsg};
+use crate::app::turns::{place, MockupMsg, TriedMsg, TurnMsg};
 use crate::app::{App, Msg};
 use crate::pane::{Kind as Agent, Pane};
 use crate::tried::{Shot, Tried};
-use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
+use crate::ui::{self, icons, Ink, Kind, Look, Role};
 use dawsha_core::ids::SessionId;
-use iced::widget::{column, container, image, row, Column, Space};
+use iced::widget::{column, image, row, Column, Space};
 use iced::{Alignment, ContentFit, Element, Length};
 
 const THUMB: (f32, f32) = (96.0, 60.0);
-const WIDE: f32 = 1040.0;
-/// The dialog without its pictures, at its tallest.
-const AROUND: f32 = 460.0;
-const STEPS_TALL: f32 = 120.0;
 
-fn send(message: TriedMsg) -> Msg {
+pub(super) fn send(message: TriedMsg) -> Msg {
     Msg::Turn(TurnMsg::Tried(message))
 }
 
@@ -54,9 +50,14 @@ pub(super) fn card<'a>(app: &'a App, pane: &Pane, look: &Look) -> Option<Element
     if on && list.is_empty() {
         body = body.push(ui::empty_line(look, "Nothing tried yet."));
     }
-    body = body.extend(list.iter().map(|tried| item(look, session, tried)));
-    if on {
-        body = body.push(actions(app, session, list, look));
+    for tried in list {
+        body = body.push(item(look, session, tried));
+        if let Some(offer) = &tried.suggested {
+            body = body.push(suggestion(look, session, tried, &offer.shot));
+        }
+    }
+    if on || !list.is_empty() {
+        body = body.push(actions(app, session, list, look, on));
     }
     let switch = ui::switch::switch(look, on, move |on| send(TriedMsg::On(project.clone(), on)));
     body = body.push(
@@ -76,11 +77,17 @@ pub(super) fn card<'a>(app: &'a App, pane: &Pane, look: &Look) -> Option<Element
     Some(ui::card_raised(look, body).width(Length::Fill).into())
 }
 
-fn actions<'a>(app: &App, session: SessionId, list: &[Tried], look: &Look) -> Element<'a, Msg> {
+fn actions<'a>(
+    app: &App,
+    session: SessionId,
+    list: &[Tried],
+    look: &Look,
+    on: bool,
+) -> Element<'a, Msg> {
     let mut actions = iced::widget::Row::new()
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center);
-    let failed = list.iter().any(|tried| !tried.worked);
+    let failed = on && list.iter().any(|tried| !tried.worked);
     if failed && app.turns.tries.sent.contains(&session) {
         let sent = ui::line(look, Role::Secondary, Ink::Text3, "Sent to the agent");
         actions = actions.push(sent);
@@ -93,8 +100,15 @@ fn actions<'a>(app: &App, session: SessionId, list: &[Tried], look: &Look) -> El
     } else {
         "Try again"
     };
-    let again = ui::btn(look, Kind::Default, again).on_press(send(TriedMsg::Ask(session)));
-    actions.push(again).into()
+    if on {
+        let again = ui::btn(look, Kind::Default, again).on_press(send(TriedMsg::Ask(session)));
+        actions = actions.push(again);
+    }
+    if !list.is_empty() {
+        let all = ui::btn(look, Kind::Ghost, "Remove all");
+        actions = actions.push(all.on_press(send(TriedMsg::RemoveAsk(session, None))));
+    }
+    actions.wrap().into()
 }
 
 fn age(at: i64) -> String {
@@ -137,90 +151,86 @@ fn item<'a>(look: &Look, session: SessionId, tried: &Tried) -> Element<'a, Msg> 
     .into()
 }
 
-fn large<'a>(look: &Look, label: &'static str, shot: &Shot, tall: f32) -> Element<'a, Msg> {
-    let picture = image(shot.full.clone())
-        .width(Length::Fill)
-        .height(Length::Fixed(tall))
-        .content_fit(ContentFit::ScaleDown);
-    column![
-        ui::line(look, Role::Label, Ink::Text, label),
-        ui::card::slab(look, picture).padding(ui::tokens::SP2),
-    ]
-    .spacing(ui::tokens::SP2)
-    .width(Length::Fill)
-    .into()
+/// A mockup the agent offers; it waits for the person.
+fn suggestion<'a>(look: &Look, session: SessionId, tried: &Tried, shot: &Shot) -> Element<'a, Msg> {
+    let picture = image(shot.thumb.clone())
+        .width(Length::Fixed(THUMB.0 / 2.0))
+        .height(Length::Fixed(THUMB.1 / 2.0))
+        .content_fit(ContentFit::Fill)
+        .border_radius(ui::tokens::R_BADGE);
+    let title = tried.title.clone();
+    let use_it = ui::btn(look, Kind::Default, "Use").on_press(Msg::Turn(TurnMsg::Mockup(
+        MockupMsg::Use(session, title.clone()),
+    )));
+    let dismiss = ui::btn(look, Kind::Ghost, "Dismiss").on_press(Msg::Turn(TurnMsg::Mockup(
+        MockupMsg::Dismiss(session, title),
+    )));
+    let words = ui::tc(look, Role::Secondary, Ink::Text2, "Suggested by the agent");
+    row![picture, words.width(Length::Fill), use_it, dismiss]
+        .spacing(ui::tokens::SP2)
+        .align_y(Alignment::Center)
+        .into()
 }
 
-/// The open picture, before and after.
-pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
-    let (_, tried) = app.turns.tries.opened()?;
-    let close = send(TriedMsg::Open(None));
-    let head = row![
-        ui::tc(look, Role::DialogTitle, Ink::Text, tried.title.clone()).width(Length::Fill),
-        ui::icon_btn(
+pub(super) fn mockup_button<'a>(
+    look: &Look,
+    session: SessionId,
+    tried: &Tried,
+) -> Element<'a, Msg> {
+    let title = tried.title.clone();
+    let (words, message) = match tried.mockup {
+        Some(_) => ("Compare with the mockup", MockupMsg::Open(session, title)),
+        None => ("Use a mockup", MockupMsg::Pick(session, title)),
+    };
+    ui::btn(look, Kind::Ghost, words)
+        .on_press(Msg::Turn(TurnMsg::Mockup(message)))
+        .into()
+}
+
+pub(super) fn remove_button<'a>(
+    look: &Look,
+    session: SessionId,
+    tried: &Tried,
+) -> Element<'a, Msg> {
+    let ask = TriedMsg::RemoveAsk(session, Some(tried.title.clone()));
+    ui::btn(look, Kind::Ghost, "Remove")
+        .on_press(send(ask))
+        .into()
+}
+
+/// The question before pictures are removed.
+pub(in crate::view) fn removal<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
+    let (session, title) = app.turns.tries.removing.as_ref()?;
+    let (yes, no) = (send(TriedMsg::RemoveRun), send(TriedMsg::RemoveCancel));
+    let stays = "Files on disk stay where they are.";
+    if let Some(title) = title {
+        let consequence = format!("is removed from Dawsha, with its mockup. {stays}");
+        let verb = ui::Verb::Remove;
+        return Some(ui::confirm(
             look,
-            icons::CLOSE,
-            "Close",
-            IconSize::Sm,
-            false,
-            Some(close)
-        ),
-    ]
-    .align_y(Alignment::Center);
-    let width = WIDE.min(app.window.width - 2.0 * ui::tokens::SP4);
-    let most = (app.window.height - AROUND).clamp(120.0, 420.0);
-    // The frame is as tall as its picture needs, so no empty bands show above and below it.
-    let (each, ratio) = match &tried.before {
-        Some(before) => (
-            (width - 2.0 * ui::tokens::SP6 - ui::tokens::SP4) / 2.0,
-            before.ratio.max(tried.after.ratio),
-        ),
-        None => (width - 2.0 * ui::tokens::SP6, tried.after.ratio),
-    };
-    let tall = ((each - 2.0 * ui::tokens::SP2) * ratio).clamp(120.0, most);
-    let after = large(look, "After", &tried.after, tall);
-    let pictures: Element<'a, Msg> = match &tried.before {
-        Some(before) => row![large(look, "Before", before, tall), after]
-            .spacing(ui::tokens::SP4)
-            .into(),
-        None => after,
-    };
-    let mut body = column![head, pictures].spacing(ui::tokens::SP4);
-    if let Some(note) = tried.note.as_ref().filter(|_| !tried.worked) {
-        body = body.push(ui::tc(look, Role::Body, Ink::Danger, note.clone()));
+            verb,
+            "picture",
+            title,
+            &consequence,
+            yes,
+            no,
+        ));
     }
-    if !tried.steps.is_empty() {
-        let steps = tried.steps.iter().map(|step| {
-            row![
-                ui::icon_ink(look, icons::CHECK, ui::tokens::ICON_SM, Ink::Text3),
-                ui::tc(look, Role::Body, Ink::Text2, step.clone()).width(Length::Fill),
-            ]
-            .spacing(ui::tokens::SP2)
-            .align_y(Alignment::Center)
-            .into()
-        });
-        let steps = Column::with_children(steps).spacing(ui::tokens::SP1);
-        body = body.push(
-            column![
-                ui::line(look, Role::Label, Ink::Text, "What the agent did"),
-                ui::scroll_fit(look, steps, STEPS_TALL),
-            ]
-            .spacing(ui::tokens::SP2),
-        );
-    }
-    let note = &app.turns.tries.note;
-    let written = !note.trim().is_empty();
-    let field = ui::field(look, "Something wrong? Write it here", note.clone())
-        .on_input(|text| send(TriedMsg::Note(text)))
-        .on_submit(send(TriedMsg::Back));
-    let right = ui::btn(look, Kind::Primary, "Looks right").on_press(send(TriedMsg::Right));
-    let back = ui::btn(look, Kind::Default, "Send back with the note")
-        .on_press_maybe(written.then(|| send(TriedMsg::Back)));
-    let body = body
-        .push(field)
-        .push(row![right, back].spacing(ui::tokens::SP2));
+    let (words, question) = match app.turns.tries.of(*session).len() {
+        1 => ("Remove 1 picture".to_owned(), "Remove this picture?"),
+        n => (format!("Remove all {n} pictures"), "Remove all pictures?"),
+    };
+    let body = ui::tc(
+        look,
+        Role::Body,
+        Ink::Text2,
+        format!("They are removed from Dawsha, with their mockups. {stays}"),
+    );
+    let cancel = ui::btn(look, Kind::Default, "Cancel").on_press(no);
+    let confirm = ui::btn(look, Kind::Danger, words).on_press(yes);
+    let actions = vec![cancel.into(), confirm.into()];
     Some(ui::dialog_layer(
         look,
-        ui::dialog_card(look, width, container(body)),
+        ui::dialog_frame(look, question, body.into(), actions),
     ))
 }

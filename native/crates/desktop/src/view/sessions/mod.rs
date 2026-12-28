@@ -7,9 +7,11 @@ mod changes;
 mod checks;
 mod http;
 mod menu;
+pub(super) mod mockup;
 pub(super) mod panel;
 pub(super) mod strip;
 pub(super) mod tried;
+pub(super) mod tried_gallery;
 
 pub(super) use menu::{overlays, view_items, WIDTH};
 
