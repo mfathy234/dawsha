@@ -244,5 +244,4 @@ pub mod work_ui;
 pub mod worktree_launch;
 pub mod worktree_picker;
 pub mod worktree_setup;
-pub mod worktrees_ui;
 pub mod xterm;

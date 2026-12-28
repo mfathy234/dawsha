@@ -216,7 +216,7 @@ pub fn notice_text(loading: bool, has_rows: bool, error: Option<&str>) -> Option
     error.filter(|text| !text.is_empty()).map(str::to_string)
 }
 
-/// The Delivery layout's state: the last read, the merge confirm and armed merge, and the cleanup dialog when it is open.
+/// The Delivery layout's state: the last read, the merge confirm and armed merge.
 #[derive(Debug)]
 pub struct DeliveryState {
     pub loading: bool,
@@ -238,7 +238,6 @@ pub struct DeliveryState {
     pub ask: Option<MergeAsk>,
     pub armed: Option<Armed>,
     pub merging: bool,
-    pub cleanup: Option<crate::worktrees_ui::CleanupState>,
     pub detail: Option<crate::delivery_detail::DetailPane>,
     pub read_at: Option<std::time::Instant>,
     /// The work item and agent waiting for the user's choice.
@@ -442,7 +441,6 @@ impl Default for DeliveryState {
             ask: None,
             armed: None,
             merging: false,
-            cleanup: None,
             detail: None,
             read_at: None,
             item_choice: None,
@@ -537,21 +535,6 @@ pub enum DeliveryMsg {
     DisarmMerge,
     Merged(Result<String, String>),
     OpenCleanup,
-    CleanupListed(String, Result<dawsha_workspace::CleanupList, String>),
-    CleanupRefresh,
-    CleanupRefreshed(Result<dawsha_workspace::CleanupList, String>),
-    CleanupTick {
-        path: String,
-        on: bool,
-    },
-    CleanupFilter(dawsha_workspace::WorktreeFilter),
-    CleanupAll(bool),
-    CleanupBranches(bool),
-    CleanupPressed,
-    CleanupConfirm,
-    CleanupConfirmRisks,
-    CleanupRemoved(Result<dawsha_workspace::CleanupOutcome, String>),
-    CloseCleanup,
     StartItem(usize),
     ChooseItemAgent(ItemAgent),
     CancelItemAgent,

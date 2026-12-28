@@ -1,5 +1,5 @@
 //! The Delivery layout's reads and writes, run off the window's thread: the pull requests and work items the signed-in
-//! providers return for the recent folders, the worktree listing and removal of one project, and the merge of a pull request
+//! providers return for the recent folders, and the merge of a pull request
 //! through gh. Every network and git call goes through the devops and workspace crates' real runners.
 
 use crate::home_pr_load::{PullRequestHttp, NO_DATA_FOLDER, TOKEN_FOLDER};
@@ -18,11 +18,6 @@ use dawsha_workspace::{
     delivery_worktree, DeliveryProvider, DeliveryRequest, DeliverySource, PullRequestHead,
     SessionWorktree, WorktreeStore,
 };
-use dawsha_workspace::{
-    list_cleanup, run_cleanup, CleanupItem, CleanupList, CleanupOutcome, CleanupRequest,
-    ListOptions,
-};
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -207,38 +202,6 @@ pub fn load_work_item(
             .provider(&detection.remote, &detected.project.folder)
             .map_err(|error| error.message)?;
         provider.get_work_item(id).map_err(|error| error.message)
-    })
-}
-
-/// The worktrees of a project with what git says about each. `refresh` fetches first, because the user asked for it.
-pub fn list_worktrees(
-    folder: &str,
-    open_paths: &[String],
-    refresh: bool,
-    merged_heads: HashMap<String, String>,
-) -> Result<CleanupList, String> {
-    list_cleanup(
-        folder,
-        open_paths,
-        &ListOptions {
-            refresh,
-            merged_heads,
-        },
-    )
-}
-
-/// Removes the chosen worktrees through the workspace crate's safe removal.
-pub fn remove_worktrees(
-    folder: &str,
-    open_paths: &[String],
-    items: Vec<CleanupItem>,
-    merged_heads: HashMap<String, String>,
-) -> Result<CleanupOutcome, String> {
-    run_cleanup(&CleanupRequest {
-        repo: folder.to_string(),
-        open_paths: open_paths.to_vec(),
-        items,
-        merged_heads,
     })
 }
 

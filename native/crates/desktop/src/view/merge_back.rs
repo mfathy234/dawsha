@@ -4,7 +4,7 @@ use crate::app::merge_back::{MergeDialog, MergeMsg};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role};
-use crate::worktrees_ui::folder_name;
+use dawsha_git::folder_name;
 use dawsha_workspace::{merge_refusal, MergeFile, MergeOverview};
 use iced::alignment::Alignment;
 use iced::widget::{column, container, row, Column, Space};

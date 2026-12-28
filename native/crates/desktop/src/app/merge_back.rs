@@ -2,8 +2,8 @@
 
 use super::{App, Msg};
 use crate::pane::Pane;
-use crate::worktrees_ui::folder_name;
 use dawsha_core::local_path::is_local;
+use dawsha_git::folder_name;
 use dawsha_workspace::{
     is_own_worktree, merge_overview, merge_refusal, merge_worktree, remove_merged_worktree,
     MergeOverview,
