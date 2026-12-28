@@ -179,6 +179,7 @@ mod leaving;
 pub mod notebook;
 pub mod notebook_agents;
 pub mod notebook_links;
+mod release;
 pub mod session_tools;
 pub mod sessions;
 mod sessions_geometry;
@@ -962,6 +963,8 @@ pub struct App {
     pub delivery: crate::delivery_ui::DeliveryState,
     /// The Work page: the report of what got done, its tabs and the ticket being edited.
     pub work: crate::work_ui::WorkState,
+    /// The Work page's Releases tab: the project's release, its drafts and runs.
+    pub releases: crate::release_ui::ReleaseState,
     /// The Team Board's provider snapshot, work item detail and stale request guards.
     pub team_board: crate::team_board_ui::TeamBoardState,
     /// Connected DevOps accounts shown in Settings.
@@ -1359,6 +1362,8 @@ pub enum Msg {
     Delivery(crate::delivery_ui::DeliveryMsg),
     /// A message of the Work page.
     Work(crate::work_ui::WorkMsg),
+    /// A message of the Releases tab.
+    Releases(crate::release_ui::ReleaseMsg),
     /// A Team Board interaction or provider response.
     TeamBoard(crate::team_board_ui::TeamBoardMsg),
     /// A message of the Files layout.
@@ -2484,6 +2489,7 @@ impl App {
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
             work: crate::work_ui::WorkState::default(),
+            releases: crate::release_ui::ReleaseState::default(),
             team_board: Default::default(),
             connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files,
@@ -3507,6 +3513,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
         Msg::Work(message) => return work::work_update(app, message),
+        Msg::Releases(message) => return release::update(app, message),
         Msg::Merge(message) => return merge_back::update(app, message),
         Msg::Compare(message) => return compare::update(app, message),
         Msg::Nudge(message) => return cleanup_nudge::update(app, message),

@@ -211,6 +211,8 @@ mod turn_dialogs;
 mod whats_new;
 mod when_done;
 mod work;
+mod work_releases;
+mod work_releases_cards;
 mod work_rows;
 mod work_sessions;
 mod work_tickets;
@@ -423,6 +425,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
         .then(|| work::toast(app, p))
         .flatten();
     slots.push(work.and_then(|toast| notice(app, toast)));
+    slots.push(work_releases_cards::dialog(app, p));
     slots.push(pr_watch::merge_confirm(app, p));
     slots.push(pr_watch::tidy_confirm(app, p));
     slots.push(pr_watch::command_dialog(app, p));

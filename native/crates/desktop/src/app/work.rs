@@ -29,6 +29,9 @@ pub(super) fn show(app: &mut App) -> Task<Msg> {
     if app.work.mode == WorkMode::Pulls {
         return Task::batch([read, delivery_show(app)]);
     }
+    if app.work.mode == WorkMode::Releases {
+        return Task::batch([read, super::release::show(app)]);
+    }
     read
 }
 
@@ -40,6 +43,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     {
         app.work.copied = None;
     }
+    let releases = super::release::tick(app, now);
     let due = app.layout == Layout::Delivery
         && !app.work.loading
         && app
@@ -47,9 +51,9 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
             .read_at
             .is_none_or(|at| now.saturating_duration_since(at) >= EVERY);
     if due {
-        return read(app);
+        return Task::batch([releases, read(app)]);
     }
-    Task::none()
+    releases
 }
 
 /// Starts a read of the shown period; an earlier one still running is then ignored.
@@ -183,6 +187,9 @@ pub(super) fn work_update(app: &mut App, message: Wm) -> Task<Msg> {
             app.work.edit = None;
             if mode == WorkMode::Pulls {
                 return delivery_show(app);
+            }
+            if mode == WorkMode::Releases {
+                return super::release::show(app);
             }
         }
         Wm::Refresh => return read(app),

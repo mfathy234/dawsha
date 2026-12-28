@@ -96,6 +96,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         return Some(Msg::Drawing(super::drawing::DrawingMsg::KeepDrawing));
     }
     use super::start_flow::StartMsg;
+    if app.releases.ask.is_some() || app.releases.forget.is_some() {
+        return Some(Msg::Releases(crate::release_ui::ReleaseMsg::Cancel));
+    }
     // A question about a delete stands over the fact form, and both over everything else.
     if app.knowledge.ask.is_some() {
         return Some(Msg::Knowledge(super::knowledge::KnowledgeMsg::CancelAsk));
