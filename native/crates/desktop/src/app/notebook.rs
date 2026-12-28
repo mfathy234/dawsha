@@ -191,6 +191,8 @@ pub enum NotebookMsg {
     AllNotes,
     /// Open the page on the knowledge of this project.
     AllFacts(String),
+    /// Open the page on the facts that wait for a yes, which is what the number beside Notes counts.
+    WaitingFacts,
     /// Ask before the knowledge of the project in this folder is deleted.
     ForgetFacts(String),
     Saved(Result<(), String>),
@@ -229,6 +231,24 @@ pub(crate) fn facts_folder(app: &App) -> Option<String> {
         .and_then(|pane| links::pane_project(app, pane.snapshot.session))
         .or_else(|| app.settings.folder.clone())
         .or_else(|| app.settings.project_folders().into_iter().next())
+}
+
+/// What a press on a page's name does: Notes with a number opens what the number counts.
+pub(crate) fn page_press(app: &App, page: crate::page_bar::Page) -> Msg {
+    match page {
+        crate::page_bar::Page::Notes if app.knowledge.waiting > 0 => {
+            Msg::Notebook(NotebookMsg::WaitingFacts)
+        }
+        _ => Msg::SetLayout(page.layout()),
+    }
+}
+
+/// The first of `folders` with a suggestion waiting; the project already in view is asked first.
+fn first_waiting(
+    folders: impl IntoIterator<Item = String>,
+    waits: impl Fn(&str) -> usize,
+) -> Option<String> {
+    folders.into_iter().find(|folder| waits(folder) > 0)
 }
 
 /// Reads the facts again when the page comes back with Knowledge shown.
@@ -745,6 +765,16 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
             ui.editing = None;
             return super::update(app, Msg::SetLayout(Layout::Notes));
         }
+        NotebookMsg::WaitingFacts => {
+            ui.shown = Shown::Knowledge;
+            ui.editing = None;
+            let near = facts_folder(app);
+            let folders = near.into_iter().chain(app.settings.project_folders());
+            if let Some(folder) = first_waiting(folders, |folder| app.knowledge.waits_in(folder)) {
+                app.notebook.scope = Scope::Project(folder);
+            }
+            return super::update(app, Msg::SetLayout(Layout::Notes));
+        }
         NotebookMsg::Saved(Ok(())) => {}
         NotebookMsg::Saved(Err(error)) => {
             // The next change and closing the window write the list again.
@@ -752,4 +782,18 @@ fn apply(app: &mut App, message: NotebookMsg) -> Task<Msg> {
         }
     }
     Task::none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_waiting;
+
+    #[test]
+    fn a_number_beside_notes_leads_to_a_project_that_has_one() {
+        let folders = || ["here", "quiet", "there"].map(String::from);
+        let there = |folder: &str| usize::from(folder == "there");
+        assert_eq!(first_waiting(folders(), there).as_deref(), Some("there"));
+        assert_eq!(first_waiting(folders(), |_| 2).as_deref(), Some("here"));
+        assert_eq!(first_waiting(folders(), |_| 0), None);
+    }
 }

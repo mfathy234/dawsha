@@ -172,6 +172,11 @@ impl Knowledge {
             .unwrap_or_else(|| place::key(folder))
     }
 
+    /// How many suggestions wait in the project of `folder`.
+    pub fn waits_in(&self, folder: &str) -> usize {
+        self.waits.get(&self.key_of(folder)).copied().unwrap_or(0)
+    }
+
     /// The facts the search field and the kind filter leave, the newest first.
     pub fn listed(&self) -> Vec<&Row> {
         let query = self.filter.query.trim().to_lowercase();

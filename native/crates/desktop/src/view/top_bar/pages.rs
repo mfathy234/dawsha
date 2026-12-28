@@ -2,6 +2,7 @@
 //! its rail list the same.
 
 use super::plan::Plan;
+use crate::app::notebook::page_press;
 use crate::app::page_bar::{open_page, PageMenu, PagesMsg};
 use crate::app::sessions::SessionsMsg;
 use crate::app::{App, Layout, Msg};
@@ -38,7 +39,7 @@ fn entry(app: &App, page: Page) -> NavEntry<Msg> {
         on_press: match page {
             Page::Sessions => Msg::Sessions(SessionsMsg::Open),
             Page::Skills if app.layout == Layout::Skills => Msg::SetLayout(Layout::Grid),
-            _ => Msg::SetLayout(page.layout()),
+            _ => page_press(app, page),
         },
         count: waiting(app, page),
     }
