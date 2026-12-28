@@ -1,7 +1,12 @@
 //! Keeps the companion's news in step with what the app knows: the helpers of the sessions, sessions that finish
 //! or wait, the Orchestrator's tasks and runs, and checks that fail. Everything is said through [`tell`].
 
-use super::chat_reader::ChatReader;
+mod helpers;
+mod words;
+
+pub use helpers::Read;
+pub(super) use words::{cleanup_news, release_news};
+
 use super::companion::count;
 use super::prefs::change_settings;
 use super::{update, App, Layout, Msg};
@@ -12,39 +17,22 @@ use crate::pane::status_tail;
 use crate::pip_life::{NoteKind, PipAct, Sound};
 use crate::pip_stats::Stat;
 use dawsha_agents::worker_logs::WorkerState;
-use dawsha_agents::workers::AgentKind;
 use dawsha_core::ids::SessionId;
 use dawsha_models::Maker;
 use dawsha_orchestrator::{Run, RunState, Task as Step, TaskState};
-use dawsha_sessions::SessionHomes;
+use helpers::{loaded, read, Found};
 use iced::Task;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// How often the helpers' logs are read while something works, and while nothing does.
 const READ_BUSY: Duration = Duration::from_secs(4);
 const READ_QUIET: Duration = Duration::from_secs(20);
-const SESSIONS_MAX: usize = 16;
 /// A session that rests less than this goes on with the same job.
 const SAME_JOB_MS: i64 = 10_000;
 /// How long a finished worker stays in the list.
 const LISTED_MS: i64 = 10 * 60 * 1000;
 const ROWS_MAX: usize = 8;
-
-/// A helper as its log last showed it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Found {
-    id: String,
-    maker: Maker,
-    name: String,
-    state: WorkerState,
-    started_ms: i64,
-    ended_ms: i64,
-}
-
-/// One session's helpers; None when they could not be read.
-pub type Read = (u64, Option<Vec<Found>>);
 
 /// A row of the list behind the count.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +42,8 @@ pub struct Row {
     pub name: String,
     pub about: String,
     pub running: bool,
+    /// Steps done of all, where the worker has a list of them.
+    pub progress: Option<(usize, usize)>,
 }
 
 /// What the pill shows.
@@ -90,7 +80,6 @@ pub struct State {
     spans: HashMap<u64, Span>,
     helpers: HashMap<u64, Vec<Found>>,
     runs: HashMap<String, Seen>,
-    reader: Arc<Mutex<ChatReader>>,
     reading: bool,
     read_at: Option<Instant>,
 }
@@ -296,7 +285,7 @@ fn questions(app: &mut App) {
                 .panes
                 .iter()
                 .find(|p| p.snapshot.session.0 == *session)
-                .map(|p| crate::home_needs::card_ask(&status_tail(&p.reading_lines())))
+                .map(|p| words::asked(&status_tail(&p.reading_lines())))
                 .unwrap_or_default();
             let news = News::new(Kind::Ask, key.clone(), name)
                 .line(&asked)
@@ -384,178 +373,6 @@ fn orchestrator(app: &mut App) {
     }
 }
 
-/// Reads the helpers of the open agent sessions off the window's thread.
-fn read(app: &mut App, now: Instant) -> Task<Msg> {
-    if app.news.reading || app.settings.news.show == Show::Off {
-        return Task::none();
-    }
-    let busy = app.news.spans.values().any(|s| s.stopped_ms.is_none()) || running(app) > 0;
-    let every = if busy { READ_BUSY } else { READ_QUIET };
-    if app
-        .news
-        .read_at
-        .is_some_and(|at| now.saturating_duration_since(at) < every)
-    {
-        return Task::none();
-    }
-    app.news.read_at = Some(now);
-    let Some(homes) = app.locations.sessions.clone() else {
-        return Task::none();
-    };
-    let sessions: Vec<_> = app
-        .panes
-        .iter()
-        .filter(|pane| !pane.ended())
-        .filter_map(|pane| {
-            let request = super::session::request_for(pane)?;
-            let agent = crate::chat_log::agent_name(request.agent);
-            let id = request.session_id?;
-            Some((pane.snapshot.session.0, agent, id, request.folder))
-        })
-        .take(SESSIONS_MAX)
-        .collect();
-    if sessions.is_empty() {
-        return Task::none();
-    }
-    app.news.reading = true;
-    let reader = app.news.reader.clone();
-    crate::work::perform(
-        async move {
-            tokio::task::spawn_blocking(move || {
-                let Ok(mut reader) = reader.lock() else {
-                    return Vec::new();
-                };
-                sessions
-                    .into_iter()
-                    .map(|(session, agent, id, folder)| {
-                        (session, found(&mut reader, &homes, agent, &id, &folder))
-                    })
-                    .collect()
-            })
-            .await
-            .unwrap_or_default()
-        },
-        |reads| Msg::News(NewsMsg::Read(reads)),
-    )
-}
-
-/// The other agent's workers and the session's own sub-agents, each once, as In this chat lists them.
-fn found(
-    reader: &mut ChatReader,
-    homes: &SessionHomes,
-    agent: &str,
-    id: &str,
-    folder: &str,
-) -> Option<Vec<Found>> {
-    let data = dawsha_supervisor::paths::data_dir();
-    let now = Instant::now();
-    let workers = reader
-        .workers(homes, &data, agent, id, folder, now)
-        .unwrap_or_default();
-    let helpers = reader.helpers_of(homes, agent, id, folder, now).ok()?;
-    let mut found: Vec<Found> = workers
-        .into_iter()
-        .map(|worker| Found {
-            maker: match worker.agent {
-                AgentKind::Claude => Maker::Claude,
-                AgentKind::Codex => Maker::Codex,
-            },
-            id: worker.id,
-            name: worker.title,
-            state: worker.state,
-            started_ms: worker.started_at_ms,
-            ended_ms: worker.ended_at_ms,
-        })
-        .collect();
-    for helper in helpers {
-        if found.iter().any(|each| each.id == helper.id) {
-            continue;
-        }
-        let name = if helper.label.is_empty() {
-            helper.activity
-        } else {
-            helper.label
-        };
-        found.push(Found {
-            maker: maker_of_kind(agent),
-            id: helper.id,
-            name,
-            state: match helper.status.as_str() {
-                "running" => WorkerState::Running,
-                "failed" => WorkerState::Failed,
-                "stopped" => WorkerState::Stopped,
-                _ => WorkerState::Done,
-            },
-            started_ms: helper.started_at_ms,
-            ended_ms: helper.ended_at_ms,
-        });
-    }
-    Some(found)
-}
-
-/// The helpers that ended since the last read of their session. The first read of a session says nothing.
-fn ended<'a>(before: Option<&[Found]>, found: &'a [Found]) -> Vec<&'a Found> {
-    let Some(before) = before else {
-        return Vec::new();
-    };
-    found
-        .iter()
-        .filter(|each| each.state != WorkerState::Running)
-        .filter(|each| {
-            before
-                .iter()
-                .find(|was| was.id == each.id)
-                .is_none_or(|was| was.state == WorkerState::Running)
-        })
-        .collect()
-}
-
-fn loaded(app: &mut App, reads: Vec<Read>) {
-    app.news.reading = false;
-    let mut over = Vec::new();
-    for (session, found) in reads {
-        let Some(found) = found else {
-            continue;
-        };
-        let before = app.news.helpers.get(&session).map(Vec::as_slice);
-        over.extend(
-            ended(before, &found)
-                .into_iter()
-                .map(|each| (session, each.clone())),
-        );
-        app.news.helpers.insert(session, found);
-    }
-    let panes = &app.panes;
-    app.news
-        .helpers
-        .retain(|session, _| panes.iter().any(|p| p.snapshot.session.0 == *session));
-    for (session, each) in over {
-        let left = running(app);
-        let news = match each.state {
-            WorkerState::Done => {
-                let mut line = maker_name(each.maker).to_string();
-                if each.ended_ms > each.started_ms {
-                    line = format!("{line}, {}", minutes(each.started_ms, each.ended_ms));
-                }
-                if left > 0 {
-                    line = format!("{line}. {left} still working");
-                }
-                News::new(Kind::Done, format!("helper:{}", each.id), &each.name).line(&line)
-            }
-            WorkerState::Failed => {
-                News::new(Kind::Failed, format!("helper:{}", each.id), &each.name)
-                    .line("It reported an error")
-            }
-            WorkerState::Running | WorkerState::Stopped => continue,
-        };
-        tell(
-            app,
-            news.by(each.maker).worker().opens(Open::Session(session)),
-        );
-    }
-    refresh(app, Instant::now());
-}
-
 fn working_steps(app: &App) -> impl Iterator<Item = &Step> {
     app.orch_runs()
         .iter()
@@ -570,6 +387,17 @@ fn running(app: &App) -> usize {
         .filter(|each| each.state == WorkerState::Running)
         .count()
         + working_steps(app).count()
+}
+
+/// The task's own steps, else its session's plan.
+fn steps_of(app: &App, task: &Step) -> Option<(usize, usize)> {
+    if !task.steps.is_empty() {
+        let done = task.steps.iter().filter(|step| step.done).count();
+        return Some((done, task.steps.len()));
+    }
+    let session = SessionId(task.session.as_ref()?.parse().ok()?);
+    let plan = app.todo_feed.get(&session).filter(|plan| plan.total > 0)?;
+    Some((plan.done, plan.total))
 }
 
 /// The running workers first, then those that finished a little while ago.
@@ -596,6 +424,7 @@ fn rows(app: &App) -> (Vec<Row>, usize) {
                     format!("done in {}", minutes(each.started_ms, each.ended_ms))
                 },
                 running,
+                progress: None,
             }
         })
         .collect();
@@ -605,6 +434,7 @@ fn rows(app: &App) -> (Vec<Row>, usize) {
         name: crate::news::one_line(&task.title, 60),
         about: format!("{} so far", minutes(task.started.unwrap_or(now), now)),
         running: true,
+        progress: steps_of(app, task),
     }));
     rows.sort_by(|a, b| (!a.running, &a.name).cmp(&(!b.running, &b.name)));
     let more = rows.len().saturating_sub(ROWS_MAX);
@@ -679,9 +509,31 @@ fn open(app: &mut App, open: Open) -> Task<Msg> {
         },
         Open::Run(run) => update(app, Msg::OrchUi(crate::orch::OrchUiMsg::Open(run))),
         Open::Missions => update(app, Msg::SetLayout(Layout::Missions)),
-        Open::Releases => update(app, Msg::SetLayout(Layout::Delivery)),
+        Open::Releases(folder) => open_releases(app, folder),
+        Open::Changes(session) => match app
+            .panes
+            .iter()
+            .position(|pane| pane.snapshot.session.0 == session)
+        {
+            Some(index) => update(app, Msg::OpenPaneGit(index)),
+            None => Task::none(),
+        },
+        Open::Cleanup => {
+            app.tools.page = super::tools::ToolPage::Cleanup;
+            update(app, Msg::SetLayout(Layout::Tools))
+        }
         Open::Nothing => Task::none(),
     }
+}
+
+fn open_releases(app: &mut App, folder: String) -> Task<Msg> {
+    app.work.mode = crate::work_ui::WorkMode::Releases;
+    let shown = update(app, Msg::SetLayout(Layout::Delivery));
+    if app.releases.project.as_deref() == Some(folder.as_str()) {
+        return shown;
+    }
+    let project = crate::release_ui::ReleaseMsg::Project(folder);
+    Task::batch([shown, update(app, Msg::Releases(project))])
 }
 
 pub(super) fn news_update(app: &mut App, message: NewsMsg) -> Task<Msg> {
@@ -716,39 +568,4 @@ pub(super) fn news_update(app: &mut App, message: NewsMsg) -> Task<Msg> {
     };
     refresh(app, Instant::now());
     task
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn helper(id: &str, state: WorkerState) -> Found {
-        Found {
-            id: id.to_string(),
-            maker: Maker::Claude,
-            name: id.to_string(),
-            state,
-            started_ms: 0,
-            ended_ms: 0,
-        }
-    }
-
-    #[test]
-    fn a_helper_is_news_when_it_ends_and_not_when_first_read() {
-        let first = [
-            helper("a", WorkerState::Running),
-            helper("b", WorkerState::Done),
-        ];
-        assert!(ended(None, &first).is_empty());
-        let next = [
-            helper("a", WorkerState::Done),
-            helper("b", WorkerState::Done),
-            helper("c", WorkerState::Failed),
-        ];
-        let over: Vec<&str> = ended(Some(&first), &next)
-            .iter()
-            .map(|each| each.id.as_str())
-            .collect();
-        assert_eq!(over, ["a", "c"]);
-    }
 }

@@ -389,7 +389,9 @@ fn finish(app: &mut App) -> Task<Msg> {
         .filter(|(at, _)| !deleting.failed.contains(at))
         .map(|(_, row)| row.line())
         .collect();
+    let news = crate::app::news::cleanup_news(&deleting.report, crate::services::now_millis());
     page.report = Some(deleting.report);
+    crate::app::news::tell(app, news);
     list(app, false)
 }
 

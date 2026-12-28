@@ -42,6 +42,59 @@ pub fn ring<'a, M: 'a>(
     .into()
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Share {
+    color: Color,
+    track: Color,
+    share: f32,
+}
+
+/// A still ring `side` wide, filled `share` of the way round.
+pub fn share_ring<'a, M: 'a>(side: f32, color: Color, track: Color, share: f32) -> Element<'a, M> {
+    canvas::Canvas::new(Share {
+        color,
+        track,
+        share: share.clamp(0.0, 1.0),
+    })
+    .width(Length::Fixed(side))
+    .height(Length::Fixed(side))
+    .into()
+}
+
+impl<M> canvas::Program<M> for Share {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let unit = bounds.width / 28.0;
+        let (centre, radius) = (Point::new(14.0 * unit, 14.0 * unit), 11.0 * unit);
+        let stroke = |color: Color| Stroke {
+            line_cap: LineCap::Round,
+            ..Stroke::default().with_color(color).with_width(3.0 * unit)
+        };
+        frame.stroke(&Path::circle(centre, radius), stroke(self.track));
+        if self.share > 0.0 {
+            let round = Path::new(|path| {
+                path.arc(Arc {
+                    center: centre,
+                    radius,
+                    start_angle: Radians(-FRAC_PI_2),
+                    end_angle: Radians(-FRAC_PI_2 + TAU * self.share),
+                });
+            });
+            frame.stroke(&round, stroke(self.color));
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
 impl<M> canvas::Program<M> for Ring {
     type State = Option<(u64, Instant)>;
 

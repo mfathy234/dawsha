@@ -78,7 +78,11 @@ pub enum Open {
     Session(u64),
     Run(String),
     Missions,
-    Releases,
+    /// The Releases tab of this project folder.
+    Releases(String),
+    /// A session's changed files.
+    Changes(u64),
+    Cleanup,
     Nothing,
 }
 

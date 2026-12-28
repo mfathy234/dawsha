@@ -33,6 +33,22 @@ pub(super) fn git_line(app: &App, pane: &Pane) -> Option<(String, bool)> {
     }
 }
 
+/// How many files of the pane's folder are changed, once Git has been read.
+pub(super) fn changed_files(app: &App, pane: &Pane) -> usize {
+    let Some(launch) = pane.launch.as_ref() else {
+        return 0;
+    };
+    let status = app
+        .pane_git_roots
+        .get(&launch.cwd)
+        .and_then(|root| app.pane_git_status.get(root))
+        .or_else(|| app.pane_git_status.get(&launch.cwd));
+    match status {
+        Some(PaneGitStatus::Ready(status)) => status.info.files.len(),
+        _ => 0,
+    }
+}
+
 /// The branch of the pane's folder, once Git has been read.
 pub(super) fn branch_of<'a>(app: &'a App, pane: &Pane) -> Option<&'a str> {
     let launch = pane.launch.as_ref()?;
