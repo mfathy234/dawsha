@@ -168,7 +168,6 @@ impl<M> canvas::Program<M> for Soft {
 }
 
 const THIN: f32 = 4.0;
-const GROW: std::time::Duration = std::time::Duration::from_millis(240);
 
 #[derive(Debug, Clone, Copy)]
 struct Thin {
@@ -189,7 +188,8 @@ impl Growing {
         let Some(since) = self.since else {
             return target;
         };
-        self.from + (target - self.from) * super::motion::eased(since, GROW)
+        let t = super::motion::sprung(since, super::motion::GROW);
+        super::motion::between(self.from, target, t).clamp(0.0, 1.0)
     }
 }
 
@@ -226,7 +226,7 @@ impl<M> canvas::Program<M> for Thin {
         }
         if state
             .since
-            .is_some_and(|since| super::motion::moving(since, GROW))
+            .is_some_and(|since| super::motion::moving(since, super::motion::GROW))
         {
             return Some(canvas::Action::request_redraw());
         }

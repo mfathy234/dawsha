@@ -9,6 +9,9 @@ use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
 use iced::{window, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 use std::time::Instant;
 
+/// Closing is shorter than opening.
+const CLOSING: std::time::Duration = std::time::Duration::from_millis(160);
+
 pub struct Fold<'a, M> {
     /// The open content, then what stays when it is closed.
     parts: Vec<Element<'a, M>>,
@@ -103,9 +106,10 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Fold<'a, M> {
             .collect();
         let rest = nodes.split_off(1).pop().map_or(0.0, |n| n.size().height);
         let full = nodes[0].size();
-        let moved = self
-            .since
-            .map_or(1.0, |since| motion::eased(since, self.time));
+        let moved = self.since.map_or(1.0, |since| {
+            let time = if self.open { self.time } else { CLOSING };
+            motion::settled(since, time)
+        });
         let share = if self.open { moved } else { 1.0 - moved };
         tree.state.downcast_mut::<State>().part = moved < 1.0;
         let size = if self.across {
