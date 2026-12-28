@@ -266,12 +266,23 @@ fn section<'a>(
     let lines = mine
         .into_iter()
         .map(|row| row_view(page, look, row, narrow));
-    let mut head = row![heading(look, words)]
-        .spacing(ui::tokens::SP2)
-        .align_y(Alignment::Center);
-    if !page.deleting() {
-        head = head.extend(tick_all(page, look, rows, kind));
-    }
+    let tick = (!page.deleting())
+        .then(|| tick_all(page, look, rows, kind))
+        .flatten();
+    // The heading's room below it would lift its words above the button's.
+    let head: Element<'a, Msg> = match tick {
+        Some(tick) => {
+            let words = ui::line(look, Role::Secondary, Ink::Text3, words);
+            row![
+                container(words).padding(Padding::from([0.0, ui::tokens::SP3])),
+                tick
+            ]
+            .spacing(ui::tokens::SP2)
+            .align_y(Alignment::Center)
+            .into()
+        }
+        None => heading(look, words),
+    };
     Some(column![head, Column::with_children(lines)].into())
 }
 

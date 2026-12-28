@@ -137,16 +137,17 @@ fn tile<'a>(look: &Look, (title, words, mark): (String, String, Mark)) -> Elemen
         Mark::Now => ui::spinner::spinner(look),
         Mark::Waits => ui::icon_sized(ui::icons::CLOCK, ui::tokens::ICON_MD, look.p.text3),
     };
-    let fill = match mark {
-        Mark::Now => look.accent_soft,
-        Mark::Bad => look.danger_soft,
-        _ => look.fill_neutral,
+    let tone = match mark {
+        Mark::Now => Some(look.accent_soft),
+        Mark::Bad => Some(look.danger_soft),
+        _ => None,
     };
     let head = row![icon, ui::line(look, Role::CardTitle, Ink::Text, title)]
         .spacing(ui::tokens::SP2)
         .align_y(Vertical::Center);
     ui::card::toned(
-        fill,
+        look,
+        tone,
         column![head, ui::tc(look, Role::Secondary, Ink::Text3, words)].spacing(ui::tokens::SP1),
     )
     .height(Length::Fixed(STEP_HEIGHT))
@@ -211,7 +212,8 @@ pub(super) fn failing<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         ui::tc(look, Role::Body, Ink::Text2, line).into()
     };
     ui::card::toned(
-        look.danger_soft,
+        look,
+        Some(look.danger_soft),
         column![head, shown].spacing(ui::tokens::SP3),
     )
     .into()
@@ -353,11 +355,14 @@ fn this_release<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         card = card.push(ui::line(look, Role::CardTitle, Ink::Text, "Before this"));
         for release in earlier {
             let when = stamp_ms(&release.published_at).map_or_else(String::new, |at| ago(at, now));
-            card = card.push(row![
-                container(ui::line(look, Role::Body, Ink::Text, release.version))
-                    .width(Length::Fill),
-                ui::tc(look, Role::Secondary, Ink::Text3, when),
-            ]);
+            card = card.push(
+                row![
+                    container(ui::line(look, Role::Body, Ink::Text, release.version))
+                        .width(Length::Fill),
+                    ui::tc(look, Role::Secondary, Ink::Text3, when),
+                ]
+                .align_y(Vertical::Center),
+            );
         }
     } else if state.run().is_some() && cost.is_none() {
         return Space::new().into();

@@ -2,6 +2,34 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.9] - 2026-12-28
+
+### Added
+
+- **What it costs:** Usage shows what your sessions cost, by day, session and release, and what the money went on. Choose an amount and Dawsha warns you when a project passes it. A warning never stops a session.
+- **Releases,** a new tab in **Work:** see whether a pull request is ready, choose the version, edit the notes, and press one button. Dawsha merges, tags and publishes, then checks the files. It always asks you first, and a stopped release waits for you.
+- **Switch at a limit:** when an agent reaches its limit, another one can go on from its notes. Choose the order, or be asked each time. The new agent never gets more permissions than the one it replaces.
+- **Clean up,** a new page in **Tools:** old worktrees, merged branches and build folders, with their sizes. Anything with unsaved work or an open session is locked, and the last question names every folder.
+- **A mockup beside the real screen:** attach a mockup to a picture in **Checks** and Dawsha marks what differs. Send the differences back, or say it looks right.
+- **Draw on a picture** in Checks, pin comments on it and send them to the agent. Browse the pictures with next and previous, and remove one or all of them.
+- **While you were away:** Home shows what needs you, what went wrong and what is done since you left. Allow a command from there only when all of it is shown.
+- **The companion tells you** when a worker, a job or a release finishes, when something fails and when an agent has a question. Choose what it tells you, or use the top bar, in **Settings**, **Appearance**.
+- **Three new themes,** each in dark and light: **Harbor**, **Hearth** and **Aurora**.
+- **Tools for your agents:** a new MCP server lets a session read costs, releases, limits, clean-up and what happened while you were away, for its own project. It can suggest, never release, delete or approve. Each tool has its own switch.
+
+### Changed
+
+- **Animations** across the app share one soft movement. Less motion turns them off.
+- **Small screens:** on a laptop, pages that don't fit in the sidebar go into **More**, so your projects stay in view. Files leaves more room for the editor.
+- **Clean up worktrees** also keeps a worktree when a file Git ignores, such as `.env`, exists nowhere else.
+
+### Fixed
+
+- **Notes in In this chat:** when a suggested fact is waiting, one press opens it. The button of the session stays lit while Notes is open.
+- **Allowing a command:** where only part of a command can be shown, Dawsha offers Deny and Open, not Allow.
+- **Services:** the column titles stand over their values.
+- **What is slow:** hooks whose name the agent does not log show their number, and the page says where hooks come from.
+
 ## [2.0.8] - 2026-12-28
 
 ### Added

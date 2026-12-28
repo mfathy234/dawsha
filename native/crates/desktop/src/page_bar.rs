@@ -111,6 +111,7 @@ impl Page {
 
 /// Splits `shown` into the pages that stand and those folded for want of room, when `room` rows fit and `more` says
 /// a More row is there anyway. Folds from the end; Home, Sessions and `open` always stand.
+/// The folded ones are listed as they were taken, the end of the bar first, as the More menu expects them.
 pub fn fold(shown: &[Page], open: Option<Page>, more: bool, room: usize) -> (Vec<Page>, Vec<Page>) {
     let mut stand = shown.to_vec();
     let mut folded = Vec::new();
@@ -120,7 +121,7 @@ pub fn fold(shown: &[Page], open: Option<Page>, more: bool, room: usize) -> (Vec
             let Some(at) = stand.iter().rposition(|page| !stays(*page)) else {
                 break;
             };
-            folded.insert(0, stand.remove(at));
+            folded.push(stand.remove(at));
         }
     }
     (stand, folded)
@@ -238,7 +239,7 @@ mod tests {
             ]
         );
         assert_eq!(folded.len(), all.len() - stand.len());
-        assert_eq!(folded.first(), Some(&Page::Notes));
+        assert_eq!(folded.last(), Some(&Page::Notes));
         let (least, _) = fold(&all, Some(Page::Files), false, 0);
         assert_eq!(least, [Page::Home, Page::Sessions, Page::Files]);
     }

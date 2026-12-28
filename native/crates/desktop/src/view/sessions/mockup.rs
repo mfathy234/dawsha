@@ -163,7 +163,8 @@ fn side<'a>(look: &Look, tried: &Tried, held: &Mockup, room: f32, tall: f32) -> 
             ui::line(look, Role::CardTitle, Ink::Text, label),
             ui::tc(look, Role::Secondary, Ink::Text3, words).width(Length::Fill),
         ]
-        .spacing(ui::tokens::SP2);
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center);
         column![
             container(ui::mockup::compare(look, picture, None, marks, size))
                 .center_x(Length::Fill)
