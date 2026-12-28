@@ -5,7 +5,7 @@ use crate::worktree_git::{git, is_full_sha, FETCH_TIMEOUT, GIT_TIMEOUT};
 use crate::worktree_health::CleanupCandidate;
 use crate::worktree_ignored::ignored_data;
 use crate::worktree_list::ListedWorktree;
-use crate::worktree_paths::same_folder;
+use crate::worktree_paths::{on_this_pc, same_folder};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -207,7 +207,7 @@ fn read_facts(context: &InspectContext, tree: &ListedWorktree, branch: &str) -> 
 /// Everything the cleanup view and the removal check need to know about one linked worktree.
 pub fn inspect_worktree(context: &InspectContext, tree: &ListedWorktree) -> CleanupCandidate {
     let found = inspect_unsized(context, tree);
-    if found.missing {
+    if found.missing || !on_this_pc(Path::new(&tree.path)) {
         return found;
     }
     let size = folder_size(Path::new(&tree.path));
@@ -222,13 +222,14 @@ pub fn inspect_worktree(context: &InspectContext, tree: &ListedWorktree) -> Clea
 pub(crate) fn inspect_unsized(context: &InspectContext, tree: &ListedWorktree) -> CleanupCandidate {
     let branch = tree.branch.clone().unwrap_or_default();
     let path = Path::new(&tree.path);
-    let missing = !path.exists();
+    let local = on_this_pc(path);
+    let missing = local && !path.exists();
     let in_use = context
         .open_paths
         .iter()
         .any(|open| same_folder(open, &tree.path));
     let has_upstream = !branch.is_empty() && upstream_of(Path::new(&context.main), &branch);
-    if missing {
+    if missing || !local {
         return CleanupCandidate {
             path: tree.path.clone(),
             branch,
@@ -239,7 +240,7 @@ pub(crate) fn inspect_unsized(context: &InspectContext, tree: &ListedWorktree) -
             dirty_files: 0,
             ignored_files: 0,
             ignored_names: Vec::new(),
-            status_known: true,
+            status_known: local,
             locked: tree.locked,
             missing,
             ahead: 0,

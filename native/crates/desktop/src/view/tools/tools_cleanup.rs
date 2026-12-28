@@ -399,14 +399,28 @@ fn question<'a>(look: &Look, rows: &[Row]) -> Element<'a, Msg> {
         ui::mono_block(look, Ink::Text, named(rows)),
         NAMES_HEIGHT,
     );
+    let worktree = rows
+        .iter()
+        .flat_map(|row| &row.items)
+        .any(|item| item.kind == LeftKind::Worktree && item.note != Note::Gone);
     let safety = if pushed {
         "Everything in them is merged, pushed or can be built again. The ones holding unsaved work are not in this list."
     } else {
         "Everything in them is merged or can be built again. The ones holding unsaved work are not in this list."
     };
+    let build_output = if worktree {
+        " Build output git ignores in a worktree goes with it."
+    } else {
+        ""
+    };
     let body = column![
         ui::card::tile(look, ui::card::Tile::Well, names).width(Length::Fill),
-        ui::tc(look, Role::Body, Ink::Text3, safety),
+        ui::tc(
+            look,
+            Role::Body,
+            Ink::Text3,
+            format!("{safety}{build_output}")
+        ),
     ]
     .spacing(ui::tokens::SP3);
     ui::dialog::dialog_frame_sized(

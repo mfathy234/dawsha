@@ -96,3 +96,56 @@ fn a_change_between_the_question_and_the_delete_skips_the_item() {
     assert_eq!(skipped, Err("1 file not saved anywhere else.".to_string()));
     assert!(tree.join("new.txt").exists());
 }
+
+#[test]
+fn an_ignored_file_locks_a_worktree_unless_the_main_checkout_holds_the_same_one() {
+    let (repo, _origin) = repo_with_origin("lo-ignored");
+    fs::write(repo.join(".worktreeinclude"), "data/*\n").expect("include");
+    let file = |root: &Path, folder: &str, text: &str| {
+        fs::create_dir_all(root.join(folder)).expect("folder");
+        fs::write(root.join(folder).join("x.txt"), text).expect("file");
+    };
+    file(&repo, "data", "main\n");
+    file(&add_worktree(&repo, "same"), "data", "main\n");
+    file(&add_worktree(&repo, "changed"), "data", "mine\n");
+    file(&add_worktree(&repo, "built"), "build", "out\n");
+    git(&repo, &["config", "status.showUntrackedFiles", "no"]);
+
+    let items = look(&repo, &InUse::default()).items;
+    let locked = |branch: &str| {
+        let item = items.iter().find(|item| item.branch == branch);
+        item.expect("listed").lock.clone()
+    };
+    assert_eq!(locked("feature/same"), None);
+    assert!(locked("feature/changed")
+        .expect("kept")
+        .contains("data/x.txt"));
+    assert!(locked("feature/built")
+        .expect("kept")
+        .contains("build/x.txt"));
+}
+
+#[test]
+fn a_missing_detached_worktree_is_locked_when_only_it_holds_its_commits() {
+    let (repo, _origin) = repo_with_origin("lo-missing");
+    let detached = |name: &str| {
+        let tree = repo.parent().expect("parent").join(name);
+        let path = tree.to_string_lossy().into_owned();
+        git(&repo, &["worktree", "add", "-q", "--detach", &path]);
+        tree
+    };
+    let empty = detached("empty");
+    let alone = detached("alone");
+    commit_file(&alone, "work.txt", "work\n");
+    fs::remove_dir_all(&empty).expect("remove");
+    fs::remove_dir_all(&alone).expect("remove");
+
+    let items = look(&repo, &InUse::default()).items;
+    let found = |name: &str| items.iter().find(|item| item.name == name).expect("listed");
+    assert_eq!(
+        found("alone").lock.as_deref(),
+        Some("1 commit not saved anywhere else")
+    );
+    assert_eq!(found("empty").lock, None);
+    assert!(!found("empty").safe);
+}

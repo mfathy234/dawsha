@@ -1,5 +1,6 @@
 //! Git-ignored files in a worktree: the ones a removal would delete without git's knowledge, and the ones a local-file copy may take.
 
+use crate::leftovers::has_manifest;
 use crate::worktree_git::{git, GIT_TIMEOUT};
 use crate::worktree_include::{
     is_worktree_local_path, matches_worktree_include, parse_worktree_include, WORKTREE_SKIP_DIRS,
@@ -9,22 +10,10 @@ use std::fs;
 use std::path::Path;
 
 const MAX_IGNORED_FILES: usize = 20_000;
+const MAX_CHECKED: usize = 2_000;
+const MAX_COMPARED_BYTES: u64 = 16 * 1024 * 1024;
+const TOO_MANY: &str = "too many to check";
 const WORKTREE_INCLUDE: &str = ".worktreeinclude";
-
-/// Ignored files worth keeping: everything but build and dependency folders and the copies `.worktreeinclude` made from the main checkout.
-pub fn ignored_blockers(paths: &[String], include_rules: &[String]) -> Vec<String> {
-    paths
-        .iter()
-        .filter(|path| {
-            let trimmed = path.trim_end_matches('/');
-            !trimmed
-                .split('/')
-                .any(|part| WORKTREE_SKIP_DIRS.contains(&part.to_lowercase().as_str()))
-                && !matches_worktree_include(path, include_rules)
-        })
-        .cloned()
-        .collect()
-}
 
 /// The include rules a main checkout declares, or none when it has no readable `.worktreeinclude`.
 pub fn include_rules_of(repo: &Path) -> Vec<String> {
@@ -32,56 +21,68 @@ pub fn include_rules_of(repo: &Path) -> Vec<String> {
     parse_worktree_include(&text)
 }
 
-/// Lists the ignored entries git reports for a worktree, with collapsed folders expanded, minus the dependency folders.
+/// Whether a link or junction stands on the way. Removing the worktree removes the link, never what it names.
+fn link_on_the_way(root: &Path, path: &str) -> bool {
+    let mut at = root.to_path_buf();
+    path.trim_end_matches('/').split('/').any(|part| {
+        at.push(part);
+        fs::symlink_metadata(&at).is_ok_and(|info| info.file_type().is_symlink())
+    })
+}
+
+/// Whether a folder on the way is build output: one with the manifest that can make it again.
+fn in_build_output(tree: &Path, path: &str) -> bool {
+    let folders = match path.strip_suffix('/') {
+        Some(folder) => folder,
+        None => path.rsplit_once('/').map_or("", |(folders, _)| folders),
+    };
+    let mut parent = tree.to_path_buf();
+    folders.split('/').any(|part| {
+        let found = has_manifest(&parent, &part.to_lowercase());
+        parent.push(part);
+        found
+    })
+}
+
+fn would_be_lost(tree: &Path, path: &str) -> bool {
+    !link_on_the_way(tree, path) && !in_build_output(tree, path)
+}
+
+/// The ignored files a removal would lose. None when git could not say.
 fn ignored_entries(tree: &Path) -> Option<Vec<String>> {
-    let listed = git(tree, &["status", "--porcelain", "--ignored"], GIT_TIMEOUT);
-    if !listed.ok {
-        return None;
-    }
     let mut files = Vec::new();
-    for entry in listed
-        .stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix("!! "))
-        .map(str::trim)
-    {
-        if !entry.ends_with('/') {
-            files.push(entry.to_string());
+    for entry in list_collapsed(tree).ok()? {
+        if !would_be_lost(tree, &entry) {
             continue;
         }
-        let trimmed = entry.trim_end_matches('/');
-        if trimmed
-            .split('/')
-            .any(|part| WORKTREE_SKIP_DIRS.contains(&part.to_lowercase().as_str()))
-        {
-            continue;
-        }
-        let inside = git(
-            tree,
-            &[
-                "ls-files",
-                "--others",
-                "--ignored",
-                "--exclude-standard",
-                "--",
-                entry,
-            ],
-            GIT_TIMEOUT,
-        );
-        if inside.ok {
-            files.extend(split_lines(&inside.stdout));
-        } else {
-            files.push(entry.to_string());
+        let found = match entry.strip_suffix('/') {
+            Some(folder) => list_inside(tree, folder).ok()?,
+            None => vec![entry],
+        };
+        files.extend(found.into_iter().filter(|path| would_be_lost(tree, path)));
+        if files.len() > MAX_CHECKED {
+            return Some(vec![TOO_MANY.to_string()]);
         }
     }
     Some(files)
 }
 
-fn split_lines(text: &str) -> Vec<String> {
-    text.lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(str::to_string)
-        .collect()
+/// Whether the main checkout holds the very same file. A link there or a large file counts as different.
+fn same_as_main(tree: &Path, repo: &Path, path: &str) -> bool {
+    if link_on_the_way(repo, path) {
+        return false;
+    }
+    let (here, there) = (tree.join(path), repo.join(path));
+    let length = |file: &Path| {
+        let info = fs::metadata(file).ok().filter(|info| info.is_file())?;
+        Some(info.len()).filter(|length| *length <= MAX_COMPARED_BYTES)
+    };
+    match (length(&here), length(&there)) {
+        (Some(ours), Some(theirs)) if ours == theirs => {
+            matches!((fs::read(here), fs::read(there)), (Ok(ours), Ok(theirs)) if ours == theirs)
+        }
+        _ => false,
+    }
 }
 
 fn split_nul(text: &str) -> Vec<String> {
@@ -91,10 +92,14 @@ fn split_nul(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The ignored files in a worktree that are not disposable, or None when git could not say.
+/// The ignored files a worktree removal would lose: all but build output, links and included files that are the same in
+/// the main checkout. None when git could not say.
 pub fn ignored_data(tree: &Path, repo: &Path) -> Option<Vec<String>> {
-    let files = ignored_entries(tree)?;
-    Some(ignored_blockers(&files, &include_rules_of(repo)))
+    let rules = include_rules_of(repo);
+    let mut files = ignored_entries(tree)?;
+    files
+        .retain(|path| !(matches_worktree_include(path, &rules) && same_as_main(tree, repo, path)));
+    Some(files)
 }
 
 fn in_dependency_folder(path: &str) -> bool {

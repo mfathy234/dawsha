@@ -6,14 +6,14 @@ mod delete;
 mod measure;
 mod trees;
 
+pub(crate) use builds::has_manifest;
 pub use delete::delete_leftover;
 pub use measure::{measure, Measured};
 
 use crate::repo_lock::try_lock_repo;
 use crate::worktree_git::{git, GIT_TIMEOUT};
 use crate::worktree_inspect::refresh_remotes;
-use crate::worktree_paths::canonical_path;
-use dawsha_core::local_path::is_local;
+use crate::worktree_paths::{local_real, on_this_pc};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -92,7 +92,7 @@ fn id_of(kind: LeftKind, repo: &str, path: &str, branch: &str) -> String {
 
 /// A folder spelled for comparing: its real place, forward slashes, no case.
 fn spelled(folder: &str) -> String {
-    canonical_path(Path::new(folder))
+    local_real(Path::new(folder))
         .to_string_lossy()
         .replace('\\', "/")
         .trim_end_matches('/')
@@ -137,13 +137,15 @@ pub fn list_leftovers(
     let mut folders = HashSet::new();
     for project in projects {
         let folder = Path::new(project);
-        if !is_local(folder) || !folder.is_dir() {
+        if !on_this_pc(folder) || !folder.is_dir() {
             continue;
         }
         let Some(main) = main_checkout(project) else {
             continue;
         };
-        listing.repos.push((project.clone(), main.clone()));
+        if on_this_pc(Path::new(&main)) {
+            listing.repos.push((project.clone(), main.clone()));
+        }
         if wants(LeftKind::Build) {
             for item in builds::list(project, in_use) {
                 if folders.insert(spelled(&item.path)) {
@@ -151,7 +153,7 @@ pub fn list_leftovers(
                 }
             }
         }
-        if !repos.insert(spelled(&main)) || !is_local(Path::new(&main)) {
+        if !on_this_pc(Path::new(&main)) || !repos.insert(spelled(&main)) {
             continue;
         }
         if fetch {

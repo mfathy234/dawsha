@@ -82,7 +82,7 @@ pub use worktree_health::{
     badges_of, initial_ticks, is_removable, is_risky, is_safe, risk_reasons, ticked_all, toggled,
     visible_candidates, Badge, BadgeTone, CleanupCandidate, WorktreeFilter,
 };
-pub use worktree_ignored::{ignored_blockers, ignored_data, ignored_files};
+pub use worktree_ignored::{ignored_data, ignored_files};
 pub use worktree_include::{
     is_worktree_local_path, matches_worktree_include, parse_worktree_include, suggest_local_files,
     WORKTREE_SKIP_DIRS,

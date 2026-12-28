@@ -74,11 +74,26 @@ fn merged_at(main: &Path, sha: &str, bases: &[String]) -> i64 {
         .unwrap_or(0)
 }
 
-/// Commits of a detached head that no remote and no main branch holds. None when git cannot say.
-fn detached_alone(path: &Path, bases: &[String]) -> Option<usize> {
-    let mut args = vec!["rev-list", "--count", "HEAD", "--not", "--remotes"];
-    args.extend(bases.iter().map(String::as_str));
-    lines_of(path, &args)?.parse().ok()
+/// Why a detached head must stay: its commits are on no branch and no remote. Asked of the main checkout, so it works
+/// when the folder is gone.
+fn detached_lock(main: &Path, head: &str) -> Option<String> {
+    let args = [
+        "rev-list",
+        "--count",
+        head,
+        "--not",
+        "--branches",
+        "--remotes",
+    ];
+    let count = lines_of(main, &args).and_then(|text| text.parse::<usize>().ok());
+    match count.filter(|_| is_full_sha(head)) {
+        Some(0) => None,
+        Some(count) => Some(format!(
+            "{} not saved anywhere else",
+            plural(count, "commit", "commits")
+        )),
+        None => Some("Could not be checked".to_string()),
+    }
 }
 
 fn unsaved(candidate: &CleanupCandidate) -> Option<String> {
@@ -108,7 +123,7 @@ fn tree_lock(
     stashes: Option<&HashSet<String>>,
     session: bool,
     sha: &str,
-    bases: &[String],
+    main: &Path,
 ) -> Option<String> {
     if session {
         return Some("A session is open in it".into());
@@ -117,7 +132,11 @@ fn tree_lock(
         return Some("git has it locked".into());
     }
     if candidate.missing {
-        return None;
+        return candidate
+            .branch
+            .is_empty()
+            .then(|| detached_lock(main, sha))
+            .flatten();
     }
     let unchecked = || Some("Could not be checked".to_string());
     if !candidate.status_known || !is_full_sha(sha) {
@@ -133,14 +152,7 @@ fn tree_lock(
         return Some("A stash belongs to its branch".into());
     }
     if candidate.branch.is_empty() {
-        return match detached_alone(Path::new(&candidate.path), bases) {
-            Some(0) => None,
-            Some(count) => Some(format!(
-                "{} not saved anywhere else",
-                plural(count, "commit", "commits")
-            )),
-            None => unchecked(),
-        };
+        return detached_lock(main, sha);
     }
     (!candidate.has_upstream && !candidate.merged).then(|| "Never pushed or merged".into())
 }
@@ -165,11 +177,7 @@ pub(super) fn worktrees(
     let linked = &linked[..linked.len().min(MAX_TREES)];
     let stashes = stashed(main);
     let found = map_limited(linked, INSPECT_AT_ONCE, |tree| {
-        let candidate = inspect_unsized(&context, tree);
-        let sha = lines_of(Path::new(&tree.path), &["rev-parse", "HEAD"])
-            .filter(|_| !candidate.missing)
-            .unwrap_or_default();
-        (candidate, sha)
+        (inspect_unsized(&context, tree), tree.head.clone())
     });
     found
         .into_iter()
@@ -177,7 +185,7 @@ pub(super) fn worktrees(
         .map(|(candidate, sha)| {
             let folders = [in_use.sessions.as_slice(), in_use.runs.as_slice()].concat();
             let session = any_inside(&candidate.path, &folders);
-            let lock = tree_lock(&candidate, stashes.as_ref(), session, &sha, &context.bases);
+            let lock = tree_lock(&candidate, stashes.as_ref(), session, &sha, Path::new(main));
             let added = projects.iter().any(|p| same_folder(p, &candidate.path));
             let note = if candidate.missing {
                 Note::Gone
@@ -198,7 +206,7 @@ pub(super) fn worktrees(
                 kind: LeftKind::Worktree,
                 project: project.to_string(),
                 repo: main.to_string(),
-                safe: lock.is_none() && is_safe(&candidate) && !added,
+                safe: lock.is_none() && !candidate.missing && is_safe(&candidate) && !added,
                 path: candidate.path,
                 name,
                 branch: candidate.branch,
