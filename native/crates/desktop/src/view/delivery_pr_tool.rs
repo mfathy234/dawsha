@@ -17,8 +17,7 @@ pub(super) fn page<'a>(state: &'a DeliveryState, current: &str, look: &Look) -> 
             .on_press_maybe((!tool.busy).then_some(act(Dm::OpenPrTool))),
         ui::btn(look, Kind::Default, "Back to pull requests").on_press(act(Dm::ClosePrTool)),
     ]
-    .spacing(ui::tokens::SP2)
-    .wrap(),]
+    .spacing(ui::tokens::SP2)]
     .spacing(ui::tokens::SP3);
     if let Some(message) = &tool.notice {
         body = body.push(ui::callout(look, ui::Severity::Info, message.clone(), None));

@@ -87,10 +87,11 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             look,
             "Catch-up",
             Some(
-                "After 20 minutes away, list what needs you, what finished and what failed.".into(),
+                "After 20 minutes away, a card on Home lists what needs you, what went wrong and what got done."
+                    .into(),
             ),
-            s.catch_up,
-            Some(Msg::SetCatchUp(!s.catch_up)),
+            s.home_layout.has("away"),
+            Some(Msg::SetCatchUp(!s.home_layout.has("away"))),
         ),
         toggle(
             look,

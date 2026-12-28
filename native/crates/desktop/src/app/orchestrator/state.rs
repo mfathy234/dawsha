@@ -28,6 +28,8 @@ pub(super) type TaskKey = (String, String);
 pub(super) struct Engine {
     /// None until the saved runs were read; nothing starts before.
     pub saver: Option<Saver>,
+    /// Chat messages still queued for a task that is moving to another agent, with their send times.
+    pub carried: HashMap<TaskKey, Vec<(String, Option<i64>)>>,
     /// The server entries of the Orchestrator's session and of a task's.
     pub entries: Option<(McpEntry, McpEntry)>,
     /// Sessions that outlived the window have been looked for.
@@ -48,6 +50,8 @@ pub(super) struct Engine {
     pub requests: u64,
     /// The sessions the person typed into while a start was under way.
     pub typed: BTreeSet<SessionId>,
+    /// Sessions that may not have full access, whose panes are not there yet.
+    pub to_cap: HashSet<SessionId>,
     /// Sessions whose first prompt was left to the person, by run and task, with the words still to say to them.
     pub held: HashMap<(String, Option<String>), Vec<String>>,
     /// Runs paused at a restart only because the Orchestrator's session was not there.
@@ -139,6 +143,30 @@ impl State {
         Some(Place { run, task })
     }
 
+    /// Whether a task has a question out that nobody answered yet.
+    pub fn waits_on_question(&self, run: &str, task: &str) -> bool {
+        let held = self
+            .engine
+            .asks
+            .iter()
+            .any(|ask| ask.run == run && ask.task == task);
+        let asked = self.run(run).is_some_and(|run| {
+            run.questions
+                .iter()
+                .any(|q| q.answer.is_none() && q.task.as_deref() == Some(task))
+        });
+        held || asked
+    }
+
+    /// Whether a task of an open run is at work or waits at its limit.
+    pub fn tasks_open(&self) -> bool {
+        self.runs.iter().filter(|run| run.is_open()).any(|run| {
+            run.tasks
+                .iter()
+                .any(|t| matches!(t.state, TaskState::Working | TaskState::Limited { .. }))
+        })
+    }
+
     /// The open session of a run's task, or of its Orchestrator when no task is named.
     pub fn session_of(&self, run: &str, task: Option<&str>) -> Option<SessionId> {
         self.places
@@ -227,8 +255,10 @@ impl State {
     }
 
     pub fn carries(&self, session: SessionId) -> bool {
+        // Dawsha started a task's session itself, so it carries on there when nobody else can take over.
         self.run_of(session).is_some_and(|place| {
-            place.run.is_open() && place.run.when == dawsha_orchestrator::When::Tonight
+            place.run.is_open()
+                && (place.task.is_some() || place.run.when == dawsha_orchestrator::When::Tonight)
         })
     }
 }

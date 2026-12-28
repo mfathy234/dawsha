@@ -33,6 +33,8 @@ pub struct SettingsScreen {
     pub typed: TypedRows,
     /// What the local model servers hold, on the Agents page.
     pub local_models: LocalModels,
+    /// Which side of the Lantern family's cards shows while another theme is in use.
+    pub family_light: Option<bool>,
 }
 
 /// The open menu and the typed numbers of Settings > HTTP.
@@ -152,6 +154,8 @@ pub enum SettingsMsg {
     WarmTone(bool),
     /// A Lantern colour or its glass switch.
     Lantern(crate::theme::lantern::Change),
+    /// The Lantern family's Dark | Light switch.
+    FamilyLight(bool),
     /// Put the typing cursor in a field.
     FocusId(&'static str),
     /// The rows kept in `settings_typed`.
@@ -226,8 +230,16 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         },
         SettingsMsg::WarmTone(on) => super::change_settings(app, |s| s.warm_tone = on),
         SettingsMsg::Lantern(change) => super::change_settings(app, |s| {
-            s.lantern = crate::theme::lantern::changed(s.lantern, change)
+            let member = crate::theme::lantern::Member::of(s.theme);
+            s.lantern = crate::theme::lantern::changed(s.lantern, member, change)
         }),
+        SettingsMsg::FamilyLight(light) => {
+            app.settings_screen.family_light = Some(light);
+            if app.settings.theme.is_lantern() {
+                let member = crate::theme::lantern::Member::of(app.settings.theme);
+                super::change_settings(app, |s| s.theme = member.theme(light));
+            }
+        }
         SettingsMsg::FocusId(id) => return iced::widget::operation::focus(id),
         SettingsMsg::More(message) => return super::settings_typed::update(app, message),
         SettingsMsg::Panes(panes) => {

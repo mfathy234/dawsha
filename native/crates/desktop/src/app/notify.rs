@@ -34,6 +34,7 @@ pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
     let open: Vec<SessionId> = app.panes.iter().map(|p| p.snapshot.session).collect();
     app.needs.retain(&open);
     let completed = done_notices(app);
+    super::news::finished(app, &completed);
     let mut alerts = Vec::new();
     let mut done = Vec::new();
     // A snoozed session is quiet until it wakes; one that needs the owner wakes first.
@@ -105,8 +106,12 @@ fn alert(pane: &Pane, events: NeedsEvents) -> NeedsAlert {
     let lines = pane.live_lines();
     let tail = status_tail(lines);
     let agent = pane.kind.agent().unwrap_or("shell");
-    // Without the prompt the notice has no Allow, and a click opens the session.
-    let answerable = detect_permission_prompt(&tail, agent) && crate::home_needs::shows_all(&tail);
+    // Without the prompt the notice has no Allow, and a click opens the session. A toast holds less than a card, so
+    // its own words must also carry the whole command.
+    let said = dawsha_status::prompt::whole_command(&tail)
+        .is_some_and(|command| dawsha_system::toast_shows_whole(&command));
+    let answerable =
+        said && detect_permission_prompt(&tail, agent) && crate::home_needs::shows_all(&tail);
     let prompt = answerable.then(|| tail.clone());
     NeedsAlert {
         session: pane.snapshot.session,
@@ -223,7 +228,10 @@ pub(super) fn activated(app: &mut App, activation: notify_toast::Activation) -> 
         let pane = &app.panes[index];
         let agent = pane.kind.agent().unwrap_or("shell");
         let tail = status_tail(pane.live_lines());
-        let valid = tail == prompt && detect_permission_prompt(&tail, agent) && !pane.ended();
+        let valid = tail == prompt
+            && detect_permission_prompt(&tail, agent)
+            && !pane.ended()
+            && (!answer || crate::home_needs::shows_all(&tail));
         if valid {
             app.send(Message::Input {
                 session: SessionId(activation.session),

@@ -10,8 +10,9 @@ use dawsha_services::dev_port_actions::{can_offer_stop, format_uptime, visible_p
 use dawsha_services::dev_port_scan::PortsSnapshot;
 use dawsha_services::dev_ports::DevPort;
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{column, container, row, Column, Row, Space};
-use iced::{Element, Length};
+use iced::widget::scrollable::{Direction, Scrollbar};
+use iced::widget::{column, container, row, scrollable, Column, Row, Space};
+use iced::{Element, Length, Padding};
 
 pub(super) const ROW_HEIGHT: f32 = 50.0;
 const HEAD_HEIGHT: f32 = 40.0;
@@ -71,17 +72,27 @@ pub(super) fn table<'a>(
     pad: f32,
     rows: Column<'a, Msg>,
 ) -> Element<'a, Msg> {
+    // The bar's room is kept whether or not the rows scroll, so the titles stay over their values.
+    let room = Padding::ZERO.right(ui::layout::LIST_BAR_ROOM);
+    let bar = Scrollbar::new().width(6).scroller_width(6);
+    let rows = scrollable(container(rows).padding(room))
+        .direction(Direction::Vertical(bar))
+        .height(Length::Fill);
     column![
         ui::card::region(
             look.p.chrome,
             container(head)
                 .height(Length::Fixed(HEAD_HEIGHT))
                 .align_y(Vertical::Center)
-                .padding([0.0, pad]),
+                .padding(
+                    Padding::ZERO
+                        .left(pad)
+                        .right(pad + ui::layout::LIST_BAR_ROOM)
+                ),
         )
         .width(Length::Fill),
         ui::seam(look),
-        ui::scroll(look, rows),
+        ui::layout::themed(look, rows),
     ]
     .width(Length::Fill)
     .height(Length::Fill)

@@ -1,6 +1,5 @@
 //! Finds the session files of each agent under its home folder, and reads a file line by line.
 use crate::agent::Agent;
-use crate::detail::{DetailParser, SessionDetail};
 use crate::fields::record;
 use crate::parse::{UsageFile, UsageParser};
 use crate::report::UsageSource;
@@ -131,6 +130,36 @@ pub fn is_rollout_file(name: &str) -> bool {
     rest.get(split..).is_some_and(is_uuid) && rest.get(split - 1..split) == Some("-")
 }
 
+/// The logs of a session's helpers, which Claude Code keeps in a `subagents` folder beside the session.
+fn list_helpers(dir: &Path, depth: u32, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() && depth < 2 {
+            list_helpers(&entry.path(), depth + 1, found);
+        } else if kind.is_file() && entry.file_name().to_str().is_some_and(is_helper_file) {
+            found.push(entry.path());
+        }
+    }
+}
+
+fn is_helper_file(name: &str) -> bool {
+    name.starts_with("agent-") && name.ends_with(".jsonl")
+}
+
+/// Whether a log belongs to a Claude helper.
+pub fn is_helper_path(path: &Path) -> bool {
+    let named = path.file_name().and_then(|name| name.to_str());
+    named.is_some_and(is_helper_file)
+        && path
+            .components()
+            .any(|part| part.as_os_str() == "subagents")
+}
+
 fn claude_candidates(projects_dir: &Path, since: i64) -> Listing {
     let Ok(slugs) = fs::read_dir(projects_dir) else {
         return Listing {
@@ -147,6 +176,12 @@ fn claude_candidates(projects_dir: &Path, since: i64) -> Listing {
             let name = entry.file_name();
             if name.to_str().is_some_and(is_session_file) {
                 push_if_recent(&mut list, Agent::Claude, entry.path(), since, None, None);
+            } else if name.to_str().is_some_and(is_uuid) {
+                let mut helpers = Vec::new();
+                list_helpers(&entry.path().join("subagents"), 0, &mut helpers);
+                for path in helpers {
+                    push_if_recent(&mut list, Agent::Claude, path, since, None, None);
+                }
             }
         }
     }
@@ -279,6 +314,7 @@ pub fn scan_usage(
         });
         files.extend(listing.list.iter().filter_map(&mut parse));
     }
+    crate::charge::count_once(&mut files);
     UsageScan { files, sources }
 }
 
@@ -308,14 +344,6 @@ pub fn parse_usage_file(candidate: &Candidate) -> Option<UsageFile> {
     let mut file = parser.finish();
     file.session_id = file.session_id.or_else(|| candidate.session_id.clone());
     file.cwd = file.cwd.or_else(|| candidate.cwd.clone());
+    file.helper |= is_helper_path(&candidate.path);
     Some(file)
-}
-
-/// The per-day detail a candidate file holds; None for an agent the export does not read or a file that cannot be read.
-pub fn parse_detail_file(candidate: &Candidate) -> Option<SessionDetail> {
-    let mut parser = DetailParser::for_agent(candidate.agent)?;
-    read_lines(&candidate.path, |line| parser.push(line)).ok()?;
-    let mut detail = parser.finish();
-    detail.cwd = detail.cwd.or_else(|| candidate.cwd.clone());
-    Some(detail)
 }

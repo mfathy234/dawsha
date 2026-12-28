@@ -288,6 +288,20 @@ pub fn dialog_layer<'a, M: 'a>(look: &Look, dialog: impl Into<Element<'a, M>>) -
     )
 }
 
+/// [`dialog_layer`] for a window that is only looked at: a press outside it sends `on_dismiss`.
+pub fn dialog_layer_closing<'a, M: Clone + 'a>(
+    look: &Look,
+    dialog: impl Into<Element<'a, M>>,
+    on_dismiss: M,
+) -> Element<'a, M> {
+    let centred = container(super::focus::layer(opaque(dialog)))
+        .center(Length::Fill)
+        .padding(SP4);
+    let layer = super::enter::enter(centred, super::motion::ARRIVE_RISE, super::motion::ARRIVE)
+        .scrim(look.p.scrim);
+    opaque(mouse_area(layer).on_press(on_dismiss))
+}
+
 /// A dialog body in a card of `width`, for content that is not a plain confirmation.
 pub fn dialog_card<'a, M: 'a>(
     look: &Look,

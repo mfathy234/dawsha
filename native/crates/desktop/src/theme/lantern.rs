@@ -1,9 +1,12 @@
-//! The Lantern themes: a dark and a light ground lit by two chosen colours, with translucent layers over the light.
+//! The Lantern family: dark and light grounds lit by two colours, with translucent layers over the light.
 
 use super::{hex, hexa, Palette, TerminalPalette};
 use crate::settings::{Settings, Theme};
 use iced::Color;
 use serde_json::{json, Map, Value};
+
+mod family;
+pub use family::{Member, Pick};
 
 /// One of the eight colours Main and Second choose from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -113,7 +116,7 @@ impl Tint {
     }
 }
 
-/// What the person chose for Lantern.
+/// What the person chose for the Lantern family: Lantern's two colours, each sister's own, and the shared glass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Prefs {
     /// The main colour: buttons, the selected page, the key light.
@@ -122,6 +125,8 @@ pub struct Prefs {
     pub second: Tint,
     /// Translucent layers over the ambient light; off draws plain opaque layers.
     pub glass: bool,
+    /// Harbor's, Hearth's and Aurora's colours.
+    pub sisters: [Pick; 3],
 }
 
 impl Default for Prefs {
@@ -130,11 +135,23 @@ impl Default for Prefs {
             main: Tint::Green,
             second: Tint::Orange,
             glass: true,
+            sisters: [Pick::default(); 3],
         }
     }
 }
 
 impl Prefs {
+    /// The colours `member` was given.
+    pub fn pick(self, member: Member) -> Pick {
+        match member.sister() {
+            Some(at) => self.sisters[at],
+            None => Pick {
+                main: Some(self.main),
+                second: Some(self.second),
+            },
+        }
+    }
+
     /// With `tint` as the main colour, unless the second colour already is it.
     pub fn with_main(self, tint: Tint) -> Prefs {
         if tint == self.second {
@@ -162,29 +179,56 @@ impl Prefs {
 pub enum Change {
     Main(Tint),
     Second(Tint),
+    /// A sister goes back to her own main colour.
+    OwnMain,
+    OwnSecond,
     Glass(bool),
 }
 
-/// `prefs` after `change`; a colour the other row holds is refused.
-pub fn changed(prefs: Prefs, change: Change) -> Prefs {
-    match change {
-        Change::Main(tint) => prefs.with_main(tint),
-        Change::Second(tint) => prefs.with_second(tint),
-        Change::Glass(glass) => Prefs { glass, ..prefs },
+/// `prefs` after `change` to the colours of `member`; a colour the other row holds is refused.
+pub fn changed(prefs: Prefs, member: Member, change: Change) -> Prefs {
+    if let Change::Glass(glass) = change {
+        return Prefs { glass, ..prefs };
     }
+    let Some(at) = member.sister() else {
+        return match change {
+            Change::Main(tint) => prefs.with_main(tint),
+            Change::Second(tint) => prefs.with_second(tint),
+            _ => prefs,
+        };
+    };
+    let mut sisters = prefs.sisters;
+    let pick = sisters[at];
+    sisters[at] = match change {
+        Change::Main(tint) if pick.second != Some(tint) => Pick {
+            main: Some(tint),
+            ..pick
+        },
+        Change::Second(tint) if pick.main != Some(tint) => Pick {
+            second: Some(tint),
+            ..pick
+        },
+        Change::OwnMain => Pick { main: None, ..pick },
+        Change::OwnSecond => Pick {
+            second: None,
+            ..pick
+        },
+        _ => pick,
+    };
+    Prefs { sisters, ..prefs }
 }
 
-/// Reads `lantern` from saved settings. Unknown colours fall back to Green and Orange, and the two never match.
+/// Reads `lantern` from saved settings. Unknown colours fall back to Green and Orange, a sister's to her own, and the
+/// two never match.
 pub(crate) fn parse(obj: &Map<String, Value>) -> Prefs {
     let saved = obj.get("lantern");
-    let tint = |key: &str| {
-        saved
-            .and_then(|v| v.get(key))
+    let tint = |from: Option<&Value>, key: &str| {
+        from.and_then(|v| v.get(key))
             .and_then(Value::as_str)
             .and_then(Tint::from_id)
     };
-    let main = tint("main").unwrap_or(Tint::Green);
-    let second = match tint("second").unwrap_or(Tint::Orange) {
+    let main = tint(saved, "main").unwrap_or(Tint::Green);
+    let second = match tint(saved, "second").unwrap_or(Tint::Orange) {
         second if second != main => second,
         _ if main == Tint::Orange => Tint::Green,
         _ => Tint::Orange,
@@ -193,19 +237,44 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> Prefs {
         .and_then(|v| v.get("glass"))
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let mut sisters = [Pick::default(); 3];
+    for member in Member::ALL {
+        let Some(at) = member.sister() else {
+            continue;
+        };
+        let from = saved.and_then(|v| v.get(member.key()));
+        let main = tint(from, "main");
+        let second = tint(from, "second").filter(|second| Some(*second) != main);
+        sisters[at] = Pick { main, second };
+    }
     Prefs {
         main,
         second,
         glass,
+        sisters,
     }
 }
 
-/// Writes `lantern` into the settings being saved.
+/// Writes `lantern` into the settings being saved. A sister left as she is writes nothing.
 pub(crate) fn write(prefs: Prefs, obj: &mut Map<String, Value>) {
-    obj.insert(
-        "lantern".into(),
-        json!({ "main": prefs.main.id(), "second": prefs.second.id(), "glass": prefs.glass }),
-    );
+    let mut lantern =
+        json!({ "main": prefs.main.id(), "second": prefs.second.id(), "glass": prefs.glass });
+    for member in Member::ALL {
+        let Some(at) = member.sister() else {
+            continue;
+        };
+        let pick = prefs.sisters[at];
+        let mut colours = Map::new();
+        for (key, tint) in [("main", pick.main), ("second", pick.second)] {
+            if let Some(tint) = tint {
+                colours.insert(key.into(), tint.id().into());
+            }
+        }
+        if !colours.is_empty() {
+            lantern[member.key()] = Value::Object(colours);
+        }
+    }
+    obj.insert("lantern".into(), lantern);
 }
 
 /// The translucent layers, bottom to top.
@@ -244,14 +313,18 @@ pub struct Lantern {
     pub wash: Color,
     /// The layers, when glass and light are on.
     pub glass: Option<Glass>,
+    /// Whose light this is.
+    pub member: Member,
+    /// The light's two colours.
+    pub glow: [Color; 2],
 }
 
-/// Whether `theme` is one of the two Lantern themes.
+/// Whether `theme` belongs to the Lantern family.
 pub const fn is_lantern(theme: Theme) -> bool {
-    matches!(theme, Theme::Lantern | Theme::LanternLight)
+    theme.is_lantern()
 }
 
-/// Whether the ambient light and the glass layers are drawn: a Lantern theme, the switch on, no high contrast.
+/// Whether the ambient light and the glass layers are drawn: a theme of the family, the switch on, no high contrast.
 pub fn lit(settings: &Settings) -> bool {
     is_lantern(settings.theme) && settings.lantern.glass && !crate::ui::focus::high_contrast()
 }
@@ -281,11 +354,14 @@ struct Ground {
     wash: u32,
     hair: f32,
     hi: f32,
+    /// What a raised row adds to a solid card.
+    raised: (u32, f32),
     working: u32,
     working_key: u32,
     err: u32,
     good: u32,
     scrim: (u32, f32),
+    terminal: [u32; 18],
 }
 
 const DARK: Ground = Ground {
@@ -299,11 +375,16 @@ const DARK: Ground = Ground {
     wash: 0xffffff,
     hair: 0.07,
     hi: 0.10,
+    raised: (0xffffff, 0.06),
     working: 0xf5b54a,
     working_key: 0xf5b54a,
     err: 0xfc9c9c,
     good: 0x34d399,
     scrim: (0x050606, 0.56),
+    terminal: [
+        0x0e100f, 0xdaddd9, 0x232625, 0xfc9c9c, 0x34d399, 0xf5b54a, 0x7fb0f5, 0xb7a2f2, 0x4fd1e0,
+        0xdaddd9, 0x8d9690, 0xfdb5b5, 0x6ee7b7, 0xfcd34d, 0xa5c8f8, 0xcdbdf6, 0x7fe0ea, 0xf3f5f3,
+    ],
 };
 
 const LIGHT: Ground = Ground {
@@ -317,18 +398,24 @@ const LIGHT: Ground = Ground {
     wash: 0x10201a,
     hair: 0.09,
     hi: 0.80,
+    raised: (0xffffff, 0.5),
     working: 0x6e4a00,
     working_key: 0xb47800,
     err: 0xa31f1f,
     good: 0x06603f,
     scrim: (0x1e2823, 0.36),
+    terminal: [
+        0xf1f4f1, 0x1b2027, 0x1b2027, 0xa31f1f, 0x116329, 0x6b4300, 0x0a58c2, 0x7043a0, 0x17707a,
+        0x566377, 0x414b45, 0x8e1b1b, 0x0e5423, 0x5a3800, 0x084a9f, 0x5e3788, 0x125d66, 0x566377,
+    ],
 };
 
-/// The Lantern palette for `theme` with the chosen colours; `glass` makes the chrome translucent and carries the layers.
+/// The family's palette for `theme` with the chosen colours; `glass` makes the chrome translucent and carries the layers.
 pub fn palette(theme: Theme, prefs: Prefs, glass: bool) -> Palette {
     let light = theme.is_light();
-    let g = if light { &LIGHT } else { &DARK };
-    let (main, second) = (prefs.main.shades(light), prefs.second.shades(light));
+    let member = Member::of(theme);
+    let g = member.ground(light);
+    let (main, second) = member.shades(prefs, light);
     let base = hex(g.base);
     let wash = hex(g.wash);
     let surface = if glass {
@@ -344,16 +431,12 @@ pub fn palette(theme: Theme, prefs: Prefs, glass: bool) -> Palette {
         hi: hexa(0xff_ff_ff, g.hi),
         hair: hexa(g.wash, g.hair),
     });
-    let terminal = terminal(light, main.ink);
+    let terminal = terminal(g.terminal, main.ink);
     Palette {
         bg: base,
         chrome: layers.map_or(hex(g.chrome.2), |layers| layers.chrome),
         surface,
-        raised: if light {
-            over(surface, hex(0xff_ff_ff), 0.5)
-        } else {
-            over(surface, wash, 0.06)
-        },
+        raised: over(surface, hex(g.raised.0), g.raised.1),
         pop: hex(g.pop),
         well: hex(g.well),
         text: hex(g.text[0]),
@@ -380,25 +463,14 @@ pub fn palette(theme: Theme, prefs: Prefs, glass: bool) -> Palette {
             hair: hexa(g.wash, g.hair),
             wash,
             glass: layers,
+            member,
+            glow: member.glow(prefs, light),
         }),
     }
 }
 
-fn terminal(light: bool, cursor: Color) -> TerminalPalette {
-    let c = if light {
-        [
-            0xf1f4f1, 0x1b2027, 0x1b2027, 0xa31f1f, 0x116329, 0x6b4300, 0x0a58c2, 0x7043a0,
-            0x17707a, 0x566377, 0x414b45, 0x8e1b1b, 0x0e5423, 0x5a3800, 0x084a9f, 0x5e3788,
-            0x125d66, 0x566377,
-        ]
-    } else {
-        [
-            0x0e100f, 0xdaddd9, 0x232625, 0xfc9c9c, 0x34d399, 0xf5b54a, 0x7fb0f5, 0xb7a2f2,
-            0x4fd1e0, 0xdaddd9, 0x8d9690, 0xfdb5b5, 0x6ee7b7, 0xfcd34d, 0xa5c8f8, 0xcdbdf6,
-            0x7fe0ea, 0xf3f5f3,
-        ]
-    }
-    .map(hex);
+fn terminal(colours: [u32; 18], cursor: Color) -> TerminalPalette {
+    let c = colours.map(hex);
     let mut terminal = TerminalPalette {
         background: c[0],
         foreground: c[1],

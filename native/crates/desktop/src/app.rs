@@ -19,6 +19,7 @@ pub use self::agent_update::AgentUpdateMsg;
 mod apply;
 mod ask;
 pub mod automation;
+pub mod away_card;
 pub mod background;
 mod bridge;
 pub mod broadcast;
@@ -64,6 +65,7 @@ pub use db::{
     CELL_TEXT_ID, COPY_FORMATS,
 };
 pub use db::{rows_text, Beside as DbBeside, BesideMsg, Columns, PaneTarget};
+mod app_tools;
 mod data_import;
 mod delivery;
 mod delivery_review;
@@ -94,6 +96,7 @@ pub mod lantern_offer;
 pub(crate) use self::keys::escape_request;
 mod launch;
 mod layout_snapshots;
+pub mod limit_switch;
 mod restore;
 pub use layout_snapshots::{snapshot_name, when};
 pub use restore::{
@@ -112,6 +115,7 @@ mod missions_wizard;
 mod notes_history;
 pub(crate) use self::notes_history::action as notice_action;
 pub mod factory;
+pub mod news;
 mod notify;
 mod ops;
 mod orch_ui;
@@ -178,6 +182,7 @@ mod leaving;
 pub mod notebook;
 pub mod notebook_agents;
 pub mod notebook_links;
+mod release;
 pub mod session_tools;
 pub mod sessions;
 mod sessions_geometry;
@@ -559,15 +564,6 @@ impl Layout {
     }
 }
 
-/// The catch-up rows shown after the window has been unfocused for at least twenty minutes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CatchUp {
-    /// The absence, worked-session count and any limit change shown in the heading.
-    pub headline: String,
-    /// Waiting or completed sessions to review.
-    pub rows: Vec<CatchUpRow>,
-}
-
 /// A completed shell command received from shell integration output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FinishedCommand {
@@ -581,19 +577,6 @@ pub struct FinishedCommand {
     pub exit_code: i32,
     /// Elapsed time reported by the shell, in milliseconds.
     pub duration_ms: u64,
-}
-
-/// One session shown in the return-from-away dialog.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CatchUpRow {
-    /// The session to focus when selected.
-    pub session: SessionId,
-    /// The session name.
-    pub name: String,
-    /// Why the session is in the list.
-    pub label: String,
-    /// One line describing what it waits for or completed.
-    pub what: String,
 }
 
 /// The pane's cached Git lookup, with a separate not-a-repository state for the chip view.
@@ -952,6 +935,7 @@ pub struct App {
     pub orch: crate::orch::Screen,
     /// The Orchestrator's page: its tab, its run and its pictures.
     pub factory: factory::FactoryState,
+    pub limit_switch: limit_switch::State,
     /// The Orchestrator's inbox as its page draws it, and what is held besides.
     pub inbox: crate::inbox_items::InboxState,
     pub inbox_held: orch_inbox::Held,
@@ -961,6 +945,8 @@ pub struct App {
     pub delivery: crate::delivery_ui::DeliveryState,
     /// The Work page: the report of what got done, its tabs and the ticket being edited.
     pub work: crate::work_ui::WorkState,
+    /// The Work page's Releases tab: the project's release, its drafts and runs.
+    pub releases: crate::release_ui::ReleaseState,
     /// The Team Board's provider snapshot, work item detail and stale request guards.
     pub team_board: crate::team_board_ui::TeamBoardState,
     /// Connected DevOps accounts shown in Settings.
@@ -1029,6 +1015,8 @@ pub struct App {
     pub moves: moves::Moves,
     /// Pip's walk, note and events.
     pub pip_life: crate::pip_life::PipLife,
+    /// What the companion has to tell.
+    pub news: news::State,
     /// Pip in the hand, its menu, nap and introduction.
     pub pip_ui: PipUi,
     /// Set while Home draws Pip's card in view, so the floating Pip stays away.
@@ -1125,20 +1113,10 @@ pub struct App {
     pub preset_dialog: Option<presets::PresetDialog>,
     /// When the main window last lost focus, while catch-up is enabled.
     pub away_since: Option<std::time::Instant>,
-    /// Sessions observed working during this absence.
-    pub away_worked: std::collections::HashSet<SessionId>,
-    /// Sessions whose terminal output changed while the owner was away.
-    pub away_unread: std::collections::HashSet<SessionId>,
-    /// Elapsed absence time when each session first needed the owner.
-    pub away_needs_since: HashMap<SessionId, u64>,
-    /// The highest known 5-hour limit percentage when the owner left.
-    pub away_limit_before: Option<f64>,
-    /// Snapshot sequence numbers from the start of the absence.
-    pub away_snapshot_seq: HashMap<SessionId, u64>,
-    /// Next time the away-work set may inspect panes.
+    /// What the sessions did during this absence.
+    pub away_watch: Option<crate::away_card::Watch>,
+    /// When the sessions are next looked at during an absence.
     pub away_watch_at: Option<std::time::Instant>,
-    /// Sessions needing attention when returning from a long absence.
-    pub catch_up: Option<CatchUp>,
     /// Most recent completed shell commands, received from the supervisor.
     pub finished_commands: Vec<FinishedCommand>,
     /// Current taskbar progress reported by each terminal session.
@@ -1358,6 +1336,8 @@ pub enum Msg {
     Delivery(crate::delivery_ui::DeliveryMsg),
     /// A message of the Work page.
     Work(crate::work_ui::WorkMsg),
+    /// A message of the Releases tab.
+    Releases(crate::release_ui::ReleaseMsg),
     /// A Team Board interaction or provider response.
     TeamBoard(crate::team_board_ui::TeamBoardMsg),
     /// A message of the Files layout.
@@ -2023,6 +2003,7 @@ pub enum Msg {
     OrchUi(crate::orch::OrchUiMsg),
     /// A press on the Orchestrator's page.
     Factory(factory::FactoryMsg),
+    LimitSwitch(limit_switch::LimitSwitchMsg),
     /// To-do progress from the open agent logs.
     TodoFeedLoaded(
         Vec<(
@@ -2053,10 +2034,8 @@ pub enum Msg {
     SetLongCommandNotifications(bool),
     /// Whether to show a catch-up card after a long absence.
     SetCatchUp(bool),
-    /// Dismiss the return-from-away catch-up card.
-    DismissCatchUp,
-    /// Focus a session from the return-from-away catch-up card.
-    FocusCatchUp(SessionId),
+    /// A button of the "While you were away" card.
+    Away(away_card::AwayMsg),
     /// Start with Windows was read or changed.
     StartupLoaded(Result<StartupState, String>),
     /// Start the native preview with Windows, or not.
@@ -2213,6 +2192,7 @@ pub enum Msg {
     HomeCard(HomeCardMsg),
     /// A button on Pip's note.
     PipNote(crate::pip_life::PipAct),
+    News(news::NewsMsg),
     /// Pip was dragged, right-clicked or chosen from.
     Pip(PipMsg),
 }
@@ -2478,11 +2458,13 @@ impl App {
             missions: MissionsState::default(),
             orch: crate::orch::Screen::default(),
             factory: factory::FactoryState::default(),
+            limit_switch: Default::default(),
             inbox: Default::default(),
             inbox_held: Default::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
             work: crate::work_ui::WorkState::default(),
+            releases: crate::release_ui::ReleaseState::default(),
             team_board: Default::default(),
             connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files,
@@ -2521,6 +2503,7 @@ impl App {
             reduced_motion,
             moves: Default::default(),
             pip_life: Default::default(),
+            news: Default::default(),
             pip_ui: Default::default(),
             pip_seated: Default::default(),
             notice_reach: Default::default(),
@@ -2569,13 +2552,8 @@ impl App {
             highlights: Default::default(),
             todo_stalled: Default::default(),
             away_since: None,
-            away_worked: std::collections::HashSet::new(),
-            away_unread: std::collections::HashSet::new(),
-            away_needs_since: HashMap::new(),
-            away_limit_before: None,
-            away_snapshot_seq: HashMap::new(),
+            away_watch: None,
             away_watch_at: None,
-            catch_up: None,
             finished_commands: Vec::new(),
             terminal_progress: HashMap::new(),
             needs: NeedsWatch::new(),
@@ -2849,7 +2827,7 @@ impl App {
     }
 
     fn send(&mut self, message: Message) {
-        if restore::for_placeholder(&message) {
+        if restore::for_placeholder(&message) || tools::cleanup::refuses(self, &message) {
             return;
         }
         // Text an agent types counts too, so a tidy-up never ends a session under a half-typed message.
@@ -3075,6 +3053,7 @@ fn cause_of(msg: &Msg) -> Cause {
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let cause = cause_of(&msg);
     let task = apply_message(app, msg);
+    tools::cleanup::keep_current(app);
     crate::redraw::settle(app, cause, std::time::Instant::now());
     task
 }
@@ -3186,7 +3165,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             sessions::resize_to(app, position.x);
             app.cursor_position = position;
             if let Some((start_y, start_height)) = app.files.bottom_panel_drag_start {
-                let max = (app.window.height * 0.7).max(160.0);
+                let max = files::bottom_panel_max(app);
                 app.files.bottom_panel_height =
                     (start_height + start_y - position.y).clamp(160.0, max);
             }
@@ -3381,6 +3360,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let clicks = notify_clicks();
             let todos = todo_feed_tick(app, std::time::Instant::now());
             companion_tick(app);
+            cli_tasks.push(news::tick(app, std::time::Instant::now()));
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let ops = ops::tick(app, now);
@@ -3438,6 +3418,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(palette::chats::tick(app, now));
             cli_tasks.push(slow::tick(app, now));
             cli_tasks.push(factory::tick(app));
+            cli_tasks.push(limit_switch::tick(app, now));
             let mut refreshes = Vec::new();
             if app.panel.workers_due(now) {
                 refreshes.push(workers_read(app));
@@ -3506,6 +3487,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
         Msg::Work(message) => return work::work_update(app, message),
+        Msg::Releases(message) => return release::update(app, message),
         Msg::Merge(message) => return merge_back::update(app, message),
         Msg::Compare(message) => return compare::update(app, message),
         Msg::Nudge(message) => return cleanup_nudge::update(app, message),
@@ -3558,6 +3540,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
         Msg::PipNote(act) => return pip_life::act(app, act),
+        Msg::News(message) => return news::news_update(app, message),
         Msg::Pip(message) => return pip_ui::update_pip(app, message),
         Msg::HomeBoard(message) => return home::home_board_update(app, message),
         Msg::HomeCard(message) => return home_cards::update_cards(app, message),
@@ -4300,30 +4283,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetLongCommandNotifications(on) => {
             change_settings(app, |s| s.notify_long_commands = on)
         }
-        Msg::SetCatchUp(on) => {
-            change_settings(app, |s| s.catch_up = on);
-            if !on {
-                app.away_since = None;
-                app.away_worked.clear();
-                app.away_unread.clear();
-                app.away_needs_since.clear();
-                app.away_limit_before = None;
-                app.away_snapshot_seq.clear();
-                app.away_watch_at = None;
-                app.catch_up = None;
-            }
-        }
-        Msg::DismissCatchUp => app.catch_up = None,
-        Msg::FocusCatchUp(session) => {
-            app.catch_up = None;
-            if let Some(index) = app
-                .panes
-                .iter()
-                .position(|pane| pane.snapshot.session == session)
-            {
-                app.focused = index;
-            }
-        }
+        Msg::SetCatchUp(on) => change_settings(app, |s| {
+            s.home_layout = if on {
+                s.home_layout.with("away")
+            } else {
+                s.home_layout.without("away")
+            };
+        }),
+        Msg::Away(message) => return away_card::handle(app, message),
         Msg::StartupLoaded(result) => startup_loaded(app, result),
         Msg::SetStartWithWindows(on) => {
             return startup_set(on, windows::hides_at_login(&app.settings))
@@ -4475,6 +4442,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ConfirmDeleteAllRecordings => recordings::confirm_delete_all(app),
         Msg::OrchUi(message) => return orch_ui::update(app, message),
         Msg::Factory(message) => return factory::update(app, message),
+        Msg::LimitSwitch(message) => return limit_switch::update(app, message),
         Msg::MissionsRead => return missions_read(app),
         Msg::MissionsLoaded(result) => missions_loaded(app, result),
         Msg::SelectMission(id) => select_mission(app, id),

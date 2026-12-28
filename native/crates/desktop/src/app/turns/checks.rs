@@ -196,9 +196,20 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
             continue;
         }
         timed.push((key.0, checks.results.clone()));
-        let failed = checks
+        let first = checks
             .results
             .iter()
+            .find(|result| result.status == CheckStatus::Failed);
+        if let Some(first) = first.map(|result| result.display.clone()) {
+            crate::app::away_card::check_failed(app, key.0, &first);
+        }
+        let Some((_, card)) = app.turns.cards.iter().find(|(held, _)| **held == key) else {
+            continue;
+        };
+        let failed = card
+            .checks
+            .iter()
+            .flat_map(|checks| &checks.results)
             .filter(|result| result.status == CheckStatus::Failed)
             .count();
         if key.1 == AGENT_RUN {
@@ -218,6 +229,8 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
         crate::app::orch_inbox::changed(app);
     }
     for (session, results) in timed {
+        let failed = results.iter().filter(|r| r.status == CheckStatus::Failed);
+        crate::app::news::checks_failed(app, session, failed.count());
         tasks.push(crate::app::slow::note_checks(app, session, &results));
     }
     Task::batch(tasks)

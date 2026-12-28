@@ -17,6 +17,7 @@ fn candidate(path: &str, branch: &str) -> CleanupCandidate {
         dirty_files: 0,
         ignored_files: 0,
         ignored_names: Vec::new(),
+        hidden_edits: false,
         status_known: true,
         locked: false,
         missing: false,
@@ -101,6 +102,7 @@ fn never_lists_the_main_checkout_even_when_it_looks_like_a_session_folder() {
         path: "C:/work/api-preset-abc123".to_string(),
         branch: Some("preset/abc123".to_string()),
         locked: false,
+        head: String::new(),
     }];
     assert!(leftover_worktrees(&main, &[]).is_empty());
 }

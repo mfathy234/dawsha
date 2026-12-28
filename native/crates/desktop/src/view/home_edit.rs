@@ -26,6 +26,7 @@ pub(super) fn handle(id: &'static str, p: Palette) -> Element<'static, Msg> {
 /// The remove button's tooltip, which names the card.
 fn remove_tip(id: &str, who: Who) -> &'static str {
     match id {
+        "away" => "Remove While you were away",
         "welcome" => "Remove Welcome",
         "pip" => who.remove_label(),
         "limits" => "Remove Agent limits",

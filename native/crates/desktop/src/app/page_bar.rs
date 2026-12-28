@@ -107,7 +107,7 @@ pub(super) fn apply(app: &mut App, message: PagesMsg) -> Task<Msg> {
         }
         PagesMsg::Open(page) => {
             app.pages_bar.menu = None;
-            let task = update(app, Msg::SetLayout(page.layout()));
+            let task = update(app, super::notebook::page_press(app, page));
             if app.settings.pages.is_hidden(page) && !app.settings.pages.was_offered(page) {
                 app.pages_bar.offer = Some(page);
                 change_settings(app, |settings| settings.pages.offer(page));

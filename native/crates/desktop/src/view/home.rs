@@ -27,6 +27,8 @@ use super::home_scheduled::{scheduled_body, scheduled_tools};
 use super::home_tokens::tokens_body;
 use super::home_upnext::{upnext_body, upnext_tools};
 
+#[path = "home_away.rs"]
+mod away;
 #[path = "home_recap.rs"]
 mod recap;
 #[path = "home_sessions.rs"]
@@ -59,6 +61,7 @@ pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
         }
         let columns = columns_for(width);
         let below = column![]
+            .push(away::away_card(app, width, p))
             .push(hero(app, &groups, width, p))
             .push(board(app, &groups, columns, width, p));
         let page = page.push(dash::home_page(&look, ui::tokens::SP7, below));

@@ -21,6 +21,8 @@ pub struct CleanupCandidate {
     pub ignored_files: usize,
     /// The first few of those, by path.
     pub ignored_names: Vec<String>,
+    /// Files git was told to ignore changes in (skip-worktree or assume-unchanged) are present.
+    pub hidden_edits: bool,
     /// git could answer every question about the folder.
     pub status_known: bool,
     pub locked: bool,

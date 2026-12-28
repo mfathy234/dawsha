@@ -1,9 +1,10 @@
-//! The ambient light behind the window on the Lantern themes: a key light in the main colour, a warm light in the
-//! second colour and a soft fill. Each picture is made once in code, small, dithered and stretched over the window,
+//! The ambient light behind the window on the Lantern family. Lantern has a key light in the main colour, a warm
+//! light in the second colour and a soft fill; its sisters' own lights are in `members`. Each picture is made once in code, small, dithered and stretched over the window,
 //! and kept until the colours, the page or the state change; a change fades from the old picture to the new one.
 
 use super::look::Look;
 use super::motion;
+use crate::theme::lantern::Member;
 use iced::advanced::image::{self as picture, FilterMethod, Image};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::tree::{self, Tree};
@@ -17,6 +18,8 @@ use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 pub use crate::theme::lantern::lit;
+
+mod members;
 
 /// What the sessions are doing, which picks the picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -39,11 +42,12 @@ pub struct Scene {
 const WIDTH: u32 = 480;
 const HEIGHT: u32 = 300;
 const FADE: Duration = Duration::from_millis(600);
-const KEPT: usize = 6;
+const KEPT: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
     light: bool,
+    member: Member,
     scene: Scene,
     base: [u8; 3],
     main: [u8; 3],
@@ -52,12 +56,27 @@ struct Key {
 
 impl Key {
     fn of(look: &Look, scene: Scene) -> Key {
+        let (member, [main, second]) = look
+            .p
+            .lantern
+            .map_or((Member::Lantern, [look.key, look.second_key]), |l| {
+                (l.member, l.glow)
+            });
+        // A sister's light is the same on every page, so it is one picture whatever the sessions do.
+        let scene = match member {
+            Member::Lantern => scene,
+            _ => Scene {
+                home: true,
+                mood: Mood::Calm,
+            },
+        };
         Key {
             light: look.light,
+            member,
             scene,
             base: bytes(look.p.bg),
-            main: bytes(look.key),
-            second: bytes(look.second_key),
+            main: bytes(main),
+            second: bytes(second),
         }
     }
 }
@@ -121,6 +140,9 @@ impl Lamp {
 
 /// The lamps of a picture, the one at the back first.
 fn lamps(key: Key) -> Vec<Lamp> {
+    if key.member != Member::Lantern {
+        return members::lamps(key);
+    }
     let (light, home) = (key.light, key.scene.home);
     let (main_a, second_a, fill_a) = match (light, home) {
         (false, true) => (0.20, 0.18, 0.10),
@@ -181,6 +203,9 @@ fn shade(key: Key, lamps: &[Lamp], u: f32, v: f32) -> [f32; 3] {
         for (channel, top) in color.iter_mut().zip(lamp.color) {
             *channel += (f32::from(top) - *channel) * a;
         }
+    }
+    if let Some(sheet) = members::sheet(key) {
+        sheet.lay(u, v, &mut color);
     }
     color
 }
@@ -390,6 +415,26 @@ impl<M> Widget<M, Theme, Renderer> for Ambient {
             _ => paint(shown, 1.0),
         }
     }
+}
+
+/// The colours of `look`'s light at points all over the window, for the contrast tests.
+#[cfg(test)]
+pub(crate) fn samples(look: &Look) -> Vec<Color> {
+    const STEPS: u8 = 24;
+    let scene = Scene {
+        home: true,
+        mood: Mood::Calm,
+    };
+    let key = Key::of(look, scene);
+    let lamps = lamps(key);
+    let at = |step: u8| f32::from(step) / f32::from(STEPS);
+    (0..=STEPS)
+        .flat_map(|x| (0..=STEPS).map(move |y| (x, y)))
+        .map(|(x, y)| {
+            let [r, g, b] = shade(key, &lamps, at(x), at(y)).map(|c| c / 255.0);
+            Color::from_rgb(r, g, b)
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -1,8 +1,11 @@
 //! The full pages reached from the top bar, the sidebar and the palette: Skills, MCP, Usage, Projects and Inbox.
 
+mod cost_lists;
+mod cost_over;
 mod inbox;
 mod instructions;
 mod mcp;
+mod mcp_app;
 mod mcp_factory;
 mod mcp_knowledge;
 mod mcp_orchestrator;
@@ -26,6 +29,10 @@ pub(super) fn dialogs(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     let mut open = Vec::new();
     if app.layout == Layout::Usage && app.pages.usage.asking {
         open.push(usage::export_dialog(&app.pages.usage, p));
+    }
+    if app.layout == Layout::Usage {
+        let typed = app.pages.usage.cost.typing.as_deref();
+        open.extend(typed.map(|typed| usage::amount_dialog(typed, p)));
     }
     if app.layout == Layout::Projects {
         open.extend(tasks::dialog(app, p));

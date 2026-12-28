@@ -55,6 +55,8 @@ pub enum SessionToolMsg {
     FactoryProject(String, bool),
     /// Switch one tool of `dawsha-factory`, by its place in the list.
     FactoryAccess(usize, bool),
+    /// Switch one tool of `dawsha-app`, by its place in the list.
+    AppAccess(usize, bool),
     /// Ask before taking back an "Always" permission, or close that question.
     DbForgetAsk(Option<DbGrant>),
     DbForget(DbGrant),
@@ -118,6 +120,9 @@ pub(super) fn update(app: &mut App, message: SessionToolMsg) -> Task<Msg> {
         }),
         SessionToolMsg::FactoryAccess(tool, on) => change_settings(app, |s| {
             s.factory_tools = s.factory_tools.with_tool(tool, on);
+        }),
+        SessionToolMsg::AppAccess(tool, on) => change_settings(app, |s| {
+            s.app_tools = s.app_tools.with_tool(tool, on);
         }),
         SessionToolMsg::DbAskAgain(session, connection) => {
             app.db.agents.ask_again(session, &connection);
@@ -200,6 +205,9 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
     if let ["factory", rest @ ..] = words.as_slice() {
         return super::factory_agents::request(app, rest, session, agent, &reply);
     }
+    if let ["app", rest @ ..] = words.as_slice() {
+        return super::app_tools::request(app, rest, session, agent, &reply);
+    }
     if let ["notes", rest @ ..] = words.as_slice() {
         let (result, saved) = super::notebook_agents::request(app, rest, session, &folder, agent);
         answer(app, &reply, result);
@@ -226,7 +234,11 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
             answer(app, &reply, result);
             return saved;
         }
-        ["checks", "get", output] => Ok(checks_json(app, session, *output == "true")),
+        ["checks", "get", output] => Ok(with_comments(
+            app,
+            session,
+            checks_json(app, session, *output == "true"),
+        )),
         ["checks", "start"] => Ok(json!({ "instructions": turns::tried_told(app, session) })),
         ["checks", "show", shown] => match turns::show_tried(app, session, shown, &reply) {
             Ok(task) => return task,
@@ -240,6 +252,22 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
     };
     answer(app, &reply, result);
     Task::none()
+}
+
+/// Adds what the person wrote on pictures of what was tried, when they did.
+fn with_comments(app: &App, session: SessionId, mut checks: Value) -> Value {
+    let sent: Vec<Value> = app
+        .turns
+        .tries
+        .of(session)
+        .iter()
+        .filter(|tried| !tried.asked.is_empty())
+        .map(|tried| json!({ "title": tried.title, "comments": crate::markup::listed(&tried.asked) }))
+        .collect();
+    if !sent.is_empty() {
+        checks["sent_comments"] = sent.into();
+    }
+    checks
 }
 
 fn read_steps(text: &str) -> Result<Vec<PlanLine>, String> {

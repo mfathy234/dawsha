@@ -2,6 +2,7 @@
 //! its rail list the same.
 
 use super::plan::Plan;
+use crate::app::notebook::page_press;
 use crate::app::page_bar::{open_page, PageMenu, PagesMsg};
 use crate::app::sessions::SessionsMsg;
 use crate::app::{App, Layout, Msg};
@@ -22,7 +23,7 @@ fn pages(message: PagesMsg) -> Msg {
 }
 
 /// What waits on a page: suggested facts on Notes, and the runs that ask the person.
-fn waiting(app: &App, page: Page) -> usize {
+pub(super) fn waiting(app: &App, page: Page) -> usize {
     match page {
         Page::Notes => app.knowledge.waiting,
         Page::Orchestrator => app.orch_asks().count(),
@@ -38,19 +39,17 @@ fn entry(app: &App, page: Page) -> NavEntry<Msg> {
         on_press: match page {
             Page::Sessions => Msg::Sessions(SessionsMsg::Open),
             Page::Skills if app.layout == Layout::Skills => Msg::SetLayout(Layout::Grid),
-            _ => Msg::SetLayout(page.layout()),
+            _ => page_press(app, page),
         },
         count: waiting(app, page),
     }
 }
 
-/// The pages standing in the bar, in their order.
-pub(in crate::view) fn entries(app: &App) -> Vec<(Page, NavEntry<Msg>)> {
-    app.settings
-        .pages
-        .in_bar(open_page(app))
-        .into_iter()
-        .map(|page| (page, entry(app, page)))
+/// The entries of `listed`, in their order.
+pub(in crate::view) fn entries(app: &App, listed: &[Page]) -> Vec<(Page, NavEntry<Msg>)> {
+    listed
+        .iter()
+        .map(|page| (*page, entry(app, *page)))
         .collect()
 }
 
@@ -236,9 +235,4 @@ pub(super) fn strip<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, M
     };
     let more = has_more(app, &plan.folded).then(|| more_pill(app, look, plan));
     ui::nav::nav(look, entries, plan.icons, wrap, more)
-}
-
-/// How many rows of pages the frame lists, More included.
-pub(in crate::view) fn rows(app: &App) -> usize {
-    app.settings.pages.in_bar(open_page(app)).len() + usize::from(has_more(app, &[]))
 }

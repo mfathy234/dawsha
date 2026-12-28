@@ -8,7 +8,7 @@ use crate::pane::{Kind, Pane};
 use crate::settings::Theme;
 use crate::theme::mark;
 use crate::ui::{self, icons, Ink, Kind as Button, Look, Role};
-use dawsha_status::prompt::{command_box, CommandBox, CUT_COMMAND};
+use dawsha_status::prompt::{command_box, whole_command, CommandBox, CUT_COMMAND};
 use iced::widget::{container, row};
 use iced::{Element, Length};
 
@@ -70,6 +70,9 @@ pub(super) fn state_line(app: &App, row: &Row, pane: &Pane, prompt: Option<&str>
 
 /// The command or file the question is about, as plain text; the end of the screen when it names none.
 pub(super) fn asked_command(pane: &Pane, prompt: &str) -> String {
+    if let Some(command) = whole_command(prompt) {
+        return command;
+    }
     if command_box(prompt) == Some(CommandBox::Cut) {
         return CUT_COMMAND.to_owned();
     }
@@ -103,7 +106,7 @@ pub(super) fn review<'a>(look: &Look, session: u64) -> Element<'a, Msg> {
 }
 
 /// Allow and Deny, each sent with the very question shown, which is checked again before anything is typed. A command
-/// whose start is off the screen gets no Allow.
+/// that does not show whole gets no Allow.
 pub(super) fn answers<'a>(look: &Look, session: u64, prompt: String) -> iced::widget::Row<'a, Msg> {
     let answer = |allow: bool, prompt: String| {
         Msg::NotifyActivated(crate::notify_toast::Activation {
@@ -112,8 +115,7 @@ pub(super) fn answers<'a>(look: &Look, session: u64, prompt: String) -> iced::wi
             prompt: Some(prompt),
         })
     };
-    let cut = command_box(&prompt) == Some(CommandBox::Cut);
-    let allow = (!cut).then(|| {
+    let allow = crate::home_needs::shows_all(&prompt).then(|| {
         ui::btn(look, Button::Primary, "Allow")
             .consent((session, prompt.as_str()))
             .size(ui::Size::Xs)

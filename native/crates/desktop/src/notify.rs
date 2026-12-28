@@ -2,7 +2,7 @@
 //! notification history Dawsha 1 keeps in its user-data folder.
 
 use dawsha_core::ids::SessionId;
-use dawsha_status::prompt::parse_permission_detail;
+use dawsha_status::prompt::{parse_permission_detail, whole_command};
 use dawsha_system::{
     load_notifications, notify_text, save_notifications, NotificationText, PermissionDetail,
 };
@@ -114,11 +114,19 @@ impl NeedsWatch {
 
 /// The toast for a pane that needs the user: its title, what it asks for, and the project and agent line.
 pub fn needs_text(title: &str, project: Option<&str>, agent: &str, tail: &str) -> NotificationText {
-    let parsed = parse_permission_detail(tail);
-    let detail = (!parsed.target.is_empty()).then_some(PermissionDetail {
-        tool: parsed.tool,
-        target: parsed.target,
-    });
+    let detail = match whole_command(tail) {
+        Some(command) => Some(PermissionDetail {
+            tool: "Bash".to_string(),
+            target: command,
+        }),
+        None => {
+            let parsed = parse_permission_detail(tail);
+            (!parsed.target.is_empty()).then_some(PermissionDetail {
+                tool: parsed.tool,
+                target: parsed.target,
+            })
+        }
+    };
     notify_text(title, true, project, agent, detail.as_ref(), None)
 }
 

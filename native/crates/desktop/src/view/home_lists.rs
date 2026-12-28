@@ -3,13 +3,15 @@
 use crate::app::{App, HomeCardMsg, Msg, ResumeEntry};
 use crate::theme::Palette;
 use crate::ui::{self, icons, Ink, Kind, Look, Role, Tone};
-use iced::widget::{column, mouse_area, row, Column};
-use iced::Element;
+use iced::widget::{column, mouse_area, responsive, row, Column};
+use iced::{Element, Length};
 
 use super::home_marks::agent_mark;
 
 const PRS_MAX: usize = 6;
 const PAST_MAX: usize = 6;
+/// Under this width a past session's age goes on its second line.
+const NARROW_PAST: f32 = 300.0;
 const LANES: [&str; 3] = ["Needs you", "Ready to merge", "Waiting on others"];
 
 fn send(message: HomeCardMsg) -> Msg {
@@ -293,15 +295,22 @@ pub(super) fn past_row(
         m if m < 24 * 60 => format!("{}h ago", m / 60),
         m => format!("{}d ago", m / (24 * 60)),
     };
-    ui::list_row(look, entry.session.title.clone())
-        .light()
-        .lead(ui::Lead::Element(agent_mark(
-            look,
-            kind,
-            app.settings.theme,
-        )))
-        .secondary(project_name(app, &entry.folder))
-        .meta(ago)
-        .on_press(Msg::Resume(entry.clone()))
-        .into()
+    let (look, theme) = (*look, app.settings.theme);
+    let title = entry.session.title.clone();
+    let project = project_name(app, &entry.folder);
+    let resume = Msg::Resume(entry.clone());
+    responsive(move |size| {
+        let row = ui::list_row(&look, title.clone())
+            .light()
+            .lead(ui::Lead::Element(agent_mark(&look, kind, theme)))
+            .on_press(resume.clone());
+        // A narrow card gives the title the age's column.
+        if size.width < NARROW_PAST {
+            row.secondary(format!("{project} · {ago}")).into()
+        } else {
+            row.secondary(project.clone()).meta(ago.clone()).into()
+        }
+    })
+    .height(Length::Fixed(ui::tokens::ROW_TALL))
+    .into()
 }

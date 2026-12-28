@@ -24,6 +24,13 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
     let Some(dismiss) = dismiss_message(app) else {
         return skips_intro.then(|| update(app, Msg::Pip(super::PipMsg::IntroSkip)));
     };
+    // The drawing dialog lies over the others, so their keys wait while it is open.
+    let arrows = super::turns::markup_key(app, event).or_else(|| {
+        super::turns::mockup_key(app, event).or_else(|| super::turns::tried_key(app, event))
+    });
+    if let Some(message) = arrows {
+        return Some(update(app, message));
+    }
     if app.drawing.open.is_some() {
         return Some(super::drawing::key(app, event));
     }
@@ -96,6 +103,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         return Some(Msg::Drawing(super::drawing::DrawingMsg::KeepDrawing));
     }
     use super::start_flow::StartMsg;
+    if app.releases.ask.is_some() || app.releases.forget.is_some() {
+        return Some(Msg::Releases(crate::release_ui::ReleaseMsg::Cancel));
+    }
     // A question about a delete stands over the fact form, and both over everything else.
     if app.knowledge.ask.is_some() {
         return Some(Msg::Knowledge(super::knowledge::KnowledgeMsg::CancelAsk));
@@ -104,6 +114,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         return Some(Msg::Knowledge(super::knowledge::KnowledgeMsg::FormCancel));
     }
     if let Some(message) = super::notebook::diagrams::dismiss(app) {
+        return Some(message);
+    }
+    if let Some(message) = super::limit_switch::dismiss(app) {
         return Some(message);
     }
     if let Some(message) = app.orch.dismiss() {
@@ -216,7 +229,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.notebook.asking.is_some() {
         return Some(Msg::Notebook(super::notebook::NotebookMsg::KeepIt));
     }
-    if app.layout == super::Layout::Usage && app.pages.usage.asking {
+    if app.layout == super::Layout::Usage
+        && (app.pages.usage.asking || app.pages.usage.cost.typing.is_some())
+    {
         return Some(Msg::Page(super::pages::PageMsg::Usage(
             super::pages::UsageMsg::CancelExport,
         )));
@@ -292,6 +307,16 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         if app.chat.compose.preview.is_some() {
             return Some(Msg::Compose(super::ComposeMsg::ClosePreview));
         }
+    }
+    if app.turns.tries.removing.is_some() {
+        let cancel = super::turns::TriedMsg::RemoveCancel;
+        return Some(Msg::Turn(super::turns::TurnMsg::Tried(cancel)));
+    }
+    if let Some(message) = super::turns::markup_escape(app) {
+        return Some(message);
+    }
+    if let Some(message) = super::turns::mockup_escape(app) {
+        return Some(message);
     }
     if app.turns.tries.opened().is_some() {
         let close = super::turns::TriedMsg::Open(None);
@@ -375,13 +400,11 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.pr_watch.ask.is_some() {
         return Some(Msg::PrWatch(PrWatchMsg::CancelAsk));
     }
-    if app.delivery.ask.is_some()
-        || app
-            .delivery
-            .cleanup
-            .as_ref()
-            .is_some_and(|cleanup| cleanup.ask.is_some())
-    {
+    if app.layout == super::Layout::Tools && app.tools.cleanup.ask.is_some() {
+        let cancel = super::tools::cleanup::CleanupMsg::Cancel;
+        return Some(Msg::Tools(super::tools::ToolsMsg::Cleanup(cancel)));
+    }
+    if app.delivery.ask.is_some() {
         return Some(Msg::Delivery(DeliveryMsg::CancelAsk));
     }
     if app.branch_picker.is_some() {

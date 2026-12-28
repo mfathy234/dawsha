@@ -112,7 +112,7 @@ fn count(layout: Layout<'_>) -> usize {
 }
 
 fn lerp(a: Rectangle, b: Rectangle, t: f32) -> Rectangle {
-    let f = |x: f32, y: f32| x + (y - x) * t;
+    let f = |x: f32, y: f32| motion::between(x, y, t);
     Rectangle {
         x: f(a.x, b.x),
         y: f(a.y, b.y),
@@ -230,12 +230,16 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Slide<'a, M> {
                 (Some(here), Some(_)) if moves => Some(here),
                 _ => None,
             };
-            let took = if self.row.is_some() {
-                motion::GLIDE
-            } else {
-                motion::SLIDE
-            };
-            state.progress = state.from.map(|_| motion::flag(false, took).go(true, now));
+            let by_row = self.row.is_some();
+            state.progress = state.from.zip(goal).map(|(from, to)| {
+                let animation = if by_row {
+                    motion::flag(false, motion::GLIDE)
+                } else {
+                    let far = (to.x - from.x).hypot(to.y - from.y);
+                    motion::spring(false, motion::travel(far))
+                };
+                animation.go(true, now)
+            });
             state.to = goal;
             shell.request_redraw();
         } else if state.animating(now)

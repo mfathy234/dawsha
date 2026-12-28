@@ -1,4 +1,4 @@
-//! Gives a new Claude or Codex pane the `dawsha-missions`, `dawsha-http`, `dawsha-plan`, `dawsha-checks`, `dawsha-notes`, `dawsha-db` and `dawsha-factory` MCP servers. No user-level agent config is touched.
+//! Gives a new Claude or Codex pane the `dawsha-missions`, `dawsha-http`, `dawsha-plan`, `dawsha-checks`, `dawsha-notes`, `dawsha-db`, `dawsha-factory` and `dawsha-app` MCP servers. No user-level agent config is touched.
 
 use crate::pane::Kind;
 use serde_json::json;
@@ -20,6 +20,8 @@ const KNOWLEDGE_NAME: &str = "dawsha-knowledge";
 const KNOWLEDGE_FLAG: &str = "--knowledge-mcp";
 const FACTORY_NAME: &str = "dawsha-factory";
 const FACTORY_FLAG: &str = "--factory-mcp";
+const APP_NAME: &str = "dawsha-app";
+const APP_FLAG: &str = "--app-mcp";
 const PANE_ENV: &str = "['DAWSHA_PANE_ID','DAWSHA_PANE_TOKEN','DAWSHA_NATIVE_CLI_PIPE']";
 
 /// Where the server's program and Claude's config file are, once both are ready.
@@ -38,6 +40,7 @@ pub struct SessionEntries {
     pub db: McpEntry,
     pub knowledge: McpEntry,
     pub factory: McpEntry,
+    pub app: McpEntry,
 }
 
 /// Writes Claude's config file for the server in `program`. Reads and writes the disk: call it off the window's thread.
@@ -87,6 +90,14 @@ pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<SessionEntries
         "knowledge-mcp",
         "shared facts",
     )?;
+    let app = write(
+        folder,
+        program.clone(),
+        APP_NAME,
+        APP_FLAG,
+        "app-mcp",
+        "costs, releases and clean-up",
+    )?;
     let factory = write(
         folder,
         program,
@@ -102,6 +113,7 @@ pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<SessionEntries
         db,
         knowledge,
         factory,
+        app,
     })
 }
 
@@ -206,6 +218,11 @@ pub fn knowledge_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
 /// [`args`] for the inbox and runs server.
 pub fn factory_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
     start_args(entry, kind, FACTORY_NAME, FACTORY_FLAG)
+}
+
+/// [`args`] for the costs, releases and clean-up server.
+pub fn app_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, APP_NAME, APP_FLAG)
 }
 
 /// Whether a start argument gives the Orchestrator's own server, which only a session of a run has.

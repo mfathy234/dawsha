@@ -136,12 +136,13 @@ fn header<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     .into()
 }
 
-fn tabs(app: &App, look: &Look) -> Element<'static, Msg> {
+pub(super) fn tabs(app: &App, look: &Look) -> Element<'static, Msg> {
     let items = [
         ("Sessions", WorkMode::Sessions),
         ("Tickets", WorkMode::Tickets),
-        ("Scheduled", WorkMode::Scheduled),
         ("Pull requests", WorkMode::Pulls),
+        ("Scheduled", WorkMode::Scheduled),
+        ("Releases", WorkMode::Releases),
     ]
     .into_iter()
     .map(|(label, mode)| ui::segment(label, app.work.mode == mode, act(Wm::Mode(mode))))
@@ -150,11 +151,17 @@ fn tabs(app: &App, look: &Look) -> Element<'static, Msg> {
 }
 
 /// The width of the tabs as [`tabs`] draws them.
-fn tabs_width() -> f32 {
-    ["Sessions", "Tickets", "Pull requests", "Scheduled"]
-        .iter()
-        .map(|text| ui::text_width(text, Role::Label, None) + 28.0)
-        .sum::<f32>()
+pub(super) fn tabs_width() -> f32 {
+    [
+        "Sessions",
+        "Tickets",
+        "Pull requests",
+        "Scheduled",
+        "Releases",
+    ]
+    .iter()
+    .map(|text| ui::text_width(text, Role::Label, None) + 28.0)
+    .sum::<f32>()
         + 10.0
 }
 
@@ -386,6 +393,9 @@ fn report_page<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
 /// The Work page. A pull request's review and the pull request tool take the whole page, as before.
 pub(super) fn work_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
+    if app.work.mode == WorkMode::Releases {
+        return super::work_releases::releases_view(app, &look);
+    }
     let body = if app.work.mode == WorkMode::Pulls {
         column![toolbar(app, &look), delivery_body(&app.delivery, &look)]
             .spacing(ui::tokens::SP4)

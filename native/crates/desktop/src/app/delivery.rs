@@ -1,5 +1,5 @@
 //! The Delivery layout's messages: the pull requests and work items read when the layout opens, on Refresh and on a minute's
-//! tick while a merge waits for its checks; the merge confirm; and the Clean up worktrees dialog. Each read and write runs off
+//! tick while a merge waits for its checks; the merge confirm. Each read and write runs off
 //! the window's thread.
 
 use std::time::{Duration, Instant};
@@ -9,18 +9,11 @@ use iced::Task;
 use super::{delivery_review, delivery_review_read, team_board, App, Layout, Msg};
 use crate::board_cache;
 use crate::board_load::{self, BoardPlan, BoardRead, Source};
-use crate::delivery_load::{
-    create_pull_request, list_worktrees, merge_pull_request, pull_request_overview,
-    remove_worktrees,
-};
+use crate::delivery_load::{create_pull_request, merge_pull_request, pull_request_overview};
 use crate::delivery_seen::{load_seen, seen_path, unread_rows};
 use crate::delivery_ui::{self as ui, Armed, DeliveryItem, DeliveryMsg as Dm, DeliveryPr};
-use crate::recent;
 use crate::team_board_ui::{Pending, TeamBoardData};
-use crate::worktrees_ui::{self as wt, CleanupAsk, CleanupState};
 use dawsha_devops::model::{BoardScope, ProviderKind};
-use dawsha_workspace::{CleanupItem, CleanupList, CleanupOutcome};
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// How often the list is read while a merge waits for its checks.
@@ -355,189 +348,10 @@ fn merged(app: &mut App, result: Result<String, String>) {
     });
 }
 
-/// The folders something still works in: the open sessions' and those of runs that are not over.
-fn open_paths(app: &App) -> Vec<String> {
-    app.panes
-        .iter()
-        .filter(|pane| pane.exit.is_none())
-        .filter_map(|pane| pane.launch.as_ref().map(|launch| launch.cwd.clone()))
-        .chain(app.orchestrator.folders())
-        .collect()
-}
-
-/// Branches whose pull request is known to be merged, with the commit it ended on.
-fn merged_heads(app: &App) -> HashMap<String, String> {
-    app.pr_watch
-        .states
-        .values()
-        .filter(|state| {
-            state.phase == "merged" && !state.head_ref.is_empty() && !state.head_sha.is_empty()
-        })
-        .map(|state| (state.head_ref.clone(), state.head_sha.clone()))
-        .collect()
-}
-
-fn chosen_folder(app: &mut App) -> Option<String> {
-    let folder = app.settings.folder.clone();
-    if folder.is_none() {
-        app.delivery.notice = Some(NO_FOLDER.to_string());
-    }
-    folder
-}
-
+/// The Clean up tab, for the chosen folder when there is one.
 fn open_cleanup(app: &mut App) -> Task<Msg> {
-    let Some(folder) = chosen_folder(app) else {
-        return Task::none();
-    };
-    let open = open_paths(app);
-    let merged = merged_heads(app);
-    crate::work::perform(
-        async move {
-            let result = list_worktrees(&folder, &open, false, merged);
-            (folder, result)
-        },
-        |(folder, result)| wrap(Dm::CleanupListed(folder, result)),
-    )
-}
-
-fn cleanup_listed(app: &mut App, folder: String, result: Result<CleanupList, String>) {
-    // Another folder was chosen since: its list is not this one.
-    if app.settings.folder.as_deref() != Some(folder.as_str()) {
-        return;
-    }
-    match result {
-        Err(error) => app.delivery.notice = Some(error),
-        Ok(list) if list.candidates.is_empty() => {
-            // The notice of the Delivery screen is not seen from the sidebar.
-            app.status = wt::empty_text(&recent::label(&folder));
-            app.delivery.notice = Some(app.status.clone());
-        }
-        Ok(list) => {
-            let project = recent::label(&folder);
-            let mut state = CleanupState::new(&project, &folder, &list);
-            state.keep_risky = true;
-            app.delivery.cleanup = Some(state);
-        }
-    }
-}
-
-fn refresh_cleanup(app: &mut App) -> Task<Msg> {
-    let open = open_paths(app);
-    let merged = merged_heads(app);
-    let Some(state) = app.delivery.cleanup.as_mut() else {
-        return Task::none();
-    };
-    if state.busy {
-        return Task::none();
-    }
-    state.status = "Fetching from the remote...".to_string();
-    let folder = state.folder.clone();
-    crate::work::perform(
-        async move { list_worktrees(&folder, &open, true, merged) },
-        |result| wrap(Dm::CleanupRefreshed(result)),
-    )
-}
-
-fn cleanup_refreshed(app: &mut App, result: Result<CleanupList, String>) {
-    let Some(state) = app.delivery.cleanup.as_mut() else {
-        return;
-    };
-    match result {
-        Ok(list) => state.refreshed(&list),
-        Err(error) => state.status = error,
-    }
-}
-
-fn update_cleanup(app: &mut App, change: impl FnOnce(&mut CleanupState)) {
-    if let Some(state) = app.delivery.cleanup.as_mut() {
-        change(state);
-    }
-}
-
-fn ask_removal(app: &mut App) {
-    if let Some(state) = app.delivery.cleanup.as_mut() {
-        let plan = state.plan();
-        if !plan.items.is_empty() {
-            state.ask = Some(CleanupAsk::Removal(plan));
-        }
-    }
-}
-
-/// The first confirm passed: when some worktree may lose work, the extra confirm asks next; otherwise the removal runs.
-fn confirm_removal(app: &mut App) -> Task<Msg> {
-    let Some(state) = app.delivery.cleanup.as_mut() else {
-        return Task::none();
-    };
-    let Some(CleanupAsk::Removal(plan)) = state.ask.clone() else {
-        return Task::none();
-    };
-    if wt::risks_copy(&plan).is_some() {
-        state.ask = Some(CleanupAsk::Risks(plan));
-        return Task::none();
-    }
-    run_removal(app, plan.items)
-}
-
-fn confirm_risks(app: &mut App) -> Task<Msg> {
-    let Some(state) = app.delivery.cleanup.as_mut() else {
-        return Task::none();
-    };
-    let Some(CleanupAsk::Risks(plan)) = state.ask.clone() else {
-        return Task::none();
-    };
-    run_removal(app, plan.items)
-}
-
-fn run_removal(app: &mut App, items: Vec<CleanupItem>) -> Task<Msg> {
-    let open = open_paths(app);
-    let merged = merged_heads(app);
-    let Some(state) = app.delivery.cleanup.as_mut() else {
-        return Task::none();
-    };
-    state.ask = None;
-    state.busy = true;
-    state.status = "Removing…".to_string();
-    let folder = state.folder.clone();
-    crate::work::perform(
-        async move { remove_worktrees(&folder, &open, items, merged) },
-        |result| wrap(Dm::CleanupRemoved(result)),
-    )
-}
-
-fn removed(app: &mut App, result: Result<CleanupOutcome, String>) {
-    match result {
-        Ok(outcome) => {
-            let kept: Vec<String> = outcome
-                .failed
-                .iter()
-                .map(|failure| failure.error.clone())
-                .collect();
-            app.delivery.notice = Some(wt::result_summary(
-                outcome.removed.len(),
-                outcome.branches_deleted.len(),
-                &kept,
-            ));
-            app.delivery.cleanup = None;
-            app.delivery.read_at = None;
-        }
-        Err(error) => {
-            update_cleanup(app, |state| {
-                state.busy = false;
-                state.status = error;
-            });
-        }
-    }
-}
-
-fn close_cleanup(app: &mut App) {
-    if app
-        .delivery
-        .cleanup
-        .as_ref()
-        .is_some_and(|state| !state.busy)
-    {
-        app.delivery.cleanup = None;
-    }
+    let scope = app.settings.folder.clone();
+    super::tools::cleanup::open(app, scope)
 }
 
 /// Handles one Delivery message.
@@ -569,27 +383,12 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         Dm::AskMerge(index) => ask_merge(app, index),
         Dm::ConfirmMerge => return confirm_merge(app),
         Dm::DisarmMerge => app.delivery.armed = None,
-        Dm::CancelAsk => {
-            app.delivery.ask = None;
-            update_cleanup(app, |state| state.ask = None);
-        }
+        Dm::CancelAsk => app.delivery.ask = None,
         Dm::Merged(result) => {
             merged(app, result);
             return refresh(app, false);
         }
         Dm::OpenCleanup => return open_cleanup(app),
-        Dm::CleanupListed(folder, result) => cleanup_listed(app, folder, result),
-        Dm::CleanupRefresh => return refresh_cleanup(app),
-        Dm::CleanupRefreshed(result) => cleanup_refreshed(app, result),
-        Dm::CleanupTick { path, on } => update_cleanup(app, |state| state.toggle(&path, on)),
-        Dm::CleanupFilter(filter) => update_cleanup(app, |state| state.filter = filter),
-        Dm::CleanupAll(on) => update_cleanup(app, |state| state.toggle_shown(on)),
-        Dm::CleanupBranches(on) => update_cleanup(app, |state| state.delete_branches = on),
-        Dm::CleanupPressed => ask_removal(app),
-        Dm::CleanupConfirm => return confirm_removal(app),
-        Dm::CleanupConfirmRisks => return confirm_risks(app),
-        Dm::CleanupRemoved(result) => removed(app, result),
-        Dm::CloseCleanup => close_cleanup(app),
         Dm::StartItem(index) => return super::item_start::start_item(app, index),
         Dm::ChooseItemAgent(agent) => return super::item_start::choose_item_agent(app, agent),
         Dm::CancelItemAgent => app.delivery.item_choice = None,

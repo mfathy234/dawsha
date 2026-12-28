@@ -13,7 +13,7 @@ const EVERY: Duration = Duration::from_secs(60);
 const FILE_MAX: usize = 16 * 1024 * 1024;
 /// The most the whole folder may take; the files written longest ago go first.
 const FOLDER_MAX: u64 = 64 * 1024 * 1024;
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// Where the followers keep their state, and how often.
 #[derive(Debug, Clone, PartialEq, Eq)]

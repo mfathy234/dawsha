@@ -1,6 +1,6 @@
 //! Pull request tasks: the CI fix prompt from failed logs, and the guarded merge of a watched pull request.
 
-use crate::cli::{Tools, SLOW_MS};
+use crate::cli::{GhCredential, Tools, SLOW_MS};
 use crate::pr::{is_commit_sha, is_pr_number, parse_merge_command};
 use crate::watch::{parse_watched_pr, WatchCheck, FAILED_MAX};
 use crate::watch_text::{check_name, fix_ci_message, trim_failed_log_default, FixLog};
@@ -16,8 +16,15 @@ fn tail(text: &str) -> String {
     lines[start..].join("\n").chars().take(400).collect()
 }
 
-/// The logs of the failed runs behind some failed checks, trimmed, one entry per run.
-pub fn failed_logs(tools: &Tools<'_>, folder: &str, failed: &[WatchCheck]) -> Vec<FixLog> {
+/// The logs of the failed runs behind some failed checks, trimmed, one entry per run. `repo` is `host/owner/repo`;
+/// without it gh takes the folder's own.
+pub fn failed_logs(
+    tools: &Tools<'_>,
+    folder: &str,
+    failed: &[WatchCheck],
+    repo: Option<&str>,
+    credential: Option<GhCredential<'_>>,
+) -> Vec<FixLog> {
     let mut by_run: Vec<(String, Vec<&WatchCheck>)> = Vec::new();
     let mut loose: Vec<&WatchCheck> = Vec::new();
     for check in failed.iter().take(FAILED_MAX) {
@@ -31,7 +38,11 @@ pub fn failed_logs(tools: &Tools<'_>, folder: &str, failed: &[WatchCheck]) -> Ve
     }
     let mut logs = Vec::new();
     for (run_id, checks) in by_run.iter().take(RUN_MAX) {
-        let result = tools.gh(folder, &["run", "view", run_id, "--log-failed"], LOG_MS);
+        let mut args = vec!["run", "view", run_id.as_str(), "--log-failed"];
+        if let Some(repo) = repo {
+            args.extend(["-R", repo]);
+        }
+        let result = tools.gh_with(folder, &args, LOG_MS, credential, None);
         logs.push(FixLog {
             check: checks
                 .iter()
@@ -65,7 +76,8 @@ pub fn build_fix_message(
     if failed.is_empty() {
         return Err("No check is failing.".into());
     }
-    let message = fix_ci_message(number, &failed_logs(tools, folder, failed));
+    let logs = failed_logs(tools, folder, failed, None, None);
+    let message = fix_ci_message(number, &logs);
     if message.chars().count() > MESSAGE_MAX {
         let head: String = message.chars().take(MESSAGE_MAX).collect();
         Ok(format!("{head}...\n\nFix it and push."))

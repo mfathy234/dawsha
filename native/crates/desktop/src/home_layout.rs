@@ -45,7 +45,8 @@ const fn info(
 }
 
 /// Every card this window draws.
-pub const WIDGETS: [WidgetInfo; 22] = [
+pub const WIDGETS: [WidgetInfo; 23] = [
+    info("away", "While you were away", "What needs you, what went wrong and what got done since you left.", (12, 4), (4, 2), None),
     info("brief", "Brief", "Today at a glance: sessions, time worked, spend and changes.", (12, 2), (4, 2), None),
     info("summary", "Day summary", "Your day in words, an hour-by-hour chart, time per project, notes and a standup to copy.", (8, 7), (5, 4), None),
     info("week", "This week", "How this week compares to the last.", (4, 5), (3, 3), None),
@@ -101,6 +102,8 @@ pub struct HomeLayout {
     pub widgets: Vec<HomeWidget>,
     pub compact: bool,
     pub open_on_start: bool,
+    /// The "While you were away" card stands over the rest, so it is on unless it was taken off.
+    pub away: bool,
 }
 
 /// A ready-made layout to start from.
@@ -218,6 +221,7 @@ impl Default for HomeLayout {
             widgets: PRESETS[0].widgets(),
             compact: false,
             open_on_start: true,
+            away: true,
         }
     }
 }
@@ -236,10 +240,12 @@ impl HomeLayout {
     pub fn from_value(value: &Value) -> Self {
         let compact = value.get("density").and_then(Value::as_str) == Some("compact");
         let open_on_start = value.get("openOnStart").and_then(Value::as_bool) != Some(false);
+        let away = value.get("awayCard").and_then(Value::as_bool) != Some(false);
         let Some(list) = value.get("widgets").and_then(Value::as_array) else {
             return Self {
                 compact,
                 open_on_start,
+                away,
                 ..Self::default()
             };
         };
@@ -248,7 +254,7 @@ impl HomeLayout {
             let Some(id) = item.get("id").and_then(Value::as_str) else {
                 continue;
             };
-            if widgets.iter().any(|seen| seen.id == id) || widgets.len() >= 64 {
+            if id == "away" || widgets.iter().any(|seen| seen.id == id) || widgets.len() >= 64 {
                 continue;
             }
             let (min_w, min_h, w, h) = widget_info(id).map_or((1, 1, 6, 4), |info| {
@@ -264,6 +270,7 @@ impl HomeLayout {
             widgets,
             compact,
             open_on_start,
+            away,
         }
     }
 
@@ -281,6 +288,7 @@ impl HomeLayout {
                 .collect::<Vec<_>>(),
             "density": if self.compact { "compact" } else { "comfortable" },
             "openOnStart": self.open_on_start,
+            "awayCard": self.away,
             "version": LAYOUT_VERSION,
         })
     }
@@ -288,6 +296,7 @@ impl HomeLayout {
     /// Without the card `id`.
     pub fn without(&self, id: &str) -> Self {
         let mut next = self.clone();
+        next.away &= id != "away";
         next.widgets.retain(|item| item.id != id);
         next
     }
@@ -295,7 +304,9 @@ impl HomeLayout {
     /// With the card `id` added at the end at its default size.
     pub fn with(&self, id: &str) -> Self {
         let mut next = self.clone();
-        if let Some(info) = widget_info(id) {
+        if id == "away" {
+            next.away = true;
+        } else if let Some(info) = widget_info(id) {
             if !next.widgets.iter().any(|item| item.id == id) {
                 next.widgets.push(HomeWidget {
                     id: id.to_string(),
@@ -346,7 +357,7 @@ impl HomeLayout {
 
     /// Whether the card `id` is on Home.
     pub fn has(&self, id: &str) -> bool {
-        self.widgets.iter().any(|item| item.id == id)
+        (id == "away" && self.away) || self.widgets.iter().any(|item| item.id == id)
     }
 
     /// The cards that stand on the grid: all but the hero's.
@@ -376,10 +387,7 @@ impl HomeLayout {
 
     /// The cards this window can add.
     pub fn hidden(&self) -> Vec<&'static WidgetInfo> {
-        WIDGETS
-            .iter()
-            .filter(|info| !self.widgets.iter().any(|item| item.id == info.id))
-            .collect()
+        WIDGETS.iter().filter(|info| !self.has(info.id)).collect()
     }
 }
 

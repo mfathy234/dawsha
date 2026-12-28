@@ -50,11 +50,12 @@ fn working(pane: &Pane) -> bool {
 }
 
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
-    // A run set for tonight carries its own sessions on, whatever the setting says for the others.
+    // A run carries its own sessions on, whatever the setting says for the others.
     let every = app.settings.more.carry_on_after_limit;
-    if !every && !app.orchestrator.tonight_open() {
+    if !every && !app.orchestrator.tonight_open() && !app.orchestrator.tasks_open() {
         app.carry_on.limits.clear();
-        return Task::none();
+        // The logs are still read, so a session stopped at a limit can be offered another agent.
+        return read_due(app, now);
     }
     recall(app);
     let open: HashSet<SessionId> = app.panes.iter().map(|p| p.snapshot.session).collect();
@@ -86,6 +87,17 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         super::quiet::sync(app);
     }
     Task::batch(tasks)
+}
+
+/// This limit is dealt with for this session, whether or not a message waited for it.
+pub(super) fn done_with(app: &mut App, session: SessionId, resets_at: i64) {
+    let agent = pane_of(app, session).and_then(|pane| pane.agent_session.clone());
+    let Some(agent) = agent else {
+        return;
+    };
+    recall(app);
+    app.carry_on.limits.done_with(session, &agent, resets_at);
+    remember(app, chrono::Utc::now().timestamp_millis());
 }
 
 /// Takes in what was dealt with before the app last closed.
@@ -159,6 +171,7 @@ pub(super) fn take_in(app: &mut App, read: Stops, now_ms: i64) {
     app.carry_on.seen = read.seen;
     let every = app.settings.more.carry_on_after_limit;
     for (session, agent, stop) in read.sessions {
+        super::limit_switch::seen(app, session, &agent, stop);
         if !every && !app.orchestrator.carries(session) {
             continue;
         }

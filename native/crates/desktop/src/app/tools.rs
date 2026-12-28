@@ -1,5 +1,6 @@
 //! State and local computation for the Tools workspace.
 
+pub mod cleanup;
 mod compute;
 mod crypto;
 mod format;

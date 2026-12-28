@@ -328,6 +328,21 @@ impl<'a, C: Cipher> DevopsDirectory<'a, C> {
         Ok(self.provider_with(remote, cwd, token))
     }
 
+    /// The GitHub provider itself, with the saved token for that account when there is one.
+    pub fn github_provider(
+        &self,
+        remote: &GithubRemote,
+        cwd: &str,
+    ) -> Result<GithubProvider<'a>, DevopsError> {
+        let token = self.saved_token(&DevopsRemote::Github(remote.clone()))?;
+        Ok(GithubProvider::new(
+            remote.clone(),
+            cwd,
+            self.tools(),
+            token,
+        ))
+    }
+
     fn provider_with(
         &self,
         remote: &DevopsRemote,

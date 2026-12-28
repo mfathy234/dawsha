@@ -2,7 +2,7 @@
 
 use super::{change_settings, App};
 use crate::settings::Theme;
-use crate::theme::lantern::{changed, Change, Prefs};
+use crate::theme::lantern::{changed, Change, Member, Prefs};
 use crate::update_check::is_newer;
 
 /// The release that brought Lantern: only a window updated from an older one is offered it, once.
@@ -52,7 +52,7 @@ pub(super) fn apply(app: &mut App, message: OfferMsg) {
         }
         OfferMsg::Colour(change) => {
             app.lantern_offer = app.lantern_offer.map(|offer| Offer {
-                prefs: changed(offer.prefs, change),
+                prefs: changed(offer.prefs, Member::Lantern, change),
                 ..offer
             });
         }

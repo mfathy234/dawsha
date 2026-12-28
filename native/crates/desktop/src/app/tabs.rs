@@ -274,8 +274,9 @@ fn ask_session(
 ) -> bool {
     app.tabs.requests += 1;
     let request = REQUESTS + app.tabs.requests;
+    let capped = join.member.as_ref().is_some_and(|member| member.capped);
     app.tabs.asked.push((request, join));
-    super::launch::spawn_request(app, launcher, extra, folder, Some(request)).is_some()
+    super::launch::spawn_capped(app, launcher, extra, folder, Some(request), capped).is_some()
 }
 
 /// Starts a launcher as a new tab of the pane holding pane `i`, in that pane's folder.

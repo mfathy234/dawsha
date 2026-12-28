@@ -87,6 +87,8 @@ fn on_screen(app: &App, groups: &mut Vec<SessionId>) -> Vec<Entry> {
                         .is_some_and(|place| place.run.is_open()),
                     rank: None,
                     place: pane.place.clone(),
+                    handed: pane.handed,
+                    capped: pane.capped,
                 },
             }
         })

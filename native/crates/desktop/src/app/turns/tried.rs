@@ -1,20 +1,21 @@
 //! "Tried in the app": the switch per project, what the agent shows and what the person answers.
 
 use super::checks::project_of;
-use super::{folder_of, say, sidebar, TurnMsg};
+use super::{folder_of, held_back, say, sidebar, TurnMsg};
 use crate::app::prefs::change_settings;
 use crate::app::{position, App, Msg};
 use crate::tried::{self, Tried};
 use dawsha_cli::Reply;
 use dawsha_core::ids::SessionId;
+use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
 use std::path::Path;
 use std::sync::mpsc::Sender;
 
 const ASK: &str = "Open the app and try what you changed in this session. Take a picture of each result and add it with checks_show. Stop only programs you started yourself, by their process id, never by name or port.";
-const OFF: &str = "Pictures are off for this project. The person can turn them on in the Checks tab of In this chat.";
+pub(in crate::app) const OFF: &str = "Pictures are off for this project. The person can turn them on in the Checks tab of In this chat.";
 /// What a session is told when it starts in a project with pictures on.
-const TOLD: &str = "The person turned on pictures of the work for this project. After you change something a person can see, open the app with the browser tools you have, try each thing you changed, take a picture of the result and add it with checks_show. When you can, take a picture before the change too. Say so when something did not work. If you cannot open the app, tell the person instead of guessing. Stop only programs you started yourself, by their process id, never by name or port.";
+const TOLD: &str = "The person turned on pictures of the work for this project. After you change something a person can see, open the app with the browser tools you have, try each thing you changed, take a picture of the result and add it with checks_show. When you can, take a picture before the change too. Say so when something did not work. A picture of a design and not of the running app goes in with mockup set to true. If you cannot open the app, tell the person instead of guessing. Stop only programs you started yourself, by their process id, never by name or port.";
 
 /// What happens on the card and in its dialog.
 #[derive(Debug, Clone)]
@@ -26,8 +27,14 @@ pub enum TriedMsg {
     /// Send everything that did not work to the agent.
     Send(SessionId),
     Open(Option<(SessionId, String)>),
+    /// The one before or after the open one.
+    Step(isize),
     Note(String),
     Right,
+    /// Ask before removing one picture, or all of the session's.
+    RemoveAsk(SessionId, Option<String>),
+    RemoveCancel,
+    RemoveRun,
     /// Send what the person wrote about the open one.
     Back,
     Read(SessionId, Box<Result<Tried, String>>, Sender<Reply>),
@@ -43,7 +50,7 @@ pub fn place(app: &App, session: SessionId) -> Option<(String, String)> {
     Some((id, name))
 }
 
-fn on(app: &App, session: SessionId) -> bool {
+pub(in crate::app) fn on(app: &App, session: SessionId) -> bool {
     project_of(app, session).is_some_and(|project| app.settings.tried_projects.contains(&project))
 }
 
@@ -87,18 +94,39 @@ fn keep(app: &mut App, session: SessionId, tried: Tried) -> Result<serde_json::V
         return Err("This session has closed.".into());
     }
     let live: Vec<SessionId> = app.panes.iter().map(|p| p.snapshot.session).collect();
-    app.turns.tries.keep(&live);
+    for file in app.turns.tries.keep(&live) {
+        std::thread::spawn(move || std::fs::remove_file(file));
+    }
     app.turns.tries.add(session, tried);
     Ok(serde_json::json!({ "shown": true }))
 }
 
 /// Types `words` at the agent; false when it cannot take them now.
-fn tell(app: &mut App, session: SessionId, words: &str) -> Option<Task<Msg>> {
-    let task = say(app, session, words);
-    if task.is_none() {
-        app.status = "The agent cannot take a message right now.".into();
+pub(super) fn tell(app: &mut App, session: SessionId, words: &str) -> Option<Task<Msg>> {
+    if let Some(why) = held_back(app, session) {
+        app.status = why;
+        return None;
     }
-    task
+    say(app, session, words)
+}
+
+fn opened(app: &mut App) -> Option<&mut Tried> {
+    let (session, title) = app.turns.tries.open.clone()?;
+    app.turns.tries.get_mut(session, &title)
+}
+
+/// Left and Right move through the open pictures. A field being typed in keeps its arrows: they never get here.
+pub fn key(app: &App, event: &keyboard::Event) -> Option<Msg> {
+    app.turns.tries.opened()?;
+    let keyboard::Event::KeyPressed { key, .. } = event else {
+        return None;
+    };
+    let by = match key {
+        Key::Named(Named::ArrowLeft) => -1,
+        Key::Named(Named::ArrowRight) => 1,
+        _ => return None,
+    };
+    Some(Msg::Turn(TurnMsg::Tried(TriedMsg::Step(by))))
 }
 
 pub(super) fn update(app: &mut App, message: TriedMsg) -> Task<Msg> {
@@ -120,30 +148,52 @@ pub(super) fn update(app: &mut App, message: TriedMsg) -> Task<Msg> {
                 return task;
             }
         }
-        TriedMsg::Open(which) => {
-            app.turns.tries.open = which;
-            app.turns.tries.note.clear();
+        TriedMsg::Open(which) => app.turns.tries.open = which,
+        TriedMsg::Step(by) => app.turns.tries.step(by),
+        TriedMsg::Note(text) => {
+            if let Some(tried) = opened(app) {
+                tried.draft = text;
+            }
         }
-        TriedMsg::Note(text) => app.turns.tries.note = text,
         TriedMsg::Right => app.turns.tries.mark_right(),
+        TriedMsg::RemoveAsk(session, title) => app.turns.tries.removing = Some((session, title)),
+        TriedMsg::RemoveCancel => app.turns.tries.removing = None,
+        TriedMsg::RemoveRun => {
+            if let Some((session, title)) = app.turns.tries.removing.take() {
+                let files = app.turns.tries.remove(session, title.as_deref());
+                return super::markup::delete(files);
+            }
+        }
         TriedMsg::Back => {
-            let note = app.turns.tries.note.trim().trim_end_matches('.').to_owned();
-            let Some((session, title)) = app.turns.tries.open.clone() else {
+            let Some((session, tried)) = app.turns.tries.opened() else {
                 return Task::none();
             };
+            let (title, note) = (tried.title.clone(), tried.draft.trim());
+            let note = note.trim_end_matches('.').to_owned();
             if note.is_empty() {
                 return Task::none();
             }
             // What was written stays when the agent cannot take it.
             if let Some(task) = tell(app, session, &tried::sent_back(&title, &note)) {
+                if let Some(tried) = opened(app) {
+                    tried.draft.clear();
+                }
                 app.turns.tries.open = None;
-                app.turns.tries.note.clear();
                 return task;
             }
         }
         TriedMsg::Read(session, result, reply) => {
+            let title = result
+                .as_ref()
+                .as_ref()
+                .ok()
+                .map(|tried| tried.title.clone());
             let kept = result.and_then(|tried| keep(app, session, tried));
+            let again = kept.is_ok();
             crate::app::session_tools::answer(app, &reply, kept);
+            if let Some(title) = title.filter(|_| again) {
+                return super::mockup::compare_again(app, session, title);
+            }
         }
     }
     Task::none()

@@ -1,17 +1,21 @@
 //! The messages and state of the Usage, Projects and Inbox pages.
 
+pub mod cost;
+pub mod cost_links;
 mod inbox;
 mod instructions;
 mod projects;
 mod tasks;
 mod usage;
 
+pub use cost::{release_project, CostMsg, CostState, CostTab, AMOUNT_ID};
 pub(crate) use inbox::key as inbox_key;
 pub use inbox::{Detail, InboxMsg, InboxState, REPLY_ID};
 pub(super) use instructions::switch as switch_instructions;
 pub use instructions::{plan, InstructionsMsg, InstructionsState, FILES};
 pub use projects::{default_agent, ProjectsMsg, ProjectsState, Tab, AGENTS};
 pub use tasks::{current, session_key, Ask, TasksMsg, TasksState};
+pub(in crate::app) use usage::service as usage_service;
 pub use usage::{UsageMsg, UsageState};
 
 use super::{App, Layout, Msg};
@@ -25,8 +29,6 @@ pub enum PageMsg {
     Tasks(TasksMsg),
     Instructions(InstructionsMsg),
     Inbox(InboxMsg),
-    /// The catch-up dialog's "Open inbox".
-    InboxFromCatchUp,
 }
 
 /// What the full pages have loaded and what is open on them.
@@ -46,11 +48,6 @@ pub(super) fn update(app: &mut App, message: PageMsg) -> Task<Msg> {
         PageMsg::Tasks(message) => tasks::update(app, message),
         PageMsg::Instructions(message) => instructions::update(app, message),
         PageMsg::Inbox(message) => inbox::update(app, message),
-        PageMsg::InboxFromCatchUp => {
-            let dismissed = super::update(app, Msg::DismissCatchUp);
-            let shown = super::update(app, Msg::SetLayout(Layout::Inbox));
-            Task::batch([dismissed, shown])
-        }
     }
 }
 

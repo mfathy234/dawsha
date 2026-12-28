@@ -85,6 +85,10 @@ static CODEX_RUN: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)would you like to run the following command").ok());
 static CODEX_EDIT: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)would you like to make the following edits").ok());
+/// Words only a Codex prompt carries: its question, and its choice to turn a command down.
+static CODEX_MARK: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?i)would you like to run the following command|tell Codex").ok()
+});
 static AGY_ASKS: [(&Pattern, &str); 4] = [
     (&AGY_RUN, "Bash"),
     (&AGY_WRITE, "Write"),
@@ -332,19 +336,19 @@ pub enum CommandBox {
 }
 
 /// Reads the command box that is asking now, or `None` when the screen shows no such box. Text inside the command can
-/// look like any part of the box, so the first header and the last dashed line count: a card may show too much, and
-/// never less than what will run.
+/// look like any part of the box, so the first header and the last dashed line count, and the box's rules must start at
+/// its own column and fill its width. When that cannot be shown the box is cut.
 pub fn command_box(tail: &str) -> Option<CommandBox> {
     let plain = match ANSI.as_ref() {
         Some(re) => re.replace_all(tail, "").into_owned(),
         None => tail.to_owned(),
     };
     let side = |c: char| c.is_whitespace() || c == '│' || c == '┃';
-    let lines: Vec<&str> = plain
+    let (raw, lines): (Vec<&str>, Vec<&str>) = plain
         .lines()
-        .map(|line| line.trim_matches(side))
-        .filter(|line| !line.is_empty())
-        .collect();
+        .map(|line| (line, line.trim_matches(side)))
+        .filter(|(_, line)| !line.is_empty())
+        .unzip();
     let question = lines.iter().rposition(|line| hit(&PROCEED, line))?;
     let head = &lines[..question];
     let close = head.iter().rposition(|line| hit(&DASHES, line))?;
@@ -352,19 +356,117 @@ pub fn command_box(tail: &str) -> Option<CommandBox> {
     if head[close..].iter().any(|line| hit(&SOLID, line)) {
         return None;
     }
-    let header = head
-        .windows(2)
-        .position(|pair| hit(&SOLID, pair[0]) && hit(&HEADER_BASH, pair[1]))
-        .map(|at| at + 1);
-    let inside = header.and_then(|header| {
-        let open = header + head[header..].iter().position(|line| hit(&DASHES, line))?;
-        head.get(open + 1..close)
-            .filter(|inside| !inside.is_empty())
-    });
-    Some(match inside {
+    Some(match boxed(&raw, &lines, close) {
         Some(inside) => CommandBox::Whole(inside.join("\n")),
         None => CommandBox::Cut,
     })
+}
+
+/// Where a line starts and how wide it is drawn.
+fn span(line: &str) -> (usize, usize) {
+    let column = line.chars().take_while(|c| c.is_whitespace()).count();
+    (column, line.trim().chars().count())
+}
+
+/// The command lines of the box that ends at the dashed line `close`, when its header and both dashed lines are there.
+fn boxed<'a, 't>(raw: &[&str], lines: &'a [&'t str], close: usize) -> Option<&'a [&'t str]> {
+    let (column, width) = span(raw[close]);
+    let solid = |at: usize| {
+        let (start, wide) = span(raw[at]);
+        hit(&SOLID, raw[at].trim()) && start <= column && wide >= width
+    };
+    let header = (1..close).find(|&at| {
+        hit(&HEADER_BASH, lines[at]) && solid(at - 1) && span(raw[at]).0 <= span(raw[at - 1]).0 + 1
+    })?;
+    let open = header
+        + lines[header..close]
+            .iter()
+            .position(|line| hit(&DASHES, line))?;
+    let own = |at: usize| hit(&DASHES, raw[at].trim()) && span(raw[at]) == (column, width);
+    if !own(open) || !own(close) {
+        return None;
+    }
+    lines
+        .get(open + 1..close)
+        .filter(|inside| !inside.is_empty())
+}
+
+/// The command of a permission question, only when the screen proves it shows all of it: Claude Code's whole command
+/// box, or a Codex command whose one line stands right over the first choice. Every place that offers Allow shows this.
+pub fn whole_command(tail: &str) -> Option<String> {
+    match command_box(tail) {
+        // Codex draws no such box, so one on its screen is text of its command.
+        Some(CommandBox::Whole(command)) => (!hit(&CODEX_MARK, tail)).then_some(command),
+        Some(CommandBox::Cut) => None,
+        None => codex_one_line(tail),
+    }
+}
+
+/// Codex's command, only when the screen has one header and one command line: a second of either may be text of the
+/// command itself.
+fn codex_one_line(tail: &str) -> Option<String> {
+    let lines = clean_tail(tail);
+    let header = lines.iter().position(|line| hit(&CODEX_RUN, line))?;
+    let headers = lines.iter().filter(|line| hit(&CODEX_RUN, line)).count();
+    let commands = lines.iter().filter(|line| line.starts_with("$ ")).count();
+    if headers != 1 || commands != 1 {
+        return None;
+    }
+    let shown = header
+        + 1
+        + lines[header + 1..]
+            .iter()
+            .position(|line| line.starts_with("$ "))?;
+    let first = lines
+        .iter()
+        .rposition(|line| option_number(line) == Some(1))?;
+    if first != shown + 1 {
+        return None;
+    }
+    // The raw line: the cleaned one loses a pipe at its end.
+    let plain = match ANSI.as_ref() {
+        Some(re) => re.replace_all(tail, "").into_owned(),
+        None => tail.to_owned(),
+    };
+    let side = |c: char| c.is_whitespace() || c == '│' || c == '┃';
+    let command = plain
+        .lines()
+        .filter_map(|line| {
+            line.trim_matches(side)
+                .strip_prefix(lines[shown].as_str())
+                .map(|rest| format!("{}{rest}", lines[shown]))
+        })
+        .next_back()?;
+    let command = command.strip_prefix("$ ")?.trim();
+    let cut = command.contains('…') || command.ends_with(['\\', '|', '&']);
+    (!command.is_empty() && !cut).then(|| command.to_owned())
+}
+
+/// Whether the screen asks to let the agent do something, as opposed to a menu the person picks from.
+pub fn asks_permission(tail: &str) -> bool {
+    let lines = clean_tail(tail);
+    let asks = lines.iter().any(|line| {
+        hit(&ASKS, line)
+            || tool_of(&AGY_ASKS, line).is_some()
+            || (line.starts_with("Allow ") && line.ends_with('?'))
+    });
+    asks || options_of(&lines).iter().any(|option| {
+        matches!(
+            option.kind,
+            PermissionOptionKind::Once | PermissionOptionKind::Always
+        ) || option.label.starts_with("Allow")
+            || option.label.starts_with("Approve")
+    })
+}
+
+/// Whether Enter picks the choice that allows once: no other choice carries the selection mark.
+pub fn enter_allows_once(tail: &str) -> bool {
+    clean_tail(tail)
+        .iter()
+        .filter(|line| line.starts_with(['❯', '›', '▸', '▶', '>']))
+        .filter_map(|line| option_number(line))
+        .next_back()
+        .is_none_or(|number| number == 1)
 }
 
 /// The text on one line, with a mark where each line of it ends, so two commands never read as one.

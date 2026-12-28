@@ -2,7 +2,6 @@
 
 use super::delivery_pr_tool;
 use super::delivery_review;
-use super::worktrees::{cleanup_ask, cleanup_dialog};
 use crate::app::{starts_with_full_access, Msg};
 use crate::delivery_ui::{
     self as delivery, item_launcher, DeliveryMsg as Dm, DeliveryState, ItemAgent, ItemRow, PrRow,
@@ -418,17 +417,10 @@ fn pr_agent_dialog(
 pub(super) fn delivery_dialogs(
     state: &DeliveryState,
     access: FullAccess,
-    now: i64,
     p: Palette,
 ) -> Vec<Element<'_, Msg>> {
     let look = Look::new(p);
     let mut layers = Vec::new();
-    if let Some(cleanup) = state.cleanup.as_ref() {
-        layers.push(cleanup_dialog(cleanup, now, p));
-        if let Some(ask) = cleanup.ask.as_ref() {
-            layers.push(cleanup_ask(ask, p));
-        }
-    }
     if let Some(dialog) = merge_dialog(state, &look) {
         layers.push(dialog);
     }

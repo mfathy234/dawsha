@@ -8,6 +8,7 @@ pub mod ambient;
 pub mod backdrop;
 pub mod badge;
 pub mod bar;
+pub mod beat;
 pub mod blocks;
 pub mod board;
 pub mod board_bar;
@@ -39,10 +40,12 @@ pub mod drag;
 pub mod dropdown;
 pub mod enter;
 pub mod factory;
+pub mod family_card;
 pub mod field;
 pub mod file_mark;
 pub mod file_row;
 pub mod files_icons;
+pub mod fills;
 pub mod fit_row;
 pub mod focus;
 pub mod focus_nav;
@@ -66,6 +69,8 @@ mod hung_menu;
 pub mod icons;
 pub mod ime;
 pub mod inventory;
+pub mod island;
+pub mod island_ring;
 pub mod key_card;
 pub mod keyed_rows;
 pub mod layout;
@@ -75,9 +80,11 @@ pub mod look;
 pub mod look_offer;
 pub mod markdown;
 pub mod marks;
+pub mod markup;
 pub mod menu;
 mod meter;
 pub mod mission;
+pub mod mockup;
 pub mod motion;
 mod moves;
 pub mod nav;
@@ -134,6 +141,7 @@ pub mod sessions;
 pub mod shade;
 pub mod shift;
 pub mod slide;
+pub mod slide_in;
 pub mod slider;
 pub mod spinner;
 pub mod splitter;
@@ -196,7 +204,7 @@ pub use composer::composer;
 pub use context_area::context_area;
 pub use dialog::{
     confirm, confirm_label, confirm_many, dialog_card, dialog_card_dense, dialog_frame,
-    dialog_layer, modal, modal_top, shorten, Verb,
+    dialog_layer, dialog_layer_closing, modal, modal_top, shorten, Verb,
 };
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{

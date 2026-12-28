@@ -1,6 +1,7 @@
 //! The top bar's switches. Views: words in pills, or icons on a narrow window with the current
 //! view still in words. Layouts: icons with tooltips.
 
+use super::chip::{counter, Tone};
 use super::icons::Icon;
 use super::look::Look;
 use super::tokens::*;
@@ -23,8 +24,13 @@ pub struct NavEntry<M> {
     pub count: usize,
 }
 
-/// The room a count takes beside an icon.
-const COUNT: f32 = 14.0;
+/// The most room a page's number takes, with the gap before it.
+pub const COUNT_ROOM: f32 = 30.0;
+
+/// The number beside a page's name: a small round badge on the word's own middle line.
+pub fn page_count<'a, M: 'a>(look: &Look, tone: Tone, count: usize) -> Element<'a, M> {
+    counter(look, tone, count.min(99).to_string())
+}
 
 /// The view switch. `icons` shows every view but the current one as its icon, with a tooltip.
 ///
@@ -47,17 +53,16 @@ pub fn nav<'a, M: Clone + 'a>(
         } else {
             look.p.text2
         };
-        let count = (!current && entry.count > 0).then(|| {
-            let count = entry.count.min(99).to_string();
-            super::line(&look, Role::MonoSm, super::Ink::Text3, count)
-        });
+        let count =
+            (!current && entry.count > 0).then(|| page_count(&look, Tone::Neutral, entry.count));
         let counted = count.is_some();
         let lead: Element<'a, M> = if words {
             plain(Role::Label, entry.label).into()
         } else {
             super::icon_sized(entry.icon, ICON_MD, ink)
         };
-        let mut inside = row![lead].spacing(SP1).align_y(Vertical::Center);
+        let gap = if counted { SP2 } else { SP1 };
+        let mut inside = row![lead].spacing(gap).align_y(Vertical::Center);
         if let Some(count) = count {
             inside = inside.push(count);
         }
@@ -70,7 +75,7 @@ pub fn nav<'a, M: Clone + 'a>(
             .height(Length::Fixed(30.0))
             .width(match (words, counted) {
                 (true, _) => Length::Shrink,
-                (false, true) => Length::Fixed(H_LG + COUNT),
+                (false, true) => Length::Fixed(H_LG + COUNT_ROOM),
                 (false, false) => Length::Fixed(H_LG),
             })
             .padding(Padding::from([0.0, if words { SP3 } else { 0.0 }]))

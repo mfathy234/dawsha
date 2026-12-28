@@ -94,7 +94,11 @@ fn hook_rows(totals: &Totals, projects: &[Project]) -> Vec<Wait> {
             continue;
         }
         let project = projects.iter().find(|p| &p.id == id);
-        let name = hooks::script_name(&hook.command);
+        let number = hooks::numbered(&hook.command);
+        let name = number.map_or_else(
+            || hooks::script_name(&hook.command),
+            |number| format!("number {number}"),
+        );
         let mut sub = format!("Ran {}, {} each", times(*runs), duration(ms / runs.max(&1)));
         if let Some(project) = project.filter(|_| projects.len() > 1) {
             sub = format!("{sub}, {}", project.name);

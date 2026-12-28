@@ -5,7 +5,7 @@ use crate::worktree_git::{git, is_full_sha, FETCH_TIMEOUT, GIT_TIMEOUT};
 use crate::worktree_health::CleanupCandidate;
 use crate::worktree_ignored::ignored_data;
 use crate::worktree_list::ListedWorktree;
-use crate::worktree_paths::same_folder;
+use crate::worktree_paths::{drive_connected, on_this_pc, same_folder};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -164,7 +164,24 @@ struct GitFacts {
     ignored_files: usize,
     ignored_names: Vec<String>,
     ahead: usize,
+    hidden_edits: bool,
     status_known: bool,
+}
+
+/// Whether git was told to overlook a file whose edits would then not show in its status: a lowercase tag
+/// (assume-unchanged), or `S` (skip-worktree) with the file there. A sparse checkout's absent files do not count.
+/// None when git could not say.
+fn hidden_edits(tree: &Path) -> Option<bool> {
+    let run = git(tree, &["ls-files", "-v", "-z"], GIT_TIMEOUT);
+    run.ok.then(|| {
+        run.stdout
+            .split('\0')
+            .filter_map(|entry| entry.split_once(' '))
+            .any(|(tag, file)| {
+                tag.starts_with(|letter: char| letter.is_ascii_lowercase())
+                    || (tag == "S" && fs::symlink_metadata(tree.join(file)).is_ok())
+            })
+    })
 }
 
 fn read_facts(context: &InspectContext, tree: &ListedWorktree, branch: &str) -> GitFacts {
@@ -179,6 +196,7 @@ fn read_facts(context: &InspectContext, tree: &ListedWorktree, branch: &str) -> 
     rev_args.extend(context.bases.iter().map(String::as_str));
     let ahead_run = git(path, &rev_args, GIT_TIMEOUT);
     let ignored = ignored_data(path, main);
+    let hidden = hidden_edits(path);
     let known = status.ok && ahead_run.ok && ignored.is_some();
     let counted = if known {
         ahead_run.stdout.parse::<usize>().ok()
@@ -200,21 +218,38 @@ fn read_facts(context: &InspectContext, tree: &ListedWorktree, branch: &str) -> 
         ignored_files: ignored.len(),
         ignored_names: ignored.iter().take(MAX_NAMES).cloned().collect(),
         ahead: if merged { 0 } else { counted.unwrap_or(0) },
-        status_known: known && counted.is_some(),
+        hidden_edits: hidden == Some(true),
+        status_known: known && counted.is_some() && hidden == Some(false),
     }
 }
 
 /// Everything the cleanup view and the removal check need to know about one linked worktree.
 pub fn inspect_worktree(context: &InspectContext, tree: &ListedWorktree) -> CleanupCandidate {
+    let found = inspect_unsized(context, tree);
+    if found.missing || !on_this_pc(Path::new(&tree.path)) {
+        return found;
+    }
+    let size = folder_size(Path::new(&tree.path));
+    CleanupCandidate {
+        size_bytes: size.bytes,
+        size_capped: size.capped,
+        ..found
+    }
+}
+
+/// [`inspect_worktree`] without counting the folder's size.
+pub(crate) fn inspect_unsized(context: &InspectContext, tree: &ListedWorktree) -> CleanupCandidate {
     let branch = tree.branch.clone().unwrap_or_default();
     let path = Path::new(&tree.path);
-    let missing = !path.exists();
+    // An unplugged drive is not a gone folder: it cannot be checked, as with a network share.
+    let local = on_this_pc(path) && drive_connected(path);
+    let missing = local && !path.exists();
     let in_use = context
         .open_paths
         .iter()
         .any(|open| same_folder(open, &tree.path));
     let has_upstream = !branch.is_empty() && upstream_of(Path::new(&context.main), &branch);
-    if missing {
+    if missing || !local {
         return CleanupCandidate {
             path: tree.path.clone(),
             branch,
@@ -225,7 +260,8 @@ pub fn inspect_worktree(context: &InspectContext, tree: &ListedWorktree) -> Clea
             dirty_files: 0,
             ignored_files: 0,
             ignored_names: Vec::new(),
-            status_known: true,
+            hidden_edits: false,
+            status_known: local,
             locked: tree.locked,
             missing,
             ahead: 0,
@@ -234,17 +270,17 @@ pub fn inspect_worktree(context: &InspectContext, tree: &ListedWorktree) -> Clea
         };
     }
     let facts = read_facts(context, tree, &branch);
-    let size = folder_size(path);
     CleanupCandidate {
         path: tree.path.clone(),
         branch,
         merged: facts.merged,
-        size_bytes: size.bytes,
-        size_capped: size.capped,
+        size_bytes: 0,
+        size_capped: false,
         created_at: created_at_millis(path),
         dirty_files: facts.dirty_files,
         ignored_files: facts.ignored_files,
         ignored_names: facts.ignored_names,
+        hidden_edits: facts.hidden_edits,
         status_known: facts.status_known,
         locked: tree.locked,
         missing,

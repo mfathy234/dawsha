@@ -1,5 +1,6 @@
 //! Removing a worktree folder and its branch: the compare and session cleanup path that deletes a folder git may refuse to remove.
 
+use crate::worktree_detach::detach_before_remove;
 use crate::worktree_git::{git, GIT_TIMEOUT};
 use crate::worktree_links::detach_links;
 use crate::worktree_names::{is_own_branch, is_own_worktree};
@@ -44,20 +45,31 @@ fn is_locked_message(text: &str) -> bool {
     .any(|phrase| lower.contains(phrase))
 }
 
-/// Removes a worktree folder through git, retrying while Windows still holds it. Unlinks every junction first, so no
-/// file outside the folder is deleted. Returns the reason the folder stayed, or None when it is gone.
+/// Removes a worktree folder through git, retrying while Windows still holds it. Unlinks junctions first, so no file
+/// outside the folder is deleted; without `force`, only once git would accept and never a link git tracks. Returns the reason the folder stayed, or None when it is gone.
 pub fn remove_worktree_folder(repo: &Path, path: &Path, force: bool) -> Option<String> {
     if let Some(refused) = not_plain_folder(path) {
         return Some(refused);
     }
     if path.exists() {
-        if let Some(unsafe_reason) = detach_links(path) {
+        let refused = if force {
+            detach_links(path)
+        } else {
+            detach_before_remove(repo, path)
+        };
+        if let Some(unsafe_reason) = refused {
             return Some(unsafe_reason);
         }
     }
     let target = path.to_string_lossy().into_owned();
     for attempt in 1..=REMOVE_ATTEMPTS {
-        let mut args = vec!["worktree", "remove"];
+        // git checks for new files itself, and the person's config must not hide them from it.
+        let mut args = vec![
+            "-c",
+            "status.showUntrackedFiles=normal",
+            "worktree",
+            "remove",
+        ];
         if force {
             args.push("--force");
         }

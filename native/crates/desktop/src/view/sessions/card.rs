@@ -223,7 +223,10 @@ fn needs<'a>(
     let question = prompt.as_deref().map_or_else(
         || "Waiting for your permission".to_string(),
         |tail| {
-            if dawsha_status::prompt::command_box(tail).is_some() {
+            // Beside Allow stands the command itself, never a cut end of the screen.
+            if crate::home_needs::shows_all(tail)
+                || dawsha_status::prompt::command_box(tail).is_some()
+            {
                 return crate::home_needs::card_ask(tail);
             }
             let lines: Vec<&str> = tail

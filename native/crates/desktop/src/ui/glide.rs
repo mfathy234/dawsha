@@ -12,7 +12,8 @@ use iced::{
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-const SLIDE: Duration = Duration::from_millis(180);
+/// For this long after a row is sent on it stands too far from its place to be pressed.
+const UNSETTLED: Duration = Duration::from_millis(180);
 
 struct Glide<'a, M> {
     keys: Vec<u64>,
@@ -34,9 +35,21 @@ pub fn glide<'a, M: 'a>(gap: f32, items: Vec<(u64, Element<'a, M>)>) -> Element<
 }
 
 fn offset(from: f32, since: Option<Instant>) -> f32 {
-    since
-        .filter(|_| !motion::reduced())
-        .map_or(0.0, |since| from * (1.0 - motion::eased(since, SLIDE)))
+    since.filter(|_| !motion::reduced()).map_or(0.0, |since| {
+        let t = motion::sprung(since, motion::travel(from));
+        motion::between(from, 0.0, t)
+    })
+}
+
+fn under_way(from: f32, since: Option<Instant>) -> bool {
+    since.is_some_and(|since| motion::moving(since, motion::travel(from)))
+}
+
+/// Whether a press would reach something else than what is drawn under the pointer.
+fn unsettled(from: f32, since: Option<Instant>) -> bool {
+    under_way(from, since)
+        && (since.is_some_and(|since| since.elapsed() < UNSETTLED)
+            || offset(from, since).abs() > 3.0)
 }
 
 impl<M> Widget<M, Theme, Renderer> for Glide<'_, M> {
@@ -136,13 +149,20 @@ impl<M> Widget<M, Theme, Renderer> for Glide<'_, M> {
         let moving = state
             .places
             .values()
-            .any(|(_, _, since)| since.is_some_and(|since| motion::moving(since, SLIDE)));
+            .any(|&(_, from, since)| under_way(from, since));
         if moving {
             match event {
                 Event::Window(window::Event::RedrawRequested(_)) => shell.request_redraw(),
                 // What is drawn under the pointer is not yet what a press would reach, and that can be an Allow.
                 Event::Mouse(mouse::Event::ButtonPressed(_))
-                | Event::Touch(touch::Event::FingerPressed { .. }) => return,
+                | Event::Touch(touch::Event::FingerPressed { .. })
+                    if state
+                        .places
+                        .values()
+                        .any(|&(_, from, since)| unsettled(from, since)) =>
+                {
+                    return
+                }
                 _ => {}
             }
         }

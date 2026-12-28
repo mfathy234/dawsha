@@ -4,6 +4,7 @@
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::{Cursor, Snapshot};
+use dawsha_desktop::app::away_card::AwayMsg;
 use dawsha_desktop::app::{apply, update, App, Msg};
 use dawsha_desktop::settings::Settings;
 use dawsha_status::rules::RuleState;
@@ -48,38 +49,35 @@ fn the_mini_window_toggles_open_and_closed() {
 }
 
 #[test]
-fn catch_up_calls_a_session_done_when_its_output_changed_while_away() {
+fn got_it_keeps_the_away_card_closed_after_a_reload() {
     let mut app = app_with_two_sessions();
     let main = window::Id::unique();
     app.main_window = Some(main);
-    app.settings.catch_up = true;
     app.panes[1].activity = Some(RuleState::Working);
 
     let _ = update(&mut app, Msg::Window(main, window::Event::Unfocused));
     app.away_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(21 * 60));
-    app.away_watch_at = None;
-    let _ = update(&mut app, Msg::Tick);
     app.panes[1].activity = Some(RuleState::Idle);
-    app.panes[1].exit = Some(Some(0));
-    app.panes[1].snapshot.seq = app.panes[1].snapshot.seq.saturating_add(1);
-    app.away_worked.insert(SessionId(2));
-    app.away_unread.insert(SessionId(2));
     app.away_watch_at = None;
     let _ = update(&mut app, Msg::Tick);
     let _ = update(&mut app, Msg::Window(main, window::Event::Focused));
 
-    let catch_up = app
-        .catch_up
-        .expect("new output is shown after a long absence");
-    assert_eq!(catch_up.rows.len(), 1);
-    assert_eq!(catch_up.rows[0].label, "Done");
+    let reload = |app: &App| {
+        dawsha_desktop::settings::parse(&dawsha_desktop::settings::to_json(&app.settings)).0
+    };
+    let card = reload(&app).away_card.expect("the card survives a restart");
+    assert_eq!((card.events.len(), card.worked), (1, 1));
+    let _ = update(&mut app, Msg::Away(AwayMsg::GotIt));
+    assert_eq!(reload(&app).away_card, None);
 }
+
+const BOXED: &str = "────────────\n Bash command\n Test\n╌╌╌╌╌╌╌╌╌╌\nnpm test\n╌╌╌╌╌╌╌╌╌╌\nDo you want to proceed?\n1. Yes\n2. No";
 
 #[test]
 fn mini_permission_buttons_use_the_current_prompt_and_answer_it() {
-    let prompt = "Run npm test?\nDo you want to proceed?\n1. Yes\n2. No";
+    let prompt = BOXED;
     let mut app = app_with_two_sessions();
-    app.panes[1].snapshot.lines = vec![prompt.into()];
+    app.panes[1].snapshot.lines = prompt.split('\n').map(Into::into).collect();
     app.panes[1].activity = Some(RuleState::Blocked);
     assert_eq!(
         dawsha_desktop::mini::permission_prompt(&app.panes[1]).as_deref(),

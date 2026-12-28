@@ -9,6 +9,8 @@ fn git_reply(program: &str, args: &[String]) -> Option<dawsha_devops::transport:
     if program != "git" {
         return None;
     }
+    // The two options before the command keep a repository's settings from starting a program.
+    let args = args.get(2..).unwrap_or_default();
     Some(match args.first().map(String::as_str) {
         Some("rev-parse") if args.contains(&"--show-toplevel".to_owned()) => ok("/r\n"),
         Some("rev-parse") => ok("feature/x\n"),

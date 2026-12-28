@@ -11,6 +11,8 @@ pub struct ListedWorktree {
     /// None for a detached head.
     pub branch: Option<String>,
     pub locked: bool,
+    /// The commit checked out in it.
+    pub head: String,
 }
 
 /// Reads the NUL-separated porcelain output: one entry per `worktree` field, with its branch and lock.
@@ -22,9 +24,12 @@ pub fn parse_worktree_list(stdout: &str) -> Vec<ListedWorktree> {
                 path: path.to_string(),
                 branch: None,
                 locked: false,
+                head: String::new(),
             });
         } else if let Some(last) = found.last_mut() {
-            if field == "locked" || field.starts_with("locked ") {
+            if let Some(head) = field.strip_prefix("HEAD ") {
+                last.head = head.to_string();
+            } else if field == "locked" || field.starts_with("locked ") {
                 last.locked = true;
             } else if let Some(branch) = field.strip_prefix("branch ") {
                 last.branch = Some(

@@ -86,9 +86,9 @@ fn checks_tools() -> Value {
         ),
         tool(
             "checks_show",
-            "Show the person one thing you tried in the running app, with a picture of the result (PNG, JPEG or WebP, saved in the project's folder or the temp folder). Works only where the person turned it on. title: what a person does, in a few words; the same title replaces the earlier picture. worked: false when it did not, with what is wrong in note. steps: what you did. before: a picture from before the change.",
+            "Show the person one thing you tried in the running app, with a picture of the result (PNG, JPEG or WebP, saved in the project's folder or the temp folder). Works only where the person turned it on. title: what a person does, in a few words; the same title replaces the earlier picture. worked: false when it did not, with what is wrong in note. mockup: true when the picture is a drawing or a design and not the running app; the person sees which it is. steps: what you did. before: a picture from before the change. The person can draw on a picture and send you comments about it.",
             json!({
-                "title": text, "worked": { "type": "boolean" }, "picture": path, "before": path, "note": text,
+                "title": text, "worked": { "type": "boolean" }, "mockup": { "type": "boolean" }, "picture": path, "before": path, "note": text,
                 "steps": { "type": "array", "maxItems": SHOW_STEPS_MAX, "items": text }
             }),
             &["title", "worked", "picture"],
@@ -174,9 +174,14 @@ fn shown(input: &Value) -> Result<Value, String> {
         .collect::<Result<Vec<_>, _>>()?;
     let note = input.get("note").map(|note| line(Some(note))).transpose()?;
     let before = input.get("before").map(picture).transpose()?;
+    let mockup = match input.get("mockup") {
+        None => false,
+        Some(mockup) => mockup.as_bool().ok_or(WRONG)?,
+    };
     Ok(json!({
         "title": line(input.get("title"))?,
         "worked": worked,
+        "mockup": mockup,
         "picture": picture(&input["picture"])?,
         "before": before,
         "note": note,
@@ -193,7 +198,9 @@ pub fn request_args(name: &str, input: &Value) -> Result<Vec<String>, String> {
         "todos_add" => &["text"],
         "todos_check" => &["id", "done"],
         "checks_get" => &["output"],
-        "checks_show" => &["title", "worked", "picture", "before", "note", "steps"],
+        "checks_show" => &[
+            "title", "worked", "mockup", "picture", "before", "note", "steps",
+        ],
         _ => return Err("Unknown tool.".into()),
     };
     only(input, allowed)?;

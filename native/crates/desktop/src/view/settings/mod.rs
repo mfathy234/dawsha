@@ -7,6 +7,7 @@ mod agents;
 mod app_style;
 mod appearance;
 mod behaviour;
+mod family;
 mod features;
 mod general;
 mod highlights;

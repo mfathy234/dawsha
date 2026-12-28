@@ -120,6 +120,7 @@ pub(super) fn arrange(app: &mut App, message: HomeBoardMsg) {
                 change_settings(app, |settings| {
                     settings.home_layout = HomeLayout {
                         open_on_start: settings.home_layout.open_on_start,
+                        away: settings.home_layout.away,
                         ..undo.before
                     };
                 });

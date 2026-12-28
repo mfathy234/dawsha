@@ -1,5 +1,6 @@
 //! What the top bar shows at one width, and the order in which it gives things up.
 
+use super::pages::waiting;
 use super::{has_more, is_sessions, limits, more_waiting, LAYOUTS};
 use crate::app::page_bar::open_page;
 use crate::app::App;
@@ -66,7 +67,7 @@ fn more_width(app: &App, folded: &[Page], icon: bool) -> f32 {
         return 0.0;
     }
     let count = if more_waiting(app, folded) > 0 {
-        SP1 + ui::text_width("99", Role::MonoSm, None)
+        ui::nav::COUNT_ROOM
     } else {
         0.0
     };
@@ -139,7 +140,11 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
     let pages = app.settings.pages.in_bar(open);
     let words: f32 = pages
         .iter()
-        .map(|page| view_width(page.label()))
+        .map(|page| {
+            let counted = open != Some(*page) && waiting(app, *page) > 0;
+            let count = if counted { ui::nav::COUNT_ROOM } else { 0.0 };
+            view_width(page.label()) + count
+        })
         .sum::<f32>()
         + more_width(app, &[], false);
     let current = open.map_or(0.0, |page| view_width(page.label()));

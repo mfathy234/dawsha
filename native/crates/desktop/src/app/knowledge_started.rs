@@ -107,8 +107,7 @@ pub fn waiting(app: &App, session: SessionId) -> usize {
     let Some(folder) = super::notebook_links::pane_project(app, session) else {
         return 0;
     };
-    let key = app.knowledge.key_of(&folder);
-    app.knowledge.waits.get(&key).copied().unwrap_or(0)
+    app.knowledge.waits_in(&folder)
 }
 
 /// A project was read again: its waiting count and what its next launches give follow the view.

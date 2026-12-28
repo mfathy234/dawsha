@@ -9,6 +9,7 @@ pub(super) fn update(app: &mut App, message: ToolsMsg) -> Task<Msg> {
         return crypto::update(app, message);
     }
     match message {
+        ToolsMsg::Cleanup(message) => return cleanup::update(app, message),
         ToolsMsg::JwtKeyEdit(action) => {
             app.tools.jwt_key.perform(action);
             app.tools.jwt_verdict = None;
@@ -63,6 +64,9 @@ pub(super) fn update(app: &mut App, message: ToolsMsg) -> Task<Msg> {
             app.tools.crypto_saved_open = false;
             app.tools.crypto_naming = false;
             app.tools.crypto_delete_pending = None;
+            if page == ToolPage::Cleanup {
+                return cleanup::selected(app);
+            }
             if page == ToolPage::Encrypt {
                 return Task::batch([compute::recompute(app), saved::refresh_keys(app)]);
             }

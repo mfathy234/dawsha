@@ -89,6 +89,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
             card(&look, &CHECKS, checks_switch(app, &look)),
             super::mcp_orchestrator::card(app, &look),
             super::mcp_factory::card(app, &look),
+            super::mcp_app::card(app, &look),
             notes_card(app, &look),
             db_card(app, &look),
         ]

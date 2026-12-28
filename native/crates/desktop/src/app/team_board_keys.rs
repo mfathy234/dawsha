@@ -29,7 +29,6 @@ pub(super) fn covered(app: &App) -> bool {
         || app.confirm_quit.is_some()
         || app.settings_import.is_some()
         || app.data_import.is_some()
-        || app.catch_up.is_some()
         || app.update_offer_open
 }
 

@@ -5,7 +5,10 @@ use dawsha_desktop::settings::{parse, to_json, Settings, Theme};
 fn empty_or_broken_text_gives_defaults_and_a_warning_for_broken() {
     assert_eq!(parse(""), (Settings::default(), vec![]));
     let (s, warnings) = parse("{ not json");
-    assert_eq!(s, Settings::default());
+    // Nothing is switched to another agent by itself from a file nobody could read.
+    let mut asks = Settings::default();
+    asks.limit_switch.how = dawsha_desktop::limit_switch::How::Ask;
+    assert_eq!(s, asks);
     assert_eq!(warnings.len(), 1);
 }
 

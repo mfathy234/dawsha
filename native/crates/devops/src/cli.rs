@@ -1,6 +1,8 @@
 //! Runs the gh and git programs through an injected runner, with the environment Dawsha sets for them.
 
 use crate::transport::{CliCall, CliReply, CliRunner};
+use dawsha_git::{check_local, READ_ONLY_SAFE};
+use std::path::Path;
 
 /// The default limit for quick gh calls.
 pub const QUICK_MS: u64 = 30_000;
@@ -8,10 +10,18 @@ pub const QUICK_MS: u64 = 30_000;
 pub const SLOW_MS: u64 = 90_000;
 
 /// A GitHub credential handed to gh through the environment, never through arguments.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct GhCredential<'a> {
     pub host: &'a str,
     pub token: &'a str,
+}
+
+impl std::fmt::Debug for GhCredential<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GhCredential")
+            .field("host", &self.host)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The program name for gh. `DAWSHA_GH_COMMAND` names another program, for tests.
@@ -92,9 +102,15 @@ impl<'a> Tools<'a> {
         })
     }
 
-    /// Runs git with an argument array in the given folder.
+    /// Runs git with an argument array in the given folder, unless its Git data points at another computer.
     pub fn git(&self, cwd: &str, args: &[&str], timeout_ms: u64) -> CliReply {
-        let owned = to_owned_args(args);
+        if let Err(message) = check_local(Path::new(cwd)) {
+            return CliReply {
+                message,
+                ..CliReply::default()
+            };
+        }
+        let owned = to_owned_args(&[&READ_ONLY_SAFE[..], args].concat());
         self.runner.run(&CliCall {
             cwd,
             program: "git",

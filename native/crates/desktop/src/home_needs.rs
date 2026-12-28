@@ -3,7 +3,8 @@
 
 use crate::pane::Kind;
 use dawsha_status::prompt::{
-    command_box, one_line, parse_menu_prompt, permission_prompt_text, CommandBox,
+    asks_permission, enter_allows_once, one_line, parse_menu_prompt, permission_prompt_text,
+    whole_command,
 };
 
 /// The sentence shown while a waiting session shows no question the window can read.
@@ -88,22 +89,29 @@ pub fn card_ask(tail: &str) -> String {
     ask_within(tail, CARD_ASK_MAX).unwrap_or_else(|| prompt_line(tail))
 }
 
-/// Whether a card shows all of the command that Allow would run. When it cannot, the card offers no Allow.
+/// Whether a card shows all of the command that Allow would run, and Allow runs it only this once. When either cannot
+/// be told, the card offers no Allow.
 pub fn shows_all(tail: &str) -> bool {
-    match command_box(tail) {
-        Some(CommandBox::Whole(command)) => {
-            // "Run " and "?" stand around the command.
-            one_line(&command).chars().count() + 5 <= CARD_ASK_MAX
-        }
-        Some(CommandBox::Cut) => false,
-        None => true,
-    }
+    enter_allows_once(tail) && whole_command(tail).is_some_and(|command| fits_card(&command))
+}
+
+/// Whether the command fits on a card whole.
+pub fn fits_card(command: &str) -> bool {
+    // "Run " and "?" stand around the command.
+    one_line(command).chars().count() + 5 <= CARD_ASK_MAX
 }
 
 fn ask_within(tail: &str, most: usize) -> Option<String> {
-    let detail = dawsha_status::prompt::parse_permission_detail(tail);
-    let target = one_line(&detail.target);
-    let verb = match detail.tool.as_str() {
+    // The command Allow would run is the one shown, whenever the screen proves it whole.
+    let (tool, target) = match whole_command(tail) {
+        Some(command) => ("Bash".to_string(), command),
+        None => {
+            let detail = dawsha_status::prompt::parse_permission_detail(tail);
+            (detail.tool, detail.target)
+        }
+    };
+    let target = one_line(&target);
+    let verb = match tool.as_str() {
         "Bash" => Some("Run"),
         "Edit" => Some("Edit"),
         "Write" => Some("Write"),
@@ -130,10 +138,11 @@ fn ask_within(tail: &str, most: usize) -> Option<String> {
     })
 }
 
-/// The quick replies a waiting screen offers: Allow and Deny for a permission prompt, the numbered rows for a menu,
-/// and none when the screen shows neither. Only Deny when the command does not fit on a card.
+/// The quick replies a waiting screen offers: Allow and Deny for a permission question, the numbered rows for a menu,
+/// and none when the screen shows neither. A permission question never offers its numbered rows, and only Deny when
+/// the card cannot show everything Allow would run.
 pub fn quick_replies(tail: &str) -> Vec<QuickReply> {
-    if !permission_prompt_text(tail).is_empty() {
+    if asks_permission(tail) {
         if !shows_all(tail) {
             return vec![QuickReply::Deny];
         }

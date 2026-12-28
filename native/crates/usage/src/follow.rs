@@ -164,6 +164,7 @@ pub fn read_usage(candidate: &Candidate, keep: Option<&Keep>) -> Option<(UsageFi
     let mut file = followed.file.clone()?;
     file.session_id = file.session_id.or_else(|| candidate.session_id.clone());
     file.cwd = file.cwd.or_else(|| candidate.cwd.clone());
+    file.helper |= crate::scan::is_helper_path(&candidate.path);
     Some((file, read))
 }
 

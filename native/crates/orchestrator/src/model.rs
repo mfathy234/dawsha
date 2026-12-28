@@ -287,6 +287,9 @@ pub struct Run {
     pub findings: Vec<Finding>,
     #[serde(default)]
     pub weeds: Vec<Weed>,
+    /// The tasks that went to another agent at a usage limit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<crate::moves::Moved>,
 }
 
 fn yes() -> bool {

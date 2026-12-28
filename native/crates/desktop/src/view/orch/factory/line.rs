@@ -36,6 +36,7 @@ pub(super) fn tab<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let now = crate::services::now_millis();
     column![head(app, look, run, now)]
         .push(run_pills(app, look, &runs, &run.id))
+        .push(crate::view::limit_switch::banner(app, look, run, room(app)))
         .push(belt(app, look, run, now))
         .push(back(look, run))
         .height(Length::Fill)
@@ -252,9 +253,16 @@ fn ticket<'a>(
         let picture = held(app, &run.id, &shot.picture);
         face = face.push(ui::factory::picture(look, picture, SHOT, None));
     }
+    let note = match task.state {
+        TaskState::Limited { .. } => format!(
+            "{} is at its limit",
+            crate::app::limit_switch::short_of(&task.agent)
+        ),
+        _ => card.note,
+    };
     face = face.push(
         row![
-            ui::tc(look, Role::Secondary, ink, card.note).width(Length::Fill),
+            ui::tc(look, Role::Secondary, ink, note).width(Length::Fill),
             ui::line(look, Role::Secondary, Ink::Text3, card.time),
         ]
         .spacing(SP2),

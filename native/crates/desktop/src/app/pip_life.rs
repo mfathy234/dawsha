@@ -7,8 +7,8 @@ use crate::home_needs::{quick_replies, QuickReply};
 use crate::mini::Pill;
 use crate::pane::{status_tail, Kind};
 use crate::pip_life::{
-    minutes_text, wav, Note, NoteKind, PipAct, PipEvent, Sound, Walk, CHEER_FOR, LONG_RUN,
-    LOOK_EVERY, NUDGE_FOR, RECAP_AWAY, RECAP_FOR, TESTS_EVERY,
+    wav, Note, NoteKind, PipAct, PipEvent, Sound, Walk, CHEER_FOR, LONG_RUN, LOOK_EVERY, NUDGE_FOR,
+    TESTS_EVERY,
 };
 use crate::pip_recap::{Recap, Waiting};
 use crate::pip_stats::Stat;
@@ -19,7 +19,7 @@ fn quiet(app: &App) -> bool {
     app.settings.pip.quiet_at(minute_of_day())
 }
 
-fn play(app: &App, sound: Sound) {
+pub(super) fn play(app: &App, sound: Sound) {
     if app.settings.companion && app.settings.pip.sound && !quiet(app) {
         dawsha_winsafe::play_wav(wav(sound));
     }
@@ -45,6 +45,7 @@ enum Cheered {
 /// Logs what happened and, for a merge, a mission or a handover, cheers it.
 pub(super) fn happened(app: &mut App, event: PipEvent) {
     let now = Instant::now();
+    super::away_card::heard(app, &event);
     if event == PipEvent::TestsPassed {
         let last = app.pip_life.play.tests_cheered;
         if last.is_some_and(|at| now.saturating_duration_since(at) < TESTS_EVERY) {
@@ -60,8 +61,13 @@ pub(super) fn happened(app: &mut App, event: PipEvent) {
         }
         _ => Cheered::Big,
     };
+    // The news tells finishes, so that none is told twice.
+    let told_as_news = matches!(
+        event,
+        PipEvent::LongRun { .. } | PipEvent::Mission { .. } | PipEvent::ListDone { .. }
+    );
     app.pip_life.log(now, event);
-    let Some(words) = cheer else {
+    let Some(words) = cheer.filter(|_| !told_as_news) else {
         return;
     };
     if !app.settings.companion || !app.settings.pip.celebrates || quiet(app) {
@@ -93,7 +99,6 @@ pub(super) fn happened(app: &mut App, event: PipEvent) {
 pub(super) fn tick(app: &mut App, pills: &[Pill], now: Instant) {
     app.pip_life.expire(now);
     sessions(app, pills, now);
-    away(app, now);
     if !app.settings.companion {
         app.pip_life.note = None;
         app.pip_life.walk = None;
@@ -176,30 +181,6 @@ fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
         } else if done {
             play(app, Sound::Done);
         }
-    }
-}
-
-/// The recap when the person comes back after a while.
-fn away(app: &mut App, now: Instant) {
-    let present = app.window_focused && app.window_visible;
-    if !present {
-        app.pip_life.away_since.get_or_insert(now);
-        return;
-    }
-    let Some(since) = app.pip_life.away_since.take() else {
-        return;
-    };
-    let gone = now.saturating_duration_since(since);
-    if !app.settings.companion || !app.settings.pip.recap || quiet(app) || gone < RECAP_AWAY {
-        return;
-    }
-    let told = recap(app, since, now);
-    if told.is_empty() {
-        return;
-    }
-    let title = format!("Welcome back! {} away.", minutes_text(gone));
-    if app.pip_life.say(recap_note(title, told, now + RECAP_FOR)) {
-        app.companion.hop();
     }
 }
 
@@ -451,6 +432,7 @@ pub(super) fn act(app: &mut App, act: PipAct) -> Task<Msg> {
     app.pip_life.note = None;
     match act {
         PipAct::Dismiss => Task::none(),
+        PipAct::Home => update(app, Msg::SetLayout(Layout::Home)),
         PipAct::OpenRun(run, question) => {
             app.pip_life.put_off = Some((run.clone(), question));
             update(app, Msg::OrchUi(crate::orch::OrchUiMsg::Open(run)))

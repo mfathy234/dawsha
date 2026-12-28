@@ -41,6 +41,9 @@ pub struct SavedPane {
     pub rank: Option<u32>,
     /// The project it was launched in.
     pub place: Option<Place>,
+    /// As the pane's flags of the same names; a value that cannot be read counts as set.
+    pub handed: bool,
+    pub capped: bool,
 }
 
 /// A shell drawer of a pane. Each session is named with its start time, so a reused id is not taken.
@@ -113,6 +116,11 @@ pub fn load(file: &Path) -> Loaded {
     }
 }
 
+/// A limit on access that was saved: only an absent or plainly false one is none.
+fn held(value: &Value) -> bool {
+    !matches!(value, Value::Null | Value::Bool(false))
+}
+
 fn parse(bytes: &[u8]) -> Option<Saved> {
     let value: Value = serde_json::from_slice(bytes).ok()?;
     // Version 1 had no tabs.
@@ -143,6 +151,8 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
                     starred: pane["starred"].as_bool() == Some(true),
                     chat: pane["chat"].as_bool() == Some(true),
                     of_run: pane["ofRun"].as_bool() == Some(true),
+                    handed: held(&pane["handed"]),
+                    capped: held(&pane["capped"]),
                     tab: pane["place"]
                         .as_u64()
                         .and_then(|at| usize::try_from(at).ok())
@@ -208,6 +218,8 @@ pub fn encode(saved: &Saved) -> String {
                 "starred": pane.starred,
                 "chat": pane.chat,
                 "ofRun": pane.of_run,
+                "handed": pane.handed,
+                "capped": pane.capped,
                 "place": pane.tab.map(|(at, _)| at),
                 "front": pane.tab.map(|(_, front)| front),
                 "rank": pane.rank,

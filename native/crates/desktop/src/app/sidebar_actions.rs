@@ -286,7 +286,7 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             return Task::batch([shown, super::update(app, Msg::Notebook(facts))]);
         }
         SidebarMsg::ToggleInventory(session) => {
-            let open = app.side_tab_on_screen() == Some(SideTab::InChat)
+            let open = app.side_tab_on_screen().is_some()
                 && app
                     .panes
                     .get(app.focused)

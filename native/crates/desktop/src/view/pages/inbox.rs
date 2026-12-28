@@ -275,10 +275,11 @@ fn detail<'a>(app: &'a App, look: &Look, entry: &Entry, pane: &'a Pane) -> Eleme
             ui::tc(look, Role::Body, Ink::Text, ui::ltr(&question.text)),
         ]
         .spacing(SP2);
-        for (at, reply) in question.replies.iter().enumerate() {
+        for reply in &question.replies {
             let (number, label) = match reply {
                 QuickReply::Choice { number, label } => (*number, label.clone()),
-                other => (u32::try_from(at + 1).unwrap_or(0), other.label()),
+                QuickReply::Allow => (1, reply.label()),
+                QuickReply::Deny => (2, reply.label()),
             };
             let face = row![
                 ui::line(look, Role::Mono, Ink::Text3, number.to_string()),

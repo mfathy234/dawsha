@@ -62,7 +62,8 @@ fn job(tools: &ToolsState, page: ToolPage) -> Job {
                 ignore_case: state.diff_ignore_case,
             },
         ),
-        ToolPage::Converter => Job::Converter {
+        // Clean up computes nothing here.
+        ToolPage::Converter | ToolPage::Cleanup => Job::Converter {
             timestamp: state.converter_timestamp.clone(),
             cron: state.converter_cron.clone(),
             input: typed(&state.converter_encoding),

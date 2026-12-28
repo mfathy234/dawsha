@@ -1,7 +1,7 @@
 //! The Usage page: the range, the four tiles, the chart and the export dialog. The limits and tables are beside it.
 
-use super::usage_tables;
-use crate::app::pages::{PageMsg, UsageMsg, UsageState};
+use super::{cost_lists, cost_over, usage_tables};
+use crate::app::pages::{CostMsg, CostTab, PageMsg, UsageMsg, UsageState, AMOUNT_ID};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
 use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP5, SP7, SP8};
@@ -14,7 +14,7 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, row, Space};
 use iced::{Element, Length, Padding};
 
-/// Under this content width the tiles go two to a row and the tables stack.
+/// Under this content width the overview's tiles go two to a row and the tables stack.
 pub(super) const NARROW: f32 = 900.0;
 const PLOT: f32 = 150.0;
 const AXIS: f32 = 44.0;
@@ -32,12 +32,6 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let state = &app.pages.usage;
     let width = app.grid_area().w - 2.0 * SP7;
-    let head = ui::page_head(
-        &look,
-        "Usage",
-        "Read from your agents' folders. Nothing leaves this computer.",
-        head_tools(state, &look),
-    );
     let mut body = column![].spacing(SP4);
     if let Some(error) = &state.error {
         body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
@@ -62,36 +56,61 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         }
         None => {}
         Some(reports) => {
-            let shown = usage_page::shown_agents(&reports.shown);
-            body = body
-                .push(tiles(&look, reports, width))
-                .push(chart(app, &look, reports, &shown, width < LEGEND_UNDER))
-                .push(usage_tables::limits(app, &look, &reports.shown))
-                .push(usage_tables::tables(
-                    app,
-                    &look,
-                    &reports.shown,
-                    &shown,
-                    width < NARROW,
-                ))
-                .push(ui::tc(
-                    &look,
-                    Role::Secondary,
-                    Ink::Text3,
-                    usage_page::notes(&reports.shown, &shown),
-                ));
+            body = body.push(match state.cost.tab {
+                CostTab::Overview => cost_over::overview(app, &look, &reports.cost, width),
+                CostTab::Sessions => cost_lists::sessions(app, &look, &reports.cost),
+                CostTab::Releases => cost_lists::releases(app, &look, width),
+            });
+            if state.cost.tab == CostTab::Overview {
+                body = body.push(more(app, &look, reports, width));
+            }
         }
     }
     let body = container(body).width(Length::Fill).padding(Padding {
-        top: SP5,
+        top: 0.0,
         right: SP7,
         bottom: SP8,
         left: SP7,
     });
-    ui::scroll(&look, column![head, body])
+    ui::scroll(&look, column![head(state, &look, width), body])
 }
 
-fn head_tools(state: &UsageState, look: &Look) -> Vec<Element<'static, Msg>> {
+/// What the page also shows, under the overview: sessions and the busiest time, the chart by tokens or cost, the limits
+/// and the two tables.
+fn more(app: &App, look: &Look, reports: &Reports, width: f32) -> Element<'static, Msg> {
+    let shown = usage_page::shown_agents(&reports.shown);
+    column![
+        tiles(look, reports, width),
+        chart(app, look, reports, &shown, width < LEGEND_UNDER),
+        usage_tables::limits(app, look, &reports.shown),
+        usage_tables::tables(app, look, &reports.shown, &shown, width < NARROW),
+        ui::tc(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            usage_page::notes(&reports.shown, &shown),
+        ),
+    ]
+    .spacing(SP4)
+    .into()
+}
+
+/// The title, the three views, the range and the export.
+fn head(state: &UsageState, look: &Look, width: f32) -> Element<'static, Msg> {
+    let views = [
+        (CostTab::Overview, "Overview"),
+        (CostTab::Sessions, "Sessions"),
+        (CostTab::Releases, "Releases"),
+    ]
+    .into_iter()
+    .map(|(tab, label)| {
+        ui::tab(
+            label,
+            state.cost.tab == tab,
+            send(UsageMsg::Cost(CostMsg::Tab(tab))),
+        )
+    })
+    .collect();
     let ranges = [
         (UsageRange::Today, "Today"),
         (UsageRange::Days7, "7 days"),
@@ -100,12 +119,30 @@ fn head_tools(state: &UsageState, look: &Look) -> Vec<Element<'static, Msg>> {
     .into_iter()
     .map(|(range, label)| ui::tab(label, state.range == range, send(UsageMsg::Range(range))))
     .collect();
-    vec![
+    let left = row![
+        ui::tc(look, Role::PageTitle, Ink::Text, "Usage"),
+        ui::tabs(look, false, views),
+    ]
+    .spacing(SP4)
+    .align_y(Vertical::Center);
+    let right = row![
         ui::tabs(look, false, ranges),
         ui::btn(look, Kind::Default, "Export CSV")
-            .on_press_maybe((!state.exporting).then_some(send(UsageMsg::AskExport)))
-            .into(),
+            .on_press_maybe((!state.exporting).then_some(send(UsageMsg::AskExport))),
     ]
+    .spacing(SP3)
+    .align_y(Vertical::Center);
+    let head: Element<'static, Msg> = if width < NARROW {
+        column![left, right].spacing(SP3).into()
+    } else {
+        row![left, Space::new().width(Length::Fill), right]
+            .align_y(Vertical::Center)
+            .into()
+    };
+    container(head)
+        .width(Length::Fill)
+        .padding(Padding::from([SP5, SP7]))
+        .into()
 }
 
 fn tile(look: &Look, tile: Tile, height: f32) -> Element<'static, Msg> {
@@ -124,8 +161,9 @@ fn tile(look: &Look, tile: Tile, height: f32) -> Element<'static, Msg> {
 }
 
 fn tiles(look: &Look, reports: &Reports, width: f32) -> Element<'static, Msg> {
-    let found = usage_page::tiles(reports);
-    let per_row = if width < NARROW { 2 } else { 4 };
+    let [_, _, sessions, busiest] = usage_page::tiles(reports);
+    let found = [sessions, busiest];
+    let per_row = 2;
     let inside = (width - (per_row - 1) as f32 * SP4) / per_row as f32 - 2.0 * SP4;
     let wraps = found
         .iter()
@@ -203,9 +241,7 @@ fn chart(
             .into()
     };
     let empty = match metric {
-        Metric::Cost if !report.has_cost => Some(
-            "No cost was reported in this range. Claude Code only shares cost through Show live session info.",
-        ),
+        Metric::Cost if !report.has_cost => Some("No use with a known price in this range."),
         Metric::Tokens if !report.has_tokens => Some("No usage found in this range."),
         _ => None,
     };
@@ -341,6 +377,34 @@ pub(super) fn export_dialog(state: &UsageState, p: Palette) -> Element<'_, Msg> 
                     .into(),
                 ui::btn(&look, Kind::Primary, "Save CSV…")
                     .on_press_maybe((!state.exporting).then_some(send(UsageMsg::Save)))
+                    .into(),
+            ],
+        ),
+    )
+}
+
+/// The dialog that takes the amount a project may pass in a week.
+pub(super) fn amount_dialog<'a>(typed: &str, p: Palette) -> Element<'a, Msg> {
+    let look = Look::new(p);
+    let valid = crate::app::project_care::parse_amount(typed).is_some();
+    let save = send(UsageMsg::Cost(CostMsg::SaveAmount));
+    let field = ui::field(&look, "50", typed)
+        .on_input(|typed| send(UsageMsg::Cost(CostMsg::Amount(typed))))
+        .on_submit(save.clone())
+        .label("Dollars in a week, at API prices")
+        .id(AMOUNT_ID.into());
+    ui::dialog_layer(
+        &look,
+        ui::dialog_frame(
+            &look,
+            "Tell me early",
+            field.into(),
+            vec![
+                ui::btn(&look, Kind::Ghost, "Cancel")
+                    .on_press(send(UsageMsg::CancelExport))
+                    .into(),
+                ui::btn(&look, Kind::Primary, "Save")
+                    .on_press_maybe(valid.then_some(save))
                     .into(),
             ],
         ),

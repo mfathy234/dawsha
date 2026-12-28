@@ -99,6 +99,12 @@ impl SavedCompare {
 pub enum Theme {
     Lantern,
     LanternLight,
+    Harbor,
+    HarborLight,
+    Hearth,
+    HearthLight,
+    Aurora,
+    AuroraLight,
     GridDark,
     DawshaCards,
     GraphiteCards,
@@ -120,9 +126,15 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 25] = [
         Self::Lantern,
         Self::LanternLight,
+        Self::Harbor,
+        Self::HarborLight,
+        Self::Hearth,
+        Self::HearthLight,
+        Self::Aurora,
+        Self::AuroraLight,
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -147,6 +159,12 @@ impl Theme {
         match self {
             Self::Lantern => "lantern",
             Self::LanternLight => "lantern-light",
+            Self::Harbor => "harbor",
+            Self::HarborLight => "harbor-light",
+            Self::Hearth => "hearth",
+            Self::HearthLight => "hearth-light",
+            Self::Aurora => "aurora",
+            Self::AuroraLight => "aurora-light",
             Self::GridDark => "grid-dark",
             Self::DawshaCards => "dawsha-cards",
             Self::GraphiteCards => "graphite-cards",
@@ -172,6 +190,12 @@ impl Theme {
         match self {
             Self::Lantern => "Lantern",
             Self::LanternLight => "Lantern Light",
+            Self::Harbor => "Harbor",
+            Self::HarborLight => "Harbor Light",
+            Self::Hearth => "Hearth",
+            Self::HearthLight => "Hearth Light",
+            Self::Aurora => "Aurora",
+            Self::AuroraLight => "Aurora Light",
             Self::GridDark => "Dawsha",
             Self::DawshaCards => "Dawsha Cards",
             Self::GraphiteCards => "Graphite Cards",
@@ -197,6 +221,9 @@ impl Theme {
         matches!(
             self,
             Self::LanternLight
+                | Self::HarborLight
+                | Self::HearthLight
+                | Self::AuroraLight
                 | Self::DawshaDaylight
                 | Self::DawshaDaylightDark
                 | Self::Paper
@@ -213,6 +240,12 @@ impl Theme {
         Some(match value {
             "lantern" => Self::Lantern,
             "lantern-light" => Self::LanternLight,
+            "harbor" => Self::Harbor,
+            "harbor-light" => Self::HarborLight,
+            "hearth" => Self::Hearth,
+            "hearth-light" => Self::HearthLight,
+            "aurora" => Self::Aurora,
+            "aurora-light" => Self::AuroraLight,
             "grid-dark" | "Dark" | "dark" => Self::GridDark,
             "dawsha-cards" => Self::DawshaCards,
             "graphite-cards" => Self::GraphiteCards,
@@ -234,9 +267,19 @@ impl Theme {
         })
     }
 
-    /// Whether this is one of the two Lantern themes.
+    /// Whether this theme belongs to the Lantern family.
     pub const fn is_lantern(self) -> bool {
-        matches!(self, Self::Lantern | Self::LanternLight)
+        matches!(
+            self,
+            Self::Lantern
+                | Self::LanternLight
+                | Self::Harbor
+                | Self::HarborLight
+                | Self::Hearth
+                | Self::HearthLight
+                | Self::Aurora
+                | Self::AuroraLight
+        )
     }
 
     /// Compatibility alias for code written before the full theme picker.
@@ -510,6 +553,8 @@ pub struct Settings {
     pub notify_long_commands: bool,
     /// Whether returning after a long absence shows waiting and finished agent sessions.
     pub catch_up: bool,
+    /// The "While you were away" card, until "Got it".
+    pub away_card: Option<crate::away_card::Card>,
     /// Whether Windows startup launches the main window hidden with the tray icon available.
     pub start_hidden: bool,
     /// What the main window's close button does (Dawsha 1's `desktop.closeBehavior`).
@@ -546,6 +591,8 @@ pub struct Settings {
     pub board_filters: crate::team_board_saved::BoardFilters,
     /// How Pip looks and behaves.
     pub pip: crate::companion_prefs::PipPrefs,
+    /// Whether and where the companion's news is told.
+    pub news: crate::news::NewsPrefs,
     /// Home's cards: which show, their order and sizes.
     pub home_layout: crate::home_layout::HomeLayout,
     /// The person's own to-dos on Home.
@@ -610,6 +657,8 @@ pub struct Settings {
     pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
     /// The projects whose sessions try the app and leave pictures, by project id.
     pub tried_projects: std::collections::BTreeSet<String>,
+    /// "Tell me early" on the Usage page.
+    pub tell_early: crate::tell_early::TellEarly,
     /// Which agents start without their permission questions.
     pub full_access: FullAccess,
     /// Sessions kept under a name to start again.
@@ -648,8 +697,12 @@ pub struct Settings {
     pub inbox_sources: crate::factory_settings::InboxSources,
     /// Where `dawsha-factory` is on; nowhere until the person says so.
     pub factory_tools: crate::factory_settings::FactoryTools,
+    /// Which tools of `dawsha-app` are on.
+    pub app_tools: crate::app_tools_settings::AppTools,
     /// The Orchestrator's switches.
     pub orchestrator: crate::orchestrator_settings::OrchestratorSettings,
+    /// Which agent takes over at a usage limit, and whether it asks first.
+    pub limit_switch: crate::limit_switch::LimitSwitch,
     /// Dawsha 1's `http`: what agents may do with the HTTP workspace.
     pub http: dawsha_http::agent::AgentSettings,
     /// Review comments on changed lines (Dawsha 1's `reviewDrafts`).
@@ -760,6 +813,7 @@ impl Default for Settings {
             notification_sound: false,
             notify_long_commands: true,
             catch_up: false,
+            away_card: None,
             start_hidden: false,
             close_behavior: CloseBehavior::Quit,
             highlights: Highlights::default(),
@@ -776,6 +830,7 @@ impl Default for Settings {
             remote_pin_email: String::new(),
             companion: true,
             pip: Default::default(),
+            news: Default::default(),
             show_all_ports: false,
             board_filters: Default::default(),
             home_layout: Default::default(),
@@ -811,6 +866,7 @@ impl Default for Settings {
             review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
             tried_projects: Default::default(),
+            tell_early: Default::default(),
             full_access: Default::default(),
             presets: Vec::new(),
             terminal_text: Default::default(),
@@ -829,8 +885,10 @@ impl Default for Settings {
             knowledge: Default::default(),
             inbox_sources: Default::default(),
             factory_tools: Default::default(),
+            app_tools: Default::default(),
             db_grants: Vec::new(),
             orchestrator: Default::default(),
+            limit_switch: Default::default(),
             http: Default::default(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
@@ -873,6 +931,13 @@ pub fn save_setup_command(
     Ok(())
 }
 
+/// The defaults for a file that says nothing readable; nothing switches agents by itself then.
+fn unreadable(why: &str) -> (Settings, Vec<String>) {
+    let mut settings = Settings::default();
+    settings.limit_switch.how = crate::limit_switch::How::Ask;
+    (settings, vec![why.to_string()])
+}
+
 /// Parses a JSON string into a `Settings` struct, collecting warnings for invalid values.
 pub fn parse(text: &str) -> (Settings, Vec<String>) {
     let mut settings = Settings::default();
@@ -885,20 +950,14 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     let val = match serde_json::from_str::<Value>(text) {
         Ok(v) => v,
         Err(_) => {
-            return (
-                Settings::default(),
-                vec!["Invalid JSON structure".to_string()],
-            );
+            return unreadable("Invalid JSON structure");
         }
     };
 
     let obj = match val.as_object() {
         Some(o) => o,
         None => {
-            return (
-                Settings::default(),
-                vec!["JSON must be an object".to_string()],
-            );
+            return unreadable("JSON must be an object");
         }
     };
 
@@ -1033,6 +1092,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    settings.away_card = obj
+        .get("awayCard")
+        .and_then(crate::away_card::Card::from_value);
     if let Some(v) = obj.get("catchUp") {
         match v.as_bool() {
             Some(b) => settings.catch_up = b,
@@ -1174,6 +1236,11 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     if let Some(v) = obj.get("companion") {
         settings.pip = crate::companion_prefs::PipPrefs::from_value(v);
     }
+    let word = |key: &str| obj.get(key).and_then(Value::as_str);
+    settings.news = crate::news::NewsPrefs {
+        show: crate::news::Show::from_id(word("newsShow")),
+        place: crate::news::Place::from_id(word("newsWhere")),
+    };
     if let Some(v) = obj.get("homeTodos") {
         settings.home_todos = crate::home_todos::parse(v);
     }
@@ -1424,8 +1491,17 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     if let Some(v) = obj.get("factoryTools") {
         settings.factory_tools = crate::factory_settings::FactoryTools::parse(v);
     }
+    if let Some(v) = obj.get("tellEarly") {
+        settings.tell_early = crate::tell_early::TellEarly::parse(v);
+    }
+    if let Some(v) = obj.get("appTools") {
+        settings.app_tools = crate::app_tools_settings::AppTools::parse(v);
+    }
     if let Some(v) = obj.get("orchestrator") {
         settings.orchestrator = crate::orchestrator_settings::OrchestratorSettings::from_json(v);
+    }
+    if let Some(v) = obj.get("limitSwitch") {
+        settings.limit_switch = crate::limit_switch::LimitSwitch::parse(v);
     }
     if let Some(v) = obj.get("missionAgentAccess") {
         match v.as_bool() {
@@ -1739,6 +1815,11 @@ pub fn to_json(settings: &Settings) -> String {
     // The macro above is at its limit of keys.
     val["inboxSources"] = settings.inbox_sources.to_json();
     val["factoryTools"] = settings.factory_tools.to_json();
+    val["appTools"] = settings.app_tools.to_json();
+    val["tellEarly"] = settings.tell_early.to_json();
+    val["newsShow"] = settings.news.show.id().into();
+    val["newsWhere"] = settings.news.place.id().into();
+    val["limitSwitch"] = settings.limit_switch.to_json();
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     val["triedProjects"] = settings.tried_projects.iter().cloned().collect();
     if let Some(object) = val.as_object_mut() {
@@ -1770,6 +1851,11 @@ pub fn to_json(settings: &Settings) -> String {
         crate::sessions_prefs::write(&settings.sessions, object);
         crate::settings_more::write(&settings.more, object);
         settings.ticket_notes.write(object);
+        let away = settings
+            .away_card
+            .as_ref()
+            .map(crate::away_card::Card::to_value);
+        object.insert("awayCard".into(), away.unwrap_or_default());
     }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()

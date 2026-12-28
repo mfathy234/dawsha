@@ -158,11 +158,13 @@ fn long_shell_notice_matches_dawsha_1_duration_visibility_and_setting_rules() {
     ));
 }
 
+const BOXED: &str = "────────────\n Bash command\n Test\n╌╌╌╌╌╌╌╌╌╌\nnpm test\n╌╌╌╌╌╌╌╌╌╌\nDo you want to proceed?\n1. Yes\n2. No";
+
 #[test]
 fn toast_approval_only_answers_the_same_visible_prompt() {
-    let prompt = "Run npm test?\nDo you want to proceed?\n1. Yes\n2. No";
+    let prompt = BOXED;
     let mut app = app_with(&[(1, "cmd.exe /k claude")]);
-    app.panes[0].snapshot.lines = vec![prompt.into()];
+    app.panes[0].snapshot.lines = prompt.split('\n').map(Into::into).collect();
     let _ = update(
         &mut app,
         Msg::NotifyActivated(dawsha_desktop::notify_toast::Activation {

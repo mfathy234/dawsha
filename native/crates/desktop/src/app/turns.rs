@@ -32,6 +32,8 @@ pub(super) mod checks;
 mod commit;
 mod diff;
 mod found;
+mod markup;
+mod mockup;
 mod rewind;
 mod tried;
 mod try_again;
@@ -46,8 +48,13 @@ use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use diff::DiffRead;
 use diff::{diff_read, read_diff};
 pub use found::Offer;
+pub use markup::MarkupMsg;
+pub(super) use markup::{escape as markup_escape, key as markup_key};
+pub(super) use mockup::{escape as mockup_escape, key as mockup_key};
+pub use mockup::{MockupMsg, Picked};
 pub(in crate::app) use rewind::restore_mark;
 pub use rewind::{Preview, RewindMsg, Row};
+pub(super) use tried::{key as tried_key, on as tried_on, OFF as TRIED_OFF};
 pub use tried::{place, TriedMsg};
 pub(super) use tried::{show as show_tried, told as tried_told};
 pub(super) use try_again::tick as name_tried;
@@ -94,6 +101,8 @@ pub enum TurnMsg {
     Snapshot(Result<(), String>),
     Rewind(RewindMsg),
     Tried(TriedMsg),
+    Mockup(MockupMsg),
+    Markup(MarkupMsg),
     Compact(SessionId),
     ClearAsk(SessionId),
     ClearCancel,
@@ -269,13 +278,31 @@ pub(super) fn checkpoint_refs(
     dawsha_turns::checkpoint_store::list_checkpoints(folder, session, ids)
 }
 
-/// Types a message into an agent and presses Enter; false when the agent cannot take one.
-fn say(app: &mut App, session: SessionId, text: &str) -> Option<Task<Msg>> {
-    let index = position(app, session)?;
+const CANNOT: &str = "The agent cannot take a message right now.";
+const TYPED_FIRST: &str = "Finish or clear what you typed in the session first.";
+
+/// Why nothing may be typed at the session now: it is gone, it asks something, or a draft is there.
+fn held_back(app: &App, session: SessionId) -> Option<String> {
+    let Some(index) = position(app, session) else {
+        return Some(CANNOT.into());
+    };
     let pane = &app.panes[index];
     if pane.ended() || pane.activity == Some(dawsha_status::rules::RuleState::Blocked) {
+        return Some(CANNOT.into());
+    }
+    if super::carry_on::drafted(app, session) {
+        return Some(TYPED_FIRST.into());
+    }
+    super::pr_watch::refusal_of(pane)
+}
+
+/// Types a message into an agent and presses Enter; false when the agent cannot take one.
+fn say(app: &mut App, session: SessionId, text: &str) -> Option<Task<Msg>> {
+    if held_back(app, session).is_some() {
         return None;
     }
+    let index = position(app, session)?;
+    let pane = &app.panes[index];
     let kind = pane.kind;
     let bytes = crate::chat::composer_bytes(text)?;
     app.send(Message::Input { session, bytes });
@@ -390,6 +417,8 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
         TurnMsg::ShowOutput(key) => app.turns.output = key,
         TurnMsg::Rewind(message) => return rewind::update(app, message),
         TurnMsg::Tried(message) => return tried::update(app, message),
+        TurnMsg::Mockup(message) => return mockup::update(app, message),
+        TurnMsg::Markup(message) => return markup::update(app, message),
         TurnMsg::Snapshot(result) => {
             // A stored snapshot gives its message the actions.
             app.turns.rewind.listed = None;

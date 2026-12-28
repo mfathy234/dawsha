@@ -120,6 +120,44 @@ pub fn card<'a, M: 'a>(
         .style(move |_| own_card_style(&look))
 }
 
+/// `soft` as it looks laid over `under`.
+fn over(soft: Color, under: Color) -> Color {
+    let a = soft.a + under.a * (1.0 - soft.a);
+    let mixed = |top: f32, low: f32| (top * soft.a + low * under.a * (1.0 - soft.a)) / a.max(0.001);
+    Color {
+        r: mixed(soft.r, under.r),
+        g: mixed(soft.g, under.g),
+        b: mixed(soft.b, under.b),
+        a,
+    }
+}
+
+/// A card in one soft colour that says how something stands, or in none, with no line around it. On a light look the
+/// colour lies on the card's own white, as it turns muddy on the ambient light.
+pub fn toned<'a, M: 'a>(
+    look: &Look,
+    tone: Option<Color>,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let fill = match tone {
+        Some(tone) if look.light => over(tone, look.card_fill()),
+        Some(tone) => tone,
+        None if look.light => look.card_fill(),
+        None => look.fill_neutral,
+    };
+    container(content)
+        .padding(SP4)
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            border: Border {
+                radius: R_CARD.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+}
+
 /// A [`card`] that stands on another card, so it is filled one step lighter.
 pub fn card_raised<'a, M: 'a>(
     look: &Look,

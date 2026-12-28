@@ -173,40 +173,6 @@ fn unsaved_rows<'a>(
     )
 }
 
-/// Lists sessions needing review after a long absence and focuses one when selected.
-pub(super) fn catch_up_dialog(catch_up: &crate::app::CatchUp, p: Palette) -> Element<'static, Msg> {
-    let look = Look::new(p);
-    let mut body = Column::new().spacing(crate::ui::tokens::SP2);
-    body = body.push(ui::t(&look, Role::Body, catch_up.headline.clone()));
-    for row in &catch_up.rows {
-        body = body.push(
-            ui::list_row(&look, row.name.clone())
-                .secondary(if row.what.is_empty() {
-                    row.label.clone()
-                } else {
-                    format!("{} · {}", row.label, row.what)
-                })
-                .on_press(Msg::FocusCatchUp(row.session)),
-        );
-    }
-    ui::dialog_layer(
-        &look,
-        ui::dialog_frame(
-            &look,
-            "Catch up",
-            body.into(),
-            vec![
-                ui::btn(&look, Kind::Ghost, "Open inbox")
-                    .on_press(Msg::Page(crate::app::pages::PageMsg::InboxFromCatchUp))
-                    .into(),
-                ui::btn(&look, Kind::Default, "Done")
-                    .on_press(Msg::DismissCatchUp)
-                    .into(),
-            ],
-        ),
-    )
-}
-
 /// Confirms an edit of Claude Code's settings.json, naming the file on the message and the button.
 pub(super) fn bridge_dialog<'a>(
     action: crate::bridge::BridgeAction,

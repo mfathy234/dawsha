@@ -326,6 +326,10 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
             for wait in &waiting.rows {
                 content = content.push(wait_row(app, &look, wait, longest.unwrap_or(0)));
             }
+            if waiting.rows.iter().any(|row| row.source == Source::Hook) {
+                let words = "Hooks are commands your agent's own settings or plugins run around each tool. A hook whose name the agent does not log is shown by its number.";
+                content = content.push(ui::tc(&look, Role::Secondary, Ink::Text3, words));
+            }
         }
         None => content = content.push(quiet(&look, "Reading the logs…")),
     }

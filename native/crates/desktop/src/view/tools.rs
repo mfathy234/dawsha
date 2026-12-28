@@ -6,6 +6,7 @@ use crate::ui::{self, Ink, Look, Role};
 use iced::widget::{column, container, responsive, row, Space};
 use iced::{Alignment, Element, Length, Padding};
 
+mod tools_cleanup;
 mod tools_converter;
 mod tools_crypto;
 mod tools_crypto_key;
@@ -17,10 +18,10 @@ mod tools_regex;
 
 /// Below this width the note beside the title is left out.
 const NOTE_ABOVE: f32 = 1180.0;
-/// Below this width the tabs draw closer together, so all six stay in view.
-const TIGHT_TABS_BELOW: f32 = 800.0;
-/// Below this width the tabs drop their icons, so the sixth is not cut.
-const PLAIN_TABS_BELOW: f32 = 740.0;
+/// Below this width the tabs draw closer together, so all seven stay in view.
+const TIGHT_TABS_BELOW: f32 = 920.0;
+/// Below this width the tabs drop their icons, so the seventh is not cut.
+const PLAIN_TABS_BELOW: f32 = 860.0;
 /// The tab strip with its padding.
 const TABS_HEIGHT: f32 = 48.0;
 /// The head row: title and actions.
@@ -62,6 +63,7 @@ pub fn tools_view(app: &App, palette: Palette) -> Element<'_, Msg> {
             ToolPage::Regex => tools_regex::body(app, &look, room),
             ToolPage::Diff => tools_diff::body(app, &look, room),
             ToolPage::Converter => tools_converter::body(app, &look, room),
+            ToolPage::Cleanup => tools_cleanup::body(app, &look, room),
         };
         let content = container(content).padding(Padding {
             top: 0.0,
@@ -80,7 +82,8 @@ pub fn tools_view(app: &App, palette: Palette) -> Element<'_, Msg> {
     let page = ui::region(look.p.surface, body)
         .width(Length::Fill)
         .height(Length::Fill);
-    tools_crypto_key::dialogs(app, &look, page.into())
+    let page = tools_crypto_key::dialogs(app, &look, page.into());
+    tools_cleanup::dialogs(app, &look, page)
 }
 
 fn tabs<'a>(app: &App, look: &Look, width: f32) -> Element<'a, Msg> {
@@ -91,6 +94,7 @@ fn tabs<'a>(app: &App, look: &Look, width: f32) -> Element<'a, Msg> {
         (ToolPage::Regex, "Regex tester", ui::icons::SEARCH),
         (ToolPage::Diff, "Text diff", ui::icons::SWAP),
         (ToolPage::Converter, "Dev converter", ui::icons::TERM),
+        (ToolPage::Cleanup, "Clean up", ui::icons::TRASH),
     ];
     let items = tools
         .into_iter()
@@ -142,6 +146,11 @@ fn head<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, Msg> {
             "Dev converter",
             "timestamps, cron schedules and encodings, all local",
             Vec::new(),
+        ),
+        ToolPage::Cleanup => (
+            "Clean up",
+            "leftovers from your projects",
+            tools_cleanup::actions(app, look),
         ),
     };
     let mut line = row![ui::line(look, Role::DialogTitle, Ink::Text, title)]

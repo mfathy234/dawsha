@@ -344,7 +344,7 @@ fn what_to_ask(app: &App, groups: &CardGroups, p: Palette) -> Ask {
     let words = if groups.is_empty() {
         "Start a session to begin.".to_string()
     } else if groups.working.is_empty() {
-        "Your sessions are waiting for their next prompt.".to_string()
+        "Your sessions wait for a prompt.".to_string()
     } else {
         format!(
             "{} will tell you when a session asks.",

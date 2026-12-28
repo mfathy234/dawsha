@@ -118,6 +118,7 @@ mod in_chat;
 #[cfg(test)]
 mod layout_check;
 pub(crate) mod layouts;
+mod limit_switch;
 mod limits_menu;
 mod mcp;
 mod mcp_details;
@@ -135,6 +136,7 @@ mod missions_tabs;
 mod missions_wizard;
 mod missions_wizard_plan;
 mod missions_wizard_review;
+mod news;
 mod notebook;
 mod notify_history;
 mod orch;
@@ -211,10 +213,11 @@ mod turn_dialogs;
 mod whats_new;
 mod when_done;
 mod work;
+mod work_releases;
+mod work_releases_cards;
 mod work_rows;
 mod work_sessions;
 mod work_tickets;
-mod worktrees;
 
 use self::clips::{clip_dialog, clips_menu};
 use self::companion::floating;
@@ -411,11 +414,9 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(leaving_status(app, p).and_then(|toast| notice(app, toast)));
     slots.push(limit_notice_toast(app, p).and_then(|toast| notice(app, toast)));
     slots.push(leaving_limit(app, p).and_then(|toast| notice(app, toast)));
-    let now = crate::services_ui::now_millis();
     slots.push(group(delivery::delivery_dialogs(
         &app.delivery,
         app.settings.full_access,
-        now,
         p,
     )));
     slots.push(group(scheduled_dialogs::layers(app, p)));
@@ -423,11 +424,13 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
         .then(|| work::toast(app, p))
         .flatten();
     slots.push(work.and_then(|toast| notice(app, toast)));
+    slots.push(work_releases_cards::dialog(app, p));
     slots.push(pr_watch::merge_confirm(app, p));
     slots.push(pr_watch::tidy_confirm(app, p));
     slots.push(pr_watch::command_dialog(app, p));
     slots.push(branch_picker::branch_picker(app, p));
     slots.push(group(orch::layers(app, p)));
+    slots.push(group(limit_switch::layers(app, p)));
     slots.push(missions::ask_layer(app, p));
     slots.push(app.agent_update.ask.as_ref().map(|plan| {
         let look = crate::ui::Look::new(p);
@@ -605,11 +608,6 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
         app.data_import
             .as_ref()
             .map(|dialog| dialogs_import::data_import_dialog(dialog, app.old_app.is_some(), p)),
-    );
-    slots.push(
-        app.catch_up
-            .as_ref()
-            .map(|catch_up| dialogs::catch_up_dialog(catch_up, p)),
     );
     slots.push(
         app.control
@@ -836,7 +834,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
             ));
         }
     }
+    let pet = !companion.is_empty();
     layers = std::iter::once(one_layer(companion))
+        .chain(std::iter::once(news::layer(app, p, pet)))
         .chain(overlays(app, p))
         .chain(std::iter::once(window_buttons(app, p)))
         .fold(layers, iced::widget::Stack::push);

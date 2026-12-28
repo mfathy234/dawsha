@@ -15,6 +15,7 @@ use dawsha_desktop::cli::handle;
 use dawsha_desktop::mcp_attach::McpEntry;
 use dawsha_desktop::remote::{answer, RemoteEnvelope, RemoteReply, RemoteRequest};
 use dawsha_desktop::settings::Settings;
+use dawsha_orchestrator::moves::Moved;
 use dawsha_orchestrator::plan::Draft;
 use dawsha_orchestrator::questions::{self, Asked};
 use dawsha_orchestrator::store::Store;
@@ -674,4 +675,32 @@ fn a_start_that_completes_too_late_sends_nothing_into_the_session() {
     session_arrives(&mut app, request);
     assert!(sent(&app, |m| matches!(m, Message::Kill { .. })));
     assert!(!sent(&app, paste));
+}
+
+#[test]
+fn a_replacement_without_full_access_keeps_that_on_its_pane_in_either_order() {
+    for (name, pane_first) in [("capped-answer", false), ("capped-pane", true)] {
+        let (mut app, request) = starting(name);
+        let mut run = Run::clone(app.orchestrator.run("r1").expect("the run"));
+        run.moves = vec![Moved {
+            task: "a".into(),
+            full: false,
+            ..Moved::default()
+        }];
+        app.orchestrator.put(run.into());
+        prepared(&mut app, request);
+        if pane_first {
+            open_pane(&mut app, 2);
+        }
+        let session = Some(SessionId(2));
+        let _ = apply(&mut app, Message::SpawnAskResult { request, session });
+        if !pane_first {
+            open_pane(&mut app, 2);
+        }
+        let pane = app
+            .panes
+            .iter()
+            .find(|p| p.snapshot.session == SessionId(2));
+        assert!(pane.is_some_and(|pane| pane.capped), "{name}");
+    }
 }
