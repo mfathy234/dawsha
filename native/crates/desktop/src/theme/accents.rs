@@ -79,7 +79,18 @@ fn luminance(color: Color) -> f32 {
     0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
 }
 
-fn contrast(a: Color, b: Color) -> f32 {
+/// `top` as it looks over `under`.
+#[cfg(test)]
+pub(crate) fn over(top: Color, under: Color) -> Color {
+    let part = |a: f32, b: f32| a * top.a + b * (1.0 - top.a);
+    Color::from_rgb(
+        part(top.r, under.r),
+        part(top.g, under.g),
+        part(top.b, under.b),
+    )
+}
+
+pub(crate) fn contrast(a: Color, b: Color) -> f32 {
     let (high, low) = if luminance(a) >= luminance(b) {
         (a, b)
     } else {

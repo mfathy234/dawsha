@@ -5,7 +5,9 @@ use crate::app::settings_typed::{LocalModels, MoreMsg, TypedRows};
 use crate::appearance::{Appearance, FrameStyle, PaneStyle, RailIcons};
 use crate::sessions_prefs::GridStyle;
 use crate::settings::{Accent, Theme};
-use crate::view::settings::{first_match, row_keys, scroll_id};
+use crate::view::settings::{
+    first_found, first_match, focus_id, menu_id, open_tab_id, row_keys, scroll_id,
+};
 use dawsha_http::agent::AgentAccess;
 use dawsha_system::CloseBehavior;
 use iced::keyboard::{self, key::Named, Key};
@@ -13,8 +15,6 @@ use iced::Task;
 
 /// How far one arrow press moves a slider.
 const DIM_STEP: u8 = 5;
-/// About how tall a row is, to keep the keyboard's row in view.
-const ROW_PITCH: f32 = 64.0;
 
 /// What the Settings screen holds while it is open.
 #[derive(Debug, Default)]
@@ -29,12 +29,18 @@ pub struct SettingsScreen {
     pub refresh_menu: bool,
     /// What is open or half typed on the HTTP page.
     pub http: HttpPage,
-    /// The typed rows of General and Agents.
+    /// The typed rows of General, Terminal, History and Agents.
     pub typed: TypedRows,
     /// What the local model servers hold, on the Agents page.
     pub local_models: LocalModels,
     /// Which side of the Lantern family's cards shows while another theme is in use.
     pub family_light: Option<bool>,
+    /// The groups of the menu that are folded, by name.
+    pub folded: Vec<&'static str>,
+    /// The group folded or unfolded last, and when.
+    pub fold_since: Option<(&'static str, std::time::Instant)>,
+    /// Whether the page asks before it goes back to its defaults.
+    pub reset_ask: bool,
 }
 
 /// The open menu and the typed numbers of Settings > HTTP.
@@ -124,6 +130,14 @@ fn http(app: &mut App, change: HttpSetting) {
 pub enum SettingsMsg {
     /// "Find in Settings" changed.
     Search(String),
+    /// Enter in the search: put the keyboard on the first setting found.
+    FindFirst,
+    /// Fold or unfold a group of the menu.
+    Fold(&'static str),
+    /// Ask before the page goes back to its defaults.
+    AskReset,
+    CancelReset,
+    ConfirmReset,
     /// Settings > HTTP.
     Http(HttpSetting),
     /// Put the theme and accent back to the defaults.
@@ -195,6 +209,24 @@ pub enum SettingsMsg {
 pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
     match message {
         SettingsMsg::Search(query) => return search(app, query),
+        SettingsMsg::FindFirst => return find_first(app),
+        SettingsMsg::Fold(group) => {
+            let screen = &mut app.settings_screen;
+            match screen.folded.iter().position(|name| *name == group) {
+                Some(at) => {
+                    screen.folded.remove(at);
+                }
+                None => screen.folded.push(group),
+            }
+            screen.fold_since = Some((group, std::time::Instant::now()));
+        }
+        SettingsMsg::AskReset => app.settings_screen.reset_ask = true,
+        SettingsMsg::CancelReset => app.settings_screen.reset_ask = false,
+        SettingsMsg::ConfirmReset => {
+            app.settings_screen.reset_ask = false;
+            app.settings_screen.focus = None;
+            return super::settings_reset::reset(app);
+        }
         SettingsMsg::ResetTheme => super::change_settings(app, |s| {
             s.theme = Theme::GridDark;
             s.accent = Accent::Emerald;
@@ -317,20 +349,27 @@ fn nudge(value: u8, up: bool) -> u8 {
 /// Reads what the open section shows.
 pub(super) fn entered(app: &mut App) -> Task<Msg> {
     app.settings_screen.typed = TypedRows::default();
+    app.settings_screen.reset_ask = false;
+    let open = app.settings_section;
+    for (group, sections) in SettingsSection::GROUPS {
+        if sections.contains(&open) {
+            app.settings_screen.folded.retain(|name| *name != group);
+        }
+    }
     let checks = super::folders::section_checks(app);
     let read = match app.settings_section {
         SettingsSection::Accounts => {
             super::panel::accounts_read(app);
             Task::none()
         }
-        SettingsSection::General => super::recordings::read_recordings(app),
+        SettingsSection::History => super::recordings::read_recordings(app),
         SettingsSection::Agents => super::settings_typed::check_local(app),
         SettingsSection::AgentStatus => super::skills::skills_read(app),
         // The trusted environments are shown by name, and Clear acts on the open workspace.
         SettingsSection::Http => super::http::update(app, super::http::HttpMsg::Load),
         _ => Task::none(),
     };
-    Task::batch([checks, read])
+    Task::batch([checks, read, show(menu_id(), open_tab_id())])
 }
 
 /// Opens the data folder in the file explorer.
@@ -356,6 +395,15 @@ fn search(app: &mut App, query: String) -> Task<Msg> {
         Some(section) => update(app, Msg::SettingsSectionChanged(section)),
         None => Task::none(),
     }
+}
+
+/// Moves the keyboard from the search to the first setting it found.
+fn find_first(app: &mut App) -> Task<Msg> {
+    let Some(row) = first_found(app) else {
+        return Task::none();
+    };
+    app.settings_screen.focus = Some(row);
+    Task::batch([crate::ui::focus_nav::leave(), show(scroll_id(), focus_id())])
 }
 
 /// The keys of the Settings screen: Tab and the arrows move, Enter and Space act, Escape backs out.
@@ -456,36 +504,33 @@ fn step(app: &mut App, forward: bool) -> Task<Msg> {
         (Some(at), true) => (at + 1 < count).then_some(at + 1),
         (Some(at), false) => at.checked_sub(1),
     };
-    // These sections are controls inside cards, not rows of one height, so they scroll by the share walked.
-    if matches!(
-        app.settings_section,
-        SettingsSection::Accounts
-            | SettingsSection::ConnectedAccounts
-            | SettingsSection::Mcp
-            | SettingsSection::ProjectSetup
-            | SettingsSection::Instructions
-    ) {
-        let share = app
-            .settings_screen
-            .focus
-            .map_or(0.0, |at| at as f32 / count.saturating_sub(1).max(1) as f32);
-        return iced::widget::operation::snap_to(
-            scroll_id(),
-            iced::widget::scrollable::RelativeOffset {
-                x: None,
-                y: Some(share),
-            },
-        );
+    if app.settings_screen.focus.is_none() {
+        return to_top();
     }
-    let y = app
-        .settings_screen
-        .focus
-        .map_or(0.0, |at| (at as f32 - 3.0).max(0.0) * ROW_PITCH);
+    show(scroll_id(), focus_id())
+}
+
+/// Shows the start of the page.
+pub(super) fn to_top() -> Task<Msg> {
     iced::widget::operation::scroll_to(
         scroll_id(),
         iced::widget::scrollable::AbsoluteOffset {
             x: None,
-            y: Some(y),
+            y: Some(0.0),
         },
     )
+}
+
+/// Scrolls the region `scroll` until `target` shows in it.
+fn show(scroll: iced::widget::Id, target: iced::widget::Id) -> Task<Msg> {
+    let find = crate::ui::reveal::Reveal::new(scroll.clone(), target);
+    iced::advanced::widget::operate(find).then(move |y| {
+        iced::widget::operation::scroll_to(
+            scroll.clone(),
+            iced::widget::scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(y),
+            },
+        )
+    })
 }

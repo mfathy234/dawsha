@@ -4,7 +4,7 @@ use super::{action, line, Block, Item, Keys};
 use crate::app::http::HttpMsg;
 use crate::app::settings_screen::{HttpMenu, HttpSetting, SettingsMsg, MEGABYTE};
 use crate::app::{App, Msg, SettingsSection};
-use crate::ui::{self, Kind, Look};
+use crate::ui::{self, icons, Kind, Look};
 use dawsha_http::agent::AgentAccess;
 use iced::widget::row;
 use iced::{Element, Length};
@@ -61,6 +61,7 @@ fn access<'a>(app: &App, look: &Look) -> Item<'a> {
             next: pick((at + 1).min(ACCESS.len() - 1)),
         },
     )
+    .icon(icons::LOCK)
 }
 
 /// The open workspace's environments as id and name.
@@ -132,6 +133,7 @@ fn trusted<'a>(app: &App, look: &Look) -> Item<'a> {
             next: None,
         },
     )
+    .icon(icons::SERVER)
 }
 
 fn number<'a>(
@@ -154,9 +156,7 @@ fn number<'a>(
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let typed = &app.settings_screen.http;
     let loaded = app.http.workspace.is_some();
-    vec![Block::Panel(vec![
-        access(app, look),
-        trusted(app, look),
+    let storage = vec![
         number(
             look,
             "History size",
@@ -166,7 +166,8 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
                 .clone()
                 .unwrap_or_else(|| app.settings.http.history_limit.to_string()),
             HttpSetting::History,
-        ),
+        )
+        .icon(icons::HISTORY),
         number(
             look,
             "Body cap",
@@ -176,22 +177,33 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
                 .clone()
                 .unwrap_or_else(|| (app.settings.http.body_cap / MEGABYTE).max(1).to_string()),
             HttpSetting::Cap,
-        ),
+        )
+        .icon(icons::DOWNLOAD),
         action(
             look,
             "History",
             Some("Removes every sent request from the list. Collections stay.".into()),
             "Clear history…",
             loaded.then_some(Msg::Http(HttpMsg::AskClearHistory)),
-        ),
+        )
+        .icon(icons::ERASER),
         action(
             look,
             "Cookies",
             Some("Empties the cookie jar for this workspace.".into()),
             "Clear cookies…",
             loaded.then_some(Msg::Http(HttpMsg::AskClearCookies)),
+        )
+        .icon(icons::ERASER),
+    ];
+    vec![
+        Block::Group(
+            "Agent access",
+            "What agents may send without asking you.",
+            vec![access(app, look), trusted(app, look)],
         ),
-    ])]
+        Block::Group("Storage", "", storage),
+    ]
 }
 
 /// The two clear questions, asked over the Settings page.

@@ -1,15 +1,14 @@
-//! Settings > Appearance: theme, accent, layout, companion, sessions, fonts and the background picture.
+//! Settings > Appearance: theme, frame, fonts, the background picture, motion, the companion and the pages in the bar.
 
-use super::{action, choice, line, subhead, toggle, Block, Item, Keys};
+use super::{action, choice, line, toggle, Block, Item, Keys};
 use super::{app_style, behaviour, family, pages};
 use crate::app::news::NewsMsg;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::news::{Place, Show};
-use crate::sessions_prefs::GridStyle;
 use crate::settings::{Accent, Theme};
 use crate::theme::lantern::{self, Change, Member, Tint};
-use crate::ui::{self, Kind, Look, Role};
+use crate::ui::{self, icons, Look, Role};
 use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
 
@@ -33,20 +32,14 @@ fn font_values(app: &App, slot: ui::fonts::FontSlot) -> (String, Option<String>)
 }
 
 const GRID_GAP: f32 = ui::tokens::SP3;
-/// The narrowest the card's inside may be and still take three theme cards a row.
-const THREE_CARDS: f32 = 474.0;
+/// The narrowest a theme card may be.
+const CARD_MIN: f32 = 150.0;
 /// About how wide one letter of a theme's name is.
 const LETTER: f32 = 6.6;
 
-/// The width inside the page's card, from the window's.
-pub(super) fn inner_width(app: &App) -> f32 {
-    let sidebar = if app.settings.sidebar.collapsed {
-        ui::tokens::SP8
-    } else {
-        ui::tokens::SIDEBAR
-    };
-    let page = app.window.width - sidebar - 220.0 - 2.0 * ui::tokens::SP7;
-    page.min(640.0) - 2.0 * ui::tokens::SP4
+/// The width inside a card of the page.
+fn inner_width(app: &App) -> f32 {
+    super::page_width(app) - 2.0 * ui::tokens::SP4
 }
 
 /// The themes outside the Lantern family, which has its own cards.
@@ -57,8 +50,9 @@ fn others() -> Vec<Theme> {
         .collect()
 }
 
-pub(super) fn theme_grid(app: &App, look: &Look, inner: f32) -> Element<'static, Msg> {
-    let count = if inner >= THREE_CARDS { 3 } else { 2 };
+fn theme_grid(app: &App, look: &Look) -> Element<'static, Msg> {
+    let inner = inner_width(app);
+    let count = ((inner + GRID_GAP) / (CARD_MIN + GRID_GAP)).clamp(2.0, 4.0) as usize;
     let card = (inner - GRID_GAP * (count as f32 - 1.0)) / count as f32;
     let mut grid = Column::new().spacing(GRID_GAP);
     for themes in others().chunks(count) {
@@ -84,36 +78,75 @@ pub(super) fn theme_grid(app: &App, look: &Look, inner: f32) -> Element<'static,
     grid.into()
 }
 
-fn theme_block<'a>(app: &App, look: &Look) -> Item<'a> {
-    let changed = app.settings.theme != Theme::GridDark
-        || app.settings.accent != Accent::Emerald
-        || !app.settings.theme_accent.is_empty();
-    let reset = ui::btn(look, Kind::Ghost, "Reset")
-        .size(ui::Size::Sm)
-        .on_press_maybe(changed.then(|| send(SettingsMsg::ResetTheme)));
+fn themes<'a>(app: &App, look: &Look) -> Item<'a> {
     let themes = others();
     let count = themes.len();
     let at = themes.iter().position(|theme| *theme == app.settings.theme);
     let step = |to: usize| Some(Msg::SetTheme(themes[to % count]));
-    let face = column![
-        ui::subhead(look, "Theme", vec![reset.into()]),
-        container(theme_grid(app, look, inner_width(app))).padding([0.0, ui::tokens::SP4])
-    ]
-    .spacing(ui::tokens::SP2)
-    .padding(iced::Padding {
-        bottom: ui::tokens::SP4,
-        ..iced::Padding::ZERO
-    });
     let names: Vec<&str> = themes.iter().map(|theme| theme.name()).collect();
     Item::new(
-        format!("Theme {}", names.join(" ")),
-        face,
+        super::words("Theme", Some(&names.join(" "))),
+        container(theme_grid(app, look)).padding(ui::tokens::SP4),
         Keys {
             activate: step(at.map_or(0, |at| at + 1)),
             back: step(at.map_or(count - 1, |at| at + count - 1)),
             next: step(at.map_or(0, |at| at + 1)),
         },
     )
+}
+
+fn reset_theme<'a>(app: &App, look: &Look) -> Item<'a> {
+    let changed = app.settings.theme != Theme::GridDark
+        || app.settings.accent != Accent::Emerald
+        || !app.settings.theme_accent.is_empty();
+    action(
+        look,
+        "Reset theme",
+        Some(format!(
+            "Goes back to the {} theme and its own accent.",
+            Theme::GridDark.name()
+        )),
+        "Reset",
+        changed.then(|| send(SettingsMsg::ResetTheme)),
+    )
+    .icon(icons::REFRESH)
+}
+
+/// The tone and accent of every theme outside the Lantern family, whose members have two colours of their own.
+fn colour_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let s = &app.settings;
+    vec![
+        choice(
+            look,
+            "Tone",
+            Some("Warm: neutral greys instead of blue greys. Your theme's accent stays.".into()),
+            vec![
+                ("Cool", !s.warm_tone, send(SettingsMsg::WarmTone(false))),
+                ("Warm", s.warm_tone, send(SettingsMsg::WarmTone(true))),
+            ],
+            true,
+        )
+        .icon(icons::CIRCLE_HALF),
+        choice(
+            look,
+            "Accent",
+            Some("Emerald keeps your theme's colour. Ember paints orange over any theme.".into()),
+            vec![
+                (
+                    "Emerald",
+                    s.accent == Accent::Emerald,
+                    Msg::SetAccent(Accent::Emerald),
+                ),
+                (
+                    "Ember",
+                    s.accent == Accent::Ember,
+                    Msg::SetAccent(Accent::Ember),
+                ),
+            ],
+            true,
+        )
+        .icon(icons::PALETTE),
+    ]
 }
 
 /// The round colours of one row: a sister's own first, then the eight. The colour the other row holds cannot be chosen.
@@ -188,7 +221,7 @@ fn tint_item<'a>(
     )
 }
 
-/// The family's own rows: the glass switch and the two colours of the member in use.
+/// The rows of the family member in use: the glass switch and the two colours.
 fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let prefs = app.settings.lantern;
     let glass_hint = if ui::focus::high_contrast() {
@@ -204,21 +237,24 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             lantern::lit(&app.settings),
             (!ui::focus::high_contrast())
                 .then(|| send(SettingsMsg::Lantern(Change::Glass(!prefs.glass)))),
-        ),
+        )
+        .icon(icons::DIM),
         tint_item(
             app,
             look,
             "Main colour",
             "Buttons, the page you are on and the light.",
             true,
-        ),
+        )
+        .icon(icons::PALETTE),
         tint_item(
             app,
             look,
             "Second colour",
             "Sessions that need you and limits that are nearly full.",
             false,
-        ),
+        )
+        .icon(icons::CIRCLE_HALF),
     ]
 }
 
@@ -227,11 +263,25 @@ fn font_size<'a>(app: &App, look: &Look) -> Item<'a> {
     let smaller = Msg::FontSize(size - 1.0);
     let larger = Msg::FontSize(size + 1.0);
     let control = row![
-        ui::btn(look, Kind::Default, "\u{2212}").on_press(smaller.clone()),
+        ui::icon_btn(
+            look,
+            icons::MINUS,
+            "Smaller",
+            ui::IconSize::Md,
+            false,
+            Some(smaller.clone()),
+        ),
         container(ui::t(look, Role::Mono, format!("{size}")))
             .width(Length::Fixed(ui::tokens::H_XL))
             .center_x(Length::Fixed(ui::tokens::H_XL)),
-        ui::btn(look, Kind::Default, "+").on_press(larger.clone()),
+        ui::icon_btn(
+            look,
+            icons::PLUS,
+            "Larger",
+            ui::IconSize::Md,
+            false,
+            Some(larger.clone()),
+        ),
     ]
     .spacing(ui::tokens::SP1)
     .align_y(iced::Alignment::Center);
@@ -246,6 +296,7 @@ fn font_size<'a>(app: &App, look: &Look) -> Item<'a> {
             next: Some(larger),
         },
     )
+    .icon(icons::EXPAND)
 }
 
 fn font_item<'a>(
@@ -333,78 +384,78 @@ fn font_preview<'a>(app: &App, look: &Look) -> Item<'a> {
     Item::new("Preview fonts", face, Keys::default())
 }
 
-pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
-    use crate::app::Layout;
-    let s = &app.settings;
-    let prefs = &s.sessions;
-    let on_lantern = s.theme.is_lantern();
-    let mut top = vec![app_style::desktop_card(app, look)];
-    top.extend(family::items(app, look, inner_width(app)));
-    if on_lantern {
-        top.extend(lantern_items(app, look));
-    }
-    top.push(theme_block(app, look));
-    top.push(behaviour::theme_button(look));
-    top.push(app_style::panes_row(app, look));
-    top.push(app_style::frame_row(app, look));
-    top.push(app_style::rail_row(app, look));
-    top.extend(app_style::title_bar_row(app, look));
-    // The Lantern family has its own two colours, so the tone and the accent do not apply to it.
-    let mut items = if on_lantern {
-        Vec::new()
-    } else {
-        vec![
-            choice(
-                look,
-                "Tone",
-                Some("Warm: neutral greys instead of blue greys. Your theme's accent stays.".into()),
-                vec![
-                    ("Cool", !s.warm_tone, send(SettingsMsg::WarmTone(false))),
-                    ("Warm", s.warm_tone, send(SettingsMsg::WarmTone(true))),
-                ],
-                true,
-            ),
-            choice(
-                look,
-                "Accent",
-                Some("Emerald keeps your theme's colour. Ember paints orange over any theme, in light and dark.".into()),
-                vec![
-                    ("Emerald", s.accent == Accent::Emerald, Msg::SetAccent(Accent::Emerald)),
-                    ("Ember", s.accent == Accent::Ember, Msg::SetAccent(Accent::Ember)),
-                ],
-                true,
-            ),
-        ]
-    };
-    items.extend([
-        choice(
+fn window<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let collapsed = app.settings.sidebar.collapsed;
+    let mut items = vec![
+        app_style::desktop_card(app, look),
+        app_style::panes_row(app, look),
+        app_style::frame_row(app, look),
+        app_style::rail_row(app, look),
+    ];
+    items.extend(app_style::title_bar_row(app, look));
+    items.push(
+        toggle(
             look,
-            "Layout when Dawsha opens",
-            Some("You can switch at any time from the View menu.".into()),
-            [
-                ("Grid", Layout::Grid),
-                ("Board", Layout::Board),
-                ("Side panel", Layout::Panel),
-            ]
-            .into_iter()
-            .map(|(label, layout)| {
-                (
-                    label,
-                    prefs.layout == layout,
-                    send(SettingsMsg::OpenLayout(layout)),
-                )
-            })
-            .collect(),
-            true,
-        ),
-        behaviour::reduce_motion(app, look),
+            "Sidebar",
+            Some("Start with the sidebar collapsed.".into()),
+            collapsed,
+            Some(send(SettingsMsg::SidebarCollapsed(!collapsed))),
+        )
+        .icon(icons::PANEL_LEFT),
+    );
+    items
+}
+
+fn fonts<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    vec![
+        font_size(app, look),
+        font_item(
+            app,
+            look,
+            ui::fonts::FontSlot::Interface,
+            "Interface font",
+            "Menus, buttons, cards and lists",
+        )
+        .icon(icons::TEXT),
+        font_item(
+            app,
+            look,
+            ui::fonts::FontSlot::Code,
+            "Code and terminal font",
+            "Terminals, the editor and code views",
+        )
+        .icon(icons::CODE),
+        font_item(
+            app,
+            look,
+            ui::fonts::FontSlot::Arabic,
+            "Arabic font",
+            "Arabic text in the interface and in panes",
+        )
+        .icon(icons::TOOL_WEB),
+        font_preview(app, look),
+        action(
+            look,
+            "Reset fonts",
+            Some("Fonts go back to the ones Dawsha ships with.".into()),
+            "Reset fonts",
+            Some(Msg::ResetFonts),
+        )
+        .icon(icons::REFRESH),
+    ]
+}
+
+fn companion<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let s = &app.settings;
+    vec![
         toggle(
             look,
             "Companion",
             Some(s.pip.who.settings_line().into()),
             s.companion,
             Some(Msg::SetCompanion(!s.companion)),
-        ),
+        )
+        .icon(icons::PERSON),
         choice(
             look,
             "Tell me when something finishes",
@@ -421,7 +472,8 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             })
             .collect(),
             true,
-        ),
+        )
+        .icon(icons::BELL),
         choice(
             look,
             "Where",
@@ -434,89 +486,57 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
                 })
                 .collect(),
             true,
-        ),
+        )
+        .icon(icons::WINDOW),
         action(
             look,
             "Customize",
             Some("Coat, accessory, behaviour and quiet hours in one place.".into()),
             s.pip.who.customize_entry(),
             Some(Msg::HomeBoard(crate::app::HomeBoardMsg::CustomizePip)),
-        ),
+        )
+        .icon(icons::PALETTE),
         action(
             look,
             "Introduction",
             Some(s.pip.who.replay_line().into()),
             "Replay introduction",
             Some(Msg::Pip(crate::app::PipMsg::ReplayIntro)),
-        ),
-        choice(
-            look,
-            "Sessions grid",
-            None,
-            [
-                ("Calm focus", GridStyle::Focus),
-                ("Mission control", GridStyle::Tiles),
-            ]
-            .into_iter()
-            .map(|(label, style)| {
-                (
-                    label,
-                    prefs.grid_style == style,
-                    send(SettingsMsg::GridStyle(style)),
-                )
-            })
-            .collect(),
-            true,
-        ),
-        toggle(
-            look,
-            "Large session",
-            Some(if prefs.focus_moves_selected {
-                "On: the session you select becomes the large one.".into()
-            } else {
-                "Off: the large session stays put. Applies to Calm focus.".into()
-            }),
-            prefs.focus_moves_selected,
-            Some(send(SettingsMsg::FocusMoves(!prefs.focus_moves_selected))),
-        ),
-        subhead(look, "Fonts", None),
-        font_size(app, look),
-        font_item(
-            app,
-            look,
-            ui::fonts::FontSlot::Interface,
-            "Interface font",
-            "Menus, buttons, cards and lists",
-        ),
-        font_item(
-            app,
-            look,
-            ui::fonts::FontSlot::Code,
-            "Code and terminal font",
-            "Terminals, the editor and code views",
-        ),
-        font_item(
-            app,
-            look,
-            ui::fonts::FontSlot::Arabic,
-            "Arabic font",
-            "Arabic text in the interface and in panes",
-        ),
-        font_preview(app, look),
-        action(
-            look,
-            "Reset fonts",
-            Some("Fonts go back to the ones Dawsha ships with.".into()),
-            "Reset fonts",
-            Some(Msg::ResetFonts),
-        ),
-        subhead(look, "Background image", None),
-    ]);
-    items.extend(crate::view::background::background_rows(app, look));
+        )
+        .icon(icons::PLAY),
+    ]
+}
+
+pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
+    let mut lantern = family::items(app, look, inner_width(app));
+    let mut others = vec![themes(app, look)];
+    if app.settings.theme.is_lantern() {
+        lantern.extend(lantern_items(app, look));
+    } else {
+        others.extend(colour_items(app, look));
+    }
+    others.push(reset_theme(app, look));
     vec![
-        Block::Panel(top),
-        Block::Panel(pages::card(app, look)),
-        Block::Panel(items),
+        Block::Group(
+            "Theme",
+            "Colours for the whole app and the terminals.",
+            lantern,
+        ),
+        Block::Group("Other themes", "", others),
+        Block::Group("Window", "", window(app, look)),
+        Block::Group("Fonts", "", fonts(app, look)),
+        Block::Group(
+            "Background image",
+            "",
+            crate::view::background::background_rows(app, look),
+        ),
+        Block::Group("Motion", "", vec![behaviour::reduce_motion(app, look)]),
+        Block::Group("Companion", "", companion(app, look)),
+        Block::Group(
+            "Pages in the bar",
+            "A hidden page keeps everything it has and keeps working.",
+            pages::rows(app, look),
+        ),
     ]
 }
 

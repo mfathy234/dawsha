@@ -32,7 +32,14 @@ impl Stops {
         let mut presses = self.presses.borrow_mut();
         let focused = self.focus == Some(presses.len());
         presses.push(press);
-        ui::focus_ring(look, focused, ui::tokens::R_TILE, control.into())
+        let ringed = ui::focus_ring(look, focused, ui::tokens::R_TILE, control.into());
+        if focused {
+            iced::widget::container(ringed)
+                .id(super::settings::focus_id())
+                .into()
+        } else {
+            ringed
+        }
     }
 
     pub(super) fn into_presses(self) -> Vec<Msg> {

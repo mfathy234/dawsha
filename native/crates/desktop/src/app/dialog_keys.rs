@@ -157,13 +157,6 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
             super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::Guide(None)),
         ));
     }
-    if app.show_theme_picker {
-        return Some(Msg::SettingsScreen(
-            super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::ThemePicker(
-                false,
-            )),
-        ));
-    }
     if app.show_settings {
         if app.panel.mcp.confirm_remove.is_some() {
             return Some(Msg::CancelRemoveMcp);
@@ -190,6 +183,10 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
     }
     if app.show_settings {
+        if app.settings_screen.reset_ask {
+            let cancel = super::settings_screen::SettingsMsg::CancelReset;
+            return Some(Msg::SettingsScreen(cancel));
+        }
         if app.remote_remove_device.is_some() {
             return Some(Msg::CancelRemoveRemoteDevice);
         }

@@ -4,7 +4,7 @@ use super::{highlights, toggle, Block, Item};
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::bridge::BridgeAction;
-use crate::ui::Look;
+use crate::ui::{icons, Look};
 
 fn send(message: SettingsMsg) -> Msg {
     Msg::SettingsScreen(message)
@@ -35,54 +35,62 @@ fn session_info<'a>(app: &App, look: &Look) -> Item<'a> {
         on,
         action.map(Msg::AskBridge),
     )
+    .icon(icons::INFO)
 }
 
-pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
+fn alerts<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let s = &app.settings;
     let notify = s.notify_needs;
-    let mut items = vec![
-        session_info(app, look),
+    vec![
         toggle(
             look,
             "Notifications",
             Some("Tell me when a session is done or needs me.".into()),
             notify,
             Some(Msg::SetNotifyNeeds(!notify)),
-        ),
+        ).icon(icons::BELL),
         toggle(
             look,
             "Long shell commands",
             Some("After 30 seconds, notify if the shell is hidden or Dawsha is unfocused.".into()),
             s.notify_long_commands,
             notify.then_some(Msg::SetLongCommandNotifications(!s.notify_long_commands)),
-        ),
+        ).icon(icons::TERMINAL),
         toggle(
             look,
             "To-do list done",
-            Some(
-                "Notify when every step of a to-do list is done, unless you are looking at that session."
-                    .into(),
-            ),
+            Some("When every step is done, unless you are looking at that session.".into()),
             s.notify_todo_done,
             notify.then_some(send(SettingsMsg::TodoDone(!s.notify_todo_done))),
-        ),
+        ).icon(icons::CIRCLE_CHECK),
         toggle(
             look,
             "To-do step stuck",
-            Some(
-                "Notify once when a working session has had one step in progress for 10 minutes with no activity in its log."
-                    .into(),
-            ),
+            Some("Once, when a working session has had one step in progress for 10 minutes with no activity in its log.".into()),
             s.notify_todo_stuck,
             notify.then_some(send(SettingsMsg::TodoStuck(!s.notify_todo_stuck))),
-        ),
+        ).icon(icons::TIMER),
+        toggle(
+            look,
+            "Sound",
+            Some("Play a sound with each notification.".into()),
+            s.notification_sound,
+            notify.then_some(Msg::SetNotificationSound(!s.notification_sound)),
+        ).icon(icons::SOUND),
+    ]
+}
+
+fn limits<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let s = &app.settings;
+    vec![
         toggle(
             look,
             "Warn me before a usage limit",
-            Some("Warn at 80% and 95% of Claude and Codex 5-hour and weekly limits.".into()),
+            Some("At 80% and 95% of the Claude and Codex 5-hour and weekly limits.".into()),
             s.warn_usage_limits,
             Some(Msg::SetWarnUsageLimits(!s.warn_usage_limits)),
-        ),
+        )
+        .icon(icons::CHART),
         toggle(
             look,
             "Catch-up",
@@ -92,25 +100,34 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             ),
             s.home_layout.has("away"),
             Some(Msg::SetCatchUp(!s.home_layout.has("away"))),
-        ),
+        )
+        .icon(icons::HISTORY),
+    ]
+}
+
+fn details<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let on = app.settings.watch_pull_requests;
+    vec![
+        session_info(app, look),
         toggle(
             look,
             "Watch pull requests",
-            Some(
-                "Check GitHub for the pull request of each session and show its status. Off means no gh calls, no status chip and no pull request notifications."
-                    .into(),
-            ),
-            s.watch_pull_requests,
-            Some(send(SettingsMsg::WatchPulls(!s.watch_pull_requests))),
+            Some("Check GitHub for the pull request of each session and show its status. Off means no gh calls, no status chip and no pull request notifications.".into()),
+            on,
+            Some(send(SettingsMsg::WatchPulls(!on))),
+        ).icon(icons::PR_OPEN),
+    ]
+}
+
+pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
+    vec![
+        Block::Group("Alerts", "", alerts(app, look)),
+        Block::Group("Limits and catch-up", "", limits(app, look)),
+        Block::Group("Session details", "", details(app, look)),
+        Block::Group(
+            "Highlight rules",
+            "Colour terminal lines that match, and be told about them.",
+            highlights::rows(app, look),
         ),
-        toggle(
-            look,
-            "Sound",
-            Some("Play a sound with each notification.".into()),
-            s.notification_sound,
-            notify.then_some(Msg::SetNotificationSound(!s.notification_sound)),
-        ),
-    ];
-    items.extend(highlights::rows(app, look));
-    vec![Block::Panel(items)]
+    ]
 }

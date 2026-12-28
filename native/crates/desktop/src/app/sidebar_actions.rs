@@ -88,6 +88,10 @@ fn on_pane(app: &mut App, session: u64, next: Msg) -> Task<Msg> {
 
 fn find_focus(app: &mut App) -> Task<Msg> {
     let mut tasks = Vec::new();
+    // Settings hides the sidebar.
+    if app.show_settings {
+        super::background::close_settings(app);
+    }
     if matches!(app.layout, Layout::Files | Layout::Databases) {
         let show = Msg::Sessions(super::sessions::SessionsMsg::Show);
         tasks.push(super::update(app, show));

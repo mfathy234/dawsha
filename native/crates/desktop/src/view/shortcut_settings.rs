@@ -114,17 +114,17 @@ fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
     }
 }
 
-/// The search line with "Restore defaults", and one row for each command.
+/// Asks before every shortcut goes back; `None` while none was changed.
+pub(super) fn ask_restore(app: &App) -> Option<Msg> {
+    (changed(app) > 0).then(|| send(CommandMsg::AskRestore))
+}
+
+/// The search line, and one row for each command.
 pub(super) fn parts<'a>(app: &App, look: &Look) -> (Element<'a, Msg>, Vec<ShortcutRow<'a>>) {
     let search = ui::field(look, "Search actions", app.keyboard.settings.query.clone())
         .search()
         .on_input(|query| send(CommandMsg::Search(query)));
-    let restore = ui::btn(look, Kind::Default, "Restore defaults")
-        .on_press_maybe((changed(app) > 0).then(|| send(CommandMsg::AskRestore)));
-    let mut tools = column![row![Element::from(search), restore]
-        .spacing(ui::tokens::SP2)
-        .align_y(Vertical::Center)]
-    .spacing(ui::tokens::SP2);
+    let mut tools = column![Element::from(search)].spacing(ui::tokens::SP2);
     let rows = visible_rows(app);
     if rows.is_empty() {
         tools = tools.push(ui::empty_line(look, "No shortcut matches."));
@@ -150,11 +150,11 @@ pub(super) fn restore_layer<'a>(app: &App, p: Palette) -> Option<Element<'a, Msg
         format!("{count} you changed will go back to the defaults."),
     );
     let cancel = ui::btn(&look, Kind::Default, "Cancel").on_press(send(CommandMsg::CancelRestore));
-    let confirm = ui::btn(&look, Kind::Primary, format!("Restore {count}"))
+    let confirm = ui::btn(&look, Kind::Primary, format!("Reset {count}"))
         .on_press(send(CommandMsg::ConfirmRestore));
     let dialog = ui::dialog_frame(
         &look,
-        "Restore default shortcuts?",
+        "Reset keyboard shortcuts?",
         message.into(),
         vec![cancel.into(), confirm.into()],
     );

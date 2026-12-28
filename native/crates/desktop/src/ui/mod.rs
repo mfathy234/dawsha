@@ -227,9 +227,9 @@ pub use layout::{
     top_bar, view_switch, View, SIDE_SCROLL,
 };
 pub use list::{
-    data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, menu_tab,
-    option_row, panel, pref_row, pref_stack, row_mark, setting_row, setting_row_flush, sort_head,
-    sticky_table, subhead, table_frame, tall_row, Lead,
+    card_row, data_cell, data_cell_aligned, fit_line, fold_header, group_header, head_cell,
+    led_row, list_row, menu_tab, option_row, panel, pref_group, pref_row, pref_stack, row_mark,
+    setting_row, setting_row_flush, sort_head, sticky_table, table_frame, tall_row, Lead,
 };
 pub use look::{Ink, Look};
 pub use markdown::{

@@ -64,9 +64,9 @@ Integer sizes only (the current CSS has 11.5 and 12.5; they are rounded here so 
 | Role | Size / line | Weight | Colour | Used for |
 |---|---|---|---|---|
 | `metric_xl` | 40 / 40 | 600 | `anchor_ink` | the one big number in an anchor card |
-| `display` | 28 / 32 | 600 | `text` | Home greeting; tile values on Usage |
-| `page_title` | 20 / 28 | 600 | `text` | every page header except Home |
-| `dialog_title` | 16 / 24 | 600 | `text` | dialog and popover titles, empty-state titles |
+| `display` | 28 / 32 | 600 | `text` | Home greeting; tile values on Usage; Settings page titles |
+| `page_title` | 20 / 28 | 600 | `text` | every page header except Home and Settings; Settings groups |
+| `dialog_title` | 16 / 24 | 600 | `text` | dialog and popover titles, empty-state titles, Settings rows |
 | `section_title` | 14 / 20 | 600 | `text` | section headings inside a page |
 | `card_title` | 13 / 20 | 600 | `text` | card heads, list row titles, table header emphasis |
 | `body` | 13 / 20 | 400 | `text` | default text |
@@ -339,6 +339,7 @@ How to build: repeating gradients are not available, so draw on a canvas. (1) Tr
 - Segment: height 28 (compact 24 inside toolbars and pane headers), padding 0 14 (compact 0 10), radius pill, `label` 13/500, `text_2`. Optional 14 px leading icon, gap 6.
 - Hover: `hover`, `text`. Selected: fill `accent`, ink `on_accent`; hover on selected does nothing.
 - Quiet variant (pane header "Terminal | Chat", file "File | Changes"): track `fill_neutral` at 6% with no ring; selected segment is `surface` with `ring` and `text` ink, not accent. Use quiet when an accent segment would compete with an accent element already in the same bar.
+- Tinted variant (settings rows): the quiet track; the selected segment is `accent_soft` with `accent_ink` and an `accent_ink`@45 edge, as the open entry of the Settings menu.
 - 2 to 5 options, one word each. More than 5, or long labels, is a select or tabs.
 - Replaces every pair of On/Off buttons that is really a choice between modes. A plain on/off is a toggle (3.12).
 - Disabled segment: 55% alpha, skipped by arrow keys.
@@ -418,6 +419,20 @@ Refinement: the current app mixes 8, 12 and pill radii on inputs. Rule: pill = s
 - Rows in a plain list have 2 px gaps and no dividers. Rows in a panel (settings) are 56 min high, have no radius and no hover, and are separated by a 1 px `line` rule inset to the panel padding.
 - Group header row: 28 high, `caption`/12 px medium `text_3`, optional counter chip, optional collapse chevron.
 - Sidebar error line ("Folder not found"): 16 icon + 12/16 text in `danger`, action as a default sm button at the end.
+
+### 3.14b Settings page
+
+- Settings uses the same bar, cards (3.5), controls, corners, colours and type roles as the rest. It has no sizes of its own; it is read more than scanned, so it takes the larger roles below.
+- The projects list is hidden while Settings is open; the menu stands in its place, at its width.
+- Menu: "Back to sessions" and the search stay, the list scrolls. The pages stand in named groups (`SettingsSection::GROUPS`) under a group header row (3.14) that folds. An entry is a 16 px icon and one name, 32 high, pill; the open one is `accent_soft` with `accent_ink`, as in the top bar. A search or the arrow keys open a folded group.
+- Page: one centred column, at most 1100 px, that scrolls as a whole. It opens with a `display` title and one `body` sentence, with "Reset defaults" (lg) at their end where the page has it. No seam under them; 32 px between groups.
+- Group (`ui::pref_group`): a `page_title` over one card of rows. A sentence stands under the title only when it says more than the title does.
+- Row (`ui::pref_row`): a 20 px icon (`Item::icon`), a `dialog_title` title, a short `body` hint, and the control at the end. A 1 px `seam` parts the rows, inset to the card padding. The person's own things (rules, presets, logins) have no icon.
+- A group holds 1 to 7 rows about one thing. A new setting joins the group it belongs to; General is not the default place for it.
+- Say what the setting does; keep every fact about secrets, deletion and permissions.
+- A wrong typed value: the field's own error (3.11). A setting that could not be saved goes back, and a callout over the page says so.
+- "Reset defaults" (`app/settings_reset.rs`): each page lists its own settings there, and a new setting joins its page's list. It asks first and names what changes. It never touches logins, tokens, permissions, prompts, rules or recordings.
+- A new row's title also goes into the search words in `view/settings/search.rs`; a test checks it. A renamed row keeps its old name with `Item::also`.
 
 ### 3.15 Table / grid
 

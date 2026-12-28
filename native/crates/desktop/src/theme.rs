@@ -116,6 +116,8 @@ mod accents;
 mod data;
 pub mod lantern;
 pub(crate) mod tone;
+#[cfg(test)]
+pub(crate) use accents::{contrast, over};
 pub use accents::{palette, swatch_id, swatched};
 pub use tone::palette_of;
 

@@ -1,9 +1,9 @@
 //! Settings > Accounts: the saved Claude logins and what Dawsha does near a limit and on a switch.
 
-use super::{choice, subhead, toggle, Block, Item};
+use super::{choice, toggle, Block, Item};
 use crate::accounts_view::AccountsView;
 use crate::app::{App, Msg};
-use crate::ui::{self, Ink, Kind, Look, Role};
+use crate::ui::{self, icons, Ink, Kind, Look, Role};
 use crate::view::account_card::{account_card, CardState};
 use crate::view::stops::Stops;
 use dawsha_accounts::{AccountSettings, NearLimit, OpenTabs, PickBy, WindowChoice};
@@ -202,7 +202,6 @@ fn preferences<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         )
     };
     vec![
-        subhead(look, "Switching", None),
         choice(
             look,
             "When an account nears its limit",
@@ -217,7 +216,7 @@ fn preferences<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
                 near("Switch", NearLimit::Auto),
             ],
             true,
-        ),
+        ).icon(icons::CHART),
         choice(
             look,
             "At",
@@ -229,7 +228,7 @@ fn preferences<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
                 threshold("95%", 95.0),
             ],
             on,
-        ),
+        ).icon(icons::CIRCLE_ALERT),
         choice(
             look,
             "Watch",
@@ -240,7 +239,7 @@ fn preferences<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
                 window("Either", WindowChoice::Either),
             ],
             on,
-        ),
+        ).icon(icons::EYE),
         choice(
             look,
             "Move to",
@@ -250,7 +249,7 @@ fn preferences<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
                 pick("Next in list", PickBy::Order),
             ],
             on,
-        ),
+        ).icon(icons::SWAP),
         choice(
             look,
             "Open Claude tabs on a switch",
@@ -261,21 +260,21 @@ fn preferences<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
                 tabs("Leave running", OpenTabs::Leave),
             ],
             true,
-        ),
+        ).icon(icons::TAB_LIST),
         toggle(
             look,
             "Fetch limits for every account",
             Some("Asks Anthropic for each saved account\u{2019}s usage every few minutes, with that account\u{2019}s own login.".into()),
             s.fetch_limits,
             Some(changed(s, |next| next.fetch_limits = !s.fetch_limits)),
-        ),
+        ).icon(icons::REFRESH),
         toggle(
             look,
             "Account switcher on the main screen",
             Some("The active account\u{2019}s name next to Settings. Click it to switch.".into()),
             s.show_in_topbar,
             Some(changed(s, |next| next.show_in_topbar = !s.show_in_topbar)),
-        ),
+        ).icon(icons::PERSON),
     ]
 }
 
@@ -284,7 +283,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let mut blocks = saved(app, look, &stops);
     // The cards' stops stand before the rows below them.
     blocks.push(Block::Stops(stops.into_presses()));
-    blocks.push(Block::Panel(preferences(app, look)));
+    blocks.push(Block::Group("Switching", "", preferences(app, look)));
     blocks.push(Block::Free(
         ui::tc(look, Role::Secondary, Ink::Text3, FOOTNOTE).into(),
     ));

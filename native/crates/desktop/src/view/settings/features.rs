@@ -3,7 +3,7 @@
 use super::{toggle, Block};
 use crate::agent_settings::FeatureId;
 use crate::app::{App, Msg};
-use crate::ui::{self, Look, Role};
+use crate::ui::{self, icons, Look, Role};
 
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let state = &app.agent_settings;
@@ -24,9 +24,14 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
                     .is_none()
                     .then_some(Msg::SetAgentFeature(id, !on)),
             )
+            .icon(icons::TOOL_TODO)
         })
         .collect();
-    let mut blocks = vec![Block::Panel(items)];
+    let mut blocks = vec![Block::Group(
+        "Switches",
+        "Changes apply to new Claude sessions, not ones already open.",
+        items,
+    )];
     if let Some(path) = &state.features_file {
         blocks.push(Block::Free(
             ui::t(look, Role::Caption, path.display().to_string()).into(),

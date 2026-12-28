@@ -2,6 +2,23 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [Unreleased]
+
+### Changed
+
+- **Settings** is easier to find your way in. It has a menu of icons and groups that fold, larger titles, and an icon on most settings. What was one long list in **General** is now in **General**, **Sessions**, **Terminal** and **History and recordings**. Your settings are unchanged. You choose a theme on the page itself; the separate theme window is gone. The command palette's shortcut is in **Keyboard shortcuts**, and **Your layout** moved from **Agent status** to **Sessions**.
+- Some settings have clearer names, such as **Launch at startup** and **Prevent sleep during agent activity**. The search still finds them by their old names, and Enter goes to the first setting found.
+
+### Added
+
+- **Reset defaults** in **General**, **Appearance**, **Notifications**, **Sessions** and **Terminal**. It names what will change and asks first. It never touches logins, permissions, saved prompts, highlight rules or recordings.
+- **PlantUML path** has a **Browse** button, and typed paths have **Clear**.
+
+### Fixed
+
+- **Keyboard in Settings:** Tab and the arrows now always scroll to the setting they are on. A page you open starts at its top.
+- A wrong path or number in Settings is now marked in red with the reason under it. A setting that could not be saved says so over the page, wherever you have scrolled.
+
 ## [2.0.9] - 2026-12-28
 
 ### Added

@@ -376,28 +376,23 @@ pub fn named_scroll_fit<'a, M: 'a>(
         .into()
 }
 
-/// The Settings page's scroll area: the column starts under the header and keeps one gutter.
+/// The Settings page's scroll area: one gutter around the page's column.
 pub fn settings_scroll<'a, M: 'a>(
     look: &Look,
     id: iced::widget::Id,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
     let look = *look;
-    scrollable(
-        container(content)
-            .padding(Padding {
-                top: SP4,
-                right: SP7,
-                bottom: SP7,
-                left: SP7,
-            })
-            .width(Length::Fill),
-    )
-    .id(id)
-    .direction(thin())
-    .height(Length::Fill)
-    .style(move |theme, status| scroll_style(&look, theme, status))
-    .into()
+    // The bar runs in the side padding, so the page stands in the same place with and without it.
+    let bar = scrollable::Scrollbar::new()
+        .width(LIST_BAR)
+        .scroller_width(6);
+    scrollable(container(content).padding(SP7).width(Length::Fill))
+        .id(id)
+        .direction(scrollable::Direction::Vertical(bar))
+        .height(Length::Fill)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
 }
 
 /// A plain vertical scroll area sized as one pane in a split view.

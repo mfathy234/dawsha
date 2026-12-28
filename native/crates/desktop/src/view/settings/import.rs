@@ -3,7 +3,7 @@
 use super::{line, Block, Item, Keys};
 use crate::app::{App, Msg};
 use crate::data_import::ImportMsg;
-use crate::ui::{self, Kind, Look};
+use crate::ui::{self, icons, Kind, Look};
 use iced::widget::row;
 
 fn open() -> Msg {
@@ -29,6 +29,7 @@ fn remove<'a>(look: &Look, name: &str) -> Item<'a> {
             next: None,
         },
     )
+    .icon(icons::ERASER)
 }
 
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
@@ -51,9 +52,9 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             back: None,
             next: None,
         },
-    )];
+    ).icon(icons::DOWNLOAD)];
     rows.extend(app.old_app.as_deref().map(|name| remove(look, name)));
-    rows.push(line(
+    let file = line(
         look,
         "Settings file",
         Some(
@@ -66,6 +67,9 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             back: None,
             next: Some(Msg::ExportSettings),
         },
-    ));
-    vec![Block::Panel(rows)]
+    ).icon(icons::FILE);
+    vec![
+        Block::Group("Dawsha 1", "", rows),
+        Block::Group("Another PC", "", vec![file]),
+    ]
 }

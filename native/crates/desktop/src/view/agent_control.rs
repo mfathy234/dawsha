@@ -1,14 +1,14 @@
 //! Agent control on screen: its Settings rows, the question before it is turned on, the request an agent waits on, and the
 //! notice after an agent opened a pane.
 
-use super::settings::{action, line, subhead, toggle, Item, Keys};
+use super::settings::{line, toggle, Item, Keys};
 use crate::agent_control::approvals::Decision;
 use crate::app::escape_request;
 use crate::app::{AgentMsg, App, Msg};
 use crate::skills_service::SkillOp;
 use crate::skills_view;
 use crate::theme::Palette;
-use crate::ui::{self, Ink, Kind, Look, Role, Size, Tone};
+use crate::ui::{self, icons, Ink, Kind, Look, Role, Size, Tone};
 use dawsha_core::ids::SessionId;
 use iced::widget::{column, container, row};
 use iced::{Element, Length};
@@ -33,24 +33,23 @@ pub(super) fn settings_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         if on { Tone::Needs } else { Tone::Muted },
         if on { "On" } else { "Off" },
     );
-    let about = "Agents running in Dawsha panes can open panes, send prompts to other agents and wait for them, through the dawsha agent command. Off unless you turn it on.";
-    let mut rows = vec![
-        subhead(look, "Agents controlling Dawsha", Some(badge.into())),
-        Item::new(
-            about,
-            container(ui::tc(look, Role::Secondary, Ink::Text2, about))
-                .padding([ui::tokens::SP3, ui::tokens::SP4]),
-            Keys::default(),
-        ),
-    ];
+    let (label, press) = if on {
+        ("Turn off", AgentMsg::TurnOff)
+    } else {
+        ("Turn on…", AgentMsg::AskTurnOn)
+    };
+    let button = ui::btn(look, Kind::Default, label).on_press(msg(press.clone()));
+    let mut rows = vec![line(
+        look,
+        "Let agents control Dawsha",
+        None,
+        row![Element::from(badge), button]
+            .spacing(ui::tokens::SP3)
+            .align_y(iced::Alignment::Center),
+        Keys::press(Some(msg(press))),
+    )
+    .icon(icons::TOOL_AGENT)];
     if !on {
-        rows.push(action(
-            look,
-            "Let agents control Dawsha",
-            None,
-            "Turn on…",
-            Some(msg(AgentMsg::AskTurnOn)),
-        ));
         return rows;
     }
     let allowed = row![
@@ -65,35 +64,37 @@ pub(super) fn settings_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         ))),
     ]
     .spacing(ui::tokens::SP4);
-    rows.push(line(
-        look,
-        "Allowed agents",
-        Some("Only these agents can use the dawsha agent command from their panes.".into()),
-        allowed,
-        Keys::default(),
-    ));
-    rows.push(toggle(
-        look,
-        "Ask me before an agent opens a pane",
-        Some("Shows the agent, folder and command first.".into()),
-        agents.ask_open,
-        Some(msg(AgentMsg::AskOpen(!agents.ask_open))),
-    ));
-    rows.push(toggle(
-        look,
-        "Ask me before an agent types into another agent",
-        Some("Shows both sessions and the exact text. Allow once, Always or Deny.".into()),
-        agents.ask_prompt,
-        Some(msg(AgentMsg::AskPrompt(!agents.ask_prompt))),
-    ));
+    rows.push(
+        line(
+            look,
+            "Allowed agents",
+            Some("Only these agents can use the dawsha agent command from their panes.".into()),
+            allowed,
+            Keys::default(),
+        )
+        .icon(icons::PERSON),
+    );
+    rows.push(
+        toggle(
+            look,
+            "Ask me before an agent opens a pane",
+            Some("Shows the agent, folder and command first.".into()),
+            agents.ask_open,
+            Some(msg(AgentMsg::AskOpen(!agents.ask_open))),
+        )
+        .icon(icons::LAYOUT),
+    );
+    rows.push(
+        toggle(
+            look,
+            "Ask me before an agent types into another agent",
+            Some("Shows both sessions and the exact text. Allow once, Always or Deny.".into()),
+            agents.ask_prompt,
+            Some(msg(AgentMsg::AskPrompt(!agents.ask_prompt))),
+        )
+        .icon(icons::TERMINAL),
+    );
     rows.extend(skill_rows(app, look));
-    rows.push(action(
-        look,
-        "Agent control",
-        None,
-        "Turn off agent control",
-        Some(msg(AgentMsg::TurnOff)),
-    ));
     rows
 }
 

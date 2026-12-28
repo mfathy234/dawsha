@@ -83,10 +83,14 @@ pub enum MoreMsg {
     ReduceMotion(crate::settings_more::ReduceMotion),
     CompactRows(bool),
     OpenAs(crate::pane::Kind, bool),
-    ThemePicker(bool),
     Focus(Typed),
     Input(Typed, String),
     Submit(Typed),
+    /// Empty a typed path.
+    Clear(Typed),
+    /// Pick the PlantUML jar in the system's file dialog.
+    BrowseJar,
+    JarPicked(Option<String>),
     Planned(Limits, Plan),
     ConfirmLimit,
     CancelLimit,
@@ -151,10 +155,20 @@ pub(super) fn update(app: &mut App, message: MoreMsg) -> Task<Msg> {
             super::prefs::change_settings(app, |settings| settings.show_all_ports = on)
         }
         MoreMsg::OpenAs(kind, chat) => save(app, |more| more.chat_views.set(kind, chat)),
-        MoreMsg::ThemePicker(open) => app.show_theme_picker = open,
         MoreMsg::Focus(field) => return iced::widget::operation::focus(field.id()),
         MoreMsg::Input(field, text) => input(app, field, text),
         MoreMsg::Submit(field) => return submit(app, field),
+        MoreMsg::Clear(field) => {
+            input(app, field, String::new());
+            app.settings_screen.typed.drafts.remove(&field);
+        }
+        MoreMsg::BrowseJar => return pick_jar(),
+        MoreMsg::JarPicked(path) => {
+            if let Some(path) = path {
+                input(app, Typed::JarPath, path);
+                return submit(app, Typed::JarPath);
+            }
+        }
         MoreMsg::Planned(limits, plan) => {
             if plan.ids.is_empty() {
                 apply_limits(app, limits);
@@ -206,6 +220,20 @@ pub(super) fn update(app: &mut App, message: MoreMsg) -> Task<Msg> {
         }
     }
     Task::none()
+}
+
+fn pick_jar() -> Task<Msg> {
+    crate::work::perform(
+        async {
+            rfd::AsyncFileDialog::new()
+                .set_title("Choose the PlantUML jar")
+                .add_filter("Java archive", &["jar"])
+                .pick_file()
+                .await
+                .map(|file| file.path().display().to_string())
+        },
+        |path| Msg::SettingsScreen(SettingsMsg::More(MoreMsg::JarPicked(path))),
+    )
 }
 
 fn input(app: &mut App, field: Typed, text: String) {

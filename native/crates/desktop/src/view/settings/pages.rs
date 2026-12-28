@@ -6,33 +6,22 @@ use crate::app::{App, Msg};
 use crate::page_bar::Page;
 use crate::ui::{self, icons, Ink, Kind, Look, Role};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, row};
+use iced::widget::{container, row};
 use iced::{Element, Length, Padding};
 
 const ROW: f32 = 40.0;
-const HINT_WIDTH: f32 = 440.0;
-const HINT: &str =
-    "Choose the pages in the bar. A hidden page keeps everything it has and keeps working. \
-                    Find it under More or with search (Ctrl+K).";
 
-fn head<'a>(look: &Look) -> Item<'a> {
-    let show_all = Msg::Pages(PagesMsg::ShowAll);
-    let words = column![
-        ui::t(look, Role::CardTitle, "Pages"),
-        container(ui::tc(look, Role::Secondary, Ink::Text2, HINT)).max_width(HINT_WIDTH),
-    ]
-    .spacing(2);
-    let button = ui::btn(look, Kind::Ghost, "Show all")
-        .size(ui::Size::Sm)
-        .on_press(show_all.clone());
-    let face =
-        container(row![container(words).width(Length::Fill), button].spacing(ui::tokens::SP4))
-            .id(iced::widget::Id::new(PAGES_CARD))
-            .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP4]));
+fn show_all<'a>(look: &Look) -> Item<'a> {
+    let press = Msg::Pages(PagesMsg::ShowAll);
+    let title = "Show every page";
+    let hint = "Find a hidden page under More or with search (Ctrl+K).";
+    let button = ui::btn(look, Kind::Ghost, "Show all").on_press(press.clone());
+    let face = container(ui::pref_row(look, title, Some(hint.into()), button))
+        .id(iced::widget::Id::new(PAGES_CARD));
     Item::new(
-        format!("Pages Show all {HINT}"),
+        super::words(title, Some(hint)),
         face,
-        Keys::press(Some(show_all)),
+        Keys::press(Some(press)),
     )
 }
 
@@ -54,21 +43,25 @@ fn page_row<'a>(app: &App, look: &Look, page: Page) -> Item<'a> {
     };
     let face = container(
         row![
-            ui::icon_sized(page.icon(), ui::tokens::ICON_MD, look.p.text2),
+            ui::icon_sized(page.icon(), ui::tokens::ICON_XL, look.p.text2),
             container(ui::line(look, Role::Body, Ink::Text, page.label())).width(Length::Fill),
             end,
         ]
-        .spacing(ui::tokens::SP3)
+        .spacing(ui::tokens::SP4)
         .align_y(Vertical::Center),
     )
     .height(Length::Fixed(ROW))
     .align_y(Vertical::Center)
     .padding(Padding::from([0.0, ui::tokens::SP4]));
-    Item::new(format!("Pages {}", page.label()), face, Keys::press(press))
+    Item::new(
+        super::words(page.label(), Some("Pages")),
+        face,
+        Keys::press(press),
+    )
 }
 
-pub(super) fn card<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
-    let mut items = vec![head(look)];
+pub(super) fn rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let mut items = vec![show_all(look)];
     items.extend(Page::ALL.into_iter().map(|page| page_row(app, look, page)));
     items
 }

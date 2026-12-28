@@ -167,6 +167,15 @@ impl PagePrefs {
         }
     }
 
+    /// Whether the bar holds the pages a first run starts with.
+    pub fn is_as_first_run(&self) -> bool {
+        self.hidden == Self::first_run().hidden
+    }
+
+    pub fn back_to_first_run(&mut self) {
+        self.hidden = Self::first_run().hidden;
+    }
+
     pub fn show_all(&mut self) {
         self.hidden.clear();
     }
