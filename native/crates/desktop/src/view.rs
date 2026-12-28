@@ -118,6 +118,7 @@ mod in_chat;
 #[cfg(test)]
 mod layout_check;
 pub(crate) mod layouts;
+mod limit_switch;
 mod limits_menu;
 mod mcp;
 mod mcp_details;
@@ -429,6 +430,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(pr_watch::command_dialog(app, p));
     slots.push(branch_picker::branch_picker(app, p));
     slots.push(group(orch::layers(app, p)));
+    slots.push(group(limit_switch::layers(app, p)));
     slots.push(missions::ask_layer(app, p));
     slots.push(app.agent_update.ask.as_ref().map(|plan| {
         let look = crate::ui::Look::new(p);

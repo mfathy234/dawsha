@@ -50,6 +50,22 @@ pub(super) fn spawn_request(
     spawn(app, index, extra, cwd, request, None, Opening::default())
 }
 
+/// As [`spawn_request`], without the full access flag when `capped`, whatever the settings say.
+pub(super) fn spawn_capped(
+    app: &mut App,
+    index: usize,
+    extra: Vec<String>,
+    cwd: String,
+    request: Option<u64>,
+    capped: bool,
+) -> Option<String> {
+    let opening = Opening {
+        capped,
+        ..Opening::default()
+    };
+    spawn(app, index, extra, cwd, request, None, opening)
+}
+
 /// Starts launcher `index` in `cwd` the way one dialog asked, for this launch only.
 pub(super) fn spawn_opening(app: &mut App, index: usize, cwd: String, opening: Opening) {
     let args = &mut app.start.args;
@@ -102,7 +118,7 @@ fn spawn(
         access.set(kind, true);
     }
     // A command put in place of the agent gets no flags of ours, as in Dawsha 1.
-    if super::starts_with_full_access(access, index) {
+    if !opening.capped && super::starts_with_full_access(access, index) {
         crate::settings_start::add_full_access(&mut extra, kind, access);
     }
     let (program, args) = match kind {
@@ -218,6 +234,7 @@ mod tests {
         let once = Opening {
             chat: None,
             full_access: true,
+            capped: false,
         };
         let ticked = spawn(&mut app, claude, Vec::new(), cwd.clone(), None, None, once);
         let next = spawn_launcher(&mut app, claude, Vec::new(), cwd);

@@ -25,6 +25,7 @@ const REFUSED: &[(&str, &str)] = &[
     ("factoryTools", "inbox and runs access for agents"),
     ("appTools", "cost, release and clean-up access for agents"),
     ("orchestrator", "the Orchestrator's switches"),
+    ("limitSwitch", "switching agents at a usage limit"),
     ("remoteAccess", "remote access"),
     ("remoteAccessAutoReconnect", "remote access"),
     ("presets", "presets"),

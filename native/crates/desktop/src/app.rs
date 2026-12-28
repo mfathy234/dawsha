@@ -96,6 +96,7 @@ pub mod lantern_offer;
 pub(crate) use self::keys::escape_request;
 mod launch;
 mod layout_snapshots;
+pub mod limit_switch;
 mod restore;
 pub use layout_snapshots::{snapshot_name, when};
 pub use restore::{
@@ -934,6 +935,7 @@ pub struct App {
     pub orch: crate::orch::Screen,
     /// The Orchestrator's page: its tab, its run and its pictures.
     pub factory: factory::FactoryState,
+    pub limit_switch: limit_switch::State,
     /// The Orchestrator's inbox as its page draws it, and what is held besides.
     pub inbox: crate::inbox_items::InboxState,
     pub inbox_held: orch_inbox::Held,
@@ -2001,6 +2003,7 @@ pub enum Msg {
     OrchUi(crate::orch::OrchUiMsg),
     /// A press on the Orchestrator's page.
     Factory(factory::FactoryMsg),
+    LimitSwitch(limit_switch::LimitSwitchMsg),
     /// To-do progress from the open agent logs.
     TodoFeedLoaded(
         Vec<(
@@ -2455,6 +2458,7 @@ impl App {
             missions: MissionsState::default(),
             orch: crate::orch::Screen::default(),
             factory: factory::FactoryState::default(),
+            limit_switch: Default::default(),
             inbox: Default::default(),
             inbox_held: Default::default(),
             services: ServicesState::new(),
@@ -3413,6 +3417,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(palette::chats::tick(app, now));
             cli_tasks.push(slow::tick(app, now));
             cli_tasks.push(factory::tick(app));
+            cli_tasks.push(limit_switch::tick(app, now));
             let mut refreshes = Vec::new();
             if app.panel.workers_due(now) {
                 refreshes.push(workers_read(app));
@@ -4436,6 +4441,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ConfirmDeleteAllRecordings => recordings::confirm_delete_all(app),
         Msg::OrchUi(message) => return orch_ui::update(app, message),
         Msg::Factory(message) => return factory::update(app, message),
+        Msg::LimitSwitch(message) => return limit_switch::update(app, message),
         Msg::MissionsRead => return missions_read(app),
         Msg::MissionsLoaded(result) => missions_loaded(app, result),
         Msg::SelectMission(id) => select_mission(app, id),

@@ -390,7 +390,15 @@ pub(super) fn prepared(app: &mut App, request: u64, result: Result<Prepared, Str
     let launch = &mut app.orchestrator.engine.launches[at];
     launch.prompt = prompt;
     launch.stage = Stage::Spawning(Instant::now() + SPAWN_WAIT);
-    let spawned = crate::app::launch::spawn_request(app, index, args, made.cwd, Some(request));
+    let capped = task.as_deref().is_some_and(|task| {
+        run_of(app, &id).is_some_and(|run| !dawsha_orchestrator::moves::may_have_full(&run, task))
+    });
+    if let Some(task) = &task {
+        let full = !capped && crate::app::starts_with_full_access(app.settings.full_access, index);
+        crate::app::limit_switch::started(app, &id, task, full);
+    }
+    let spawned =
+        crate::app::launch::spawn_capped(app, index, args, made.cwd, Some(request), capped);
     if spawned.is_none() {
         let why = app.status.clone();
         fail(

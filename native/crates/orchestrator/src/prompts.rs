@@ -54,6 +54,10 @@ pub fn task(run: &Run, task: &Task, rules: &[String], again: Option<&str>) -> St
         Role::Break => breaker(run, task, rules),
         Role::Weed => weed(run, rules),
     };
+    let text = match crate::moves::last(run, &task.id) {
+        Some(moved) => format!("{text}\n{}", moved.handover),
+        None => text,
+    };
     format!("{text}\n{OWN_PROGRAMS}")
 }
 

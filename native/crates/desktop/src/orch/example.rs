@@ -226,6 +226,7 @@ pub fn run(kind: &str, project: &str, now: i64) -> Option<Run> {
         steps: Default::default(),
         round: 0,
         findings: Vec::new(),
+        moves: Vec::new(),
         weeds: Vec::new(),
     };
     match kind {

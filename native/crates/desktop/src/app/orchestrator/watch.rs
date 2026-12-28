@@ -323,6 +323,10 @@ fn follow(app: &mut App, id: &str, now: Instant) -> Vec<Task<Msg>> {
                 let over = wait.is_none() && until.is_none_or(|at| at <= now_ms());
                 if working || over {
                     change(app, id, |run| flow::carried_on(run, &task.id, now_ms()));
+                } else {
+                    tasks.push(crate::app::limit_switch::at_limit(
+                        app, id, &task.id, session,
+                    ));
                 }
                 continue;
             }

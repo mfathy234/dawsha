@@ -252,6 +252,21 @@ fn begin(app: &mut App, to: Choice) -> Task<Msg> {
     advance(app)
 }
 
+/// Hands the chat of `session` to `model` with `words` as the next message, the way the model list does.
+pub(super) fn hand_on(app: &mut App, session: SessionId, model: Model, words: &str) -> Task<Msg> {
+    app.chat.select(Some(session));
+    choose(app, model);
+    let to = (chosen(app), false);
+    hold(
+        app,
+        to,
+        words.to_owned(),
+        words.to_owned(),
+        Vec::new(),
+        false,
+    )
+}
+
 /// The message a limit stopped goes to `model`.
 fn carry_on(app: &mut App, model: Model) -> Task<Msg> {
     choose(app, model);
