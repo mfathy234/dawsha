@@ -37,6 +37,7 @@ pub(super) fn show(app: &mut App) -> Task<Msg> {
         app.releases.project = current
             .filter(|folder| folders.contains(folder))
             .or_else(|| folders.first().cloned());
+        refill(app);
     }
     Task::batch([stored(app), read(app)])
 }
@@ -106,17 +107,13 @@ fn save(app: &mut App) -> Task<Msg> {
     let Some((path, order, saved)) = snapshot(app) else {
         return Task::none();
     };
-    let folder = app.releases.project.clone().unwrap_or_default();
     crate::work::perform(
         async move { store::write(&path, order, &saved) },
         |written| written,
     )
-    .then(move |written| match written {
+    .then(|written| match written {
         Ok(()) => Task::none(),
-        Err(why) => Task::done(done(Rm::Stuck {
-            folder: folder.clone(),
-            why,
-        })),
+        Err(why) => Task::done(done(Rm::SaveFailed(why))),
     })
 }
 
@@ -129,10 +126,15 @@ fn change(app: &mut App, edit: impl FnOnce(&mut Project)) {
     }
 }
 
-/// Puts the kept notes, or else the drafted ones, into the editor.
+/// Puts the kept notes, or else a stopped run's, or else the drafted ones, into the editor.
 fn refill(app: &mut App) {
     let drafted = app.releases.page().map(|page| page.drafted.clone());
-    let words = app.releases.kept().notes.or(drafted).unwrap_or_default();
+    let kept = app.releases.kept();
+    let stopped = kept.run.filter(|run| run.next().is_some());
+    let words = kept.notes.or(stopped.map(|run| run.notes)).or(drafted);
+    let filled = words.is_some() && app.releases.saved.is_some();
+    app.releases.notes_for = app.releases.project.clone().filter(|_| filled);
+    let words = words.unwrap_or_default();
     if app.releases.notes.text().trim_end() != words.trim_end() {
         app.releases.notes = text_editor::Content::with_text(&words);
     }
@@ -141,7 +143,7 @@ fn refill(app: &mut App) {
 fn edit(app: &mut App, action: text_editor::Action) {
     let changes = action.is_edit();
     let full = app.releases.notes.text().len() >= dawsha_devops::release::NOTES_LIMIT;
-    if app.releases.saved.is_none()
+    if !app.releases.notes_filled()
         || (full && matches!(action, text_editor::Action::Edit(ref e) if adds(e)))
     {
         return;
@@ -173,7 +175,7 @@ fn resume_ask(app: &App) -> Option<Ask> {
 }
 
 fn press(app: &mut App) {
-    if app.releases.is_active() {
+    if app.releases.is_active() || !app.releases.notes_filled() {
         return;
     }
     let going = app.releases.run().is_some_and(|run| run.next().is_some());
@@ -203,6 +205,9 @@ fn confirm(app: &mut App) -> Task<Msg> {
     let Some(ask) = app.releases.ask.take() else {
         return Task::none();
     };
+    if app.releases.notes_for.as_ref() != Some(&ask.folder) {
+        return Task::none();
+    }
     let Some(saved) = app.releases.saved.as_mut() else {
         return Task::none();
     };
@@ -422,7 +427,7 @@ pub(super) fn update(app: &mut App, message: Rm) -> Task<Msg> {
             app.releases.project = Some(folder);
             app.releases.chosen_pull = None;
             app.releases.show_log = false;
-            app.releases.notes = text_editor::Content::new();
+            refill(app);
             return Task::batch([leaving, read(app)]);
         }
         Rm::Refresh => return read(app),
@@ -486,6 +491,7 @@ pub(super) fn update(app: &mut App, message: Rm) -> Task<Msg> {
             stuck(app, folder, why);
             return save(app);
         }
+        Rm::SaveFailed(why) => app.status = why,
         Rm::Wake(folder) => {
             if app.releases.active.contains(&folder) {
                 return step(app, folder);
@@ -518,4 +524,44 @@ pub(super) fn update(app: &mut App, message: Rm) -> Task<Msg> {
         Rm::Answer(reply, answer) => release_answer(app, &reply, *answer),
     }
     Task::none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Settings;
+
+    fn app_on(folder: &str, run: Run) -> App {
+        let mut app = App::new(None, String::new(), Settings::default());
+        let mut saved = Saved::default();
+        saved.projects.entry(folder.into()).or_default().run = Some(run);
+        app.releases.saved = Some(saved);
+        app.releases.project = Some(folder.into());
+        app
+    }
+
+    #[test]
+    fn a_stopped_run_is_asked_about_again_only_with_its_own_notes() {
+        let run = Run {
+            merge_sha: Some("merged".into()),
+            notes: "Kept words.".into(),
+            ..Run::default()
+        };
+        let mut app = app_on("project", run);
+        press(&mut app);
+        assert!(app.releases.ask.is_none());
+        refill(&mut app);
+        press(&mut app);
+        let asked = app.releases.ask.as_ref().map(|ask| ask.run.notes.as_str());
+        assert_eq!(asked, Some("Kept words."));
+    }
+
+    #[test]
+    fn a_failed_save_leaves_a_running_release_running() {
+        let mut app = app_on("project", Run::default());
+        app.releases.active.insert("project".into());
+        let _ = update(&mut app, Rm::SaveFailed("Disk full.".into()));
+        assert!(app.releases.active.contains("project"));
+        assert_eq!(app.status, "Disk full.");
+    }
 }

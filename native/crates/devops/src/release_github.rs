@@ -122,6 +122,13 @@ impl GithubProvider<'_> {
             .map_err(|error| error.message)
     }
 
+    fn credential(&self) -> Option<GhCredential<'_>> {
+        self.token.as_deref().map(|token| GhCredential {
+            host: &self.remote.host,
+            token,
+        })
+    }
+
     /// `host/owner/repo`.
     pub fn repo_name(&self) -> String {
         let remote = &self.remote;
@@ -180,7 +187,14 @@ impl GithubProvider<'_> {
                 .filter(|check| check.bucket == Bucket::Fail)
                 .cloned()
                 .collect();
-            page.failing = failed_logs(&self.tools, &self.cwd, &failed);
+            let repo = self.repo_name();
+            page.failing = failed_logs(
+                &self.tools,
+                &self.cwd,
+                &failed,
+                Some(&repo),
+                self.credential(),
+            );
         }
         page.pull = Some(pull);
         Ok(())
@@ -330,13 +344,9 @@ impl GithubProvider<'_> {
         let args = [
             "release", "download", tag, "-R", &repo, "-p", name, "-D", &shown,
         ];
-        let credential = self.token.as_deref().map(|token| GhCredential {
-            host: &self.remote.host,
-            token,
-        });
         let reply = self
             .tools
-            .gh_with(&self.cwd, &args, DOWNLOAD_MS, credential, None);
+            .gh_with(&self.cwd, &args, DOWNLOAD_MS, self.credential(), None);
         if !reply.ok {
             return Err("The published file could not be downloaded.".into());
         }

@@ -107,6 +107,18 @@ fn a_change_between_the_press_and_the_merge_stops_it() {
 }
 
 #[test]
+fn checks_started_by_the_merge_do_not_stop_it() {
+    let (host, mut run) = pressed();
+    assert_eq!(advance(&host, &mut run, 0), Advance::Ran);
+    host.pull.borrow_mut().checks[0].bucket = Bucket::Pending;
+    assert_eq!(advance(&host, &mut run, 0), Advance::Ran);
+    assert!(run.tagged);
+    host.pull.borrow_mut().merge_sha = Some("another".into());
+    assert_eq!(advance(&host, &mut run, 0), Advance::Failed);
+    assert_eq!(*host.calls.borrow(), ["merge", "tag"]);
+}
+
+#[test]
 fn trying_again_never_repeats_a_finished_step() {
     let (host, mut run) = pressed();
     assert_eq!(advance(&host, &mut run, 0), Advance::Ran);

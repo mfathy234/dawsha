@@ -44,6 +44,7 @@ pub fn with_github<T>(
             "Releases work with a project folder on this computer.",
         ));
     }
+    dawsha_git::check_local(path).map_err(|why| unsupported("This folder cannot be read", why))?;
     let keystore = Keystore::open(user_data);
     let tokens = DevopsTokens::new(user_data.join(TOKEN_FOLDER), &keystore);
     let http = PullRequestHttp;

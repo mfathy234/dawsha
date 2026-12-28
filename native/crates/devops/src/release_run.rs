@@ -234,6 +234,15 @@ fn gate(host: &dyn ReleaseHost, run: &Run) -> Result<PullState, String> {
     Ok(pull)
 }
 
+/// After the merge the checks no longer count, so a workflow the merge started stops nothing. The merge commit
+/// still has to be the run's.
+fn still_merged(host: &dyn ReleaseHost, run: &Run) -> Result<(), String> {
+    if host.pull(run.pr)?.merge_sha != run.merge_sha {
+        return Err("The host does not show the merge commit this release is for.".into());
+    }
+    Ok(())
+}
+
 fn merge(host: &dyn ReleaseHost, run: &mut Run) -> Result<(), String> {
     let pull = gate(host, run)?;
     if pull.base != run.base {
@@ -278,7 +287,7 @@ fn tag_stands(host: &dyn ReleaseHost, run: &Run) -> Result<bool, String> {
 }
 
 fn tag(host: &dyn ReleaseHost, run: &mut Run) -> Result<(), String> {
-    gate(host, run)?;
+    still_merged(host, run)?;
     let commit = run.merge_sha.clone().ok_or("It is not merged.")?;
     if !tag_stands(host, run)? {
         if let Err(why) = host.create_tag(&run.tag, &commit) {
@@ -293,7 +302,7 @@ fn tag(host: &dyn ReleaseHost, run: &mut Run) -> Result<(), String> {
 
 /// True once the release is published; false while its workflow is still at work.
 fn publish(host: &dyn ReleaseHost, run: &mut Run, now_ms: u64) -> Result<bool, String> {
-    gate(host, run)?;
+    still_merged(host, run)?;
     if !tag_stands(host, run)? {
         return Err(format!("The tag {} is gone.", run.tag));
     }

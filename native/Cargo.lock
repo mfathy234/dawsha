@@ -1750,6 +1750,7 @@ version = "2.0.9"
 dependencies = [
  "base64 0.22.1",
  "dawsha-accounts",
+ "dawsha-git",
  "serde",
  "serde_json",
  "sha2 0.10.9",

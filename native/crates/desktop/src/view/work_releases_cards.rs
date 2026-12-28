@@ -404,7 +404,11 @@ fn said<'a>(look: &Look, words: String) -> Element<'a, Msg> {
 fn outward(app: &App, run: &Run) -> Vec<String> {
     let mut lines = Vec::new();
     if run.merge_sha.is_none() {
-        lines.push(format!("Merge pull request {} into {}", run.pr, run.base));
+        let commit: String = run.head_sha.chars().take(7).collect();
+        lines.push(format!(
+            "Merge pull request {} ({commit}) into {}",
+            run.pr, run.base
+        ));
     }
     if !run.tagged {
         lines.push(format!("Tag it {}", run.tag));
@@ -434,6 +438,9 @@ fn outward(app: &App, run: &Run) -> Vec<String> {
         .is_some_and(|pull| pull.checks.is_empty());
     if unchecked && run.merge_sha.is_none() {
         lines.push("No checks ran on this pull request.".to_string());
+    }
+    if run.notes.trim().is_empty() {
+        lines.push("The notes are empty".to_string());
     }
     lines
 }

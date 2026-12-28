@@ -45,6 +45,8 @@ pub enum ReleaseMsg {
         folder: String,
         why: String,
     },
+    /// A draft could not be written. It is only said, and no run stops for it.
+    SaveFailed(String),
     Wake(String),
     AskForget,
     Forget,
@@ -103,6 +105,8 @@ pub struct ReleaseState {
     pub seen_head: Option<(String, i64)>,
     pub chosen_pull: Option<u64>,
     pub notes: text_editor::Content,
+    /// The folder whose notes the editor holds; nothing is edited or released until it is the one on screen.
+    pub notes_for: Option<String>,
     /// Changed notes not yet written.
     pub dirty: bool,
     pub order: u64,
@@ -228,6 +232,11 @@ impl ReleaseState {
             .is_some_and(|folder| self.active.contains(folder))
     }
 
+    /// Whether the editor holds the notes of the folder on screen.
+    pub fn notes_filled(&self) -> bool {
+        self.project.is_some() && self.notes_for == self.project
+    }
+
     /// The run a press would confirm, only when everything on screen says ready.
     pub fn ready_run(&self) -> Option<Ask> {
         let folder = self.project.clone()?;
@@ -243,6 +252,7 @@ impl ReleaseState {
             || self.standing() != Standing::Ready
             || Version::parse(&version).is_none()
             || self.saved.is_none()
+            || !self.notes_filled()
         {
             return None;
         }
