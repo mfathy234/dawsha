@@ -126,6 +126,7 @@ pub mod mini;
 pub mod missions_ui;
 pub mod model_list;
 pub mod model_search;
+pub mod news;
 pub mod note_blocks;
 pub mod notebook;
 pub mod notify;

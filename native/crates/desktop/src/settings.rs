@@ -546,6 +546,8 @@ pub struct Settings {
     pub board_filters: crate::team_board_saved::BoardFilters,
     /// How Pip looks and behaves.
     pub pip: crate::companion_prefs::PipPrefs,
+    /// Whether and where the companion's news is told.
+    pub news: crate::news::NewsPrefs,
     /// Home's cards: which show, their order and sizes.
     pub home_layout: crate::home_layout::HomeLayout,
     /// The person's own to-dos on Home.
@@ -780,6 +782,7 @@ impl Default for Settings {
             remote_pin_email: String::new(),
             companion: true,
             pip: Default::default(),
+            news: Default::default(),
             show_all_ports: false,
             board_filters: Default::default(),
             home_layout: Default::default(),
@@ -1180,6 +1183,11 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     if let Some(v) = obj.get("companion") {
         settings.pip = crate::companion_prefs::PipPrefs::from_value(v);
     }
+    let word = |key: &str| obj.get(key).and_then(Value::as_str);
+    settings.news = crate::news::NewsPrefs {
+        show: crate::news::Show::from_id(word("newsShow")),
+        place: crate::news::Place::from_id(word("newsWhere")),
+    };
     if let Some(v) = obj.get("homeTodos") {
         settings.home_todos = crate::home_todos::parse(v);
     }
@@ -1753,6 +1761,8 @@ pub fn to_json(settings: &Settings) -> String {
     val["factoryTools"] = settings.factory_tools.to_json();
     val["appTools"] = settings.app_tools.to_json();
     val["tellEarly"] = settings.tell_early.to_json();
+    val["newsShow"] = settings.news.show.id().into();
+    val["newsWhere"] = settings.news.place.id().into();
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     val["triedProjects"] = settings.tried_projects.iter().cloned().collect();
     if let Some(object) = val.as_object_mut() {

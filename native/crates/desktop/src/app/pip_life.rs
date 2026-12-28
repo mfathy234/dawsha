@@ -19,7 +19,7 @@ fn quiet(app: &App) -> bool {
     app.settings.pip.quiet_at(minute_of_day())
 }
 
-fn play(app: &App, sound: Sound) {
+pub(super) fn play(app: &App, sound: Sound) {
     if app.settings.companion && app.settings.pip.sound && !quiet(app) {
         dawsha_winsafe::play_wav(wav(sound));
     }
@@ -60,8 +60,13 @@ pub(super) fn happened(app: &mut App, event: PipEvent) {
         }
         _ => Cheered::Big,
     };
+    // The news tells finishes, so that none is told twice.
+    let told_as_news = matches!(
+        event,
+        PipEvent::LongRun { .. } | PipEvent::Mission { .. } | PipEvent::ListDone { .. }
+    );
     app.pip_life.log(now, event);
-    let Some(words) = cheer else {
+    let Some(words) = cheer.filter(|_| !told_as_news) else {
         return;
     };
     if !app.settings.companion || !app.settings.pip.celebrates || quiet(app) {

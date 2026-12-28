@@ -135,6 +135,7 @@ mod missions_tabs;
 mod missions_wizard;
 mod missions_wizard_plan;
 mod missions_wizard_review;
+mod news;
 mod notebook;
 mod notify_history;
 mod orch;
@@ -836,7 +837,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
             ));
         }
     }
+    let pet = !companion.is_empty();
     layers = std::iter::once(one_layer(companion))
+        .chain(std::iter::once(news::layer(app, p, pet)))
         .chain(overlays(app, p))
         .chain(std::iter::once(window_buttons(app, p)))
         .fold(layers, iced::widget::Stack::push);
