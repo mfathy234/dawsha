@@ -8,7 +8,7 @@ use crate::pane::{Kind, Pane};
 use crate::settings::Theme;
 use crate::theme::mark;
 use crate::ui::{self, icons, Ink, Kind as Button, Look, Role};
-use dawsha_status::prompt::{command_box, CommandBox, CUT_COMMAND};
+use dawsha_status::prompt::{command_box, whole_command, CommandBox, CUT_COMMAND};
 use iced::widget::{container, row};
 use iced::{Element, Length};
 
@@ -70,6 +70,9 @@ pub(super) fn state_line(app: &App, row: &Row, pane: &Pane, prompt: Option<&str>
 
 /// The command or file the question is about, as plain text; the end of the screen when it names none.
 pub(super) fn asked_command(pane: &Pane, prompt: &str) -> String {
+    if let Some(command) = whole_command(prompt) {
+        return command;
+    }
     if command_box(prompt) == Some(CommandBox::Cut) {
         return CUT_COMMAND.to_owned();
     }

@@ -415,8 +415,8 @@ mod tests {
     use super::*;
 
     fn prompt(command: &str) -> String {
-        let dashes = "╌".repeat(40);
-        format!("────────────\n Bash command\n Install it\n{dashes}\n{command}\n{dashes}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No")
+        let (rule, dashes) = ("─".repeat(40), "╌".repeat(40));
+        format!("{rule}\n Bash command\n Install it\n{dashes}\n{command}\n{dashes}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No")
     }
 
     #[test]

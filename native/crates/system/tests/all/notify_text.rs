@@ -1,6 +1,7 @@
 //! Notification wording, ported from the Dawsha 1 notify content tests.
 use dawsha_system::{
-    asking_line, notify_text, toast_xml, NotificationAction, PermissionDetail, ToastContent,
+    asking_line, notify_text, toast_shows_whole, toast_xml, NotificationAction, PermissionDetail,
+    ToastContent,
 };
 
 fn detail(tool: &str, target: &str) -> PermissionDetail {
@@ -97,4 +98,11 @@ fn toast_xml_renders_escaped_protocol_actions_only_for_permission_notices() {
         actions: Vec::new(),
     });
     assert!(!plain.contains("<actions>"));
+}
+
+#[test]
+fn a_toast_says_a_command_whole_only_when_nothing_of_it_is_cut_or_joined() {
+    assert!(toast_shows_whole("npm run build"));
+    assert!(!toast_shows_whole(&"echo a; ".repeat(30)));
+    assert!(!toast_shows_whole("npm run build\nrm -rf dist"));
 }

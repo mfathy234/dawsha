@@ -47,9 +47,24 @@ pub fn moved(run: &Run, to: Moved) -> Option<Run> {
         session: None,
         ..task.clone()
     });
-    let skip = run.moves.len().saturating_sub(MOVES_MAX - 1);
-    let moves = run.moves.iter().skip(skip).cloned().chain([to]).collect();
-    Some(Run { moves, ..next })
+    let moves: Vec<Moved> = run.moves.iter().cloned().chain([to]).collect();
+    Some(Run {
+        moves: kept(&moves),
+        ..next
+    })
+}
+
+/// The newest moves, and each task's last one however old: it says what that task's agent may do.
+fn kept(moves: &[Moved]) -> Vec<Moved> {
+    let recent = moves.len().saturating_sub(MOVES_MAX);
+    moves
+        .iter()
+        .enumerate()
+        .filter(|(at, held)| {
+            *at >= recent || !moves[at + 1..].iter().any(|later| later.task == held.task)
+        })
+        .map(|(_, held)| held.clone())
+        .collect()
 }
 
 /// The last move of a task.
@@ -179,5 +194,19 @@ mod tests {
         assert!(!may_have_full(&next, "a"));
         assert_eq!(still_out(&next, 50).collect::<Vec<_>>(), ["codex"]);
         assert!(moved(&next, to).is_none());
+    }
+
+    #[test]
+    fn trimming_the_moves_keeps_the_last_one_of_every_task() {
+        let of = |task: &str| Moved {
+            task: task.into(),
+            ..Moved::default()
+        };
+        let moves: Vec<Moved> = std::iter::once(of("old"))
+            .chain((0..=MOVES_MAX).map(|_| of("busy")))
+            .collect();
+        let held = kept(&moves);
+        assert_eq!(held.len(), MOVES_MAX + 1);
+        assert_eq!(held[0].task, "old");
     }
 }

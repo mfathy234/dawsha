@@ -79,6 +79,8 @@ pub struct Moving {
     task: String,
     until: i64,
     to: usize,
+    /// The person said to go on, so "Ask me" has nothing left to ask.
+    agreed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -319,7 +321,7 @@ pub(super) fn at_limit(app: &mut App, id: &str, task: &str, session: SessionId) 
         return Task::none();
     };
     if app.settings.limit_switch.how == How::Switch {
-        return look(app, &run, task, until, known_at(to));
+        return look(app, &run, task, until, known_at(to), false);
     }
     let done = held.steps.iter().any(|step| step.done);
     let body = format!(
@@ -337,7 +339,7 @@ pub(super) fn at_limit(app: &mut App, id: &str, task: &str, session: SessionId) 
 }
 
 /// Reads what the task changed, off the window's thread, before it moves.
-fn look(app: &mut App, run: &Run, task: &str, until: i64, to: usize) -> Task<Msg> {
+fn look(app: &mut App, run: &Run, task: &str, until: i64, to: usize, agreed: bool) -> Task<Msg> {
     let Some(held) = run.task(task) else {
         return Task::none();
     };
@@ -347,6 +349,7 @@ fn look(app: &mut App, run: &Run, task: &str, until: i64, to: usize) -> Task<Msg
         task: task.to_string(),
         until,
         to,
+        agreed,
     };
     app.limit_switch
         .looking
@@ -370,9 +373,15 @@ fn looked(app: &mut App, moving: Moving, files: Result<Vec<String>, String>) -> 
         task,
         until,
         to,
+        agreed,
     } = moving;
     let key = (id.clone(), task.clone());
     app.limit_switch.looking.remove(&key);
+    // The setting may have changed while the files were read.
+    if !agreed && app.settings.limit_switch.how != How::Switch {
+        let session = app.orchestrator.session_of(&id, Some(&task));
+        return session.map_or_else(Task::none, |session| at_limit(app, &id, &task, session));
+    }
     let files = match files {
         Ok(files) => files,
         Err(error) => {
@@ -475,7 +484,7 @@ fn go_on(app: &mut App, subject: Subject) -> Task<Msg> {
             let Some(run) = app.orchestrator.run(&run).cloned() else {
                 return Task::none();
             };
-            look(app, &run, &task, until, to)
+            look(app, &run, &task, until, to, true)
         }
         Subject::Session(session) => hand_on(app, session, until, model),
     }

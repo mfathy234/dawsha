@@ -46,8 +46,8 @@ pub use notification_request::{
     NotificationRequests, PermissionPromptTracker, ACTION_SCHEME,
 };
 pub use notify_text::{
-    agent_label, asking_line, notify_attribution, notify_text, reply_snippet, toast_xml,
-    NotificationText, PermissionDetail, ToastContent,
+    agent_label, asking_line, notify_attribution, notify_text, reply_snippet, toast_shows_whole,
+    toast_xml, NotificationText, PermissionDetail, ToastContent,
 };
 #[cfg(windows)]
 pub use startup_registry::WindowsRegistry;
