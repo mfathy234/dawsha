@@ -367,6 +367,76 @@ pub fn command_box(tail: &str) -> Option<CommandBox> {
     })
 }
 
+/// The command of a permission question, only when the screen proves it shows all of it: Claude Code's whole command
+/// box, or a Codex command whose one line stands right over the first choice.
+pub fn whole_command(tail: &str) -> Option<String> {
+    match command_box(tail) {
+        Some(CommandBox::Whole(command)) => Some(command),
+        Some(CommandBox::Cut) => None,
+        None => codex_one_line(tail),
+    }
+}
+
+fn codex_one_line(tail: &str) -> Option<String> {
+    let lines = clean_tail(tail);
+    let header = lines.iter().rposition(|line| hit(&CODEX_RUN, line))?;
+    let shown = header
+        + 1
+        + lines[header + 1..]
+            .iter()
+            .position(|line| line.starts_with("$ "))?;
+    let first = lines
+        .iter()
+        .rposition(|line| option_number(line) == Some(1))?;
+    if first != shown + 1 {
+        return None;
+    }
+    // The raw line: the cleaned one loses a pipe at its end.
+    let plain = match ANSI.as_ref() {
+        Some(re) => re.replace_all(tail, "").into_owned(),
+        None => tail.to_owned(),
+    };
+    let side = |c: char| c.is_whitespace() || c == '│' || c == '┃';
+    let command = plain
+        .lines()
+        .filter_map(|line| {
+            line.trim_matches(side)
+                .strip_prefix(lines[shown].as_str())
+                .map(|rest| format!("{}{rest}", &lines[shown]))
+        })
+        .next_back()?;
+    let command = command.strip_prefix("$ ")?.trim();
+    let cut = command.contains('…') || command.ends_with(['\\', '|', '&']);
+    (!command.is_empty() && !cut).then(|| command.to_owned())
+}
+
+/// Whether the screen asks to let the agent do something, as opposed to a menu the person picks from.
+pub fn asks_permission(tail: &str) -> bool {
+    let lines = clean_tail(tail);
+    let asks = lines.iter().any(|line| {
+        hit(&ASKS, line)
+            || tool_of(&AGY_ASKS, line).is_some()
+            || (line.starts_with("Allow ") && line.ends_with('?'))
+    });
+    asks || options_of(&lines).iter().any(|option| {
+        matches!(
+            option.kind,
+            PermissionOptionKind::Once | PermissionOptionKind::Always
+        ) || option.label.starts_with("Allow")
+            || option.label.starts_with("Approve")
+    })
+}
+
+/// Whether Enter picks the choice that allows once: no other choice carries the selection mark.
+pub fn enter_allows_once(tail: &str) -> bool {
+    clean_tail(tail)
+        .iter()
+        .filter(|line| line.starts_with(['❯', '›', '▸', '▶', '>']))
+        .filter_map(|line| option_number(line))
+        .last()
+        .is_none_or(|number| number == 1)
+}
+
 /// The text on one line, with a mark where each line of it ends, so two commands never read as one.
 pub fn one_line(text: &str) -> String {
     text.lines()

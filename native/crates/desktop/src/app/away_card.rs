@@ -350,7 +350,9 @@ fn answer(app: &mut App, session: u64, screen: String, reply: QuickReply) -> Tas
         let now = question_of(pane);
         now.screen == screen && now.ask.replies.contains(&reply)
     });
-    if !still {
+    // The Inbox types nothing into a screen it has answered, so the card must not say it did.
+    let asked = Some((session, screen.clone()));
+    if !still || app.pages.inbox.answered == asked {
         return open(app, &Target::Session(session));
     }
     let answered = match reply {

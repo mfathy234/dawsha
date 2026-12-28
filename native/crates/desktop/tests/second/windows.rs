@@ -71,11 +71,13 @@ fn got_it_keeps_the_away_card_closed_after_a_reload() {
     assert_eq!(reload(&app).away_card, None);
 }
 
+const BOXED: &str = "────────────\n Bash command\n Test\n╌╌╌╌╌╌╌╌╌╌\nnpm test\n╌╌╌╌╌╌╌╌╌╌\nDo you want to proceed?\n1. Yes\n2. No";
+
 #[test]
 fn mini_permission_buttons_use_the_current_prompt_and_answer_it() {
-    let prompt = "Run npm test?\nDo you want to proceed?\n1. Yes\n2. No";
+    let prompt = BOXED;
     let mut app = app_with_two_sessions();
-    app.panes[1].snapshot.lines = vec![prompt.into()];
+    app.panes[1].snapshot.lines = prompt.split('\n').map(Into::into).collect();
     app.panes[1].activity = Some(RuleState::Blocked);
     assert_eq!(
         dawsha_desktop::mini::permission_prompt(&app.panes[1]).as_deref(),
