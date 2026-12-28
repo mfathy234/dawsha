@@ -51,7 +51,11 @@ pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'
         actions(look, session, tried, one_row),
     ]
     .spacing(ui::tokens::SP4);
-    Some(ui::dialog_layer(look, ui::dialog_card(look, width, whole)))
+    Some(ui::dialog_layer_closing(
+        look,
+        ui::dialog_card(look, width, whole),
+        send(TriedMsg::Open(None)),
+    ))
 }
 
 fn head<'a>(look: &Look, tried: &Tried, at: usize, count: usize) -> Element<'a, Msg> {

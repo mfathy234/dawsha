@@ -204,7 +204,7 @@ pub use composer::composer;
 pub use context_area::context_area;
 pub use dialog::{
     confirm, confirm_label, confirm_many, dialog_card, dialog_card_dense, dialog_frame,
-    dialog_layer, modal, modal_top, shorten, Verb,
+    dialog_layer, dialog_layer_closing, modal, modal_top, shorten, Verb,
 };
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{

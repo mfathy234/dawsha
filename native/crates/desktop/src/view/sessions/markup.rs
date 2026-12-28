@@ -99,9 +99,10 @@ fn dialog<'a>(
         .push(middle)
         .push(foot(look, drawing));
     let most = app.window.height - 2.0 * (ui::tokens::SP4 + ui::tokens::SP6);
-    ui::dialog_layer(
+    ui::dialog_layer_closing(
         look,
         ui::dialog_card(look, width, ui::scroll_fit(look, body, most)),
+        send(MarkupMsg::Close),
     )
 }
 

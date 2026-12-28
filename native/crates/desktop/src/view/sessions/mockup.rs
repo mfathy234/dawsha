@@ -84,9 +84,10 @@ pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'
     ]
     .spacing(ui::tokens::SP4);
     let most = app.window.height - 2.0 * (ui::tokens::SP4 + ui::tokens::SP6);
-    Some(ui::dialog_layer(
+    Some(ui::dialog_layer_closing(
         look,
         ui::dialog_card(look, width, ui::scroll_fit(look, body, most)),
+        send(MockupMsg::Close),
     ))
 }
 
