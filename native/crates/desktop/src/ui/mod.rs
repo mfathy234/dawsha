@@ -39,6 +39,7 @@ pub mod drag;
 pub mod dropdown;
 pub mod enter;
 pub mod factory;
+pub mod family_card;
 pub mod field;
 pub mod file_mark;
 pub mod file_row;

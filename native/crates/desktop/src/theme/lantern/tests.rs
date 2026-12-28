@@ -29,6 +29,14 @@ fn the_colours_survive_a_save_and_bad_values_fall_back() {
             main: Tint::Violet,
             second: Tint::Gold,
             glass: false,
+            sisters: [
+                Pick::default(),
+                Pick {
+                    main: Some(Tint::Blue),
+                    second: None,
+                },
+                Pick::default(),
+            ],
         },
         ..Default::default()
     };
@@ -48,6 +56,10 @@ fn the_colours_survive_a_save_and_bad_values_fall_back() {
     assert_eq!((same.main, same.second), (Tint::Orange, Tint::Green));
     let same = read(r#"{"lantern":{"main":"blue","second":"blue"}}"#);
     assert_eq!((same.main, same.second), (Tint::Blue, Tint::Orange));
+    let odd = read(r#"{"lantern":{"harbor":{"main":"pink","second":"rose"},"hearth":7}}"#);
+    assert_eq!(odd.pick(Member::Harbor).main, None);
+    assert_eq!(odd.pick(Member::Harbor).second, Some(Tint::Rose));
+    assert_eq!(odd.pick(Member::Hearth), Pick::default());
 }
 
 #[test]
@@ -60,13 +72,22 @@ fn one_colour_is_never_chosen_twice() {
     for main in Tint::ALL {
         for second in Tint::ALL {
             let start = Prefs::default();
-            let picked = changed(changed(start, Change::Main(main)), Change::Second(second));
-            assert_ne!(picked.main, picked.second, "{main:?} {second:?}");
-            let other_way = changed(changed(start, Change::Second(second)), Change::Main(main));
-            assert_ne!(other_way.main, other_way.second, "{main:?} {second:?}");
+            for member in Member::ALL {
+                let set = |prefs, change| changed(prefs, member, change);
+                let picked = set(set(start, Change::Main(main)), Change::Second(second));
+                let other_way = set(set(start, Change::Second(second)), Change::Main(main));
+                for prefs in [picked, other_way] {
+                    let pick = prefs.pick(member);
+                    assert_ne!(pick.main, pick.second, "{member:?} {main:?} {second:?}");
+                }
+            }
         }
     }
-    let taken = changed(Prefs::default(), Change::Main(Tint::Orange));
+    let taken = changed(
+        Prefs::default(),
+        Member::Lantern,
+        Change::Main(Tint::Orange),
+    );
     assert_eq!(taken, Prefs::default());
 }
 
@@ -104,7 +125,7 @@ fn text_reads_on_every_layer_with_every_pair_of_colours() {
                 let prefs = Prefs {
                     main,
                     second,
-                    glass: true,
+                    ..Prefs::default()
                 };
                 let p = palette(theme, prefs, true);
                 let look = Look::new(p);
@@ -149,6 +170,98 @@ fn text_reads_on_every_layer_with_every_pair_of_colours() {
                     "{theme:?} {main:?} button"
                 );
             }
+        }
+    }
+}
+
+/// Every pair a sister can be given, her own two colours among them.
+fn pairs(member: Member) -> Vec<Prefs> {
+    let choices: Vec<Option<Tint>> = std::iter::once(None)
+        .chain(Tint::ALL.into_iter().map(Some))
+        .collect();
+    let mut all = Vec::new();
+    for main in &choices {
+        for second in choices
+            .iter()
+            .filter(|second| second.is_none() || *second != main)
+        {
+            let mut prefs = Prefs::default();
+            prefs.sisters[member.sister().unwrap()] = Pick {
+                main: *main,
+                second: *second,
+            };
+            all.push(prefs);
+        }
+    }
+    all
+}
+
+#[test]
+fn every_sister_reads_on_base_card_and_raised() {
+    for member in Member::ALL.into_iter().filter(|m| *m != Member::Lantern) {
+        for light in [false, true] {
+            let theme = member.theme(light);
+            for prefs in pairs(member) {
+                let p = palette(theme, prefs, true);
+                let look = Look::new(p);
+                let l = p.lantern.unwrap();
+                let glass = l.glass.unwrap();
+                let inks = [
+                    ("text", p.text),
+                    ("text 2", p.text2),
+                    ("text 3", p.text3),
+                    ("main", look.accent_ink),
+                    ("needs", look.second),
+                    ("working", p.working),
+                    ("error", p.err),
+                    ("good", look.good),
+                ];
+                let mut layers = vec![
+                    ("base", p.bg),
+                    ("float", p.pop),
+                    ("solid card", p.surface),
+                    ("solid raised", p.raised),
+                ];
+                for ground in crate::ui::ambient::samples(&look) {
+                    let card = laid(ground, glass.card);
+                    layers.push(("card", card));
+                    layers.push(("raised", laid(card, glass.raised_hover)));
+                    for tinted in [l.key, l.second_key, l.working_key] {
+                        layers.push(("tinted card", over(card, tinted, 0.12)));
+                    }
+                    let chrome = laid(ground, glass.chrome);
+                    for (name, ink) in &inks[..3] {
+                        let ratio = contrast(*ink, chrome);
+                        assert!(ratio >= 4.5, "{theme:?}: {name} on chrome is {ratio:.2}");
+                    }
+                }
+                for (layer, fill) in layers {
+                    for (name, ink) in inks {
+                        let ratio = contrast(ink, fill);
+                        assert!(
+                            ratio >= 4.5,
+                            "{theme:?} {prefs:?}: {name} on {layer} is {ratio:.2}"
+                        );
+                    }
+                }
+                assert!(contrast(p.on_accent, p.accent) >= 4.5, "{theme:?} button");
+            }
+            let t = palette(theme, Prefs::default(), false).terminal;
+            let ansi = [
+                t.foreground,
+                t.red,
+                t.green,
+                t.yellow,
+                t.blue,
+                t.magenta,
+                t.cyan,
+                t.white,
+                t.bright_black,
+            ];
+            for ink in ansi {
+                assert!(contrast(ink, t.background) >= 4.5, "{theme:?} {ink:?}");
+            }
+            assert!(contrast(t.selection, t.background) >= 1.2, "{theme:?}");
         }
     }
 }

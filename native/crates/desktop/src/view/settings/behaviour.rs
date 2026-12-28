@@ -331,8 +331,9 @@ pub(in crate::view) fn theme_picker<'a>(app: &'a App, look: &Look) -> Option<Ele
     ]
     .align_y(iced::Alignment::Center);
     let inner = width - 2.0 * ui::tokens::SP6;
+    let family = super::family::block(app, look, inner);
     let grid = super::appearance::theme_grid(app, look, inner);
-    let body = column![head, grid].spacing(ui::tokens::SP4);
+    let body = column![head, family, grid].spacing(ui::tokens::SP4);
     let card = ui::dialog_card(
         look,
         width,

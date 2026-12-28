@@ -99,6 +99,12 @@ impl SavedCompare {
 pub enum Theme {
     Lantern,
     LanternLight,
+    Harbor,
+    HarborLight,
+    Hearth,
+    HearthLight,
+    Aurora,
+    AuroraLight,
     GridDark,
     DawshaCards,
     GraphiteCards,
@@ -120,9 +126,15 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 25] = [
         Self::Lantern,
         Self::LanternLight,
+        Self::Harbor,
+        Self::HarborLight,
+        Self::Hearth,
+        Self::HearthLight,
+        Self::Aurora,
+        Self::AuroraLight,
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -147,6 +159,12 @@ impl Theme {
         match self {
             Self::Lantern => "lantern",
             Self::LanternLight => "lantern-light",
+            Self::Harbor => "harbor",
+            Self::HarborLight => "harbor-light",
+            Self::Hearth => "hearth",
+            Self::HearthLight => "hearth-light",
+            Self::Aurora => "aurora",
+            Self::AuroraLight => "aurora-light",
             Self::GridDark => "grid-dark",
             Self::DawshaCards => "dawsha-cards",
             Self::GraphiteCards => "graphite-cards",
@@ -172,6 +190,12 @@ impl Theme {
         match self {
             Self::Lantern => "Lantern",
             Self::LanternLight => "Lantern Light",
+            Self::Harbor => "Harbor",
+            Self::HarborLight => "Harbor Light",
+            Self::Hearth => "Hearth",
+            Self::HearthLight => "Hearth Light",
+            Self::Aurora => "Aurora",
+            Self::AuroraLight => "Aurora Light",
             Self::GridDark => "Dawsha",
             Self::DawshaCards => "Dawsha Cards",
             Self::GraphiteCards => "Graphite Cards",
@@ -197,6 +221,9 @@ impl Theme {
         matches!(
             self,
             Self::LanternLight
+                | Self::HarborLight
+                | Self::HearthLight
+                | Self::AuroraLight
                 | Self::DawshaDaylight
                 | Self::DawshaDaylightDark
                 | Self::Paper
@@ -213,6 +240,12 @@ impl Theme {
         Some(match value {
             "lantern" => Self::Lantern,
             "lantern-light" => Self::LanternLight,
+            "harbor" => Self::Harbor,
+            "harbor-light" => Self::HarborLight,
+            "hearth" => Self::Hearth,
+            "hearth-light" => Self::HearthLight,
+            "aurora" => Self::Aurora,
+            "aurora-light" => Self::AuroraLight,
             "grid-dark" | "Dark" | "dark" => Self::GridDark,
             "dawsha-cards" => Self::DawshaCards,
             "graphite-cards" => Self::GraphiteCards,
@@ -234,9 +267,19 @@ impl Theme {
         })
     }
 
-    /// Whether this is one of the two Lantern themes.
+    /// Whether this theme belongs to the Lantern family.
     pub const fn is_lantern(self) -> bool {
-        matches!(self, Self::Lantern | Self::LanternLight)
+        matches!(
+            self,
+            Self::Lantern
+                | Self::LanternLight
+                | Self::Harbor
+                | Self::HarborLight
+                | Self::Hearth
+                | Self::HearthLight
+                | Self::Aurora
+                | Self::AuroraLight
+        )
     }
 
     /// Compatibility alias for code written before the full theme picker.

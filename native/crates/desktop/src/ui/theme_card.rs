@@ -7,9 +7,8 @@ use super::look::{alpha, mix, Ink, Look};
 use super::tokens::*;
 use super::typo::{tc, Role};
 use crate::theme::Palette;
-use iced::gradient::Linear;
 use iced::widget::{column, container, row, Space};
-use iced::{Background, Border, Color, Degrees, Element, Gradient, Length, Padding};
+use iced::{Background, Border, Color, Element, Length, Padding};
 
 const MINI_H: f32 = 84.0;
 const R_MINI: f32 = 4.0;
@@ -61,7 +60,7 @@ pub fn theme_card<'a, M: Clone + 'a>(
         .height(Length::Fixed(MINI_H))
         .width(Length::Fill)
         .padding(8.0)
-        .style(move |_| ground(&theme));
+        .style(move |_| fill(theme.bg, R_TILE));
     let body = column![
         mini,
         container(tc(&look, Role::Label, Ink::Text, name.into()).width(Length::Fill))
@@ -94,20 +93,6 @@ pub fn theme_card<'a, M: Clone + 'a>(
             ..iced::widget::button::Style::default()
         })
         .into()
-}
-
-/// The ground of a theme's picture; a Lantern theme shows its light falling from the top.
-fn ground(theme: &Palette) -> container::Style {
-    let Some(lantern) = theme.lantern else {
-        return fill(theme.bg, R_TILE);
-    };
-    let light = Linear::new(Degrees(180.0))
-        .add_stop(0.0, mix(lantern.key, theme.bg, 30.0))
-        .add_stop(1.0, theme.bg);
-    container::Style {
-        background: Some(Background::Gradient(Gradient::Linear(light))),
-        ..fill(theme.bg, R_TILE)
-    }
 }
 
 /// One round colour of a [`tint_row`].
