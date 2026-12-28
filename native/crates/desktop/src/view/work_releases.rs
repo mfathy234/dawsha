@@ -110,7 +110,7 @@ fn headline_block<'a>(
 }
 
 fn run_actions<'a>(app: &App, look: &Look, run: &Run) -> Vec<Element<'a, Msg>> {
-    let button = |kind, words: String, message: Option<Msg>| -> Element<'a, Msg> {
+    let press_btn = |kind, words: String, message: Option<Msg>| -> Element<'a, Msg> {
         ui::btn(look, kind, words).on_press_maybe(message).into()
     };
     if run.next().is_none() {
@@ -118,10 +118,14 @@ fn run_actions<'a>(app: &App, look: &Look, run: &Run) -> Vec<Element<'a, Msg>> {
         let open = url
             .filter(|url| !url.is_empty())
             .map(|url| act(Rm::Open(url)));
-        return vec![button(Kind::Default, "Open the release page".into(), open)];
+        return vec![press_btn(
+            Kind::Default,
+            "Open the release page".into(),
+            open,
+        )];
     }
     if app.releases.is_active() {
-        return vec![button(Kind::Primary, "Releasing".into(), None)];
+        return vec![press_btn(Kind::Primary, "Releasing".into(), None)];
     }
     let discard = if run.merge_sha.is_none() && run.failed.is_some() {
         "Start again"
@@ -129,19 +133,19 @@ fn run_actions<'a>(app: &App, look: &Look, run: &Run) -> Vec<Element<'a, Msg>> {
         "Forget"
     };
     vec![
-        button(Kind::Ghost, discard.into(), Some(act(Rm::AskForget))),
-        button(Kind::Primary, "Try again".into(), Some(act(Rm::Press))),
+        press_btn(Kind::Ghost, discard.into(), Some(act(Rm::AskForget))),
+        press_btn(Kind::Primary, "Try again".into(), Some(act(Rm::Press))),
     ]
 }
 
 fn page_actions<'a>(app: &App, look: &Look) -> Vec<Element<'a, Msg>> {
     let state = &app.releases;
-    let button = |kind, words: String, message: Option<Msg>| -> Element<'a, Msg> {
+    let press_btn = |kind, words: String, message: Option<Msg>| -> Element<'a, Msg> {
         ui::btn(look, kind, words).on_press_maybe(message).into()
     };
     match state.standing() {
         Standing::NoPull => Vec::new(),
-        Standing::Failed => vec![button(
+        Standing::Failed => vec![press_btn(
             Kind::Primary,
             "Ask an agent to fix it".into(),
             Some(act(Rm::Fix)),
@@ -152,16 +156,24 @@ fn page_actions<'a>(app: &App, look: &Look) -> Vec<Element<'a, Msg>> {
             if let Some((_, written)) = state.mismatch() {
                 if state.versions().contains(&written) {
                     let words = format!("Use {written}");
-                    actions.push(button(Kind::Ghost, words, Some(act(Rm::Version(written)))));
+                    actions.push(press_btn(
+                        Kind::Ghost,
+                        words,
+                        Some(act(Rm::Version(written))),
+                    ));
                 }
             }
             let words = format!("Release {version} anyway");
-            actions.push(button(Kind::Default, words, Some(act(Rm::AcceptVersion))));
+            actions.push(press_btn(
+                Kind::Default,
+                words,
+                Some(act(Rm::AcceptVersion)),
+            ));
             actions
         }
         _ => {
             let ready = state.ready_run().map(|_| act(Rm::Press));
-            vec![button(
+            vec![press_btn(
                 Kind::Primary,
                 format!("Release {}", state.version()),
                 ready,

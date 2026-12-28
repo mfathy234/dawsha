@@ -9,10 +9,9 @@ use dawsha_devops::release::check_counts;
 use dawsha_devops::release_run::{PullState, Run, Step, Verdict};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, responsive, row, Space};
-use iced::{Background, Border, Element, Length};
+use iced::{Element, Length};
 
 const STEP_HEIGHT: f32 = 96.0;
-const STEP_RADIUS: f32 = 14.0;
 /// Below this the five steps stand one under another.
 const STEPS_NARROW: f32 = 760.0;
 const SIDE_NARROW: f32 = 760.0;
@@ -145,21 +144,12 @@ fn tile<'a>(look: &Look, (title, words, mark): (String, String, Mark)) -> Elemen
     let head = row![icon, ui::line(look, Role::CardTitle, Ink::Text, title)]
         .spacing(ui::tokens::SP2)
         .align_y(Vertical::Center);
-    container(
+    ui::card::toned(
+        fill,
         column![head, ui::tc(look, Role::Secondary, Ink::Text3, words)].spacing(ui::tokens::SP1),
     )
-    .padding(14.0)
-    .width(Length::Fill)
     .height(Length::Fixed(STEP_HEIGHT))
     .clip(true)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(fill)),
-        border: Border {
-            radius: STEP_RADIUS.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    })
     .into()
 }
 
@@ -219,19 +209,11 @@ pub(super) fn failing<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     } else {
         ui::tc(look, Role::Body, Ink::Text2, line).into()
     };
-    let fill = look.danger_soft;
-    container(column![head, shown].spacing(ui::tokens::SP3))
-        .padding(ui::tokens::SP4)
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(fill)),
-            border: Border {
-                radius: 16.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
+    ui::card::toned(
+        look.danger_soft,
+        column![head, shown].spacing(ui::tokens::SP3),
+    )
+    .into()
 }
 
 /// What a session suggests, waiting for the person.

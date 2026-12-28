@@ -1,8 +1,6 @@
 //! The window's side of `dawsha-app`. Who calls is proven by the pane's secret, and a caller only ever sees the project
 //! its folder belongs to. Nothing here releases, switches an agent, deletes or approves: that is the person's click.
 
-#![allow(dead_code)] // Until every feature is joined.
-
 mod away;
 mod cleanup;
 mod compare;
@@ -37,8 +35,6 @@ pub(super) struct Caller {
 pub(super) enum Answer {
     /// The reply is ready.
     Now(Result<Value, String>),
-    /// The reply is ready and something has to be saved.
-    With(Value, Task<Msg>),
     /// The task answers through the reply channel it was given, with [`session_tools::answer`].
     Later(Task<Msg>),
 }
@@ -111,10 +107,6 @@ pub(super) fn request(
         Answer::Now(result) => {
             session_tools::answer(app, reply, result);
             Task::none()
-        }
-        Answer::With(value, saved) => {
-            session_tools::answer(app, reply, Ok(value));
-            saved
         }
         Answer::Later(task) => task,
     }

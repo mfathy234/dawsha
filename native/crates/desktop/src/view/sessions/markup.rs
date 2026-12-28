@@ -245,14 +245,14 @@ fn comment<'a>(look: &Look, drawing: &Drawing, at: usize) -> Element<'a, Msg> {
                 .into()
         }
     };
-    let button = |icon, tip, message| {
+    let press_btn = |icon, tip, message| {
         ui::icon_btn(look, icon, tip, IconSize::Sm, false, Some(send(message)))
     };
     row![
         ui::line(look, Role::CardTitle, Ink::Text, format!("{number}.")),
         words,
-        button(icons::TOOL_EDIT, "Edit", MarkupMsg::PinEdit(at)),
-        button(icons::TRASH, "Remove", MarkupMsg::PinRemove(at)),
+        press_btn(icons::TOOL_EDIT, "Edit", MarkupMsg::PinEdit(at)),
+        press_btn(icons::TRASH, "Remove", MarkupMsg::PinRemove(at)),
     ]
     .spacing(ui::tokens::SP2)
     .align_y(Alignment::Center)

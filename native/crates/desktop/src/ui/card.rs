@@ -120,6 +120,24 @@ pub fn card<'a, M: 'a>(
         .style(move |_| own_card_style(&look))
 }
 
+/// A card in one soft colour that says how something stands, with no line around it.
+pub fn toned<'a, M: 'a>(
+    fill: iced::Color,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    container(content)
+        .padding(SP4)
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            border: Border {
+                radius: R_CARD.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+}
+
 /// A [`card`] that stands on another card, so it is filled one step lighter.
 pub fn card_raised<'a, M: 'a>(
     look: &Look,

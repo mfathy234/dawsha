@@ -207,7 +207,7 @@ fn message(
         .into()
 }
 
-fn button(
+fn press_btn(
     look: &Look,
     label: &str,
     main: bool,
@@ -227,7 +227,7 @@ fn button(
 
 fn single(app: &App, look: &Look, item: &News, key: u64) -> Element<'static, Msg> {
     let said = words(app, look, &item.title(), &item.line);
-    let open = |label: &str, main: bool| button(look, label, main, item, item.open.clone());
+    let open = |label: &str, main: bool| press_btn(look, label, main, item, item.open.clone());
     match item.kind {
         Kind::Done => {
             let lead = item.maker.map(|maker| tile(app, maker, TILE));
@@ -264,7 +264,7 @@ fn job(app: &App, look: &Look, item: &News, key: u64) -> Element<'static, Msg> {
         .push(
             Line::new()
                 .spacing(SP2)
-                .push(button(look, label, true, item, item.open.clone()))
+                .push(press_btn(look, label, true, item, item.open.clone()))
                 .extend(review(app, look, item)),
         );
     let body = row![finished_ring(look, key), said.width(Length::Fill)].spacing(14);
@@ -293,7 +293,7 @@ fn review(app: &App, look: &Look, item: &News) -> Option<Element<'static, Msg>> 
         1 => "Review 1 file".to_string(),
         many => format!("Review {many} files"),
     };
-    Some(button(look, &label, false, item, Open::Changes(session)))
+    Some(press_btn(look, &label, false, item, Open::Changes(session)))
 }
 
 fn several(app: &App, look: &Look, items: &[News], key: u64) -> Element<'static, Msg> {
