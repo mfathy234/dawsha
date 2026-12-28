@@ -160,9 +160,16 @@ pub fn document(items: &Items, colors: &Colors) -> String {
         r.x0.floor(),
         r.y0.floor()
     );
+    out.push_str(&body(items, colors));
+    out.push_str("</svg>");
+    out
+}
+
+/// The items as SVG elements, for a document of another shape.
+pub fn body(items: &Items, colors: &Colors) -> String {
+    let mut out = String::new();
     for item in items {
         element(&mut out, item, colors);
     }
-    out.push_str("</svg>");
     out
 }

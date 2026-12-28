@@ -22,6 +22,7 @@ pub(super) fn layers<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
     layers.extend(super::sessions::tried_gallery::dialog(app, look));
     layers.extend(super::sessions::mockup::dialog(app, look));
     layers.extend(super::sessions::tried::removal(app, look));
+    layers.extend(super::sessions::markup::layers(app, look));
     if let Some(picker) = &app.turns.picker {
         layers.push(picker_dialog(look, picker));
     }

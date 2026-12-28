@@ -24,8 +24,10 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
     let Some(dismiss) = dismiss_message(app) else {
         return skips_intro.then(|| update(app, Msg::Pip(super::PipMsg::IntroSkip)));
     };
-    let arrows =
-        super::turns::mockup_key(app, event).or_else(|| super::turns::tried_key(app, event));
+    // The drawing dialog lies over the others, so their keys wait while it is open.
+    let arrows = super::turns::markup_key(app, event).or_else(|| {
+        super::turns::mockup_key(app, event).or_else(|| super::turns::tried_key(app, event))
+    });
     if let Some(message) = arrows {
         return Some(update(app, message));
     }
@@ -301,6 +303,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.turns.tries.removing.is_some() {
         let cancel = super::turns::TriedMsg::RemoveCancel;
         return Some(Msg::Turn(super::turns::TurnMsg::Tried(cancel)));
+    }
+    if let Some(message) = super::turns::markup_escape(app) {
+        return Some(message);
     }
     if let Some(message) = super::turns::mockup_escape(app) {
         return Some(message);

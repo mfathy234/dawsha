@@ -115,6 +115,8 @@ pub struct Editor {
     pub tool: Tool,
     pub ink: Ink,
     pub weight: Weight,
+    /// A sheet of this size fills the canvas, whatever is drawn: marks on a picture stay where they are.
+    pub frame: Option<Size>,
     pub selected: Option<usize>,
     pub typing: Option<Typing>,
     pub ask: Option<Ask>,
@@ -141,6 +143,7 @@ impl Editor {
             tool: Tool::default(),
             ink: Ink::default(),
             weight: Weight::default(),
+            frame: None,
             selected: None,
             typing: None,
             ask: None,
@@ -172,6 +175,12 @@ impl Editor {
 
     /// The view for a sheet of `size`: fitted when first shown and when the size changes.
     pub fn view_for(&self, size: Size) -> View {
+        if let Some(frame) = self.frame {
+            return View {
+                scale: size.width / frame.width,
+                offset: [0.0, 0.0],
+            };
+        }
         match self.view.get() {
             Some((was, view)) if was == size => view,
             _ => {

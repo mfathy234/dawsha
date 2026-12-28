@@ -72,7 +72,14 @@ fn compare(app: &mut App, caller: &Caller, title: &str, names: &str) -> Result<V
     let tried = app.turns.tries.get_mut(caller.session, title);
     let tried = tried.ok_or(NO_CHECK)?;
     let right = tried.right;
-    let mockup = tried.mockup.as_mut().ok_or(NO_MOCKUP)?;
+    let comments = crate::markup::listed(&tried.asked);
+    let Some(mockup) = tried.mockup.as_mut() else {
+        // What the person wrote on the picture can be read without a mockup.
+        if comments.is_empty() {
+            return Err(NO_MOCKUP.into());
+        }
+        return Ok(json!({ "check": title, "approved": false, "comments": comments }));
+    };
     let sent = mockup.sent.clone();
     let compared = match mockup.compared.as_mut() {
         Some(Ok(compared)) => compared,
@@ -87,6 +94,7 @@ fn compare(app: &mut App, caller: &Caller, title: &str, names: &str) -> Result<V
         "different_shapes": compared.shapes_differ,
         "places": listed(compared),
         "sent_back": sent,
+        "comments": comments,
         "looks_right": right,
         "suggestion_waiting": waiting(app.turns.tries.get(caller.session, title)),
     }))

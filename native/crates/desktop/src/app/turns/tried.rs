@@ -94,7 +94,9 @@ fn keep(app: &mut App, session: SessionId, tried: Tried) -> Result<serde_json::V
         return Err("This session has closed.".into());
     }
     let live: Vec<SessionId> = app.panes.iter().map(|p| p.snapshot.session).collect();
-    app.turns.tries.keep(&live);
+    for file in app.turns.tries.keep(&live) {
+        std::thread::spawn(move || std::fs::remove_file(file));
+    }
     app.turns.tries.add(session, tried);
     Ok(serde_json::json!({ "shown": true }))
 }
@@ -158,7 +160,8 @@ pub(super) fn update(app: &mut App, message: TriedMsg) -> Task<Msg> {
         TriedMsg::RemoveCancel => app.turns.tries.removing = None,
         TriedMsg::RemoveRun => {
             if let Some((session, title)) = app.turns.tries.removing.take() {
-                app.turns.tries.remove(session, title.as_deref());
+                let files = app.turns.tries.remove(session, title.as_deref());
+                return super::markup::delete(files);
             }
         }
         TriedMsg::Back => {

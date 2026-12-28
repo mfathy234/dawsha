@@ -262,6 +262,20 @@ pub fn raster(source: &str, ground: [u8; 3]) -> Option<resvg::tiny_skia::Pixmap>
     Some(pixels)
 }
 
+/// `source` drawn at exactly `width` by `height` on nothing, to lay over a picture of that size.
+pub fn layer(source: &str, width: u32, height: u32) -> Option<resvg::tiny_skia::Pixmap> {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_str(source, &reading()).ok()?;
+    let size = tree.size();
+    let mut pixels = tiny_skia::Pixmap::new(width, height)?;
+    let scale = tiny_skia::Transform::from_scale(
+        width as f32 / size.width(),
+        height as f32 / size.height(),
+    );
+    resvg::render(&tree, scale, &mut pixels.as_mut());
+    Some(pixels)
+}
+
 pub fn png(source: &str, ground: [u8; 3]) -> Option<Vec<u8>> {
     raster(source, ground)?.encode_png().ok()
 }

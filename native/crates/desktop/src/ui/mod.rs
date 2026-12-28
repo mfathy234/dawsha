@@ -75,6 +75,7 @@ pub mod look;
 pub mod look_offer;
 pub mod markdown;
 pub mod marks;
+pub mod markup;
 pub mod menu;
 mod meter;
 pub mod mission;

@@ -32,6 +32,7 @@ pub(super) mod checks;
 mod commit;
 mod diff;
 mod found;
+mod markup;
 mod mockup;
 mod rewind;
 mod tried;
@@ -47,6 +48,8 @@ use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use diff::DiffRead;
 use diff::{diff_read, read_diff};
 pub use found::Offer;
+pub(super) use markup::{escape as markup_escape, key as markup_key};
+pub use markup::{picture_of, MarkupMsg};
 pub(super) use mockup::{escape as mockup_escape, key as mockup_key};
 pub use mockup::{MockupMsg, Picked};
 pub(in crate::app) use rewind::restore_mark;
@@ -99,6 +102,7 @@ pub enum TurnMsg {
     Rewind(RewindMsg),
     Tried(TriedMsg),
     Mockup(MockupMsg),
+    Markup(MarkupMsg),
     Compact(SessionId),
     ClearAsk(SessionId),
     ClearCancel,
@@ -274,13 +278,21 @@ pub(super) fn checkpoint_refs(
     dawsha_turns::checkpoint_store::list_checkpoints(folder, session, ids)
 }
 
+/// Whether nothing may be typed at the session: it is gone or has a permission question up.
+fn say_blocked(app: &App, session: SessionId) -> bool {
+    position(app, session).is_none_or(|index| {
+        let pane = &app.panes[index];
+        pane.ended() || pane.activity == Some(dawsha_status::rules::RuleState::Blocked)
+    })
+}
+
 /// Types a message into an agent and presses Enter; false when the agent cannot take one.
 fn say(app: &mut App, session: SessionId, text: &str) -> Option<Task<Msg>> {
-    let index = position(app, session)?;
-    let pane = &app.panes[index];
-    if pane.ended() || pane.activity == Some(dawsha_status::rules::RuleState::Blocked) {
+    if say_blocked(app, session) {
         return None;
     }
+    let index = position(app, session)?;
+    let pane = &app.panes[index];
     let kind = pane.kind;
     let bytes = crate::chat::composer_bytes(text)?;
     app.send(Message::Input { session, bytes });
@@ -396,6 +408,7 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
         TurnMsg::Rewind(message) => return rewind::update(app, message),
         TurnMsg::Tried(message) => return tried::update(app, message),
         TurnMsg::Mockup(message) => return mockup::update(app, message),
+        TurnMsg::Markup(message) => return markup::update(app, message),
         TurnMsg::Snapshot(result) => {
             // A stored snapshot gives its message the actions.
             app.turns.rewind.listed = None;
