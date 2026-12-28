@@ -1,17 +1,20 @@
 //! The messages and state of the Usage, Projects and Inbox pages.
 
+pub mod cost;
 mod inbox;
 mod instructions;
 mod projects;
 mod tasks;
 mod usage;
 
+pub use cost::{release_project, CostMsg, CostState, CostTab, AMOUNT_ID};
 pub(crate) use inbox::key as inbox_key;
 pub use inbox::{Detail, InboxMsg, InboxState, REPLY_ID};
 pub(super) use instructions::switch as switch_instructions;
 pub use instructions::{plan, InstructionsMsg, InstructionsState, FILES};
 pub use projects::{default_agent, ProjectsMsg, ProjectsState, Tab, AGENTS};
 pub use tasks::{current, session_key, Ask, TasksMsg, TasksState};
+pub(in crate::app) use usage::service as usage_service;
 pub use usage::{UsageMsg, UsageState};
 
 use super::{App, Layout, Msg};

@@ -1,3 +1,4 @@
+mod cost;
 mod csv;
 mod follow;
 mod history;

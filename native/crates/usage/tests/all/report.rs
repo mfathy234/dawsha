@@ -46,6 +46,8 @@ fn file(agent: Agent, cwd: Option<&str>, hours: Vec<(i64, f64, f64)>, session: &
         session_id: Some(session.into()),
         cwd: cwd.map(str::to_string),
         hours: map,
+        helper: false,
+        charges: Default::default(),
     }
 }
 

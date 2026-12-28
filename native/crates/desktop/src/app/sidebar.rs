@@ -204,7 +204,8 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         super::care::wake_due(app);
         waiting = super::broadcast::tick(app);
     }
-    let spending = Task::batch([waiting, super::project_care::tick(app, now)]);
+    let early = super::pages::cost::tell_tick(app, now);
+    let spending = Task::batch([waiting, early, super::project_care::tick(app, now)]);
     let due = app.sidebar.check_due.is_none_or(|due| now >= due);
     if app.sidebar.checking || !due {
         return spending;

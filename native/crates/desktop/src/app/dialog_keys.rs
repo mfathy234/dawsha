@@ -216,7 +216,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.notebook.asking.is_some() {
         return Some(Msg::Notebook(super::notebook::NotebookMsg::KeepIt));
     }
-    if app.layout == super::Layout::Usage && app.pages.usage.asking {
+    if app.layout == super::Layout::Usage
+        && (app.pages.usage.asking || app.pages.usage.cost.typing.is_some())
+    {
         return Some(Msg::Page(super::pages::PageMsg::Usage(
             super::pages::UsageMsg::CancelExport,
         )));

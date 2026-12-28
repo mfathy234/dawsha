@@ -3,7 +3,7 @@ use dawsha_usage::agent::{Agent, Project};
 use dawsha_usage::csv::{
     build_usage_csv, csv_cell, CsvInput, ExportCost, ExportGrouping, ExportRange, ExportSession,
 };
-use dawsha_usage::detail::{DetailParser, SessionDetail, UsageDetail};
+use dawsha_usage::detail::{SessionDetail, UsageDetail};
 
 fn now() -> i64 {
     Local
@@ -132,28 +132,4 @@ fn guards_project_names_that_start_like_a_formula() {
         &named,
     );
     assert!(text.contains(",'=cmd,"));
-}
-
-fn run_detail(agent: Agent, input: &[String]) -> SessionDetail {
-    let mut parser = DetailParser::for_agent(agent).unwrap();
-    for line in input {
-        parser.push(line);
-    }
-    parser.finish()
-}
-
-#[test]
-fn splits_claude_usage_and_counts_a_repeated_message_once() {
-    let when = Local
-        .with_ymd_and_hms(2026, 11, 10, 9, 0, 0)
-        .unwrap()
-        .to_rfc3339();
-    let usage = serde_json::json!({ "input_tokens": 10, "output_tokens": 20, "cache_creation_input_tokens": 30, "cache_read_input_tokens": 40 });
-    let record = serde_json::json!({ "type": "assistant", "timestamp": when, "cwd": "C:/x", "sessionId": "c1", "message": { "id": "m1", "model": "claude-opus", "usage": usage } });
-    let done = run_detail(Agent::Claude, &[record.to_string(), record.to_string()]);
-    assert_eq!(done.session_id.as_deref(), Some("c1"));
-    assert_eq!(
-        done.rows,
-        vec![row("2026-11-10", "claude-opus", 10.0, 20.0, 40.0, 30.0)]
-    );
 }

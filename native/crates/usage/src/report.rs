@@ -254,8 +254,9 @@ fn tally_tokens(
             *tally.per_agent.get_mut(file.agent) += usage.tokens;
             used += usage.tokens + usage.cache_read;
         }
-        if used > 0.0 {
-            has_tokens = true;
+        has_tokens |= used > 0.0;
+        // A helper is part of its session, not one more.
+        if used > 0.0 && !file.helper {
             agents.get_mut(file.agent).sessions += 1;
             projects.entry(project).or_default().sessions += 1;
         }

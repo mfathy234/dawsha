@@ -1,5 +1,6 @@
 //! The Usage page's reads and its CSV export. The files are read off the window's thread.
 
+use super::cost::{self, CostMsg, CostState, CostTab};
 use super::PageMsg;
 use crate::app::{App, Msg};
 use crate::services::now_millis;
@@ -18,6 +19,7 @@ const REFRESH: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone)]
 pub enum UsageMsg {
     Range(UsageRange),
+    Cost(CostMsg),
     /// The read started under this number finished.
     Loaded(u64, Result<Box<Reports>, String>),
     Chart(Metric),
@@ -43,6 +45,7 @@ pub struct UsageState {
     pub error: Option<String>,
     pub loading: bool,
     pub metric: Metric,
+    pub cost: CostState,
     pub projects_sort: Sort,
     pub agents_sort: Sort,
     /// Whether the export dialog is open.
@@ -65,6 +68,7 @@ impl Default for UsageState {
             error: None,
             loading: false,
             metric: Metric::Tokens,
+            cost: CostState::default(),
             projects_sort: Sort::default(),
             agents_sort: Sort::default(),
             asking: false,
@@ -79,7 +83,7 @@ impl Default for UsageState {
     }
 }
 
-fn projects(app: &App) -> Vec<Project> {
+pub(in crate::app) fn projects(app: &App) -> Vec<Project> {
     crate::app::sidebar::projects(app)
         .into_iter()
         .map(|project| Project {
@@ -90,7 +94,7 @@ fn projects(app: &App) -> Vec<Project> {
         .collect()
 }
 
-fn service(app: &mut App) -> Option<(SharedService, dawsha_usage::scan::Homes)> {
+pub(in crate::app) fn service(app: &mut App) -> Option<(SharedService, dawsha_usage::scan::Homes)> {
     let locations = app.locations.usage.as_ref()?;
     let service = app
         .pages
@@ -127,7 +131,10 @@ pub(super) fn tick(app: &mut App) -> Task<Msg> {
         .usage
         .loaded_at
         .is_some_and(|at| at.elapsed() >= REFRESH);
-    if stale {
+    if stale && app.pages.usage.cost.tab == CostTab::Releases {
+        let releases = cost::read_releases(app);
+        Task::batch([releases, read(app)])
+    } else if stale {
         read(app)
     } else {
         Task::none()
@@ -144,6 +151,8 @@ pub(super) fn update(app: &mut App, message: UsageMsg) -> Task<Msg> {
             state.range = range;
             state.reports = None;
             state.loading = false;
+            state.cost.day = None;
+            state.cost.session = 0;
             return read(app);
         }
         UsageMsg::Loaded(request, result) => {
@@ -160,11 +169,15 @@ pub(super) fn update(app: &mut App, message: UsageMsg) -> Task<Msg> {
                 Err(error) => state.error = Some(error),
             }
         }
+        UsageMsg::Cost(message) => return cost::update(app, message),
         UsageMsg::Chart(metric) => state.metric = metric,
         UsageMsg::SortProjects(column) => state.projects_sort = state.projects_sort.next(column),
         UsageMsg::SortAgents(column) => state.agents_sort = state.agents_sort.next(column),
         UsageMsg::AskExport => state.asking = true,
-        UsageMsg::CancelExport => state.asking = false,
+        UsageMsg::CancelExport => {
+            state.asking = false;
+            state.cost.typing = None;
+        }
         UsageMsg::ExportRange(range) => state.export_range = range,
         UsageMsg::ExportGrouping(grouping) => state.export_grouping = grouping,
         UsageMsg::Save => return save(app),
