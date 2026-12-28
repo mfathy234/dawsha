@@ -13,6 +13,7 @@ pub(in crate::app) fn move_task(app: &mut App, id: &str, to: Moved) -> Task<Msg>
         return Task::none();
     };
     let task = to.task;
+    keep_queued(app, id, &task);
     end_session(app, id, Some(&task));
     tools::release(app, id, Some(&task));
     app.orchestrator
@@ -21,4 +22,24 @@ pub(in crate::app) fn move_task(app: &mut App, id: &str, to: Moved) -> Task<Msg>
         .remove(&(id.to_string(), task.clone()));
     change(app, id, |_| next);
     launch::start_task(app, id, &task, None)
+}
+
+/// Holds what waits in the old session's queue, which ending it would drop, for the new session.
+fn keep_queued(app: &mut App, id: &str, task: &str) {
+    let Some(session) = app.orchestrator.session_of(id, Some(task)) else {
+        return;
+    };
+    let Some(chat) = app.chat.of(session) else {
+        return;
+    };
+    let queued: Vec<_> = chat
+        .compose
+        .pending
+        .iter()
+        .filter(|item| item.session == session)
+        .map(|item| (item.text.clone(), item.send_at))
+        .collect();
+    let key = (id.to_string(), task.to_string());
+    let carried = &mut app.orchestrator.engine.carried;
+    carried.entry(key).or_default().extend(queued);
 }

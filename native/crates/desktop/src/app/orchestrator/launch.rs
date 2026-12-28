@@ -427,6 +427,20 @@ pub(super) fn spawned(app: &mut App, request: u64, session: Option<SessionId>) {
     launch.stage = Stage::Waiting(session, Instant::now() + READY_WAIT);
     let (run, task) = (launch.run.clone(), launch.task.clone());
     app.orchestrator.bind(session, &run, task.as_deref());
+    if let Some(task) = task {
+        let engine = &mut app.orchestrator.engine;
+        let carried = engine.carried.remove(&(run, task)).unwrap_or_default();
+        for (text, send_at) in carried {
+            match send_at {
+                // Goes in once the new agent has its first prompt.
+                None => engine.launches[at].later.push(text),
+                Some(_) => {
+                    let compose = &mut app.chat.ensure(session).compose;
+                    compose.queue(session, text, send_at);
+                }
+            }
+        }
+    }
 }
 
 /// A task's pane opens beside the others; the person stays where they are.

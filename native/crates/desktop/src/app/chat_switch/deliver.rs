@@ -115,6 +115,12 @@ pub(super) fn type_in(
         return Task::none();
     }
     let kind = pane.kind;
+    // Text left unsent in another agent's terminal would go in with the message.
+    if app.chat.active_session() != Some(to) && app.pr_watch.typed.contains(&to) {
+        let why = "That agent's terminal has text that was not sent. Send or clear it, then send this again.";
+        give_back(app, Some(why.into()));
+        return Task::none();
+    }
     let Some(next) = app.chat.next.take() else {
         return Task::none();
     };

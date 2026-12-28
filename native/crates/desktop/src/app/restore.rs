@@ -6,7 +6,7 @@ mod list;
 #[cfg(test)]
 mod tests;
 
-use super::launch::spawn_request;
+use super::launch::spawn_capped;
 use super::panes::resize_all;
 use super::{position, sessions, App, Layout, Msg, LAUNCHERS};
 use crate::pane::{name_panes, Pane};
@@ -248,6 +248,8 @@ fn keep_running(app: &mut App, session: SessionId, place: usize, saved: &SavedPa
         .tag
         .or_else(|| saved.tag.as_deref().and_then(crate::care::Tag::from_id));
     mine.starred |= saved.starred;
+    pane.handed |= saved.handed;
+    pane.capped |= saved.capped;
     join(app, session, saved.tab);
     reopen_chat(app, session, saved.chat.then_some(saved.kind));
 }
@@ -351,7 +353,10 @@ fn spawn(app: &mut App, place: usize, pane: SavedPane, folder: String, args: Vec
     let started = LAUNCHERS
         .iter()
         .position(|(kind, _, _)| *kind == pane.kind)
-        .and_then(|index| spawn_request(app, index, args, folder, Some(request)));
+        .and_then(|index| {
+            let capped = pane.handed || pane.capped;
+            spawn_capped(app, index, args, folder, Some(request), capped)
+        });
     // A launch that never reached its arguments must not leave the project to the next one.
     app.knowledge.restoring = None;
     match started {
@@ -420,6 +425,9 @@ fn give(pane: &mut Pane, saved: SavedPane) {
     pane.mine.name = saved.name;
     pane.mine.tag = saved.tag.as_deref().and_then(crate::care::Tag::from_id);
     pane.mine.starred = saved.starred;
+    pane.handed = saved.handed;
+    // It was started with this, in `spawn`, or will be.
+    pane.capped = saved.handed || saved.capped;
     if let Some(rank) = saved.rank {
         pane.rank = SessionId(rank.into());
     }
@@ -622,6 +630,8 @@ fn relocate(app: &mut App, old: String, folder: String) {
                 of_run: false,
                 rank: u32::try_from(pane.rank.0).ok(),
                 place: None,
+                handed: pane.handed,
+                capped: pane.capped,
             };
             (pane.snapshot.session, place, saved)
         })

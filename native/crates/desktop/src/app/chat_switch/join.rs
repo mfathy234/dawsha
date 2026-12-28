@@ -95,6 +95,7 @@ pub(super) fn join(app: &mut App, to: Choice, owner: SessionId) {
     let joining = Joining {
         owner,
         replace: None,
+        capped: capped_chat(app),
     };
     spawn(app, &to, extra, cwd, joining);
 }
@@ -122,6 +123,7 @@ pub(super) fn restart(app: &mut App, to: Choice, member: SessionId) {
     let joining = Joining {
         owner,
         replace: Some(member),
+        capped: capped_chat(app),
     };
     if spawn(app, &to, extra, cwd, joining) {
         app.send(Message::Kill { session: member });
@@ -151,6 +153,7 @@ pub(in crate::app) fn arrived(app: &mut App, session: SessionId, joining: &Joini
     };
     app.chat.running.insert(session, to.clone());
     app.panes[new].local = to.model.maker == Maker::Local;
+    app.panes[new].capped = joining.capped;
     if let Some(old) = joining.replace {
         replace(app, old, session);
     }
@@ -203,6 +206,11 @@ pub(super) fn replace(app: &mut App, old: SessionId, new: SessionId) {
 
 /// Every chat that knew the session `old` knows it as `new`.
 pub(in crate::app) fn renamed(app: &mut App, old: SessionId, new: SessionId) {
+    let limit = position(app, old).map(|at| (app.panes[at].handed, app.panes[at].capped));
+    if let (Some((handed, capped)), Some(at)) = (limit, position(app, new)) {
+        app.panes[at].handed |= handed;
+        app.panes[at].capped |= handed || capped;
+    }
     let selected = app.chat.selected();
     for owner in app.chat.sessions() {
         let Some(chat) = app.chat.of_mut(owner) else {

@@ -931,6 +931,13 @@ pub fn save_setup_command(
     Ok(())
 }
 
+/// The defaults for a file that says nothing readable; nothing switches agents by itself then.
+fn unreadable(why: &str) -> (Settings, Vec<String>) {
+    let mut settings = Settings::default();
+    settings.limit_switch.how = crate::limit_switch::How::Ask;
+    (settings, vec![why.to_string()])
+}
+
 /// Parses a JSON string into a `Settings` struct, collecting warnings for invalid values.
 pub fn parse(text: &str) -> (Settings, Vec<String>) {
     let mut settings = Settings::default();
@@ -943,20 +950,14 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     let val = match serde_json::from_str::<Value>(text) {
         Ok(v) => v,
         Err(_) => {
-            return (
-                Settings::default(),
-                vec!["Invalid JSON structure".to_string()],
-            );
+            return unreadable("Invalid JSON structure");
         }
     };
 
     let obj = match val.as_object() {
         Some(o) => o,
         None => {
-            return (
-                Settings::default(),
-                vec!["JSON must be an object".to_string()],
-            );
+            return unreadable("JSON must be an object");
         }
     };
 

@@ -61,8 +61,6 @@ pub struct State {
     pub handover: Option<(String, String)>,
     pub offers: Vec<Offer>,
     pub suggestion: Option<Suggestion>,
-    /// Chats that were handed on: their new agents never start with full access.
-    pub(super) capped: HashSet<SessionId>,
     /// Whether each task's session started with full access. Unknown reads as not.
     access: HashMap<(String, String), bool>,
     /// The tasks whose changed files are being read before they move.
@@ -394,10 +392,16 @@ fn looked(app: &mut App, moving: Moving, files: Result<Vec<String>, String>) -> 
     let session = app.orchestrator.session_of(&id, Some(&task));
     let known = &KNOWN[to];
     let Some(model) = model_of(app, known).filter(|_| has_room(app, known)) else {
-        return Task::none();
+        let why = format!("{} has no room now.", known.short);
+        return not_moved(app, id, task, &why);
     };
     if session.is_none_or(|session| holds(app, &id, &task, session)) {
-        return Task::none();
+        return not_moved(
+            app,
+            id,
+            task,
+            "its session is writing, asking or has unsent text.",
+        );
     }
     let from = short_of(&held.agent);
     let moved = Moved {
@@ -416,6 +420,13 @@ fn looked(app: &mut App, moving: Moving, files: Result<Vec<String>, String>) -> 
         full: app.limit_switch.access.get(&key) == Some(&true),
     };
     orchestrator::move_task(app, &id, moved)
+}
+
+/// A move that was given up is not settled, so it is tried or offered again.
+fn not_moved(app: &mut App, run: String, task: String, why: &str) -> Task<Msg> {
+    app.limit_switch.settled.remove(&Subject::Task(run, task));
+    app.status = format!("The task was not moved: {why}");
+    Task::none()
 }
 
 /// The person agreed: a task moves, or a session is handed to the next agent.
@@ -450,6 +461,15 @@ fn go_on(app: &mut App, subject: Subject) -> Task<Msg> {
         return Task::none();
     };
     app.limit_switch.offers.remove(at);
+    if let Subject::Task(run, task) = &subject {
+        if app.orchestrator.waits_on_question(run, task) {
+            app.limit_switch.settled.remove(&subject);
+            app.status =
+                "The task has a question waiting. Answer it, and the switch is offered again."
+                    .into();
+            return Task::none();
+        }
+    }
     match subject {
         Subject::Task(run, task) => {
             let Some(run) = app.orchestrator.run(&run).cloned() else {
@@ -457,18 +477,19 @@ fn go_on(app: &mut App, subject: Subject) -> Task<Msg> {
             };
             look(app, &run, &task, until, to)
         }
-        Subject::Session(session) => hand_on(app, session, model),
+        Subject::Session(session) => hand_on(app, session, until, model),
     }
 }
 
 /// The old session stays as it is; the chat gets another agent, which never starts with full access.
-fn hand_on(app: &mut App, session: SessionId, model: Model) -> Task<Msg> {
+fn hand_on(app: &mut App, session: SessionId, until: i64, model: Model) -> Task<Msg> {
     let Some(index) = app.panes.iter().position(|p| p.snapshot.session == session) else {
         return Task::none();
     };
     app.focused = index;
-    app.limit_switch.capped.insert(session);
-    app.carry_on.limits.cancel(session);
+    app.panes[index].handed = true;
+    let reset = app.limit_switch.stopped.get(&session).copied();
+    carry_on::done_with(app, session, reset.unwrap_or(until));
     let shown = super::chat::open(app);
     let handed = super::chat_switch::hand_on(app, session, model, GO_ON);
     Task::batch([shown, handed])

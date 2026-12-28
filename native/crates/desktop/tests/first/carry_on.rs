@@ -269,3 +269,10 @@ fn a_cancelled_limit_stays_cancelled_after_a_restart() {
     assert_eq!(later.arm(SESSION, "a", 5_000, false, 0), Armed::No);
     assert_eq!(later.arm(SESSION, "a", 6_000, false, 0), Armed::Yes);
 }
+
+#[test]
+fn a_limit_handed_on_with_nothing_waiting_is_not_armed_later() {
+    let mut carry = CarryOn::default();
+    carry.done_with(SessionId(1), "agent", 10_000);
+    assert_eq!(carry.arm(SessionId(1), "agent", 10_000, true, 0), Armed::No);
+}

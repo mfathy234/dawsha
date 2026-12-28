@@ -106,6 +106,15 @@ pub(crate) fn members(app: &App) -> Vec<SessionId> {
     found
 }
 
+/// Whether the selected chat was handed on at a usage limit, so nothing started for it may have full access.
+pub(in crate::app) fn capped_chat(app: &App) -> bool {
+    members(app)
+        .into_iter()
+        .chain(app.chat.selected())
+        .chain(app.chat.active_session())
+        .any(|session| pane_at(app, session).is_some_and(|p| p.handed || p.capped))
+}
+
 /// Whether any agent of the chat is working, so no other may start.
 pub(crate) fn busy(app: &App) -> bool {
     app.chat.compose.screen.working
