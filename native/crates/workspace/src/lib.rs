@@ -9,6 +9,7 @@ mod existing_branch_worktree;
 mod files;
 mod folder_size;
 mod fsutil;
+pub mod leftovers;
 mod merge_back;
 mod read;
 mod repo_lock;

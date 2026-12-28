@@ -375,6 +375,10 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.pr_watch.ask.is_some() {
         return Some(Msg::PrWatch(PrWatchMsg::CancelAsk));
     }
+    if app.layout == super::Layout::Tools && app.tools.cleanup.ask.is_some() {
+        let cancel = super::tools::cleanup::CleanupMsg::Cancel;
+        return Some(Msg::Tools(super::tools::ToolsMsg::Cleanup(cancel)));
+    }
     if app.delivery.ask.is_some()
         || app
             .delivery

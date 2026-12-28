@@ -8,6 +8,8 @@ use iced::widget::text_editor;
 pub struct ToolsState {
     /// Selected tool page.
     pub page: ToolPage,
+    /// The Clean up tab.
+    pub cleanup: super::cleanup::CleanupPage,
     /// JWT verification secret or public key, kept only in memory.
     pub jwt_key: text_editor::Content,
     /// Latest missing-token message from a request or response action.
@@ -142,7 +144,8 @@ impl ToolPage {
             Self::Encrypt => 2,
             Self::Regex => 3,
             Self::Diff => 4,
-            Self::Converter => 5,
+            // Clean up keeps its own state and never asks for a page of these.
+            Self::Converter | Self::Cleanup => 5,
         }
     }
 }
@@ -159,6 +162,7 @@ impl Default for ToolsState {
     fn default() -> Self {
         let mut state = Self {
             page: ToolPage::Jwt,
+            cleanup: Default::default(),
             jwt_key: text_editor::Content::new(),
             jwt_source_error: None,
             jwt_verdict: None,

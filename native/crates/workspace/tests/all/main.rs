@@ -4,6 +4,7 @@ mod containment;
 mod diff;
 mod existing_branch_worktree;
 mod files;
+mod leftovers;
 mod merge_compare;
 mod read;
 mod worktree_cleanup;

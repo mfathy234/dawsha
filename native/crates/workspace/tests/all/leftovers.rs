@@ -1,0 +1,98 @@
+//! Leftovers against temporary repositories: what is locked, and what a delete may touch.
+
+use crate::common::{add_worktree, commit_file, git, link_dir, repo_with_origin};
+use dawsha_workspace::leftovers::{delete_leftover, list_leftovers, InUse, LeftKind, Listing};
+use std::fs;
+use std::path::Path;
+
+fn look(repo: &Path, in_use: &InUse) -> Listing {
+    let projects = [repo.to_string_lossy().into_owned()];
+    list_leftovers(&projects, in_use, false, None)
+}
+
+#[test]
+fn work_that_exists_nowhere_else_is_locked() {
+    let (repo, _origin) = repo_with_origin("lo-locks");
+    add_worktree(&repo, "merged");
+    let dirty = add_worktree(&repo, "dirty");
+    fs::write(dirty.join("draft.txt"), "x\n").expect("write draft");
+    let unpushed = add_worktree(&repo, "unpushed");
+    commit_file(&unpushed, "work.txt", "work\n");
+    let open = add_worktree(&repo, "open");
+    let in_use = InUse {
+        sessions: vec![open.join("src").to_string_lossy().into_owned()],
+        ..InUse::default()
+    };
+    git(&repo, &["branch", "done"]);
+    git(&repo, &["checkout", "-q", "-b", "side"]);
+    commit_file(&repo, "side.txt", "side\n");
+    git(&repo, &["checkout", "-q", "main"]);
+
+    let items = look(&repo, &in_use).items;
+    let locked = |branch: &str| {
+        let item = items.iter().find(|item| item.branch == branch);
+        item.expect("listed").lock.clone()
+    };
+    assert_eq!(locked("feature/merged"), None);
+    assert_eq!(
+        locked("feature/dirty").as_deref(),
+        Some("1 file not saved anywhere else")
+    );
+    assert_eq!(
+        locked("feature/unpushed").as_deref(),
+        Some("1 commit not saved anywhere else")
+    );
+    assert_eq!(
+        locked("feature/open").as_deref(),
+        Some("A session is open in it")
+    );
+    let branches: Vec<&str> = items
+        .iter()
+        .filter(|item| item.kind == LeftKind::Branch)
+        .map(|item| item.branch.as_str())
+        .collect();
+    assert_eq!(branches, ["done"]);
+}
+
+#[test]
+fn a_junction_in_a_build_folder_is_removed_and_its_target_survives() {
+    let (repo, _origin) = repo_with_origin("lo-junction");
+    fs::write(repo.join(".gitignore"), "target/\n").expect("ignore");
+    fs::write(repo.join("Cargo.toml"), "[package]\n").expect("manifest");
+    let outside = repo.parent().expect("parent").join("precious");
+    fs::create_dir_all(&outside).expect("outside");
+    fs::write(outside.join("keep.txt"), "keep\n").expect("keep");
+    fs::create_dir_all(repo.join("target")).expect("target");
+    fs::write(repo.join("target").join("out.bin"), "built").expect("output");
+    link_dir(&outside, &repo.join("target").join("linked"));
+    fs::create_dir_all(repo.join("bin")).expect("bin without a project file");
+
+    let listing = look(&repo, &InUse::default());
+    let builds: Vec<_> = listing
+        .items
+        .iter()
+        .filter(|item| item.kind == LeftKind::Build)
+        .collect();
+    assert_eq!(builds.len(), 1);
+    let log = repo.parent().expect("parent").join("log.txt");
+    delete_leftover(builds[0], &InUse::default(), &log).expect("deleted");
+    assert!(!repo.join("target").exists());
+    assert!(outside.join("keep.txt").exists());
+}
+
+#[test]
+fn a_change_between_the_question_and_the_delete_skips_the_item() {
+    let (repo, _origin) = repo_with_origin("lo-change");
+    let tree = add_worktree(&repo, "later");
+    let asked = look(&repo, &InUse::default()).items;
+    let item = asked
+        .iter()
+        .find(|item| item.kind == LeftKind::Worktree)
+        .expect("listed");
+    assert!(item.safe);
+    fs::write(tree.join("new.txt"), "x\n").expect("write");
+    let log = repo.parent().expect("parent").join("log.txt");
+    let skipped = delete_leftover(item, &InUse::default(), &log);
+    assert_eq!(skipped, Err("1 file not saved anywhere else.".to_string()));
+    assert!(tree.join("new.txt").exists());
+}

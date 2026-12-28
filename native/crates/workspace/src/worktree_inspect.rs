@@ -206,6 +206,20 @@ fn read_facts(context: &InspectContext, tree: &ListedWorktree, branch: &str) -> 
 
 /// Everything the cleanup view and the removal check need to know about one linked worktree.
 pub fn inspect_worktree(context: &InspectContext, tree: &ListedWorktree) -> CleanupCandidate {
+    let found = inspect_unsized(context, tree);
+    if found.missing {
+        return found;
+    }
+    let size = folder_size(Path::new(&tree.path));
+    CleanupCandidate {
+        size_bytes: size.bytes,
+        size_capped: size.capped,
+        ..found
+    }
+}
+
+/// [`inspect_worktree`] without counting the folder's size.
+pub(crate) fn inspect_unsized(context: &InspectContext, tree: &ListedWorktree) -> CleanupCandidate {
     let branch = tree.branch.clone().unwrap_or_default();
     let path = Path::new(&tree.path);
     let missing = !path.exists();
@@ -234,13 +248,12 @@ pub fn inspect_worktree(context: &InspectContext, tree: &ListedWorktree) -> Clea
         };
     }
     let facts = read_facts(context, tree, &branch);
-    let size = folder_size(path);
     CleanupCandidate {
         path: tree.path.clone(),
         branch,
         merged: facts.merged,
-        size_bytes: size.bytes,
-        size_capped: size.capped,
+        size_bytes: 0,
+        size_capped: false,
         created_at: created_at_millis(path),
         dirty_files: facts.dirty_files,
         ignored_files: facts.ignored_files,
