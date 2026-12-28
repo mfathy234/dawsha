@@ -11,7 +11,7 @@ const MAX_FOLDERS: usize = 20_000;
 const MAX_FOUND: usize = 200;
 
 /// Whether the manifest that makes `name` a build folder lies beside it.
-fn has_manifest(parent: &Path, name: &str) -> bool {
+pub(crate) fn has_manifest(parent: &Path, name: &str) -> bool {
     match name {
         "target" => parent.join("Cargo.toml").is_file(),
         "node_modules" => parent.join("package.json").is_file(),
@@ -39,7 +39,15 @@ fn only_ignored(folder: &Path) -> bool {
     }
     let status = git(
         parent,
-        &["status", "--porcelain", "-z", "--ignored", "--", &name],
+        &[
+            "status",
+            "--porcelain",
+            "-z",
+            "--ignored",
+            "--untracked-files=normal",
+            "--",
+            &name,
+        ],
         GIT_TIMEOUT,
     );
     let mut entries = status

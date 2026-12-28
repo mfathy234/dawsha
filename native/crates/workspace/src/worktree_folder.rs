@@ -57,7 +57,13 @@ pub fn remove_worktree_folder(repo: &Path, path: &Path, force: bool) -> Option<S
     }
     let target = path.to_string_lossy().into_owned();
     for attempt in 1..=REMOVE_ATTEMPTS {
-        let mut args = vec!["worktree", "remove"];
+        // git checks for new files itself, and the person's config must not hide them from it.
+        let mut args = vec![
+            "-c",
+            "status.showUntrackedFiles=normal",
+            "worktree",
+            "remove",
+        ];
         if force {
             args.push("--force");
         }

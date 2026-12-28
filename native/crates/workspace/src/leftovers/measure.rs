@@ -1,5 +1,6 @@
 //! How big a folder is. No link or junction is followed.
 
+use crate::worktree_paths::on_this_pc;
 use std::fs;
 use std::path::Path;
 
@@ -30,6 +31,10 @@ impl Measured {
 /// said so before the end.
 pub fn measure(root: &Path, own_checkout: bool, stop: &dyn Fn() -> bool) -> Option<Measured> {
     let mut measured = Measured::default();
+    if !on_this_pc(root) {
+        measured.unreadable = true;
+        return Some(measured);
+    }
     let mut pending = vec![root.to_path_buf()];
     while let Some(folder) = pending.pop() {
         let Ok(entries) = fs::read_dir(&folder) else {

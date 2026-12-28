@@ -175,6 +175,7 @@ fn keeps_a_worktree_a_session_uses_even_when_asked() {
 fn lists_ignored_env_data_as_risky_and_keeps_it_unless_forced() {
     let (repo, _origin) = repo_with_origin("cl-env");
     let root = repo.parent().expect("root").to_path_buf();
+    commit_file(&repo, "package.json", "{}\n");
     let tree = add_worktree(&repo, "envful");
     let plain = add_worktree(&repo, "plain");
     for folder in [&tree, &plain] {

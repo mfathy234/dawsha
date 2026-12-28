@@ -1,9 +1,7 @@
 //! Removing a session worktree after its work is merged: refusals, junction safety and the ignored-file rule.
 
 use crate::common::{commit_file, git, link_dir, temp_folder};
-use dawsha_workspace::{
-    detach_links, ignored_blockers, remove_worktree_safely, scan_links, SafeRemoveRequest,
-};
+use dawsha_workspace::{detach_links, remove_worktree_safely, scan_links, SafeRemoveRequest};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -126,7 +124,7 @@ fn checks_without_removing_on_a_dry_run_and_never_touches_the_main_checkout() {
 }
 
 #[test]
-fn keeps_a_worktree_with_ignored_data_but_not_one_with_only_build_folders_or_included_copies() {
+fn keeps_a_worktree_with_ignored_data_but_not_one_with_only_unchanged_included_copies() {
     let f = fixture("sr-ignored");
     fs::create_dir_all(f.tree.join("data")).expect("data");
     fs::write(f.tree.join("data").join("local.db"), "precious").expect("db");
@@ -135,33 +133,14 @@ fn keeps_a_worktree_with_ignored_data_but_not_one_with_only_build_folders_or_inc
     let message = remove_worktree_safely(&dry).expect_err("ignored data must be kept");
     assert!(message.contains("data/local.db"));
     fs::write(f.repo.join(".worktreeinclude"), "data/*.db").expect("include");
+    assert!(remove_worktree_safely(&dry).is_err());
+    fs::create_dir_all(f.repo.join("data")).expect("main data");
+    fs::write(f.repo.join("data").join("local.db"), "precious").expect("main db");
     assert_eq!(remove_worktree_safely(&dry), Ok(()));
     fs::create_dir_all(f.tree.join("build")).expect("build");
     fs::write(f.tree.join("build").join("out.js"), "x").expect("out");
-    assert_eq!(remove_worktree_safely(&dry), Ok(()));
-}
-
-#[test]
-fn filters_ignored_paths() {
-    let paths: Vec<String> = [
-        "node_modules/",
-        "a/dist/x.js",
-        ".env",
-        "data/local.db",
-        "src/.venv/lib/y.py",
-        "notes/todo.txt",
-    ]
-    .iter()
-    .map(|path| path.to_string())
-    .collect();
-    assert_eq!(
-        ignored_blockers(&paths, &[]),
-        vec![".env", "data/local.db", "notes/todo.txt"]
-    );
-    assert_eq!(
-        ignored_blockers(&paths, &[".env".to_string(), "data/*.db".to_string()]),
-        vec!["notes/todo.txt"]
-    );
+    let message = remove_worktree_safely(&dry).expect_err("no manifest makes build again");
+    assert!(message.contains("build/out.js"));
 }
 
 #[test]

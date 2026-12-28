@@ -118,7 +118,11 @@ fn ignored_summary(names: &[String], total: usize) -> String {
 
 /// The reason a worktree must be kept, checked in the order the user sees them, or None when its folder is clean.
 fn keep_reason(tree: &Path, repo: &Path, head_sha: Option<&str>, strict: bool) -> Option<String> {
-    let status = git(tree, &["status", "--porcelain"], GIT_TIMEOUT);
+    let status = git(
+        tree,
+        &["status", "--porcelain", "--untracked-files=normal"],
+        GIT_TIMEOUT,
+    );
     if !status.ok {
         return Some("Could not check the worktree for changes, so it was kept.".to_string());
     }
