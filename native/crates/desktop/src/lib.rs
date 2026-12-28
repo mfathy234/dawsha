@@ -46,6 +46,7 @@ pub mod chat_view_state;
 pub mod chats;
 pub mod check_finder;
 pub mod claude_status;
+pub mod cleanup_rows;
 pub mod cli;
 pub mod cli_path;
 mod cli_sessions;

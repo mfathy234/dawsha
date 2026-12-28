@@ -2096,6 +2096,7 @@ dependencies = [
 name = "dawsha-workspace"
 version = "2.0.8"
 dependencies = [
+ "dawsha-core",
  "dawsha-git",
  "serde_json",
  "unicode-normalization",

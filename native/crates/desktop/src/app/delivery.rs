@@ -377,27 +377,10 @@ fn merged_heads(app: &App) -> HashMap<String, String> {
         .collect()
 }
 
-fn chosen_folder(app: &mut App) -> Option<String> {
-    let folder = app.settings.folder.clone();
-    if folder.is_none() {
-        app.delivery.notice = Some(NO_FOLDER.to_string());
-    }
-    folder
-}
-
+/// The Clean up tab, for the chosen folder when there is one.
 fn open_cleanup(app: &mut App) -> Task<Msg> {
-    let Some(folder) = chosen_folder(app) else {
-        return Task::none();
-    };
-    let open = open_paths(app);
-    let merged = merged_heads(app);
-    crate::work::perform(
-        async move {
-            let result = list_worktrees(&folder, &open, false, merged);
-            (folder, result)
-        },
-        |(folder, result)| wrap(Dm::CleanupListed(folder, result)),
-    )
+    let scope = app.settings.folder.clone();
+    super::tools::cleanup::open(app, scope)
 }
 
 fn cleanup_listed(app: &mut App, folder: String, result: Result<CleanupList, String>) {

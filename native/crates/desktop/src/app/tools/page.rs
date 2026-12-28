@@ -19,6 +19,8 @@ pub enum ToolPage {
     Diff,
     /// Encodings, timestamps and cron schedules.
     Converter,
+    /// Leftovers of the added projects.
+    Cleanup,
 }
 
 /// Editable values and the latest answer for one tool page.

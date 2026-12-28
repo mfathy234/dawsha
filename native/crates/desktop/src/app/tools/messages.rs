@@ -6,7 +6,9 @@ use iced::widget::text_editor;
 /// User actions accepted by the Tools workspace.
 #[derive(Clone)]
 pub enum ToolsMsg {
-    /// Switch to one of the six tool pages.
+    /// The Clean up tab.
+    Cleanup(super::cleanup::CleanupMsg),
+    /// Switch to one of the tool pages.
     Select(ToolPage),
     /// Edit the in-memory JWT verification key.
     JwtKeyEdit(text_editor::Action),
@@ -131,6 +133,7 @@ pub enum ToolsMsg {
 impl std::fmt::Debug for ToolsMsg {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let name = match self {
+            Self::Cleanup(_) => "Cleanup",
             Self::Select(_) => "Select",
             Self::JwtKeyEdit(_) => "JwtKeyEdit",
             Self::VerifyJwt => "VerifyJwt",

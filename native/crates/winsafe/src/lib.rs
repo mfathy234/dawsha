@@ -3,6 +3,7 @@
 
 pub mod agent_processes;
 pub mod awake;
+pub mod disk;
 pub mod file_holders;
 pub mod frame;
 pub mod listening_tcp;
