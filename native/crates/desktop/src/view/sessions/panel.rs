@@ -89,7 +89,7 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
                 label: each.short(),
                 selected: each == tab,
                 count: count_of(app, each),
-                on_press: send(SessionsMsg::Tab(each)),
+                on_press: tab_press(app, each),
             })
             .collect(),
     );
@@ -134,6 +134,17 @@ pub(in crate::view) fn edge<'a>(look: &Look, height: f32) -> Element<'a, Msg> {
     .width(Length::Fixed(crate::theme::GAP))
     .height(Length::Fill)
     .into()
+}
+
+/// What a press on a tab does: Notes opens the facts while this session's suggestions wait, which its number counts.
+fn tab_press(app: &App, tab: SideTab) -> Msg {
+    let session = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
+    match session.filter(|_| tab == SideTab::Notes) {
+        Some(session) if crate::app::knowledge_started::waiting(app, session) > 0 => {
+            Msg::Sidebar(crate::app::sidebar::SidebarMsg::PaneFacts(session.0))
+        }
+        _ => send(SessionsMsg::Tab(tab)),
+    }
 }
 
 /// The small number beside a tab's icon.
