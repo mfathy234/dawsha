@@ -139,6 +139,30 @@ impl State {
         Some(Place { run, task })
     }
 
+    /// Whether a task has a question out that nobody answered yet.
+    pub fn waits_on_question(&self, run: &str, task: &str) -> bool {
+        let held = self
+            .engine
+            .asks
+            .iter()
+            .any(|ask| ask.run == run && ask.task == task);
+        let asked = self.run(run).is_some_and(|run| {
+            run.questions
+                .iter()
+                .any(|q| q.answer.is_none() && q.task.as_deref() == Some(task))
+        });
+        held || asked
+    }
+
+    /// Whether a task of an open run is at work or waits at its limit.
+    pub fn tasks_open(&self) -> bool {
+        self.runs.iter().filter(|run| run.is_open()).any(|run| {
+            run.tasks
+                .iter()
+                .any(|t| matches!(t.state, TaskState::Working | TaskState::Limited { .. }))
+        })
+    }
+
     /// The open session of a run's task, or of its Orchestrator when no task is named.
     pub fn session_of(&self, run: &str, task: Option<&str>) -> Option<SessionId> {
         self.places
@@ -227,8 +251,10 @@ impl State {
     }
 
     pub fn carries(&self, session: SessionId) -> bool {
+        // Dawsha started a task's session itself, so it carries on there when nobody else can take over.
         self.run_of(session).is_some_and(|place| {
-            place.run.is_open() && place.run.when == dawsha_orchestrator::When::Tonight
+            place.run.is_open()
+                && (place.task.is_some() || place.run.when == dawsha_orchestrator::When::Tonight)
         })
     }
 }

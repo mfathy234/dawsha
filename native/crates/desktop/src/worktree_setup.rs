@@ -18,6 +18,8 @@ pub struct Opening {
     pub chat: Option<bool>,
     /// Full access for this launch only.
     pub full_access: bool,
+    /// Never add the full access flag: the session takes over from one that did not have it.
+    pub capped: bool,
 }
 
 /// A setup command running in a worktree, and the agent that starts there once it succeeds. The command's script is removed

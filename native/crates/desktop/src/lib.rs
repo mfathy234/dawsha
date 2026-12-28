@@ -113,6 +113,7 @@ pub mod knowledge_settings;
 pub mod knowledge_work;
 pub mod layout;
 pub mod layouts;
+pub mod limit_switch;
 pub mod limits_worker;
 pub mod link;
 pub mod live_info;

@@ -8,6 +8,7 @@ pub mod factory;
 pub mod finish;
 pub mod git;
 pub mod launch;
+mod moving;
 pub(crate) mod phone;
 mod saver;
 pub mod shots;
@@ -39,6 +40,7 @@ fn notice_question(app: &mut App, run: &str) {
     }
 }
 
+pub(super) use moving::move_task;
 pub(crate) use tools::request;
 pub use watch::tick;
 

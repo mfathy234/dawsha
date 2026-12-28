@@ -140,6 +140,7 @@ pub(super) fn launch(app: &mut App, launch: Launch, cwd: String, worktree: bool)
     let opening = Opening {
         chat: launch.chat,
         full_access: launch.full_access,
+        capped: false,
     };
     if let Some(choice) = launch.model {
         let args = start_args(&choice.model, choice.effort.as_deref(), None);

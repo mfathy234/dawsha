@@ -72,6 +72,7 @@ pub fn new_run(setup: &Setup, id: &str, branch: &str, now: i64) -> Result<Run, S
         round: 0,
         findings: Vec::new(),
         weeds: Vec::new(),
+        moves: Vec::new(),
     })
 }
 

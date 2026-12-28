@@ -75,6 +75,8 @@ fn head<'a>(app: &'a App, look: &Look, off: bool) -> Element<'a, Msg> {
             .push(Space::new().width(SP3))
             .push(tabs(app, look))
             .push(Space::new().width(Length::Fill))
+            .push(crate::view::limit_switch::order_button(look))
+            .push(Space::new().width(SP2))
             .push(start(app, look));
     }
     container(head)

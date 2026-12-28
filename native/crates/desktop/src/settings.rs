@@ -652,6 +652,8 @@ pub struct Settings {
     pub app_tools: crate::app_tools_settings::AppTools,
     /// The Orchestrator's switches.
     pub orchestrator: crate::orchestrator_settings::OrchestratorSettings,
+    /// Which agent takes over at a usage limit, and whether it asks first.
+    pub limit_switch: crate::limit_switch::LimitSwitch,
     /// Dawsha 1's `http`: what agents may do with the HTTP workspace.
     pub http: dawsha_http::agent::AgentSettings,
     /// Review comments on changed lines (Dawsha 1's `reviewDrafts`).
@@ -834,6 +836,7 @@ impl Default for Settings {
             app_tools: Default::default(),
             db_grants: Vec::new(),
             orchestrator: Default::default(),
+            limit_switch: Default::default(),
             http: Default::default(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
@@ -1433,6 +1436,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     if let Some(v) = obj.get("orchestrator") {
         settings.orchestrator = crate::orchestrator_settings::OrchestratorSettings::from_json(v);
     }
+    if let Some(v) = obj.get("limitSwitch") {
+        settings.limit_switch = crate::limit_switch::LimitSwitch::parse(v);
+    }
     if let Some(v) = obj.get("missionAgentAccess") {
         match v.as_bool() {
             Some(b) => settings.mission_agent_access = b,
@@ -1746,6 +1752,7 @@ pub fn to_json(settings: &Settings) -> String {
     val["inboxSources"] = settings.inbox_sources.to_json();
     val["factoryTools"] = settings.factory_tools.to_json();
     val["appTools"] = settings.app_tools.to_json();
+    val["limitSwitch"] = settings.limit_switch.to_json();
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     val["triedProjects"] = settings.tried_projects.iter().cloned().collect();
     if let Some(object) = val.as_object_mut() {

@@ -549,6 +549,7 @@ pub const BOX: Icon = line(
 pub const ARROW: Icon = line(14, r#"<path d="M4 12h16M15 7l5 5-5 5"/>"#);
 /// An arrow up, for sending.
 pub const ARROW_UP: Icon = line(16, r#"<path d="M12 20V4M5 11l7-7 7 7"/>"#);
+pub const ARROW_DOWN: Icon = line(16, r#"<path d="M12 4v16M5 13l7 7 7-7"/>"#);
 /// A dashed arrow to the right.
 pub const ARROW_DASHED: Icon = line(
     14,

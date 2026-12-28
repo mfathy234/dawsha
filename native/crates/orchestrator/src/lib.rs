@@ -8,6 +8,7 @@ pub mod factory;
 pub mod flow;
 pub mod ladder;
 pub mod model;
+pub mod moves;
 pub mod night;
 pub mod paths;
 pub mod plan;
