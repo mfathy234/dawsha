@@ -17,6 +17,7 @@ fn candidate(path: &str, branch: &str) -> CleanupCandidate {
         dirty_files: 0,
         ignored_files: 0,
         ignored_names: Vec::new(),
+        hidden_edits: false,
         status_known: true,
         locked: false,
         missing: false,

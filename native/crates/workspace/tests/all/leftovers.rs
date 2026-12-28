@@ -4,6 +4,7 @@ use crate::common::{add_worktree, commit_file, git, link_dir, repo_with_origin};
 use dawsha_workspace::leftovers::{delete_leftover, list_leftovers, InUse, LeftKind, Listing};
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
 
 fn look(repo: &Path, in_use: &InUse) -> Listing {
     let projects = [repo.to_string_lossy().into_owned()];
@@ -75,7 +76,7 @@ fn a_junction_in_a_build_folder_is_removed_and_its_target_survives() {
         .collect();
     assert_eq!(builds.len(), 1);
     let log = repo.parent().expect("parent").join("log.txt");
-    delete_leftover(builds[0], &InUse::default(), &log).expect("deleted");
+    delete_leftover(builds[0], &Mutex::default(), &log).expect("deleted");
     assert!(!repo.join("target").exists());
     assert!(outside.join("keep.txt").exists());
 }
@@ -92,7 +93,7 @@ fn a_change_between_the_question_and_the_delete_skips_the_item() {
     assert!(item.safe);
     fs::write(tree.join("new.txt"), "x\n").expect("write");
     let log = repo.parent().expect("parent").join("log.txt");
-    let skipped = delete_leftover(item, &InUse::default(), &log);
+    let skipped = delete_leftover(item, &Mutex::default(), &log);
     assert_eq!(skipped, Err("1 file not saved anywhere else.".to_string()));
     assert!(tree.join("new.txt").exists());
 }
@@ -148,4 +149,58 @@ fn a_missing_detached_worktree_is_locked_when_only_it_holds_its_commits() {
     );
     assert_eq!(found("empty").lock, None);
     assert!(!found("empty").safe);
+}
+
+#[test]
+fn a_session_opened_after_the_list_was_made_stops_the_delete() {
+    let (repo, _origin) = repo_with_origin("lo-opened");
+    let tree = add_worktree(&repo, "opened");
+    let asked = look(&repo, &InUse::default()).items;
+    let item = asked
+        .iter()
+        .find(|item| item.kind == LeftKind::Worktree)
+        .expect("listed");
+    let live = Mutex::new(InUse {
+        sessions: vec![tree.to_string_lossy().into_owned()],
+        ..InUse::default()
+    });
+    let log = repo.parent().expect("parent").join("log.txt");
+    let skipped = delete_leftover(item, &live, &log);
+    assert_eq!(skipped, Err("A session is open in it.".to_string()));
+    assert!(tree.join("a.txt").exists());
+}
+
+#[test]
+fn an_edit_git_is_told_to_overlook_locks_the_worktree() {
+    let (repo, _origin) = repo_with_origin("lo-skip");
+    let tree = add_worktree(&repo, "skipped");
+    git(&tree, &["update-index", "--skip-worktree", "a.txt"]);
+    fs::write(tree.join("a.txt"), "mine\n").expect("edit");
+
+    let items = look(&repo, &InUse::default()).items;
+    let item = items.iter().find(|item| item.branch == "feature/skipped");
+    assert_eq!(
+        item.expect("listed").lock.as_deref(),
+        Some("Has files Git is told to ignore changes in")
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_worktree_on_a_missing_drive_is_not_taken_for_gone() {
+    let (repo, _origin) = repo_with_origin("lo-drive");
+    add_worktree(&repo, "away");
+    let drive = ('D'..='Z')
+        .rev()
+        .find(|letter| !Path::new(&format!("{letter}:/")).exists())
+        .expect("a free drive letter");
+    let record = repo.join(".git/worktrees/repo-away/gitdir");
+    fs::write(record, format!("{drive}:/gone/repo-away/.git\n")).expect("move");
+
+    let items = look(&repo, &InUse::default()).items;
+    let item = items.iter().find(|item| item.branch == "feature/away");
+    assert_eq!(
+        item.expect("listed").lock.as_deref(),
+        Some("Its drive is not connected")
+    );
 }

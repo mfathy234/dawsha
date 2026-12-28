@@ -30,6 +30,14 @@ pub(crate) fn local_real(path: &Path) -> PathBuf {
     }
 }
 
+/// Whether the drive a full path starts on is there; an unplugged or disconnected one is not.
+pub(crate) fn drive_connected(path: &Path) -> bool {
+    path.ancestors()
+        .last()
+        .filter(|root| !root.as_os_str().is_empty())
+        .is_none_or(Path::exists)
+}
+
 /// Two folder spellings compared as text: slashes unified, trailing separators dropped, case ignored.
 pub fn same_path_text(a: &str, b: &str) -> bool {
     normalize_text(a) == normalize_text(b)

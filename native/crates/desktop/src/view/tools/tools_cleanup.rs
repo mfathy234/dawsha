@@ -385,12 +385,30 @@ fn named(rows: &[Row]) -> String {
     lines.join("\n")
 }
 
+/// What the last question promises. A folder that is already gone loses only git's record of it.
+fn promise(rows: &[Row]) -> String {
+    let items = || rows.iter().flat_map(|row| &row.items);
+    let gone = items().any(|item| item.note == Note::Gone);
+    if gone && items().all(|item| item.note == Note::Gone) {
+        return "Their folders are already gone, so only Git's record of each one is removed. Branches and commits stay."
+            .into();
+    }
+    let mut words = String::from(if items().any(|item| item.note == Note::Pushed) {
+        "Everything in them is merged, pushed or can be built again. The ones holding unsaved work are not in this list."
+    } else {
+        "Everything in them is merged or can be built again. The ones holding unsaved work are not in this list."
+    });
+    if items().any(|item| item.kind == LeftKind::Worktree && item.note != Note::Gone) {
+        words.push_str(" Build output git ignores in a worktree goes with it.");
+    }
+    if gone {
+        words.push_str(" For a folder that is already gone, only Git's record of it is removed.");
+    }
+    words
+}
+
 fn question<'a>(look: &Look, rows: &[Row]) -> Element<'a, Msg> {
     let total: u64 = rows.iter().filter_map(|row| row.bytes).sum();
-    let pushed = rows
-        .iter()
-        .flat_map(|row| &row.items)
-        .any(|item| item.note == Note::Pushed);
     let (title, button) = match rows {
         [only] => (
             format!("Delete {} for good?", only.name),
@@ -406,28 +424,9 @@ fn question<'a>(look: &Look, rows: &[Row]) -> Element<'a, Msg> {
         ui::mono_block(look, Ink::Text, named(rows)),
         NAMES_HEIGHT,
     );
-    let worktree = rows
-        .iter()
-        .flat_map(|row| &row.items)
-        .any(|item| item.kind == LeftKind::Worktree && item.note != Note::Gone);
-    let safety = if pushed {
-        "Everything in them is merged, pushed or can be built again. The ones holding unsaved work are not in this list."
-    } else {
-        "Everything in them is merged or can be built again. The ones holding unsaved work are not in this list."
-    };
-    let build_output = if worktree {
-        " Build output git ignores in a worktree goes with it."
-    } else {
-        ""
-    };
     let body = column![
         ui::card::tile(look, ui::card::Tile::Well, names).width(Length::Fill),
-        ui::tc(
-            look,
-            Role::Body,
-            Ink::Text3,
-            format!("{safety}{build_output}")
-        ),
+        ui::tc(look, Role::Body, Ink::Text3, promise(rows)),
     ]
     .spacing(ui::tokens::SP3);
     ui::dialog::dialog_frame_sized(

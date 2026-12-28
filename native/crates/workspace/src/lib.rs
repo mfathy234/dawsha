@@ -16,6 +16,7 @@ mod repo_lock;
 mod resolve;
 mod session_worktree;
 mod worktree_cleanup;
+mod worktree_detach;
 mod worktree_environment;
 mod worktree_folder;
 mod worktree_format;

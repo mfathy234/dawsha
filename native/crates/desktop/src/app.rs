@@ -2827,7 +2827,7 @@ impl App {
     }
 
     fn send(&mut self, message: Message) {
-        if restore::for_placeholder(&message) {
+        if restore::for_placeholder(&message) || tools::cleanup::refuses(self, &message) {
             return;
         }
         // Text an agent types counts too, so a tidy-up never ends a session under a half-typed message.
@@ -3053,6 +3053,7 @@ fn cause_of(msg: &Msg) -> Cause {
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let cause = cause_of(&msg);
     let task = apply_message(app, msg);
+    tools::cleanup::keep_current(app);
     crate::redraw::settle(app, cause, std::time::Instant::now());
     task
 }
