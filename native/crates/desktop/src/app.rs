@@ -64,6 +64,7 @@ pub use db::{
     CELL_TEXT_ID, COPY_FORMATS,
 };
 pub use db::{rows_text, Beside as DbBeside, BesideMsg, Columns, PaneTarget};
+mod app_tools;
 mod data_import;
 mod delivery;
 mod delivery_review;

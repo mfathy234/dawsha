@@ -13,6 +13,7 @@ pub mod agent_versions;
 pub mod app;
 pub mod app_icon;
 pub mod app_info;
+pub mod app_tools_settings;
 pub mod appearance;
 pub mod arabic_rows;
 pub mod ask_agent;

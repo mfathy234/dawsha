@@ -230,6 +230,7 @@ fn keep_strict(current: &Settings, merged: &mut Settings) {
     merged.knowledge = current.knowledge.clone();
     merged.inbox_sources = current.inbox_sources;
     merged.factory_tools = current.factory_tools.clone();
+    merged.app_tools = current.app_tools;
     let mine = &current.account_settings;
     let theirs = &mut merged.account_settings;
     if theirs.near_limit == NearLimit::Auto && mine.near_limit != NearLimit::Auto {

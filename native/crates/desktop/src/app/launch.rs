@@ -91,6 +91,8 @@ fn spawn(
     extra.extend(super::session_tools::start_args(app, kind));
     let factory = super::factory_agents::launch_args(app, kind, &cwd, &extra);
     extra.extend(factory);
+    let own = super::app_tools::launch_args(app, kind, &extra);
+    extra.extend(own);
     let facts = super::knowledge_agents::launch_args(app, kind, &cwd);
     super::knowledge_started::launching(app, kind, &cwd, &facts);
     extra.extend(facts);

@@ -15,6 +15,7 @@ fn main() {
         Some("--db-mcp") => Some(McpServer::Database),
         Some("--knowledge-mcp") => Some(McpServer::Knowledge),
         Some("--factory-mcp") => Some(McpServer::Factory),
+        Some("--app-mcp") => Some(McpServer::App),
         _ => None,
     };
     if let Some(server) = server {
@@ -72,6 +73,8 @@ enum McpServer {
     Knowledge,
     /// The inbox and the runs, for a session of the person's own.
     Factory,
+    /// Costs, releases, limits, clean-up, mockups and what happened while the person was away.
+    App,
 }
 
 fn run_mcp(server: McpServer) {
@@ -107,6 +110,7 @@ fn run_mcp(server: McpServer) {
         McpServer::Notes => dawsha_cli::notes_mcp::serve_notes(input, output, send),
         McpServer::Database => dawsha_cli::db_mcp::serve_db(input, output, send),
         McpServer::Factory => dawsha_cli::factory_mcp::serve_factory(input, output, send),
+        McpServer::App => dawsha_cli::app_mcp::serve_app(input, output, send),
         McpServer::Knowledge => {
             let ask = knowledge_start(cwd.clone(), pane.clone());
             dawsha_cli::knowledge_mcp::serve_knowledge(input, output, send, ask)
@@ -168,7 +172,7 @@ fn connect_or_start(args: &[String], cwd: &str) -> dawsha_cli::Reply {
     match dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request) {
         Ok(reply) => reply,
         // An agent's command acts on the app that started its pane, so it never opens a new one.
-        Err(_) if matches!(args.first().map(String::as_str), Some("agent" | "missions" | "http" | "plan" | "checks" | "db" | "knowledge" | "factory" | "orch")) => {
+        Err(_) if matches!(args.first().map(String::as_str), Some("agent" | "missions" | "http" | "plan" | "checks" | "db" | "knowledge" | "factory" | "app" | "orch")) => {
             dawsha_cli::Reply {
                 ok: false,
                 exit: 1,
