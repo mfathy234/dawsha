@@ -391,7 +391,6 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
             .flatten(),
     );
     slots.push(settings::highlight_dialog(app, p));
-    slots.push(settings::theme_picker(app, &crate::ui::Look::new(p)));
     let limits = app.settings_screen.typed.ask.as_ref();
     slots.push(limits.map(|(_, plan)| dialogs::recording_limit_dialog(plan, p)));
     let guide = app.settings_screen.typed.guide;
@@ -615,6 +614,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
             .then(|| agent_control::turn_on_dialog(p)),
     );
     slots.push(shortcut_settings::restore_layer(app, p));
+    slots.push(settings::reset_layer(app, p));
     slots.push(shortcut_sheet::sheet_layer(app, p));
     slots.push(palette::palette_layer(app, p));
     slots.push(files_finder::layer(app, p));
@@ -769,7 +769,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let p = crate::theme::palette_of(&app.settings);
     let replaying = app.recording_replay.is_some();
     let mut body = if app.show_settings {
-        row![sidebar(app, p), framed(app, p, settings_page(app, p))].height(Length::Fill)
+        // Settings has the window to itself. The projects list stays in the row, without width, to keep its place.
+        let list = container(sidebar(app, p)).width(0).clip(true);
+        row![list, framed(app, p, settings_page(app, p))].height(Length::Fill)
     } else if replaying {
         row![sidebar(app, p), framed(app, p, replay::replay_page(app, p))].height(Length::Fill)
     } else if app.layout == Layout::Files && !app.settings.appearance.framed() {

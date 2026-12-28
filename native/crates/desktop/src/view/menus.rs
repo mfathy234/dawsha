@@ -12,9 +12,9 @@ pub(super) fn bar_end(app: &App) -> Anchor {
 }
 
 /// Where the New session menus hang: under their button at the end of the top bar or in the sidebar, and beside the
-/// folded sidebar.
+/// folded sidebar. Settings hides the sidebar, so they hang from the bar's end there.
 pub(super) fn new_anchor(app: &App) -> Anchor {
-    if !app.settings.appearance.framed() {
+    if !app.settings.appearance.framed() || app.show_settings {
         bar_end(app)
     } else if app.sidebar_folded() {
         beside_rail()
@@ -33,7 +33,7 @@ fn beside_rail() -> Anchor {
 /// Where the list of a button near the sidebar's top end edge hangs, `inset` from that edge; under the top bar's end
 /// without the Sidebar frame.
 pub(super) fn tool_anchor(app: &App, inset: f32) -> Anchor {
-    if !app.settings.appearance.framed() {
+    if !app.settings.appearance.framed() || app.show_settings {
         bar_end(app)
     } else if app.sidebar_folded() {
         beside_rail()

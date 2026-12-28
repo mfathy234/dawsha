@@ -163,6 +163,7 @@ mod services_ui;
 pub(crate) mod services_view_ui;
 mod session;
 pub mod session_timeline;
+pub mod settings_reset;
 pub mod settings_screen;
 mod settings_transfer;
 pub mod settings_typed;
@@ -800,8 +801,6 @@ pub struct App {
     pub turns: crate::turns_state::Turns,
     /// The shell drawers under the panes.
     pub drawers: drawer::Drawers,
-    /// Whether the theme picker is over the page.
-    pub show_theme_picker: bool,
     /// The recap, plan and last-reply lines of the panes.
     pub quiet: quiet::QuietState,
     pub layout: Layout,
@@ -1153,37 +1152,43 @@ pub struct App {
 /// A section in the native Settings navigator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsSection {
-    /// Startup, the palette key, recordings and general controls.
+    /// Startup, closing the window and the tools Dawsha finds on this PC.
     #[default]
     General,
+    /// Theme, frame, fonts, the background picture and the companion.
+    Appearance,
     /// The user's own keys.
     Shortcuts,
-    /// Theme, layout, fonts and the background picture.
-    Appearance,
     /// What Dawsha tells the user while sessions run.
     Notifications,
+    /// How sessions open, look and close.
+    Sessions,
+    /// The shell and how terminal text reads.
+    Terminal,
+    /// Chat search, the clipboard and recordings.
+    History,
     /// The installed agent tools.
     Agents,
     /// Detection rules and what agents in panes may do with Dawsha.
     AgentStatus,
-    /// Agent access, history and cookies of the HTTP workspace.
-    Http,
     /// Saved Claude accounts and switching preferences.
     Accounts,
-    /// GitHub and Azure DevOps sign-ins and the projects on the Board.
-    ConnectedAccounts,
     /// Model Context Protocol servers.
     Mcp,
     /// Claude Code feature switches.
     ClaudeFeatures,
-    /// Project and worktree setup.
-    ProjectSetup,
     /// Project instruction file controls.
     Instructions,
-    /// Bringing settings in and taking them out.
-    Import,
+    /// Project and worktree setup.
+    ProjectSetup,
+    /// GitHub and Azure DevOps sign-ins and the projects on the Board.
+    ConnectedAccounts,
+    /// Agent access, history and cookies of the HTTP workspace.
+    Http,
     /// Phones that may reach this computer.
     RemoteAccess,
+    /// Bringing settings in and taking them out.
+    Import,
     /// The version and updating it.
     Updates,
     /// Version, links and where the data lives.
@@ -1191,23 +1196,61 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    /// Sections in the order used by the Settings navigator: Dawsha 1's, with the native ones before Import.
-    pub const ALL: [Self; 17] = [
+    /// The groups of the Settings menu, top to bottom.
+    pub const GROUPS: [(&'static str, &'static [Self]); 5] = [
+        (
+            "App",
+            &[
+                Self::General,
+                Self::Appearance,
+                Self::Shortcuts,
+                Self::Notifications,
+            ],
+        ),
+        ("Sessions", &[Self::Sessions, Self::Terminal, Self::History]),
+        (
+            "Agents",
+            &[
+                Self::Agents,
+                Self::AgentStatus,
+                Self::Accounts,
+                Self::Mcp,
+                Self::ClaudeFeatures,
+                Self::Instructions,
+            ],
+        ),
+        (
+            "Projects",
+            &[
+                Self::ProjectSetup,
+                Self::ConnectedAccounts,
+                Self::Http,
+                Self::RemoteAccess,
+            ],
+        ),
+        ("Dawsha", &[Self::Import, Self::Updates, Self::About]),
+    ];
+
+    /// Every section in the order of [`Self::GROUPS`], which the arrow keys follow.
+    pub const ALL: [Self; 20] = [
         Self::General,
-        Self::Shortcuts,
         Self::Appearance,
+        Self::Shortcuts,
         Self::Notifications,
+        Self::Sessions,
+        Self::Terminal,
+        Self::History,
         Self::Agents,
         Self::AgentStatus,
-        Self::Http,
         Self::Accounts,
-        Self::ConnectedAccounts,
         Self::Mcp,
         Self::ClaudeFeatures,
-        Self::ProjectSetup,
         Self::Instructions,
-        Self::Import,
+        Self::ProjectSetup,
+        Self::ConnectedAccounts,
+        Self::Http,
         Self::RemoteAccess,
+        Self::Import,
         Self::Updates,
         Self::About,
     ];
@@ -2367,7 +2410,6 @@ impl App {
             nudge: cleanup_nudge::Nudge::default(),
             turns: crate::turns_state::Turns::default(),
             drawers: Default::default(),
-            show_theme_picker: false,
             quiet: Default::default(),
             keyboard: Default::default(),
             chat_search: Default::default(),
@@ -3567,6 +3609,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             change_settings(app, |saved| saved.account_settings = settings);
         }
         Msg::SettingsSectionChanged(section) => {
+            let other = app.settings_section != section;
             app.settings_section = section;
             if section == SettingsSection::RemoteAccess {
                 crate::tunnel::look_for_program();
@@ -3576,7 +3619,12 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.settings_screen.refresh_menu = false;
             app.settings_screen.http = Default::default();
             app.font_menu = None;
-            return settings_screen::entered(app);
+            let entered = settings_screen::entered(app);
+            return if other {
+                Task::batch([settings_screen::to_top(), entered])
+            } else {
+                entered
+            };
         }
         Msg::SettingsScreen(message) => return settings_screen::apply(app, message),
         Msg::OpenDataFolder => return settings_screen::open_data_folder(),
@@ -4678,6 +4726,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 background::close_settings(app);
             } else {
                 app.show_settings = true;
+                // The projects list is out of sight in Settings, and nothing of it may stay open over the page.
+                care::finish_rename(app, true);
+                app.sidebar.menu = None;
+                app.sidebar.hover = None;
             }
             app.show_folders = false;
             if app.show_settings {

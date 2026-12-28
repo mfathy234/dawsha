@@ -15,6 +15,8 @@ pub enum SegStyle {
     Accent,
     /// Selected segment is a surface chip: for bars that already hold an accent element.
     Quiet,
+    /// Selected segment in the soft accent of a chosen menu entry: for a settings row.
+    Tinted,
     /// A recessed track with square-cut corners, for a pane's header: the chosen segment is a flat neutral chip.
     Inset,
     /// Plain track; the selected segment sits on a soft neutral fill.
@@ -102,6 +104,7 @@ pub fn segmented<'a, M: Clone + 'a>(
         let selected = item.selected;
         let ink = match (selected, style) {
             (true, SegStyle::Accent) => look.p.on_accent,
+            (true, SegStyle::Tinted) => look.accent_ink,
             (true, SegStyle::Quiet | SegStyle::Soft | SegStyle::Inset) => look.p.text,
             _ => look.p.text2,
         };
@@ -146,6 +149,11 @@ pub fn segmented<'a, M: Clone + 'a>(
             edge: Color::TRANSPARENT,
             radius: R_PILL,
         },
+        SegStyle::Tinted => super::slide::Mark::Pill {
+            fill: look.accent_soft,
+            edge: Color::TRANSPARENT,
+            radius: R_PILL,
+        },
         SegStyle::Quiet => super::slide::Mark::Pill {
             fill: look.p.pop,
             edge: look.sel_ring,
@@ -172,7 +180,7 @@ pub fn segmented<'a, M: Clone + 'a>(
 pub fn track_style(look: &Look, style: SegStyle) -> container::Style {
     let fill = match style {
         SegStyle::Accent | SegStyle::Soft => look.p.surface,
-        SegStyle::Quiet => look.hover,
+        SegStyle::Quiet | SegStyle::Tinted => look.hover,
         SegStyle::Inset => super::look::mix(look.p.bg, look.p.well, 55.0),
     };
     container::Style {
@@ -200,6 +208,7 @@ pub fn segment_style(
     let (bg, ink) = match (selected, style, status) {
         // The sliding pill paints the chosen segment's fill and edge.
         (true, SegStyle::Accent, _) => (Color::TRANSPARENT, look.p.on_accent),
+        (true, SegStyle::Tinted, _) => (Color::TRANSPARENT, look.accent_ink),
         (true, SegStyle::Quiet | SegStyle::Soft | SegStyle::Inset, _) => {
             (Color::TRANSPARENT, look.p.text)
         }

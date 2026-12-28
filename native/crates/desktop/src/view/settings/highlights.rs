@@ -172,8 +172,7 @@ pub(super) fn rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         look,
         "Highlight lines",
         Some(
-            "Lines are matched as they arrive, ignoring case. The first matching rule sets the color."
-                .into(),
+            "Matched as they arrive, ignoring case. The first matching rule sets the color.".into(),
         ),
         settings.enabled,
         Some(send(HighlightMsg::Enabled(!settings.enabled))),

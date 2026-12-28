@@ -1,4 +1,4 @@
-//! The General and Agents rows with their own switches and typed values.
+//! Rows of several sections with their own switches and typed values.
 
 use super::{choice, line, toggle, Item, Keys};
 use crate::app::settings_screen::SettingsMsg;
@@ -7,19 +7,31 @@ use crate::app::{App, Msg};
 use crate::pane::Kind as Agent;
 use crate::settings_more::{Limits, ReduceMotion, DRAWER_MAX, DRAWER_MIN};
 use crate::ui::segmented::SegStyle;
-use crate::ui::{self, Ink, Kind, Look, Role};
+use crate::ui::{self, icons, Ink, Kind, Look, Role};
 use dawsha_recordings::limits::{DEFAULT_KEEP_DAYS, DEFAULT_MEGABYTES};
 use iced::widget::{column, container, row};
 use iced::{Element, Length};
 
 const NUMBER: f32 = 96.0;
 const PATH: f32 = 200.0;
+const PATH_WIDE: f32 = 320.0;
+/// The page width from which a path gets the wide field.
+const WIDE_FROM: f32 = 900.0;
+
+fn path_width(app: &App) -> f32 {
+    if super::page_width(app) < WIDE_FROM {
+        PATH
+    } else {
+        PATH_WIDE
+    }
+}
 
 fn send(message: MoreMsg) -> Msg {
     Msg::SettingsScreen(SettingsMsg::More(message))
 }
 
-/// A row with a field holding `value`, or what is half typed in it.
+/// A row with a field holding `value`, or what is half typed in it, then `after`. What is wrong with it stands under
+/// the field.
 #[allow(clippy::too_many_arguments)]
 fn typed<'a>(
     app: &App,
@@ -30,11 +42,13 @@ fn typed<'a>(
     placeholder: &str,
     value: String,
     width: f32,
-    unit: Option<&'static str>,
+    after: Vec<Element<'a, Msg>>,
 ) -> Item<'a> {
     let rows = &app.settings_screen.typed;
     let shown = rows.drafts.get(&which).cloned().unwrap_or(value);
+    let wrong = rows.errors.get(&which).copied();
     let field = ui::field(look, placeholder, shown)
+        .error(wrong.map(str::to_string))
         .id(iced::widget::Id::new(which.id()))
         .on_input(move |text| send(MoreMsg::Input(which, text)))
         .on_submit(send(MoreMsg::Submit(which)));
@@ -42,34 +56,56 @@ fn typed<'a>(
     let mut control = row![field]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
-    if let Some(unit) = unit {
-        control = control.push(ui::tc(look, Role::Secondary, Ink::Text2, unit));
+    for part in after {
+        control = control.push(part);
     }
-    let hint = rows
-        .errors
-        .get(&which)
-        .map_or_else(|| hint.into(), |why| (*why).to_string());
     line(
         look,
         title,
-        Some(hint),
+        Some(hint.into()),
         control,
         Keys::press(Some(send(MoreMsg::Focus(which)))),
     )
 }
 
+/// What a typed number counts.
+fn unit<'a>(look: &Look, words: &'static str) -> Element<'a, Msg> {
+    ui::tc(look, Role::Secondary, Ink::Text2, words).into()
+}
+
+/// Empties a typed path; nothing while it is empty.
+fn clear<'a>(app: &App, look: &Look, which: Typed, saved: &str) -> Option<Element<'a, Msg>> {
+    let typed = app.settings_screen.typed.drafts.get(&which);
+    let empty = typed.map_or(saved, String::as_str).is_empty();
+    (!empty).then(|| {
+        ui::btn(look, Kind::Ghost, "Clear")
+            .on_press(send(MoreMsg::Clear(which)))
+            .into()
+    })
+}
+
 pub(super) fn plantuml<'a>(app: &App, look: &Look) -> Item<'a> {
-    typed(
+    let saved = &app.settings.more.plantuml_jar_path;
+    let browse = ui::btn(look, Kind::Default, "Browse")
+        .size(ui::Size::Lg)
+        .icon(icons::FOLDER)
+        .on_press(send(MoreMsg::BrowseJar));
+    let mut after = vec![browse.into()];
+    after.extend(clear(app, look, Typed::JarPath, saved));
+    let mut item = typed(
         app,
         look,
         Typed::JarPath,
-        "PlantUML",
-        "Optional path to an existing PlantUML jar on this computer. Java is required.",
-        "Path to a PlantUML jar",
-        app.settings.more.plantuml_jar_path.clone(),
-        PATH,
-        None,
+        "PlantUML path",
+        "Select a local .jar file. Java is required.",
+        "Path to PlantUML.jar",
+        saved.clone(),
+        path_width(app),
+        after,
     )
+    .icon(icons::DATABASE);
+    item.keys.next = Some(send(MoreMsg::BrowseJar));
+    item
 }
 
 pub(super) fn agy<'a>(app: &App, look: &Look) -> Item<'a> {
@@ -81,9 +117,12 @@ pub(super) fn agy<'a>(app: &App, look: &Look) -> Item<'a> {
         "Only needed when agy is somewhere unusual. DAWSHA_AGY_COMMAND also works.",
         "Path to agy (optional)",
         app.settings.more.agy_path.clone(),
-        PATH,
-        None,
+        path_width(app),
+        clear(app, look, Typed::AgyPath, &app.settings.more.agy_path)
+            .into_iter()
+            .collect(),
     )
+    .icon(icons::TERMINAL)
 }
 
 pub(super) fn local_server<'a>(app: &App, look: &Look, which: Typed) -> Item<'a> {
@@ -115,9 +154,10 @@ pub(super) fn local_server<'a>(app: &App, look: &Look, which: Typed) -> Item<'a>
         said,
         usual,
         address.clone(),
-        PATH,
-        None,
+        path_width(app),
+        Vec::new(),
     )
+    .icon(icons::SERVER)
 }
 
 pub(super) fn drawer_height<'a>(app: &App, look: &Look) -> Item<'a> {
@@ -130,8 +170,8 @@ pub(super) fn drawer_height<'a>(app: &App, look: &Look) -> Item<'a> {
         "",
         app.settings.more.shell_drawer_height.to_string(),
         NUMBER,
-        None,
-    )
+        Vec::new(),
+    ).icon(icons::SPLIT_STACK)
 }
 
 pub(super) fn live_activity<'a>(app: &App, look: &Look) -> Item<'a> {
@@ -139,10 +179,10 @@ pub(super) fn live_activity<'a>(app: &App, look: &Look) -> Item<'a> {
     toggle(
         look,
         "Live activity",
-        Some("Animate what the agent touches in In this chat: new files, connectors and skills slide in, rows it reads or edits again glow. Off keeps the tab still; Reduce motion also turns it off.".into()),
+        Some("New files, connectors and skills slide in, and rows the agent reads or edits again glow. Reduce motion also turns it off.".into()),
         on,
         Some(send(MoreMsg::LiveMotion(!on))),
-    )
+    ).icon(icons::BOLT)
 }
 
 pub(super) fn reduce_motion<'a>(app: &App, look: &Look) -> Item<'a> {
@@ -161,18 +201,19 @@ pub(super) fn reduce_motion<'a>(app: &App, look: &Look) -> Item<'a> {
             .map(|(label, value)| (label, now == value, send(MoreMsg::ReduceMotion(value))))
             .collect(),
         true,
-    )
+    ).icon(icons::PAUSE)
 }
 
 pub(super) fn density<'a>(app: &App, look: &Look) -> Item<'a> {
     let on = app.settings.more.compact_inventory;
     toggle(
         look,
-        "In this chat density",
-        Some("Compact rows in In this chat: shorter rows fit more on small windows. The card menu switches it too.".into()),
+        "Compact rows",
+        Some("Shorter rows fit more on small windows. The card menu switches it too.".into()),
         on,
         Some(send(MoreMsg::CompactRows(!on))),
     )
+    .icon(icons::COLLAPSE)
 }
 
 pub(super) fn open_as<'a>(app: &App, look: &Look) -> Item<'a> {
@@ -188,7 +229,7 @@ pub(super) fn open_as<'a>(app: &App, look: &Look) -> Item<'a> {
         switches = switches.push(
             row![
                 ui::tc(look, Role::Secondary, Ink::Text2, agent.label()),
-                ui::segmented(look, SegStyle::Quiet, true, segments),
+                ui::segmented(look, SegStyle::Tinted, true, segments),
             ]
             .spacing(ui::tokens::SP2)
             .align_y(iced::Alignment::Center),
@@ -204,6 +245,7 @@ pub(super) fn open_as<'a>(app: &App, look: &Look) -> Item<'a> {
         switches.align_x(iced::Alignment::End),
         Keys::press(Some(next)),
     )
+    .icon(icons::TERM)
 }
 
 pub(super) fn recap<'a>(app: &App, look: &Look) -> Item<'a> {
@@ -211,13 +253,11 @@ pub(super) fn recap<'a>(app: &App, look: &Look) -> Item<'a> {
     toggle(
         look,
         "Recap",
-        Some(
-            "Show a one-line recap in each session: the latest session summary below its title."
-                .into(),
-        ),
+        Some("The latest summary of a session, on one line below its title.".into()),
         on,
         Some(send(MoreMsg::Recap(!on))),
     )
+    .icon(icons::NAV_NOTES)
 }
 
 pub(super) fn carry_on<'a>(app: &App, look: &Look) -> Item<'a> {
@@ -231,28 +271,29 @@ pub(super) fn carry_on<'a>(app: &App, look: &Look) -> Item<'a> {
         on,
         Some(send(MoreMsg::CarryOn(!on))),
     )
+    .icon(icons::PLAY)
 }
 
 pub(super) fn keep_awake<'a>(app: &App, look: &Look) -> Item<'a> {
     let on = app.settings.more.keep_awake;
     toggle(
         look,
-        "Keep the PC awake while agents work",
-        Some("Also while a command they left running goes on, for up to 2 hours. Only on mains power. The screen can still turn off.".into()),
+        "Prevent sleep during agent activity",
+        Some("Only when plugged in. Background commands count for up to 2 hours. The display can still turn off.".into()),
         on,
         Some(send(MoreMsg::KeepAwake(!on))),
-    )
+    ).icon(icons::LAPTOP).also("Keep the PC awake while agents work")
 }
 
 pub(super) fn relay_in_menu<'a>(app: &App, look: &Look) -> Item<'a> {
     let on = app.settings.more.relay_in_menu;
     toggle(
         look,
-        "New chat",
-        Some("Show New chat in the New session menu. One chat whose model you can change; Ctrl+Shift+M and the command palette still start one when this is off.".into()),
+        "New chat in the New session menu",
+        Some("One chat whose model you can change. Ctrl+Shift+M and the command palette start one even when this is off.".into()),
         on,
         Some(send(MoreMsg::RelayInMenu(!on))),
-    )
+    ).icon(icons::RELAY)
 }
 
 /// The two recording limits. Nothing is deleted until a number is set here.
@@ -282,8 +323,9 @@ pub(super) fn limits<'a>(app: &App, look: &Look) -> [Item<'a>; 2] {
             &DEFAULT_KEEP_DAYS.to_string(),
             keep_days.map_or_else(String::new, |v| v.to_string()),
             NUMBER,
-            Some("days"),
-        ),
+            vec![unit(look, "days")],
+        )
+        .icon(icons::CLOCK),
         typed(
             app,
             look,
@@ -293,51 +335,8 @@ pub(super) fn limits<'a>(app: &App, look: &Look) -> [Item<'a>; 2] {
             &DEFAULT_MEGABYTES.to_string(),
             max_megabytes.map_or_else(String::new, |v| v.to_string()),
             NUMBER,
-            Some("MB"),
-        ),
-    ]
-}
-
-/// The last line of the theme group: it opens the picker over the page.
-pub(super) fn theme_button<'a>(look: &Look) -> Item<'a> {
-    let open = send(MoreMsg::ThemePicker(true));
-    let face = row![
-        ui::tc(
-            look,
-            Role::Secondary,
-            Ink::Text2,
-            "Or pick one in a window over the page."
+            vec![unit(look, "MB")],
         )
-        .width(Length::Fill),
-        ui::btn(look, Kind::Ghost, "Choose theme")
-            .size(ui::Size::Sm)
-            .on_press(open.clone()),
+        .icon(icons::DATABASE),
     ]
-    .spacing(ui::tokens::SP2)
-    .align_y(iced::Alignment::Center)
-    .padding([ui::tokens::SP2, ui::tokens::SP4]);
-    Item::new("Theme Choose theme", face, Keys::press(Some(open)))
-}
-
-/// The theme picker over the page.
-pub(in crate::view) fn theme_picker<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
-    if !app.show_theme_picker {
-        return None;
-    }
-    let width = (app.window.width - 2.0 * ui::tokens::SP8).min(640.0);
-    let head = row![
-        container(ui::t(look, Role::CardTitle, "Choose a theme")).width(Length::Fill),
-        ui::btn(look, Kind::Default, "Done").on_press(send(MoreMsg::ThemePicker(false))),
-    ]
-    .align_y(iced::Alignment::Center);
-    let inner = width - 2.0 * ui::tokens::SP6;
-    let family = super::family::block(app, look, inner);
-    let grid = super::appearance::theme_grid(app, look, inner);
-    let body = column![head, family, grid].spacing(ui::tokens::SP4);
-    let card = ui::dialog_card(
-        look,
-        width,
-        ui::scroll_fit(look, body, app.window.height - 2.0 * ui::tokens::SP8),
-    );
-    Some(ui::dialog_layer(look, card))
 }

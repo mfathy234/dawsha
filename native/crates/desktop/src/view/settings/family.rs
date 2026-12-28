@@ -6,7 +6,7 @@ use crate::app::{App, Msg};
 use crate::theme::lantern::{self, Member};
 use crate::ui::segmented::SegStyle;
 use crate::ui::{self, Ink, Look, Role};
-use iced::widget::{column, container, row, Column, Row};
+use iced::widget::{container, row, Column, Row};
 use iced::{Element, Length};
 
 /// The narrowest inside that takes two cards a row.
@@ -31,7 +31,7 @@ fn head<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         |label, on: bool| ui::segment(label, light == on, send(SettingsMsg::FamilyLight(on)));
     let switch = ui::segmented(
         look,
-        SegStyle::Soft,
+        SegStyle::Tinted,
         false,
         vec![side("Dark", false), side("Light", true)],
     );
@@ -71,13 +71,6 @@ fn cards<'a>(app: &App, look: &Look, inner: f32) -> Element<'a, Msg> {
     grid.into()
 }
 
-/// The group for the theme window over the page.
-pub(super) fn block<'a>(app: &App, look: &Look, inner: f32) -> Element<'a, Msg> {
-    column![head(app, look), cards(app, look, inner)]
-        .spacing(ui::tokens::SP4)
-        .into()
-}
-
 /// The group as two rows of the Appearance page: the switch and the cards.
 pub(super) fn items<'a>(app: &App, look: &Look, inner: f32) -> Vec<Item<'a>> {
     let light = shows_light(app);
@@ -89,7 +82,7 @@ pub(super) fn items<'a>(app: &App, look: &Look, inner: f32) -> Vec<Item<'a>> {
     let step = |to: usize| Some(Msg::SetTheme(Member::ALL[to % count].theme(light)));
     let names: Vec<&str> = Member::ALL.iter().map(|member| member.name()).collect();
     let padded =
-        |face: Element<'a, Msg>| container(face).padding([ui::tokens::SP2, ui::tokens::SP4]);
+        |face: Element<'a, Msg>| container(face).padding([ui::tokens::SP3, ui::tokens::SP4]);
     vec![
         Item::new(
             "Lantern family Dark Light",

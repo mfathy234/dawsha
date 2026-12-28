@@ -1,6 +1,6 @@
 //! Settings > Agents: the installed agent tools and their versions.
 
-use super::{action, line, subhead, toggle, Block, Item, Keys};
+use super::{action, line, toggle, Block, Item, Keys};
 use crate::app::orchestrator::OrchestratorMsg;
 use crate::app::presets::PresetMsg;
 use crate::app::settings_screen::SettingsMsg;
@@ -8,7 +8,7 @@ use crate::app::settings_typed::{MoreMsg, Typed};
 use crate::app::{App, Msg};
 use crate::pane::Kind;
 use crate::settings_start::{full_access_flag, preset_summary};
-use crate::ui::{self, Ink, Look, Role};
+use crate::ui::{self, icons, Ink, Look, Role};
 use iced::widget::{container, row};
 
 fn access_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
@@ -21,9 +21,7 @@ fn access_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             Some(line(
                 look,
                 kind.label(),
-                Some(format!(
-                    "Runs without approval prompts ({flag}). Applies to new sessions."
-                )),
+                Some(format!("Runs without approval prompts ({flag}).")),
                 ui::check(look, "Start with full access", on, send),
                 Keys::press(Some(send(!on))),
             ))
@@ -41,13 +39,7 @@ fn note<'a>(look: &Look, words: &'static str) -> Item<'a> {
 }
 
 fn preset_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
-    let mut items = vec![
-        subhead(look, "Session presets", None),
-        note(
-            look,
-            "Save one from New session. Presets start from New session and the command palette.",
-        ),
-    ];
+    let mut items = Vec::new();
     if app.settings.presets.is_empty() {
         items.push(note(look, "No presets yet."));
     }
@@ -97,28 +89,28 @@ fn local_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
                 "Check again"
             },
             (!checking).then_some(check),
-        ),
+        )
+        .icon(icons::REFRESH),
     ]
 }
 
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let state = &app.agent_versions;
-    let mut items = access_rows(app, look);
-    items.push(super::behaviour::agy(app, look));
     let on = app.settings.orchestrator.enabled;
-    items.push(toggle(
-        look,
-        "Orchestrator",
-        Some(
-            "Splits one goal of a project into tasks for several agents. Nothing starts until you press Start."
-                .into(),
-        ),
-        on,
-        Some(Msg::Orchestrator(OrchestratorMsg::Enable(!on))),
-    ));
-    if !state.rows.is_empty() {
-        items.push(subhead(look, "Versions", None));
-    }
+    let tools = vec![
+        toggle(
+            look,
+            "Orchestrator",
+            Some(
+                "Splits one goal of a project into tasks for several agents. Nothing starts until you press Start."
+                    .into(),
+            ),
+            on,
+            Some(Msg::Orchestrator(OrchestratorMsg::Enable(!on))),
+        ).icon(icons::NAV_MISSIONS),
+        super::behaviour::agy(app, look),
+    ];
+    let mut items = Vec::new();
     for tool in &state.rows {
         let installed = tool.installed.as_deref().unwrap_or("Not installed");
         let latest = if tool.name == "Antigravity CLI" {
@@ -155,20 +147,37 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     } else {
         "Installed and latest versions of the command-line agents."
     };
-    items.push(action(
-        look,
-        "Installs",
-        Some(hint.into()),
-        if state.checking {
-            "Checking…"
-        } else {
-            "Check again"
-        },
-        (!state.checking).then_some(Msg::CheckAgentVersionsAgain),
-    ));
+    items.push(
+        action(
+            look,
+            "Installs",
+            Some(hint.into()),
+            if state.checking {
+                "Checking…"
+            } else {
+                "Check again"
+            },
+            (!state.checking).then_some(Msg::CheckAgentVersionsAgain),
+        )
+        .icon(icons::DOWNLOAD),
+    );
     vec![
-        Block::Panel(items),
-        Block::Titled("Models on this PC", local_rows(app, look)),
-        Block::Panel(preset_rows(app, look)),
+        Block::Group(
+            "Full access",
+            "Agents that start without asking you first. Applies to new sessions.",
+            access_rows(app, look),
+        ),
+        Block::Group("Tools", "", tools),
+        Block::Group("Versions", "", items),
+        Block::Group(
+            "Models on this PC",
+            "Local model servers Dawsha can chat with.",
+            local_rows(app, look),
+        ),
+        Block::Group(
+            "Session presets",
+            "Save one from New session. Presets start from New session and the command palette.",
+            preset_rows(app, look),
+        ),
     ]
 }

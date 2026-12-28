@@ -547,6 +547,44 @@ pub const BOX: Icon = line(
 );
 /// An arrow to the right.
 pub const ARROW: Icon = line(14, r#"<path d="M4 12h16M15 7l5 5-5 5"/>"#);
+/// An arrow to the left: the way back.
+pub const ARROW_LEFT: Icon = line(16, r#"<path d="M20 12H4M10 6l-6 6 6 6"/>"#);
+/// A window with its title bar.
+pub const WINDOW: Icon = line(
+    16,
+    r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9h18M6 6.8h.01M8.5 6.8h.01"/>"#,
+);
+/// The power mark: what starts with the PC.
+pub const POWER: Icon = line(16, r#"<path d="M12 3v8M7 6.2a8 8 0 1 0 10 0"/>"#);
+/// A small window over a larger one.
+pub const MINI_WINDOW: Icon = line(
+    16,
+    r#"<path d="M9 17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v3"/><rect x="11" y="12" width="10" height="8" rx="1.5"/>"#,
+);
+/// A laptop.
+pub const LAPTOP: Icon = line(
+    16,
+    r#"<path d="M5 16V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9M2.5 19h19"/>"#,
+);
+/// Three joined machines.
+pub const NETWORK: Icon = line(
+    16,
+    r#"<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>"#,
+);
+/// A letter: what text looks like.
+pub const TEXT: Icon = line(16, r#"<path d="M5 7V5h14v2M12 5v14M9 19h6"/>"#);
+/// A speaker.
+pub const SOUND: Icon = line(
+    16,
+    r#"<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.5 7.5 0 0 1 0 10.4"/>"#,
+);
+/// An arrow turning back: put something back as it was.
+pub const RESET: Icon = line(16, r#"<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8M4 4v4h4"/>"#);
+/// An open book.
+pub const BOOK: Icon = line(
+    16,
+    r#"<path d="M12 6.5C10 5 7 4.5 3 4.5v13c4 0 7 .5 9 2 2-1.5 5-2 9-2v-13c-4 0-7 .5-9 2zM12 6.5v13"/>"#,
+);
 /// An arrow up, for sending.
 pub const ARROW_UP: Icon = line(16, r#"<path d="M12 20V4M5 11l7-7 7 7"/>"#);
 pub const ARROW_DOWN: Icon = line(16, r#"<path d="M12 4v16M5 13l7 7 7-7"/>"#);
@@ -595,6 +633,16 @@ pub const ALL: &[(&str, Icon)] = &[
     ("shieldCheck", SHIELD_CHECK),
     ("turnBack", TURN_BACK),
     ("arrow", ARROW),
+    ("arrowLeft", ARROW_LEFT),
+    ("window", WINDOW),
+    ("power", POWER),
+    ("miniWindow", MINI_WINDOW),
+    ("laptop", LAPTOP),
+    ("network", NETWORK),
+    ("book", BOOK),
+    ("reset", RESET),
+    ("text", TEXT),
+    ("sound", SOUND),
     ("arrowDashed", ARROW_DASHED),
     ("box", BOX),
     ("diagram", DIAGRAM),

@@ -395,13 +395,13 @@ pub fn setting_row_flush<'a, M: 'a>(
 }
 
 /// The widest a settings hint runs before it wraps.
-const HINT_W: f32 = 420.0;
+const HINT_W: f32 = MEASURE;
 
 fn pref_words<'a, M: 'a>(look: &Look, title: String, hint: Option<String>) -> Element<'a, M> {
-    let name = tc(look, Role::Label, Ink::Text, title).wrapping(Wrapping::WordOrGlyph);
-    let mut words = column![name].spacing(2);
+    let name = tc(look, Role::DialogTitle, Ink::Text, title).wrapping(Wrapping::WordOrGlyph);
+    let mut words = column![name];
     if let Some(hint) = hint {
-        words = words.push(tc(look, Role::Secondary, Ink::Text2, hint));
+        words = words.push(tc(look, Role::Body, Ink::Text2, hint));
     }
     container(container(words).max_width(HINT_W))
         .width(Length::Fill)
@@ -415,13 +415,13 @@ pub fn pref_row<'a, M: 'a>(
     hint: Option<String>,
     control: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let floor = Space::new().height(Length::Fixed(ROW_SETTING - 2.0 * SP2));
+    let floor = Space::new().height(Length::Fixed(ROW_SETTING - 2.0 * SP3));
     let body = row![pref_words(look, title.into(), hint), control.into()]
         .spacing(SP4)
         .align_y(Vertical::Center);
     container(row![floor, body].align_y(Vertical::Center))
         .width(Length::Fill)
-        .padding(Padding::from([SP2, SP4]))
+        .padding(Padding::from([SP3, SP4]))
         .into()
 }
 
@@ -435,29 +435,6 @@ pub fn pref_stack<'a, M: 'a>(
     container(column![pref_words(look, title.into(), hint), controls.into()].spacing(SP2))
         .width(Length::Fill)
         .padding(Padding::from([SP3, SP4]))
-        .into()
-}
-
-/// A muted heading inside a settings card, with trailing tools.
-pub fn subhead<'a, M: 'a>(
-    look: &Look,
-    label: impl Into<String>,
-    trailing: Vec<Element<'a, M>>,
-) -> Element<'a, M> {
-    let mut head = row![
-        line(look, Role::Secondary, Ink::Text3, label.into()).font(super::fonts::ui_medium()),
-        Space::new().width(Length::Fill)
-    ]
-    .spacing(SP2)
-    .align_y(Vertical::Center);
-    for item in trailing {
-        head = head.push(item);
-    }
-    container(head)
-        .width(Length::Fill)
-        .height(Length::Fixed(H_XL))
-        .padding(Padding::from([0.0, SP4]))
-        .align_y(Vertical::Center)
         .into()
 }
 
@@ -497,31 +474,113 @@ pub fn row_mark<'a, M: 'a>(
         .into()
 }
 
-/// One entry of a settings section menu.
+/// `row` led by `icon`; `None` leaves the icon's place empty, so the words of a card's rows line up.
+pub fn led_row<'a, M: 'a>(
+    look: &Look,
+    icon: Option<Icon>,
+    row: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mark: Element<'a, M> = match icon {
+        Some(icon) => super::icon_sized(icon, ICON_XL, look.p.text2),
+        None => Space::new().width(Length::Fixed(ICON_XL)).into(),
+    };
+    row![container(mark).padding(Padding::ZERO.left(SP4)), row.into()]
+        .align_y(Vertical::Center)
+        .into()
+}
+
+/// A section of a settings page: its title and sentence over its card.
+pub fn pref_group<'a, M: 'a>(
+    look: &Look,
+    title: &'static str,
+    hint: &'static str,
+    card: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    if title.is_empty() {
+        return card.into();
+    }
+    let mut words = column![tc(look, Role::PageTitle, Ink::Text, title)].spacing(SP1);
+    if !hint.is_empty() {
+        words = words.push(container(tc(look, Role::Body, Ink::Text2, hint)).max_width(MEASURE));
+    }
+    column![words, card.into()].spacing(SP3).into()
+}
+
+/// A [`group_header`] that folds its group; without a press it only names it.
+pub fn fold_header<'a, M: Clone + 'a>(
+    look: &Look,
+    label: &'static str,
+    open: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    let arrow = if open {
+        super::icons::CHEVRON_DOWN
+    } else {
+        super::icons::CHEVRON_RIGHT
+    };
+    let trailing = on_press
+        .is_some()
+        .then(|| super::icon_sized(arrow, ICON_SM, look.p.text3));
+    super::press::press(group_header(&look, label, trailing.into_iter().collect()))
+        .width(Length::Fill)
+        .padding(0)
+        .on_press_maybe(on_press)
+        .style(move |_, status| row_style(&look, false, false, status))
+        .into()
+}
+
+/// A settings row that is one target from edge to edge: it opens something.
+pub fn card_row<'a, M: Clone + 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(content)
+        .width(Length::Fill)
+        .padding(0)
+        .on_press(on_press)
+        .style(move |_, status| {
+            let mut style = row_style(&look, false, false, status);
+            style.border.radius = R_CARD.into();
+            style
+        })
+        .into()
+}
+
+/// One entry of the settings menu, marked as the top bar marks the open page.
 pub fn menu_tab<'a, M: Clone + 'a>(
     look: &Look,
+    icon: Icon,
     label: &'static str,
     chosen: bool,
     on_press: M,
 ) -> Element<'a, M> {
     let look = *look;
-    let ink = if chosen { Ink::Text } else { Ink::Text2 };
-    let mut text = line(&look, Role::Label, ink, label);
-    if chosen {
-        text = text.font(super::fonts::ui_medium());
-    }
+    let ink = if chosen {
+        look.accent_ink
+    } else {
+        look.p.text2
+    };
+    let face = row![
+        super::icon_sized(icon, ICON_MD, ink),
+        line(&look, Role::Label, Ink::Text2, label).color(ink),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
     super::press::press(
-        container(text)
+        container(face)
             .height(Length::Fill)
             .align_y(Vertical::Center),
     )
     .width(Length::Fill)
-    .height(Length::Fixed(34.0))
+    .height(Length::Fixed(H_LG))
     .padding(Padding::from([0.0, SP3]))
     .on_press(on_press)
     .style(move |_, status| iced::widget::button::Style {
         background: Some(Background::Color(match status {
-            _ if chosen => look.hover,
+            _ if chosen => look.accent_soft,
             iced::widget::button::Status::Hovered => look.hover,
             iced::widget::button::Status::Pressed => look.press,
             _ => Color::TRANSPARENT,
@@ -538,11 +597,15 @@ pub fn menu_tab<'a, M: Clone + 'a>(
 
 /// A settings panel: rows in one card.
 pub fn panel<'a, M: 'a>(look: &Look, rows: Vec<Element<'a, M>>) -> Element<'a, M> {
-    // The space between rows parts them; lines would box every setting in.
-    let rows = rows.into_iter().fold(column![].spacing(SP1), |col, item| {
-        col.push(container(item).height(Length::Shrink))
-    });
-    super::card::card(look, rows).padding(0).into()
+    let mut list = column![];
+    for (at, item) in rows.into_iter().enumerate() {
+        if at > 0 {
+            let line = container(super::card::seam(look)).padding(Padding::from([0.0, SP4]));
+            list = list.push(line);
+        }
+        list = list.push(container(item).height(Length::Shrink));
+    }
+    super::card::card(look, list).padding(0).into()
 }
 
 /// A table header cell: 34 px, secondary medium text.

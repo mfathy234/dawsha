@@ -21,6 +21,6 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     }
     let panels = groups
         .into_iter()
-        .map(|(group, items)| Block::Titled(group, items));
+        .map(|(group, items)| Block::Group(group, "", items));
     std::iter::once(Block::Free(tools)).chain(panels).collect()
 }

@@ -6,7 +6,7 @@ use crate::app::background::{can_remove, card_rows, shown_dim, CardRow};
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::background_image::{BLUR_MAX, DIM_MAX};
-use crate::ui::{self, Kind, Look, Severity};
+use crate::ui::{self, icons, Kind, Look, Severity};
 use iced::widget::{container, row};
 use iced::Element;
 use std::path::Path;
@@ -31,7 +31,8 @@ fn card_row<'a>(app: &App, look: &Look, item: CardRow) -> Option<Item<'a>> {
             None,
             image.enabled,
             Some(Msg::SetBackgroundShown(!image.enabled)),
-        ),
+        )
+        .icon(icons::EYE),
         CardRow::File => file_row(app, look),
         CardRow::Error => Item::new(
             "background image error",
@@ -52,7 +53,7 @@ fn card_row<'a>(app: &App, look: &Look, item: CardRow) -> Option<Item<'a>> {
                 Msg::PreviewBackgroundDim,
                 Msg::ReleaseBackgroundDim,
             );
-            line(look, "Dim", None, track, nudge(SettingsMsg::NudgeDim))
+            line(look, "Dim", None, track, nudge(SettingsMsg::NudgeDim)).icon(icons::DIM)
         }
         CardRow::Blur => {
             let track = ui::slider(
@@ -63,7 +64,7 @@ fn card_row<'a>(app: &App, look: &Look, item: CardRow) -> Option<Item<'a>> {
                 Msg::PreviewBackgroundBlur,
                 Msg::ReleaseBackgroundBlur,
             );
-            line(look, "Blur", None, track, nudge(SettingsMsg::NudgeBlur))
+            line(look, "Blur", None, track, nudge(SettingsMsg::NudgeBlur)).icon(icons::CIRCLE_HALF)
         }
         CardRow::Preview => {
             let picture = app.background.as_ref()?;
@@ -121,6 +122,7 @@ fn file_row<'a>(app: &App, look: &Look) -> Item<'a> {
             next: can_remove(app).then_some(Msg::RemoveBackground),
         },
     )
+    .icon(icons::FILE)
 }
 
 /// The picture behind the session panes, when it shows. Without it the grid keeps its plain background.
