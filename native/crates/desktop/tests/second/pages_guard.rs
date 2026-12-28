@@ -20,10 +20,9 @@ fn a_number_that_is_not_offered_answers_nothing() {
     let shown = question(PERMISSION);
 
     assert_eq!(choice(&shown, 7), None);
-    assert!(matches!(
-        choice(&shown, 2),
-        Some(QuickReply::Choice { number: 2, .. })
-    ));
+    // The command does not show whole here, so nothing approves it.
+    assert_eq!(choice(&shown, 1), None);
+    assert_eq!(choice(&shown, 2), Some(QuickReply::Deny));
 }
 
 #[test]

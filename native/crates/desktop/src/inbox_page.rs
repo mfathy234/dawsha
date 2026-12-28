@@ -1,7 +1,7 @@
 //! The Inbox's view-model: which sessions it lists, what one is asking and whether an answer may still be typed into it.
 
 use crate::home_needs::{card_ask, quick_replies, QuickReply, CHOICES_MAX};
-use dawsha_status::prompt::parse_menu_prompt;
+use dawsha_status::prompt::{asks_permission, parse_menu_prompt};
 
 pub const EMPTY: &str = "Nothing needs you.";
 
@@ -14,8 +14,8 @@ pub struct Question {
     pub screen: String,
 }
 
-/// Reads the question from the bottom of a screen. A numbered menu offers its rows; a bare permission prompt offers
-/// Allow and Deny.
+/// Reads the question from the bottom of a screen. A numbered menu offers its rows; a permission question offers only
+/// what [`quick_replies`] does, never its rows.
 pub fn question(tail: &str) -> Question {
     let menu: Vec<QuickReply> = parse_menu_prompt(tail).map_or_else(Vec::new, |menu| {
         menu.options
@@ -29,7 +29,7 @@ pub fn question(tail: &str) -> Question {
     });
     Question {
         text: card_ask(tail),
-        replies: if menu.is_empty() {
+        replies: if menu.is_empty() || asks_permission(tail) {
             quick_replies(tail)
         } else {
             menu
@@ -44,17 +44,17 @@ pub fn question(tail: &str) -> Question {
     }
 }
 
-/// The reply a number key picks: that numbered row, else 1 allows and 2 denies.
+/// The reply a number key picks: that numbered row, else 1 allows and 2 denies, whether or not Allow is offered.
 pub fn choice(question: &Question, number: u32) -> Option<QuickReply> {
     question
         .replies
         .iter()
-        .enumerate()
-        .find(|(at, reply)| match reply {
+        .find(|reply| match reply {
             QuickReply::Choice { number: found, .. } => *found == number,
-            _ => u32::try_from(at + 1) == Ok(number),
+            QuickReply::Allow => number == 1,
+            QuickReply::Deny => number == 2,
         })
-        .map(|(_, reply)| reply.clone())
+        .cloned()
 }
 
 /// One session in the list.

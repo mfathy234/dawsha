@@ -14,8 +14,11 @@ const MODEL_MENU: &str =
 
 #[test]
 fn a_permission_prompt_offers_allow_and_deny_as_enter_and_escape() {
-    let replies = quick_replies(CLAUDE_EDIT);
+    let dashes = "╌".repeat(40);
+    let shown = format!("────────────\n Bash command\n Test\n{dashes}\nnpm test\n{dashes}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No");
+    let replies = quick_replies(&shown);
     assert_eq!(replies, vec![QuickReply::Allow, QuickReply::Deny]);
+    assert_eq!(quick_replies(CLAUDE_EDIT), [QuickReply::Deny]);
     assert_eq!(replies[0].label(), "Allow");
     assert_eq!(replies[0].bytes(), b"\r".to_vec());
     assert_eq!(replies[1].label(), "Deny");

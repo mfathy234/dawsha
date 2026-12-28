@@ -1,9 +1,9 @@
 //! "While you were away": what happened between leaving and coming back, the words of its card on Home and the rule for
 //! Allow. Pure: the window hands it the sessions it sees and keeps the card in the settings.
 
-use crate::home_needs::{card_ask, quick_replies, shows_all, QuickReply, WAITING_TEXT};
+use crate::home_needs::{card_ask, fits_card, quick_replies, QuickReply};
 use chrono::TimeZone;
-use dawsha_status::prompt::{command_box, CommandBox};
+use dawsha_status::prompt::{parse_permission_detail, whole_command, CUT_COMMAND};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -332,25 +332,27 @@ pub struct Ask {
     pub replies: Vec<QuickReply>,
 }
 
-/// Allow stays only when everything it would run is on the card.
+/// The command stands on the card only when all of it does; [`quick_replies`] offers Allow by the same rule.
 pub fn ask(tail: &str) -> Ask {
-    let mut replies = quick_replies(tail);
-    let fits = shows_all(tail);
-    let command = match command_box(tail) {
-        Some(CommandBox::Whole(command)) if fits => Some(command.trim().to_string()),
-        _ => None,
-    };
-    let words = card_ask(tail);
-    let readable = command_box(tail).is_none() && words != WAITING_TEXT && !words.ends_with('…');
-    let visible = command.as_ref().is_some_and(|text| !text.is_empty()) || readable;
-    if !visible {
-        replies.retain(|reply| *reply != QuickReply::Allow);
-    }
+    let whole = whole_command(tail);
+    let unread = whole.is_none() && parse_permission_detail(tail).tool == "Bash";
+    let command = whole
+        .filter(|command| fits_card(command))
+        .map(|command| command.trim().to_string());
     Ask {
         command,
-        words,
-        replies,
+        words: if unread {
+            CUT_COMMAND.to_string()
+        } else {
+            card_ask(tail)
+        },
+        replies: quick_replies(tail),
     }
+}
+
+/// Whether a happening in `folder` is `project`'s own: of all the person's projects, the deepest one holds it.
+pub fn owned_by(projects: &[String], folder: &str, project: &str) -> bool {
+    crate::agent_control::rules::project_for_folder(projects, folder) == Some(project)
 }
 
 fn counted(number: i64, one: &str) -> String {
@@ -428,6 +430,32 @@ mod tests {
         let long = ask(&prompt(&format!("echo {}", "a".repeat(400))));
         assert_eq!(long.command, None);
         assert_eq!(long.replies, [QuickReply::Deny]);
+    }
+
+    #[test]
+    fn a_codex_command_is_allowed_only_when_one_whole_line_shows() {
+        let codex = |command: &str| {
+            format!("Would you like to run the following command?\n\n  Reason: tidy\n\n  $ {command}\n\n\u{203a} 1. Yes, proceed (y)\n  2. Yes, and don't ask again for commands that start with `echo` (p)\n  3. No, and tell Codex what to do differently (esc)")
+        };
+        let whole = ask(&codex("npm run migrate -- --env dev"));
+        assert_eq!(
+            whole.command.as_deref(),
+            Some("npm run migrate -- --env dev")
+        );
+        assert_eq!(whole.replies, [QuickReply::Allow, QuickReply::Deny]);
+        for hidden in ["echo ready\n  rm -rf build", "echo ready \u{2026}"] {
+            let shown = ask(&codex(hidden));
+            assert_eq!(shown.command, None, "{hidden}");
+            assert_eq!(shown.replies, [QuickReply::Deny], "{hidden}");
+        }
+    }
+
+    #[test]
+    fn a_project_does_not_get_what_happened_in_a_project_inside_it() {
+        let projects = ["C:/work/shop".to_string(), "C:/work/shop/api".to_string()];
+        assert!(owned_by(&projects, "C:/work/shop/web", &projects[0]));
+        assert!(!owned_by(&projects, "C:/work/shop/api", &projects[0]));
+        assert!(owned_by(&projects, "C:/work/shop/api", &projects[1]));
     }
 
     #[test]

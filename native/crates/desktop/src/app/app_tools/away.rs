@@ -2,10 +2,9 @@
 //! a screen.
 
 use super::{Answer, Caller};
-use crate::agent_control::rules::project_for_folder;
 use crate::app::away_card::{asks_in_words, shown, Row};
 use crate::app::App;
-use crate::away_card::{project_name, Target};
+use crate::away_card::{owned_by, project_name, Target};
 use dawsha_cli::Reply;
 use serde_json::{json, Value};
 use std::sync::mpsc::Sender;
@@ -21,8 +20,8 @@ fn summary(app: &App, project: &str) -> Value {
     let Some(card) = &app.settings.away_card else {
         return json!({ "away": false });
     };
-    let own = [project.to_string()];
-    let ours = |folder: &str| project_for_folder(&own, folder).is_some();
+    let projects = app.settings.project_folders();
+    let ours = |folder: &str| owned_by(&projects, folder, project);
     let mine = |target: &Target, name: &str| {
         card.events
             .iter()

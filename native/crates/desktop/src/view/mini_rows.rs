@@ -103,7 +103,7 @@ pub(super) fn review<'a>(look: &Look, session: u64) -> Element<'a, Msg> {
 }
 
 /// Allow and Deny, each sent with the very question shown, which is checked again before anything is typed. A command
-/// whose start is off the screen gets no Allow.
+/// that does not show whole gets no Allow.
 pub(super) fn answers<'a>(look: &Look, session: u64, prompt: String) -> iced::widget::Row<'a, Msg> {
     let answer = |allow: bool, prompt: String| {
         Msg::NotifyActivated(crate::notify_toast::Activation {
@@ -112,8 +112,7 @@ pub(super) fn answers<'a>(look: &Look, session: u64, prompt: String) -> iced::wi
             prompt: Some(prompt),
         })
     };
-    let cut = command_box(&prompt) == Some(CommandBox::Cut);
-    let allow = (!cut).then(|| {
+    let allow = crate::home_needs::shows_all(&prompt).then(|| {
         ui::btn(look, Button::Primary, "Allow")
             .consent((session, prompt.as_str()))
             .size(ui::Size::Xs)

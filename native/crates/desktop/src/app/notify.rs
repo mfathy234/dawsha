@@ -224,7 +224,10 @@ pub(super) fn activated(app: &mut App, activation: notify_toast::Activation) -> 
         let pane = &app.panes[index];
         let agent = pane.kind.agent().unwrap_or("shell");
         let tail = status_tail(pane.live_lines());
-        let valid = tail == prompt && detect_permission_prompt(&tail, agent) && !pane.ended();
+        let valid = tail == prompt
+            && detect_permission_prompt(&tail, agent)
+            && !pane.ended()
+            && (!answer || crate::home_needs::shows_all(&tail));
         if valid {
             app.send(Message::Input {
                 session: SessionId(activation.session),
