@@ -14,8 +14,8 @@ const MODEL_MENU: &str =
 
 #[test]
 fn a_permission_prompt_offers_allow_and_deny_as_enter_and_escape() {
-    let dashes = "╌".repeat(40);
-    let shown = format!("────────────\n Bash command\n Test\n{dashes}\nnpm test\n{dashes}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No");
+    let (rule, dashes) = ("─".repeat(40), "╌".repeat(40));
+    let shown = format!("{rule}\n Bash command\n Test\n{dashes}\nnpm test\n{dashes}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No");
     let replies = quick_replies(&shown);
     assert_eq!(replies, vec![QuickReply::Allow, QuickReply::Deny]);
     assert_eq!(quick_replies(CLAUDE_EDIT), [QuickReply::Deny]);
@@ -44,8 +44,8 @@ fn a_screen_with_no_question_says_it_waits_and_offers_nothing() {
 #[test]
 fn a_command_that_does_not_fit_a_card_can_be_denied_there_but_not_allowed() {
     let screen = |command: &str| {
-        let dashes = "╌".repeat(40);
-        format!("────────────\n Bash command\n Tidy up\n{dashes}\n{command}\n{dashes}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No")
+        let (rule, dashes) = ("─".repeat(40), "╌".repeat(40));
+        format!("{rule}\n Bash command\n Tidy up\n{dashes}\n{command}\n{dashes}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No")
     };
     let short = screen("echo cleaning\nrm -rf build");
     assert_eq!(quick_replies(&short), [QuickReply::Allow, QuickReply::Deny]);

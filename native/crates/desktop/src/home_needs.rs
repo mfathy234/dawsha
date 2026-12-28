@@ -102,9 +102,16 @@ pub fn fits_card(command: &str) -> bool {
 }
 
 fn ask_within(tail: &str, most: usize) -> Option<String> {
-    let detail = dawsha_status::prompt::parse_permission_detail(tail);
-    let target = one_line(&detail.target);
-    let verb = match detail.tool.as_str() {
+    // The command Allow would run is the one shown, whenever the screen proves it whole.
+    let (tool, target) = match whole_command(tail) {
+        Some(command) => ("Bash".to_string(), command),
+        None => {
+            let detail = dawsha_status::prompt::parse_permission_detail(tail);
+            (detail.tool, detail.target)
+        }
+    };
+    let target = one_line(&target);
+    let verb = match tool.as_str() {
         "Bash" => Some("Run"),
         "Edit" => Some("Edit"),
         "Write" => Some("Write"),

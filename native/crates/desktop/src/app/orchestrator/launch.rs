@@ -62,6 +62,8 @@ pub(super) struct Launch {
     cancelled: bool,
     /// Words for the session, typed after its first prompt.
     pub later: Vec<String>,
+    /// A replacement that may not have full access, whatever restarts or resumes it later.
+    capped: bool,
 }
 
 impl Launch {
@@ -106,6 +108,7 @@ fn claim(app: &mut App, run: &str, task: Option<&str>, extra: Option<String>) ->
         first: false,
         cancelled: false,
         later: Vec::new(),
+        capped: false,
     });
     request
 }
@@ -387,12 +390,13 @@ pub(super) fn prepared(app: &mut App, request: u64, result: Result<Prepared, Str
             "Dawsha's own tools are not ready yet. Try again.",
         );
     }
-    let launch = &mut app.orchestrator.engine.launches[at];
-    launch.prompt = prompt;
-    launch.stage = Stage::Spawning(Instant::now() + SPAWN_WAIT);
     let capped = task.as_deref().is_some_and(|task| {
         run_of(app, &id).is_some_and(|run| !dawsha_orchestrator::moves::may_have_full(&run, task))
     });
+    let launch = &mut app.orchestrator.engine.launches[at];
+    launch.prompt = prompt;
+    launch.stage = Stage::Spawning(Instant::now() + SPAWN_WAIT);
+    launch.capped = capped;
     if let Some(task) = &task {
         let full = !capped && crate::app::starts_with_full_access(app.settings.full_access, index);
         crate::app::limit_switch::started(app, &id, task, full);
@@ -425,8 +429,11 @@ pub(super) fn spawned(app: &mut App, request: u64, session: Option<SessionId>) {
     };
     let launch = &mut app.orchestrator.engine.launches[at];
     launch.stage = Stage::Waiting(session, Instant::now() + READY_WAIT);
-    let (run, task) = (launch.run.clone(), launch.task.clone());
+    let (run, task, capped) = (launch.run.clone(), launch.task.clone(), launch.capped);
     app.orchestrator.bind(session, &run, task.as_deref());
+    if capped {
+        cap(app, session);
+    }
     if let Some(task) = task {
         let engine = &mut app.orchestrator.engine;
         let carried = engine.carried.remove(&(run, task)).unwrap_or_default();
@@ -443,8 +450,22 @@ pub(super) fn spawned(app: &mut App, request: u64, session: Option<SessionId>) {
     }
 }
 
+/// Marks the session's pane as never to have full access; the mark is saved with the pane. A pane that is not there
+/// yet gets it when it appears.
+fn cap(app: &mut App, session: SessionId) {
+    match app.panes.iter_mut().find(|p| p.snapshot.session == session) {
+        Some(pane) => pane.capped = true,
+        None => {
+            app.orchestrator.engine.to_cap.insert(session);
+        }
+    }
+}
+
 /// A task's pane opens beside the others; the person stays where they are.
 pub(in crate::app) fn appeared(app: &mut App, session: SessionId, focused: Option<SessionId>) {
+    if app.orchestrator.engine.to_cap.remove(&session) {
+        cap(app, session);
+    }
     let of_task = app
         .orchestrator
         .run_of(session)

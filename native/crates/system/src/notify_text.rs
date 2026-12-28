@@ -42,6 +42,16 @@ pub fn asking_line(detail: Option<&PermissionDetail>) -> String {
     clip(&text)
 }
 
+/// Whether a toast says all of `command`: one line, short enough not to be cut.
+pub fn toast_shows_whole(command: &str) -> bool {
+    let detail = PermissionDetail {
+        tool: "Bash".into(),
+        target: command.into(),
+    };
+    !command.contains(['\n', '\r'])
+        && asking_line(Some(&detail)) == format!("Wants to run {}", one_line(command))
+}
+
 fn verb(tool: &str) -> Option<&'static str> {
     match tool {
         "Bash" => Some("run"),

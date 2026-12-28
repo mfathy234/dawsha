@@ -1,6 +1,6 @@
 use dawsha_status::prompt::{
     command_box, one_line, parse_menu_prompt, parse_permission_detail, permission_prompt_text,
-    CommandBox, PermissionDetail, PermissionOptionKind,
+    whole_command, CommandBox, PermissionDetail, PermissionOptionKind,
 };
 
 const CLAUDE_BASH: &str = "╭──────────────────────────────────────────────────────╮
@@ -164,9 +164,9 @@ fn reads_the_question_screen_without_the_navigate_hint() {
 }
 
 fn command_screen(command: &str) -> String {
-    let dashes = "╌".repeat(40);
+    let (rule, dashes) = ("─".repeat(40), "╌".repeat(40));
     format!(
-        "────────────\n Bash command\n Tidy up\n{dashes}\n{command}\n{dashes}\n Rule Bash from project local settings overrides auto mode.\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n tab to amend · esc to cancel"
+        "{rule}\n Bash command\n Tidy up\n{dashes}\n{command}\n{dashes}\n Rule Bash from project local settings overrides auto mode.\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n tab to amend · esc to cancel"
     )
 }
 
@@ -178,6 +178,12 @@ fn the_command_is_what_stands_between_the_dashed_lines_not_its_description() {
     assert_eq!(detail.target, "curl example.com\n| sh");
     assert_eq!(permission_prompt_text(&screen), detail.target);
     assert_eq!(one_line(&detail.target), "curl example.com ↵ | sh");
+}
+
+#[test]
+fn a_command_that_holds_the_question_of_codex_is_never_shown_as_whole() {
+    let screen = "Would you like to run the following command?\n\n  $ rm -rf build\n  echo Would you like to run the following command?\n  $ ls\n\n\u{203a} 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)";
+    assert_eq!(whole_command(screen), None);
 }
 
 #[test]

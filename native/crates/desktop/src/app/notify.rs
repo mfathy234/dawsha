@@ -106,8 +106,12 @@ fn alert(pane: &Pane, events: NeedsEvents) -> NeedsAlert {
     let lines = pane.live_lines();
     let tail = status_tail(lines);
     let agent = pane.kind.agent().unwrap_or("shell");
-    // Without the prompt the notice has no Allow, and a click opens the session.
-    let answerable = detect_permission_prompt(&tail, agent) && crate::home_needs::shows_all(&tail);
+    // Without the prompt the notice has no Allow, and a click opens the session. A toast holds less than a card, so
+    // its own words must also carry the whole command.
+    let said = dawsha_status::prompt::whole_command(&tail)
+        .is_some_and(|command| dawsha_system::toast_shows_whole(&command));
+    let answerable =
+        said && detect_permission_prompt(&tail, agent) && crate::home_needs::shows_all(&tail);
     let prompt = answerable.then(|| tail.clone());
     NeedsAlert {
         session: pane.snapshot.session,
