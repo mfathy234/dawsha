@@ -402,7 +402,7 @@ fn codex_one_line(tail: &str) -> Option<String> {
         .filter_map(|line| {
             line.trim_matches(side)
                 .strip_prefix(lines[shown].as_str())
-                .map(|rest| format!("{}{rest}", &lines[shown]))
+                .map(|rest| format!("{}{rest}", lines[shown]))
         })
         .next_back()?;
     let command = command.strip_prefix("$ ")?.trim();
@@ -433,7 +433,7 @@ pub fn enter_allows_once(tail: &str) -> bool {
         .iter()
         .filter(|line| line.starts_with(['❯', '›', '▸', '▶', '>']))
         .filter_map(|line| option_number(line))
-        .last()
+        .next_back()
         .is_none_or(|number| number == 1)
 }
 

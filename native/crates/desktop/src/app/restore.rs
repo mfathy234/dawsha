@@ -236,6 +236,8 @@ fn keep_running(app: &mut App, session: SessionId, place: usize, saved: &SavedPa
             launch.cwd.clone_from(&saved.folder);
         }
     }
+    pane.handed |= saved.handed;
+    pane.capped |= saved.capped;
     if let Some(rank) = saved.rank {
         pane.rank = SessionId(rank.into());
     }
@@ -248,8 +250,6 @@ fn keep_running(app: &mut App, session: SessionId, place: usize, saved: &SavedPa
         .tag
         .or_else(|| saved.tag.as_deref().and_then(crate::care::Tag::from_id));
     mine.starred |= saved.starred;
-    pane.handed |= saved.handed;
-    pane.capped |= saved.capped;
     join(app, session, saved.tab);
     reopen_chat(app, session, saved.chat.then_some(saved.kind));
 }

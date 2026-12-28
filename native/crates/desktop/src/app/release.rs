@@ -434,7 +434,10 @@ pub(super) fn update(app: &mut App, message: Rm) -> Task<Msg> {
             if request == app.releases.request {
                 app.releases.loading = false;
                 let cost = super::pages::cost_links::read_release(app, &folder);
-                let head = load.as_ref().ok().and_then(|read| read.page.pull.as_ref());
+                let head = (*load)
+                    .as_ref()
+                    .ok()
+                    .and_then(|read| read.page.pull.as_ref());
                 if let Some(head) = head.map(|pull| pull.head_sha.clone()) {
                     app.releases.saw(&head, now_millis());
                 }
