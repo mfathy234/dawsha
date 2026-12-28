@@ -1,15 +1,17 @@
 //! The usage service: keeps the saved history, reads session files through the process's one follower ([`crate::follow`]), and answers the report, snapshot and export requests.
-use crate::agent::Project;
+use crate::agent::{Agent, Project};
 use crate::atomic::write_atomic;
 use crate::csv::{
     build_usage_csv, export_file_name, export_window, CsvInput, ExportCost, ExportGrouping,
     ExportRange, ExportSession,
 };
+use crate::detail::{SessionDetail, UsageDetail};
 use crate::history::{
     record_readings, sanitize_history, serialize_history, StatusReading, UsageHistory,
 };
+use crate::parse::UsageFile;
 use crate::report::{build_usage_report, ReportInput, UsageReport};
-use crate::scan::{parse_detail_file, scan_usage, usage_candidates, Homes};
+use crate::scan::{scan_usage, Homes};
 use crate::snapshot::{build_usage_snapshot, UsageSnapshot};
 use crate::spend::{spend_totals, SpendLimit};
 use crate::state::Keep;
@@ -116,19 +118,40 @@ impl UsageService {
         now: i64,
         projects: &[Project],
     ) -> UsageReport {
+        self.report_with_files(homes, range, now, projects).0
+    }
+
+    /// [`Self::report`], with the session files it was built from.
+    pub fn report_with_files(
+        &mut self,
+        homes: &Homes,
+        range: UsageRange,
+        now: i64,
+        projects: &[Project],
+    ) -> (UsageReport, Vec<UsageFile>) {
         let since = range_window(range, now).start;
         let keep = self.keep.as_ref();
         let scan = scan_usage(homes, since, |candidate| {
             crate::follow::usage_file(candidate, keep)
         });
-        build_usage_report(&ReportInput {
+        let report = build_usage_report(&ReportInput {
             range,
             now,
             files: &scan.files,
             projects,
             history: &self.history,
             sources: scan.sources,
+        });
+        (report, scan.files)
+    }
+
+    /// The session files changed since `since`, with every message counted once.
+    pub fn files(&self, homes: &Homes, since: i64) -> Vec<UsageFile> {
+        let keep = self.keep.as_ref();
+        scan_usage(homes, since, |candidate| {
+            crate::follow::usage_file(candidate, keep)
         })
+        .files
     }
 
     /// The snapshot for today, with the spend in each project's limit window.
@@ -187,9 +210,8 @@ impl UsageService {
         now: i64,
         projects: &[Project],
     ) -> String {
-        let since = export_since(request.range, now);
-        let sessions = read_export_sessions(homes, since);
-        let costs = self.export_costs();
+        let files = self.files(homes, export_since(request.range, now));
+        let (sessions, costs) = export_rows(&files);
         let csv = build_usage_csv(&CsvInput {
             now,
             range: request.range,
@@ -205,19 +227,6 @@ impl UsageService {
     pub fn reveal_export(&self, path: &Path) -> bool {
         self.last_saved.as_deref() == Some(path)
     }
-
-    fn export_costs(&self) -> Vec<ExportCost> {
-        self.history
-            .costs
-            .iter()
-            .map(|(key, cost)| ExportCost {
-                day: day_key(cost.at),
-                session_key: key.clone(),
-                cwd: cost.cwd.clone(),
-                usd: cost.usd,
-            })
-            .collect()
-    }
 }
 
 /// The first millisecond of the range's first day; 0 when the range has no start.
@@ -230,18 +239,64 @@ fn export_since(range: ExportRange, now: i64) -> i64 {
         .unwrap_or(0)
 }
 
-fn read_export_sessions(homes: &Homes, since: i64) -> Vec<ExportSession> {
-    usage_candidates(homes, since)
-        .iter()
-        .filter_map(|candidate| {
-            let detail = parse_detail_file(candidate).filter(|detail| !detail.rows.is_empty())?;
-            let key = detail.session_id.clone().or_else(|| {
-                candidate
-                    .path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-            })?;
-            Some(ExportSession { key, detail })
-        })
-        .collect()
+/// The rows of the export: each session's tokens by day and model, and what they cost at API prices by day.
+/// A model with no price is named so, and adds no cost.
+fn export_rows(files: &[UsageFile]) -> (Vec<ExportSession>, Vec<ExportCost>) {
+    let mut sessions = Vec::new();
+    let mut costs = Vec::new();
+    for (at, file) in files.iter().enumerate() {
+        if file.agent == Agent::Agy {
+            continue;
+        }
+        let key = file
+            .session_id
+            .clone()
+            .unwrap_or_else(|| format!("file-{at}"));
+        let mut rows: BTreeMap<(String, String), UsageDetail> = BTreeMap::new();
+        let mut days: BTreeMap<String, f64> = BTreeMap::new();
+        for charge in file.charges.iter() {
+            let day = day_key(charge.at);
+            let usd = charge.usd();
+            let model = match usd {
+                None if !charge.model.is_empty() => format!("{} (no price)", charge.model),
+                _ => charge.model.clone(),
+            };
+            if let Some(usd) = usd {
+                *days.entry(day.clone()).or_insert(0.0) += usd;
+            }
+            let row = rows
+                .entry((day.clone(), model.clone()))
+                .or_insert_with(|| UsageDetail {
+                    day,
+                    model,
+                    input: 0.0,
+                    output: 0.0,
+                    cache_read: 0.0,
+                    cache_write: 0.0,
+                });
+            row.input += charge.tokens.input;
+            row.output += charge.tokens.output;
+            row.cache_read += charge.tokens.cache_read;
+            row.cache_write += charge.tokens.write_short + charge.tokens.write_long;
+        }
+        if rows.is_empty() {
+            continue;
+        }
+        costs.extend(days.into_iter().map(|(day, usd)| ExportCost {
+            day,
+            session_key: key.clone(),
+            cwd: file.cwd.clone(),
+            usd,
+        }));
+        sessions.push(ExportSession {
+            key,
+            detail: SessionDetail {
+                agent: file.agent,
+                session_id: file.session_id.clone(),
+                cwd: file.cwd.clone(),
+                rows: rows.into_values().collect(),
+            },
+        });
+    }
+    (sessions, costs)
 }

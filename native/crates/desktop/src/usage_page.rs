@@ -1,11 +1,13 @@
 //! The Usage page's view-model: the report it shows, the tiles, the sorting and the pace of a limit.
 
+use crate::cost_page::{self, CostData};
 use crate::format::{format_tokens, format_usd, NOT_REPORTED};
 use dawsha_usage::agent::{Agent, Project};
+use dawsha_usage::ledger::{price_report, range_cost};
 use dawsha_usage::report::{AgentUsage, LimitPoint, ProjectUsage, UsageBucket, UsageReport};
 use dawsha_usage::scan::Homes;
 use dawsha_usage::service::UsageService;
-use dawsha_usage::window::UsageRange;
+use dawsha_usage::window::{range_window, UsageRange};
 use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -23,6 +25,8 @@ pub type SharedService = Arc<Mutex<UsageService>>;
 pub struct Reports {
     pub shown: UsageReport,
     pub longer: Option<UsageReport>,
+    /// The same range at API prices.
+    pub cost: Arc<CostData>,
 }
 
 /// Reads the report for `range` from the agents' folders.
@@ -37,10 +41,25 @@ pub fn load(
         .lock()
         .map_err(|_| "Could not read the usage history.".to_string())?;
     service.load();
-    let shown = service.report(homes, range, now, projects);
+    let (mut shown, files) = service.report_with_files(homes, range, now, projects);
+    let window = range_window(range, now);
+    let priced = range_cost(&files, projects, &window);
+    price_report(&mut shown, &priced);
     let longer = (range == UsageRange::Days7)
         .then(|| service.report(homes, UsageRange::Days30, now, projects));
-    Ok(Reports { shown, longer })
+    drop(service);
+    let (sessions, more) =
+        cost_page::session_rows(homes, &files, projects, window.start, window.end);
+    let cost = Arc::new(CostData {
+        range: priced,
+        sessions,
+        more,
+    });
+    Ok(Reports {
+        shown,
+        longer,
+        cost,
+    })
 }
 
 /// A new service over the history file.
@@ -390,21 +409,11 @@ pub fn notes(report: &UsageReport, shown: &[Agent]) -> String {
             ));
         }
     }
-    if report
-        .sources
-        .iter()
-        .any(|s| s.found && s.agent != Agent::Claude)
-    {
-        lines.push("Codex reports tokens only, so it has no cost.".to_string());
-    }
-    lines.push(
-        if report.has_cost {
-            "Cost counts on the day of a session's last report. Tokens leave out cache reads."
-        } else {
-            "Cost appears for Claude Code sessions once Show live session info is on (Theme popover)."
-        }
-        .to_string(),
-    );
+    lines.push(format!(
+        "Cost is what the API would charge, not a bill. Prices checked {}. Tokens in the chart and tables leave out cache reads.",
+        dawsha_usage::price::CHECKED
+    ));
+    lines.push("Read from your agents' folders. Nothing leaves this computer.".to_string());
     lines.join(" ")
 }
 

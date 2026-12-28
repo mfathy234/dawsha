@@ -610,6 +610,8 @@ pub struct Settings {
     pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
     /// The projects whose sessions try the app and leave pictures, by project id.
     pub tried_projects: std::collections::BTreeSet<String>,
+    /// "Tell me early" on the Usage page.
+    pub tell_early: crate::tell_early::TellEarly,
     /// Which agents start without their permission questions.
     pub full_access: FullAccess,
     /// Sessions kept under a name to start again.
@@ -813,6 +815,7 @@ impl Default for Settings {
             review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
             tried_projects: Default::default(),
+            tell_early: Default::default(),
             full_access: Default::default(),
             presets: Vec::new(),
             terminal_text: Default::default(),
@@ -1427,6 +1430,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     if let Some(v) = obj.get("factoryTools") {
         settings.factory_tools = crate::factory_settings::FactoryTools::parse(v);
     }
+    if let Some(v) = obj.get("tellEarly") {
+        settings.tell_early = crate::tell_early::TellEarly::parse(v);
+    }
     if let Some(v) = obj.get("appTools") {
         settings.app_tools = crate::app_tools_settings::AppTools::parse(v);
     }
@@ -1746,6 +1752,7 @@ pub fn to_json(settings: &Settings) -> String {
     val["inboxSources"] = settings.inbox_sources.to_json();
     val["factoryTools"] = settings.factory_tools.to_json();
     val["appTools"] = settings.app_tools.to_json();
+    val["tellEarly"] = settings.tell_early.to_json();
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     val["triedProjects"] = settings.tried_projects.iter().cloned().collect();
     if let Some(object) = val.as_object_mut() {
