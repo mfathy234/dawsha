@@ -182,6 +182,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
                 .on_press(Msg::ToggleNew),
         ]
         .spacing(SP3)
+        .width(Length::Fill)
         .align_x(Horizontal::Center);
         let note = container(ui::floating_card(&look, start, CARD + 40.0));
         layers = layers.push(note.center_x(Length::Fill).padding(Padding::ZERO.top(SP5)));
