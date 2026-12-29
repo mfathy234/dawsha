@@ -215,6 +215,9 @@ mod when_done;
 mod work;
 mod work_releases;
 mod work_releases_cards;
+mod workshop;
+
+pub(crate) use sidebar::running_agents;
 mod work_rows;
 mod work_sessions;
 mod work_tickets;
@@ -1090,6 +1093,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if let Some(page) = pages::page_view(app, p) {
         return page;
+    }
+    if app.layout == Layout::Workshop {
+        return workshop::page(app, p);
     }
     if app.layout == Layout::Slow {
         return slow::page(app, p);

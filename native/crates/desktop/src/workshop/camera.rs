@@ -1,0 +1,227 @@
+//! The two ways to look: from outside, turning and coming closer, and walking about inside.
+
+use super::building::{Plan, CORRIDOR};
+use super::math::{lens, lerp, looking, mul, unit, M4, V3};
+use std::f32::consts::FRAC_PI_2;
+
+const FAR: f32 = 3000.0;
+/// How high the person's eyes are inside.
+const EYES: f32 = 21.0;
+const WALK: f32 = 52.0;
+const RUN: f32 = 92.0;
+const OUTSIDE: f32 = 22.0;
+const INSIDE: f32 = 56.0;
+
+/// A place to look from, outside.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct View {
+    around: f32,
+    above: f32,
+    zoom: f32,
+    at: V3,
+}
+
+/// The keys that are down while walking.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Keys {
+    pub ahead: bool,
+    pub back: bool,
+    pub left: bool,
+    pub right: bool,
+    pub turn_left: bool,
+    pub turn_right: bool,
+    pub run: bool,
+}
+
+impl Keys {
+    pub fn any(self) -> bool {
+        self.ahead || self.back || self.left || self.right || self.turn_left || self.turn_right
+    }
+}
+
+/// What the lens sees now.
+#[derive(Debug, Clone, Copy)]
+pub struct Sight {
+    pub lens: M4,
+    pub right: V3,
+    pub up: V3,
+    pub back: V3,
+}
+
+#[derive(Debug, Clone)]
+pub struct Camera {
+    now: View,
+    goal: View,
+    home: View,
+    /// 0 outside, 1 inside, and between them on the way.
+    pub inside: f32,
+    pub x: f32,
+    pub z: f32,
+    pub heading: f32,
+    pub tilt: f32,
+    gone: f32,
+}
+
+fn home(plan: &Plan) -> View {
+    View {
+        around: 0.3,
+        above: 0.57,
+        zoom: 1.1,
+        at: [plan.width / 2.0, 6.0, 73.0],
+    }
+}
+
+impl Camera {
+    pub fn new(plan: &Plan) -> Self {
+        let home = home(plan);
+        Self {
+            now: home,
+            goal: home,
+            home,
+            inside: 0.0,
+            x: 16.0,
+            z: 67.0,
+            heading: FRAC_PI_2,
+            tilt: -0.1,
+            gone: 0.0,
+        }
+    }
+
+    /// The building got wider or narrower.
+    pub fn rebuilt(&mut self, plan: &Plan) {
+        self.home = home(plan);
+        self.goal.at = self.home.at;
+        if !plan.is_free(self.x, self.z) {
+            self.enter();
+        }
+    }
+
+    pub fn go_home(&mut self) {
+        self.goal = self.home;
+    }
+
+    /// Stands at the left end of the corridor.
+    pub fn enter(&mut self) {
+        (self.x, self.z) = (12.0, CORRIDOR - 4.0);
+        (self.heading, self.tilt, self.gone) = (FRAC_PI_2, -0.1, 0.0);
+    }
+
+    pub fn spin(&mut self, dx: f32, dy: f32) {
+        self.goal.around = (self.goal.around - dx * 0.006).clamp(-0.95, 0.95);
+        self.goal.above = (self.goal.above + dy * 0.005).clamp(0.32, 1.25);
+    }
+
+    pub fn glance(&mut self, dx: f32, dy: f32) {
+        self.heading -= dx * 0.0045;
+        self.tilt = (self.tilt - dy * 0.004).clamp(-0.8, 0.6);
+    }
+
+    pub fn closer(&mut self, by: f32) {
+        self.goal.zoom = (self.goal.zoom * (by * 0.12).exp()).clamp(0.8, 5.0);
+    }
+
+    /// Comes up to a worker, or goes back to the middle.
+    pub fn look_at(&mut self, place: Option<(f32, f32)>, wide: f32) {
+        match place {
+            Some((x, z)) => {
+                self.goal.at = [x + 26.0, 8.0, z + 8.0];
+                self.goal.zoom = self.goal.zoom.max(1.9 * wide / 364.0);
+            }
+            None => {
+                self.goal.at = self.home.at;
+                self.goal.zoom = self.home.zoom;
+            }
+        }
+    }
+
+    /// One step of the walk. Walls stop one direction and leave the other, so the person slides along them.
+    pub fn stroll(&mut self, dt: f32, keys: Keys, plan: &Plan) {
+        let way = |on: bool, off: bool| f32::from(u8::from(on)) - f32::from(u8::from(off));
+        self.heading += way(keys.turn_left, keys.turn_right) * dt * 2.1;
+        let (ahead, side) = (way(keys.ahead, keys.back), way(keys.right, keys.left));
+        let long = ahead.hypot(side);
+        if long < 0.5 {
+            return;
+        }
+        let far = if keys.run { RUN } else { WALK } * dt / long;
+        let (s, c) = self.heading.sin_cos();
+        let (dx, dz) = ((s * ahead - c * side) * far, (c * ahead + s * side) * far);
+        if plan.is_free(self.x + dx, self.z) {
+            self.x += dx;
+        }
+        if plan.is_free(self.x, self.z + dz) {
+            self.z += dz;
+        }
+        self.gone += far * long;
+    }
+
+    /// Glides towards where it should be. `still` is there at once.
+    pub fn step(&mut self, dt: f32, walking: bool, still: bool) {
+        let share = |speed: f32| {
+            if still {
+                1.0
+            } else {
+                1.0 - (-dt * speed).exp()
+            }
+        };
+        let near = share(5.0);
+        let to = |a: f32, b: f32| a + (b - a) * near;
+        self.now = View {
+            around: to(self.now.around, self.goal.around),
+            above: to(self.now.above, self.goal.above),
+            zoom: to(self.now.zoom, self.goal.zoom),
+            at: lerp(self.now.at, self.goal.at, near),
+        };
+        let end = if walking { 1.0 } else { 0.0 };
+        self.inside += (end - self.inside) * share(4.5);
+        if (end - self.inside).abs() < 0.002 {
+            self.inside = end;
+        }
+        if !self.glides() {
+            self.now = self.goal;
+        }
+    }
+
+    /// Whether it is still on its way.
+    pub fn glides(&self) -> bool {
+        let (a, b) = (self.now, self.goal);
+        let apart = (a.around - b.around).abs()
+            + (a.above - b.above).abs()
+            + (a.zoom - b.zoom).abs()
+            + (0..3).map(|i| (a.at[i] - b.at[i]).abs()).sum::<f32>() / 50.0;
+        apart > 0.002 || (self.inside > 0.0 && self.inside < 1.0)
+    }
+
+    /// Which side is nearer: the outer wall there is left out.
+    pub fn around(&self) -> f32 {
+        self.now.around
+    }
+
+    pub fn sight(&self, plan: &Plan, aspect: f32) -> Sight {
+        let (s, c) = self.now.around.sin_cos();
+        let (up, flat) = self.now.above.sin_cos();
+        let wide = (plan.width / 364.0 * 1.717 / aspect).max(0.62);
+        let away = 690.0 * wide / self.now.zoom;
+        let out = [s * flat * away, up * away, c * flat * away];
+        let outside = [0, 1, 2].map(|i| self.now.at[i] + out[i]);
+        let bob = (self.gone * 0.45).sin() * 0.35;
+        let within = [self.x, EYES + bob, self.z];
+        let (hs, hc) = self.heading.sin_cos();
+        let (ts, tc) = self.tilt.sin_cos();
+        let eye = lerp(outside, within, self.inside);
+        let ahead = lerp(
+            unit([-out[0], -out[1], -out[2]]),
+            [hs * tc, ts, hc * tc],
+            self.inside,
+        );
+        let near = if self.inside > 0.0 { 1.0 } else { 20.0 };
+        let fov = OUTSIDE + (INSIDE - OUTSIDE) * self.inside;
+        let turned = looking(eye, ahead);
+        Sight {
+            lens: mul(&lens(fov, aspect, near, FAR), &turned),
+            right: [turned[0], turned[4], turned[8]],
+            up: [turned[1], turned[5], turned[9]],
+            back: [turned[2], turned[6], turned[10]],
+        }
+    }
+}

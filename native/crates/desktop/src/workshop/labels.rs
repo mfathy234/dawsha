@@ -1,0 +1,242 @@
+//! The words over the picture: room signs, names, what a worker says, and the keys of the walk.
+
+use super::building::{Plan, DEPTH};
+use super::camera::Sight;
+use super::crew::{Crew, Man};
+use super::facts::{Room, Worker};
+use super::math::{project, V3};
+use crate::frame::model::State;
+use crate::ui::{fit_width, text_width, Role};
+use iced::advanced::text::{Alignment, LineHeight, Renderer as _, Shaping, Text, Wrapping};
+use iced::advanced::{renderer, Renderer as _};
+use iced::alignment::Vertical;
+use iced::{Border, Color, Pixels, Point, Rectangle, Renderer, Size};
+
+const PAD: f32 = 9.0;
+const NAME: f32 = 132.0;
+const DARK: Color = Color::from_rgba8(14, 12, 10, 0.8);
+const SIGN: Color = Color::from_rgb8(0x33, 0x25, 0x1d);
+const PAPER: Color = Color::from_rgb8(0xf4, 0xe6, 0xd2);
+const NEEDS: Color = Color::from_rgb8(0xf5, 0x9a, 0x55);
+const DONE: Color = Color::from_rgb8(0x34, 0xd3, 0x99);
+const REST: Color = Color::from_rgb8(0xd3, 0xd3, 0xce);
+const INK: Color = Color::from_rgb8(0x26, 0x14, 0x08);
+/// From inside, words farther than this are left out.
+const FAR: f32 = 150.0;
+const KEYS: [(&str, &str); 5] = [
+    ("W A S D", "walk"),
+    ("Drag", "look around"),
+    ("E", "talk"),
+    ("Shift", "run"),
+    ("Esc", "leave"),
+];
+
+/// One piece of words on a plate, by the middle of its lower edge.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Label {
+    words: String,
+    role: Role,
+    ink: Color,
+    plate: Color,
+    at: Point,
+}
+
+impl Label {
+    fn size(&self) -> Size {
+        let (_, line, _) = self.role.metrics();
+        Size::new(
+            text_width(&self.words, self.role, None) + PAD * 2.0,
+            line + 4.0,
+        )
+    }
+
+    fn bounds(&self) -> Rectangle {
+        let size = self.size();
+        let corner = Point::new(self.at.x - size.width / 2.0, self.at.y - size.height);
+        Rectangle::new(corner, size)
+    }
+}
+
+/// How the words find their place.
+pub struct Lens<'a> {
+    pub sight: &'a Sight,
+    pub bounds: Rectangle,
+    /// Where the person stands, inside.
+    pub inside: Option<(f32, f32)>,
+}
+
+impl Lens<'_> {
+    pub fn place(&self, at: V3) -> Option<Point> {
+        let far = self
+            .inside
+            .is_some_and(|(x, z)| (x - at[0]).hypot(z - at[2]) > FAR);
+        let (x, y) = project(&self.sight.lens, at).filter(|_| !far)?;
+        let shown = (-0.1..1.1).contains(&x) && (-0.1..1.1).contains(&y);
+        shown.then(|| {
+            Point::new(
+                self.bounds.x + x * self.bounds.width,
+                self.bounds.y + y * self.bounds.height,
+            )
+        })
+    }
+}
+
+fn label(words: &str, role: Role, ink: Color, plate: Color, at: Point) -> Label {
+    Label {
+        words: fit_width(words, NAME, role, None),
+        role,
+        ink,
+        plate,
+        at,
+    }
+}
+
+fn of_worker(lens: &Lens<'_>, plan: &Plan, worker: &Worker, man: &Man) -> Vec<Label> {
+    let mut labels = Vec::new();
+    let desk = plan.desk(man.room, man.desk).filter(|_| man.seated);
+    let place = match desk {
+        Some((x, z)) => lens.place([x, 0.0, z + 27.0]),
+        None => lens.place([man.x, 17.0, man.z]),
+    };
+    labels.extend(place.map(|at| label(&worker.name, Role::Secondary, Color::WHITE, DARK, at)));
+    if let Some(words) = worker.tag().filter(|_| man.seated) {
+        let plate = match worker.state {
+            _ if worker.limited => REST,
+            State::Needs => NEEDS,
+            _ => DONE,
+        };
+        let over = lens.place([man.x, 27.0, man.z]);
+        labels.extend(over.map(|at| label(words, Role::Label, INK, plate, at)));
+    }
+    labels
+}
+
+/// The words of this moment, those of the workers over the signs.
+pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<Label> {
+    let mut labels = Vec::new();
+    for spot in &plan.spots {
+        let high = if spot.upper { 44.0 } else { 40.0 };
+        let name = spot.room.and_then(|at| rooms.get(at)).map(|r| &r.name);
+        let place = lens.place([spot.x + 22.0, high, spot.z]);
+        if let Some((name, at)) = name.zip(place) {
+            labels.push(label(name, Role::CardTitle, PAPER, SIGN, at));
+        }
+    }
+    for worker in rooms.iter().flat_map(|room| &room.desks) {
+        if let Some(man) = crew.men.get(&worker.id) {
+            labels.extend(of_worker(lens, plan, worker, man));
+        }
+    }
+    debug_assert!(plan.spots.iter().all(|spot| spot.z < DEPTH));
+    labels
+}
+
+/// "E  Talk to Checkout bug", over whoever stands before the person.
+pub fn hint(lens: &Lens<'_>, words: &str, at: V3) -> Option<Label> {
+    let at = lens.place(at)?;
+    // It stays in the picture, however close the person comes.
+    let y = at.y.clamp(
+        lens.bounds.y + 40.0,
+        lens.bounds.y + lens.bounds.height - 60.0,
+    );
+    let mut hint = label("", Role::SectionTitle, INK, NEEDS, Point::new(at.x, y));
+    hint.words = fit_width(&format!("E  {words}"), 260.0, Role::SectionTitle, None);
+    Some(hint)
+}
+
+fn plate(renderer: &mut Renderer, bounds: Rectangle, color: Color) {
+    renderer.fill_quad(
+        renderer::Quad {
+            bounds,
+            border: Border::default().rounded(bounds.height / 2.0),
+            ..renderer::Quad::default()
+        },
+        color,
+    );
+}
+
+fn write(renderer: &mut Renderer, words: &str, role: Role, ink: Color, at: Point, clip: Rectangle) {
+    let (size, line, font) = role.metrics();
+    renderer.fill_text(
+        Text {
+            content: words.to_string(),
+            bounds: Size::new(f32::INFINITY, line),
+            size: Pixels(size),
+            line_height: LineHeight::Absolute(Pixels(line)),
+            font,
+            align_x: Alignment::Left,
+            align_y: Vertical::Top,
+            shaping: Shaping::Advanced,
+            wrapping: Wrapping::None,
+        },
+        at,
+        ink,
+        clip,
+    );
+}
+
+pub fn draw(renderer: &mut Renderer, labels: &[Label], clip: Rectangle) {
+    // Each has a layer of its own, or the words of one would show through the plate of the next.
+    for label in labels {
+        let bounds = label.bounds();
+        if clip.intersection(&bounds).is_none() {
+            continue;
+        }
+        renderer.with_layer(clip, |renderer| {
+            plate(renderer, bounds, label.plate);
+            let at = Point::new(bounds.x + PAD, bounds.y + 2.0);
+            write(renderer, &label.words, label.role, label.ink, at, clip);
+        });
+    }
+}
+
+/// What stands here when Dawsha draws without the graphics card, which the building needs.
+pub fn no_card(renderer: &mut Renderer, ink: Color, area: Rectangle) {
+    let lines = [
+        ("The workshop needs the graphics card", Role::DialogTitle),
+        ("Dawsha draws without it on this PC.", Role::Body),
+    ];
+    let mut y = area.center_y() - 24.0;
+    for (words, role) in lines {
+        let x = area.center_x() - text_width(words, role, None) / 2.0;
+        write(renderer, words, role, ink, Point::new(x, y), area);
+        y += role.metrics().1 + 6.0;
+    }
+}
+
+/// The keys of the walk, along the lower edge.
+pub fn keys(renderer: &mut Renderer, area: Rectangle) {
+    const BETWEEN: f32 = 16.0;
+    const GAP: f32 = 5.0;
+    let wide = |words: &str, role| text_width(words, role, None).ceil();
+    let long: f32 = KEYS
+        .iter()
+        .map(|(key, does)| wide(key, Role::CardTitle) + GAP + wide(does, Role::Body) + BETWEEN)
+        .sum();
+    let size = Size::new(long + BETWEEN, 32.0);
+    if size.width > area.width {
+        return;
+    }
+    let corner = Point::new(
+        area.x + (area.width - size.width) / 2.0,
+        area.y + area.height - size.height - 14.0,
+    );
+    renderer.with_layer(area, |renderer| {
+        plate(renderer, Rectangle::new(corner, size), DARK);
+        let mut x = corner.x + BETWEEN;
+        for (key, does) in KEYS {
+            let y = corner.y + 6.0;
+            write(
+                renderer,
+                key,
+                Role::CardTitle,
+                Color::WHITE,
+                Point::new(x, y),
+                area,
+            );
+            x += wide(key, Role::CardTitle) + GAP;
+            write(renderer, does, Role::Body, PAPER, Point::new(x, y), area);
+            x += wide(does, Role::Body) + BETWEEN;
+        }
+    });
+}

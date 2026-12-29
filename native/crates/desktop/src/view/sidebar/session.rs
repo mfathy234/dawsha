@@ -214,7 +214,7 @@ fn snapshot<'a>(app: &'a App, pane: &Pane) -> Option<&'a crate::ops_feed::OpsSna
 }
 
 /// How many agents the session runs, from what the "In this chat" tab reads.
-pub(super) fn running_agents(app: &App, pane: &Pane) -> usize {
+pub(crate) fn running_agents(app: &App, pane: &Pane) -> usize {
     snapshot(app, pane).map_or(0, |found| found.running_agents)
 }
 

@@ -216,6 +216,11 @@ fn limit_until(app: &App, session: SessionId, now: i64) -> Option<i64> {
     logged.filter(|at| *at > now).or_else(read)
 }
 
+/// Whether a session waits for its usage limit to end.
+pub(super) fn is_limited(app: &App, session: SessionId) -> bool {
+    limit_until(app, session, now_ms()).is_some()
+}
+
 /// Keeps what a session's log ends with, for sessions Dawsha does not carry on by itself too.
 pub(super) fn seen(app: &mut App, session: SessionId, agent: &str, stop: Option<Stop>) {
     let same = pane_of(app, session).is_some_and(|p| p.agent_session.as_deref() == Some(agent));

@@ -593,6 +593,8 @@ pub const ARROW_DASHED: Icon = line(
     14,
     r#"<path d="M4 12h2.5M10 12h2.5M16 12h4M15 7l5 5-5 5"/>"#,
 );
+/// The Workshop's page: a building with a wide door.
+pub const NAV_WORKSHOP: Icon = line(16, r#"<path d="M3 20V9l9-5 9 5v11M7 20v-8h10v8M7 16h10"/>"#);
 /// The Orchestrator's page: a works with a saw-tooth roof.
 pub const NAV_ORCHESTRATOR: Icon = line(
     16,
@@ -624,6 +626,7 @@ pub const TURN_BACK: Icon = line(16, r#"<path d="M20 12a8 8 0 1 1-2.6-5.9L20 8M2
 
 /// Every icon with its name, for the gallery and tests.
 pub const ALL: &[(&str, Icon)] = &[
+    ("navWorkshop", NAV_WORKSHOP),
     ("navOrchestrator", NAV_ORCHESTRATOR),
     ("leaf", LEAF),
     ("speech", SPEECH),

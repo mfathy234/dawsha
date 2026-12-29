@@ -209,6 +209,7 @@ mod update;
 pub mod when_done;
 mod windows;
 mod work;
+pub mod workshop;
 mod worktree_flow;
 
 use std::sync::Arc;
@@ -527,6 +528,8 @@ pub enum Layout {
     Inbox,
     /// What sessions waited for and what uses the processor.
     Slow,
+    /// The sessions as workers in a 3D building.
+    Workshop,
     /// The person's notes and tasks.
     Notes,
     /// The Orchestrator's page: the inbox, the runs as lines and last night's report.
@@ -558,6 +561,7 @@ impl Layout {
             "projects" => Some(Layout::Projects),
             "inbox" => Some(Layout::Inbox),
             "slow" => Some(Layout::Slow),
+            "workshop" => Some(Layout::Workshop),
             "orchestrator" => Some(Layout::Orchestrator),
             "notes" => Some(Layout::Notes),
             _ => None,
@@ -810,6 +814,8 @@ pub struct App {
     pub chat_search: crate::chat_search::ChatSearch,
     /// The What is slow page.
     pub slow: slow::SlowState,
+    /// The Workshop page.
+    pub workshop: workshop::WorkshopState,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
     pub pane_menu: pane_menu::PaneMenu,
@@ -1318,6 +1324,8 @@ pub enum Msg {
     Commands(palette::CommandMsg),
     /// The What is slow page.
     Slow(slow::SlowMsg),
+    /// The Workshop page.
+    Workshop(workshop::WorkshopMsg),
     Paste(Option<String>),
     /// The clipboard's image, saved for a paste into a terminal.
     PastedImage(SessionId, Result<Option<std::path::PathBuf>, String>),
@@ -2414,6 +2422,7 @@ impl App {
             keyboard: Default::default(),
             chat_search: Default::default(),
             slow: Default::default(),
+            workshop: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             pane_menu: pane_menu::PaneMenu::default(),
             sessions: sessions::SessionsState::default(),
@@ -2823,6 +2832,7 @@ impl App {
             | Layout::Projects
             | Layout::Inbox
             | Layout::Slow
+            | Layout::Workshop
             | Layout::Orchestrator
             | Layout::Notes => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
@@ -4560,6 +4570,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Focus(_) => {}
         Msg::Commands(message) => return palette::update(app, message),
         Msg::Slow(message) => return slow::update(app, message),
+        Msg::Workshop(message) => return workshop::update(app, message),
         Msg::Key(event) => {
             app.modifiers = match &event {
                 keyboard::Event::KeyPressed { modifiers, .. }
@@ -4834,6 +4845,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             recordings::leave_replay(app);
             if layout != Layout::Services {
                 app.services.runtime.stop_container_log();
+            }
+            if layout != Layout::Workshop {
+                workshop::left(app);
             }
             app.layout = layout;
             sessions::chosen(app, layout);

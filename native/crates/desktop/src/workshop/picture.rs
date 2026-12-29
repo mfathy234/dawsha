@@ -1,0 +1,319 @@
+//! One moment of the workshop as blocks and lights.
+
+use super::blocks::{chance, linear, Blocks, Place};
+use super::building::{Plan, Shell};
+use super::camera::{Camera, Sight};
+use super::cat::Cat;
+use super::crew::{pose, Crew, Man, FLIGHT, PARTY};
+use super::facts::{Room, Worker};
+use super::gpu::{Frame, LAMPS, SCENE};
+use super::math::{flat, looking, mul, unit, V3};
+use super::people::{self, Doing, Pose};
+use crate::frame::model::State;
+use std::sync::Arc;
+
+const LAMP: u32 = 0xff_b765;
+const METAL: u32 = 0x6b_747d;
+/// Boxes a shelf holds, crates that stand beside a desk, and helpers that find room before it.
+const SHELF: usize = 5;
+const STACK: usize = 6;
+const HELPERS: usize = 3;
+/// The sun is lower at the left, so shadows fall to the back right.
+const SUN: V3 = [148.0, 330.0, 228.0];
+
+/// What the picture is made from.
+pub struct Moment<'a> {
+    pub rooms: &'a [Room],
+    pub plan: &'a Plan,
+    pub shell: &'a Shell,
+    pub still: &'a Arc<Blocks>,
+    pub still_stamp: u64,
+    pub crew: &'a Crew,
+    pub cat: &'a Cat,
+    pub camera: &'a Camera,
+    pub time: f32,
+    pub day: bool,
+    /// Whether things float, flicker and steam.
+    pub lively: bool,
+}
+
+struct Out {
+    solid: Blocks,
+    clear: Blocks,
+    lamps: Vec<(V3, V3, f32)>,
+}
+
+fn times(color: u32, by: f32) -> V3 {
+    linear(color).map(|v| v * by)
+}
+
+/// The spring of the whole app: a little past the end, then at rest.
+fn spring(t: f32) -> f32 {
+    if t >= 1.0 {
+        1.0
+    } else {
+        1.0 - (-6.2 * t).exp() * (5.2 * t).cos()
+    }
+}
+
+impl Moment<'_> {
+    pub fn frame(&self, sight: &Sight, stamp: u64) -> Frame {
+        let mut out = Out {
+            solid: Blocks::default(),
+            clear: self.shell.glass.clone(),
+            lamps: Vec::new(),
+        };
+        let within = self.camera.inside > 0.5;
+        let around = self.camera.around();
+        for (wall, shows) in [
+            (&self.shell.left, within || around > 0.06),
+            (&self.shell.right, within || around < -0.06),
+            (&self.shell.front, within),
+        ] {
+            if shows {
+                out.solid.0.extend_from_slice(&wall.0);
+            }
+        }
+        for room in 0..self.rooms.len() {
+            for desk in 0..super::facts::DESKS {
+                self.desk(&mut out, sight, room, desk);
+            }
+        }
+        self.cat.draw(&mut out.solid, self.time);
+        self.corridor(&mut out);
+        let sky = if within {
+            let [r, g, b] = linear(if self.day { 0xa9_d3ec } else { 0x0a_1020 });
+            [r, g, b, 1.0]
+        } else {
+            [0.0; 4]
+        };
+        Frame {
+            stamp,
+            still: self.still.clone(),
+            still_stamp: self.still_stamp,
+            scene: self.scene(sight, &out.lamps),
+            moving: out.solid,
+            clear: out.clear,
+            sky,
+            round: if within { 14.0 } else { 0.0 },
+        }
+    }
+
+    /// The numbers of the shader's `Scene`, in its order.
+    fn scene(&self, sight: &Sight, lamps: &[(V3, V3, f32)]) -> Vec<f32> {
+        let middle = [self.plan.width / 2.0, 0.0, 72.0];
+        let half = (self.plan.width / 2.0 + 10.0).hypot(85.0) + 20.0;
+        let away = half + 300.0;
+        let from = unit(SUN);
+        let eye = [0, 1, 2].map(|i| middle[i] + from[i] * away);
+        let sun = mul(
+            &flat(half, 10.0, away * 2.0),
+            &looking(eye, from.map(|v| -v)),
+        );
+        let (sky, ground, shine) = if self.day {
+            (
+                times(0xff_f6e8, 0.78),
+                times(0xc9_a77f, 0.78),
+                times(0xff_efd2, 1.15),
+            )
+        } else {
+            (
+                times(0x8f_a0d8, 0.34),
+                times(0x3a_2c3a, 0.34),
+                times(0x9d_b2f0, 0.32),
+            )
+        };
+        let mut numbers = Vec::with_capacity(SCENE);
+        numbers.extend(sight.lens);
+        numbers.extend(sun);
+        for color in [sky, ground, shine] {
+            numbers.extend(color);
+            numbers.push(0.0);
+        }
+        numbers.extend(from);
+        numbers.push(lamps.len().min(LAMPS) as f32);
+        for (at, color, reach) in lamps.iter().take(LAMPS) {
+            numbers.extend(at);
+            numbers.push(*reach);
+            numbers.extend(color);
+            numbers.push(0.0);
+        }
+        numbers.resize(SCENE, 0.0);
+        numbers
+    }
+
+    fn desk(&self, out: &mut Out, sight: &Sight, room: usize, desk: usize) {
+        let Some((x, z)) = self.plan.desk(room, desk) else {
+            return;
+        };
+        let at = Place::HERE.moved(x, 0.0, z);
+        let worker = self.rooms.get(room).and_then(|r| r.desks.get(desk));
+        let man = worker.and_then(|w| self.crew.men.get(&w.id));
+        let held = worker.zip(man);
+        let seated = man.is_some_and(|m| m.seated);
+        let works = worker.is_some_and(|w| w.state == State::Working && !w.limited) && seated;
+        let asks = worker.is_some_and(|w| w.state == State::Needs && !w.limited) && seated;
+        laptop(&mut out.solid, &at, works || asks);
+        self.lamp(out, sight, (x, z), works);
+        let Some((worker, man)) = held else {
+            return;
+        };
+        if worker.state == State::Done && seated {
+            people::cup(&mut out.solid, &at.moved(10.0, 10.4, 17.0));
+        }
+        steps(&mut out.solid, &at, worker, man);
+        self.man(out, sight, worker, man);
+        self.helpers(&mut out.solid, &at, worker);
+    }
+
+    fn lamp(&self, out: &mut Out, sight: &Sight, (x, z): (f32, f32), on: bool) {
+        let head = [x + 14.0, 17.6, z + 13.0, 6.0, 3.0, 4.0];
+        if !on {
+            out.solid.solid(&Place::HERE, head, 0x7a_6a4c);
+            return;
+        }
+        out.solid.lit(&Place::HERE, head, 0xff_e0a0);
+        let bright = if self.day { 0.47 } else { 2.6 };
+        out.lamps
+            .push(([x + 8.0, 22.0, z + 22.0], times(LAMP, bright), 92.0));
+        let glow = if self.day { 0.3 } else { 0.8 };
+        let at = Place::facing(
+            [x + 17.0, 18.5, z + 17.0],
+            sight.right,
+            sight.up,
+            sight.back,
+        );
+        let size = [-17.0, -17.0, 0.0, 34.0, 34.0, 0.0];
+        out.clear.glow(&at, size, 0xff_c878, glow);
+    }
+
+    fn man(&self, out: &mut Out, sight: &Sight, worker: &Worker, man: &Man) {
+        let pose = pose(man, worker, self.time);
+        let stool = if man.seated { 9.2 } else { 0.0 };
+        let hop = man.party.map_or(0.0, |t| (t * 7.0).sin().abs() * 5.0);
+        let at = Place::HERE.moved(man.x, stool + hop, man.z);
+        people::person(&mut out.solid, at.turned(man.heading), worker.kind, &pose);
+        if pose.doing == Doing::Sleeps && self.lively {
+            for i in 0..2u8 {
+                let part = (self.time * 0.35 + f32::from(i) / 2.0 + man.beat()).fract();
+                let up = [man.x + 8.0 + part * 8.0, 22.0 + part * 14.0, man.z + 5.0];
+                let at = Place::facing(up, sight.right, sight.up, sight.back);
+                snore(&mut out.clear, &at.sized(0.7 + part * 0.5), 1.0 - part);
+            }
+        }
+        if let Some(age) = man.party.filter(|t| *t < PARTY) {
+            confetti(&mut out.clear, [man.x, 24.0, man.z + 4.0], age);
+        }
+    }
+
+    fn helpers(&self, out: &mut Blocks, at: &Place, worker: &Worker) {
+        let shown = worker.helpers.min(HELPERS);
+        for (i, along) in [0.0, -17.0, 17.0].into_iter().take(shown).enumerate() {
+            let at = at.moved(along, 0.8, 36.0);
+            out.solid(&at, [-7.0, 0.0, 5.0, 14.0, 4.0, 7.0], 0xa8_7446);
+            out.solid(&at, [-7.0, 4.0, 5.0, 14.0, 0.8, 7.0], 0xd2_9c68);
+            out.solid(&at, [-3.6, 4.8, 6.0, 7.2, 0.5, 4.0], METAL);
+            out.solid(&at, [-3.6, 4.8, 9.6, 7.2, 4.4, 0.6], METAL);
+            let pose = Pose {
+                doing: Doing::Types,
+                time: self.time + i as f32 * 0.7,
+                ..Pose::default()
+            };
+            people::person(out, at.sized(0.62), worker.kind, &pose);
+        }
+    }
+
+    fn corridor(&self, out: &mut Out) {
+        let hall = if self.day { 0.2 } else { 1.7 };
+        let mut x = 91.0;
+        while x < self.plan.width {
+            out.lamps.push(([x, 30.0, 78.0], times(LAMP, hall), 100.0));
+            x += 182.0;
+        }
+        if self.lively {
+            for i in 0..3u8 {
+                let part = (self.time * 0.5 + f32::from(i) / 3.0).fract();
+                let sway = (part * 6.0 + f32::from(i)).sin() * 2.0;
+                let at = Place::HERE
+                    .moved(self.plan.cart + 7.0 + sway, 18.0 + part * 16.0, 77.0)
+                    .turned(part * 3.0);
+                let size = [-1.0, -1.0, -1.0, 2.0, 2.0, 2.0];
+                out.clear.clear(&at, size, 0xff_ffff, 0.4 * (1.0 - part));
+            }
+        }
+    }
+}
+
+fn laptop(out: &mut Blocks, at: &Place, open: bool) {
+    if open {
+        let at = at.moved(0.0, 10.4, 11.0);
+        out.solid(&at, [-6.5, 0.0, 0.0, 13.0, 0.7, 7.0], METAL);
+        out.solid(&at, [-6.0, 0.5, 6.4, 12.0, 5.6, 0.8], METAL);
+        out.solid(&at, [-1.0, 2.4, 7.2, 2.0, 2.0, 0.3], 0xcf_f7e6);
+    } else {
+        out.solid(at, [-6.5, 10.4, 12.0, 13.0, 1.2, 8.0], METAL);
+    }
+}
+
+/// The steps left stand in crates beside the desk; the done ones are green boxes on the shelf.
+fn steps(out: &mut Blocks, at: &Place, worker: &Worker, man: &Man) {
+    let left = worker.total.saturating_sub(worker.done).min(STACK);
+    for i in 0..left {
+        let (column, up) = ((i / 3) as f32, (i % 3) as f32);
+        let odd = (chance(i as f32 + man.beat()) - 0.5) * 0.3;
+        let place = at.moved(-29.0 - column * 7.0, up * 6.0 + 0.4, 16.0);
+        people::step_box(out, &place.turned(odd), false);
+    }
+    let done = worker.done.min(SHELF);
+    for i in 0..done {
+        let shelf = (-15.0 + i as f32 * 7.4, 29.2, 4.0);
+        let flies = man.flight.filter(|_| i + 1 == done);
+        let place = match flies {
+            Some(age) => {
+                let part = age / FLIGHT;
+                let to = spring(part);
+                at.moved(
+                    -30.0 + (shelf.0 + 30.0) * to,
+                    shelf.1 * to + (part * std::f32::consts::PI).sin() * 15.0,
+                    16.0 + (shelf.2 - 16.0) * to,
+                )
+                .turned((1.0 - part) * 4.0)
+            }
+            None => at.moved(shelf.0, shelf.1, shelf.2),
+        };
+        people::step_box(out, &place.sized(0.95), true);
+    }
+}
+
+fn snore(out: &mut Blocks, at: &Place, alpha: f32) {
+    for size in [
+        [-2.0, 1.0, 0.0, 4.0, 1.0, 0.1],
+        [0.0, 0.0, 0.0, 1.0, 1.0, 0.1],
+        [-1.0, -1.0, 0.0, 1.0, 1.0, 0.1],
+        [-2.0, -2.0, 0.0, 4.0, 1.0, 0.1],
+    ] {
+        out.clear(at, size, 0xf0_f0fa, alpha);
+    }
+}
+
+fn confetti(out: &mut Blocks, from: V3, age: f32) {
+    const COLORS: [u32; 5] = [0x34_d399, 0x72_b4ff, 0xff_a54f, 0xff_9fb2, 0xc4_b5fd];
+    for i in 0..24u8 {
+        let n = f32::from(i);
+        let across = (chance(n) - 0.5) * 50.0 * age;
+        let ahead = (chance(n * 7.0) - 0.3) * 34.0 * age;
+        let up = (26.0 + chance(n * 3.0) * 34.0) * age - 39.0 * age * age;
+        let at = Place::HERE
+            .moved(from[0] + across, (from[1] + up).max(1.0), from[2] + ahead)
+            .turned(age * 5.0 + n)
+            .nodding(age * 4.0);
+        let color = COLORS[usize::from(i) % COLORS.len()];
+        let fade = ((PARTY - age) * 2.0).min(1.0);
+        out.clear(
+            &at,
+            [-0.85, -0.85, -0.85, 1.7, 1.7, 1.7],
+            color,
+            fade * 0.99,
+        );
+    }
+}

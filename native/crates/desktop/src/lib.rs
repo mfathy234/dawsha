@@ -251,6 +251,7 @@ pub mod work;
 pub mod work_load;
 pub mod work_notes;
 pub mod work_ui;
+pub mod workshop;
 pub mod worktree_launch;
 pub mod worktree_picker;
 pub mod worktree_setup;

@@ -1,0 +1,584 @@
+//! The widget that shows the workshop, turns it, and lets the person walk inside.
+
+use super::blocks::Blocks;
+use super::building::{shell, Plan, Shell};
+use super::camera::{Camera, Keys, Sight};
+use super::cat::Cat;
+use super::crew::Crew;
+use super::facts::Room;
+use super::gpu::{Frame, Picture};
+use super::labels::{self, Label, Lens};
+use super::picture::Moment;
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Tree};
+use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell as Sent, Widget};
+use iced::keyboard::key::{Code, Physical};
+use iced::keyboard::{self, Key};
+use iced::widget::shader::{self, Shader};
+use iced::window::{self, RedrawRequest};
+use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// The time between two pictures: while the person moves, while somebody works, and while another program has the
+/// keyboard.
+const SMOOTH: Duration = Duration::from_millis(16);
+const CALM: Duration = Duration::from_millis(33);
+const AWAY: Duration = Duration::from_millis(125);
+/// A press that moves less than this is a click.
+const DRAG: f32 = 6.0;
+/// How near a click has to be to somebody.
+const REACH: f32 = 34.0;
+/// How near somebody has to stand to talk, inside.
+const TALK: f32 = 58.0;
+
+/// What the person did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StageMsg {
+    /// Chose a worker, or nobody.
+    Pick(Option<u64>),
+    /// Left the walk.
+    Leave,
+}
+
+/// What to show.
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    pub rooms: Vec<Room>,
+    pub day: bool,
+    pub still: bool,
+    pub picked: Option<u64>,
+    pub walking: bool,
+    /// Whether the keys are the walk's: not while a dialog is open.
+    pub keys: bool,
+    /// Goes up each time the person asks for the first view again.
+    pub resets: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Near {
+    Worker(u64),
+    Cat,
+}
+
+struct Drag {
+    from: Point,
+    last: Point,
+    on: bool,
+}
+
+struct World {
+    hash: u64,
+    plan: Plan,
+    shell: Shell,
+    still: Arc<Blocks>,
+    crew: Crew,
+    cat: Cat,
+    camera: Camera,
+    time: f32,
+}
+
+#[derive(Default)]
+struct State {
+    world: Option<World>,
+    last: Option<Instant>,
+    frame: Option<Arc<Frame>>,
+    labels: Vec<Label>,
+    stamp: u64,
+    keys: Keys,
+    drag: Option<Drag>,
+    near: Option<Near>,
+    picked: Option<u64>,
+    walking: bool,
+    resets: u32,
+    away: bool,
+    drawn: Option<(View, Size)>,
+}
+
+pub struct Stage<'a, M> {
+    view: View,
+    on: Box<dyn Fn(StageMsg) -> M + 'a>,
+}
+
+/// The workshop, filling its place.
+pub fn stage<'a, M: 'a>(view: View, on: impl Fn(StageMsg) -> M + 'a) -> Element<'a, M> {
+    Element::new(Stage {
+        view,
+        on: Box::new(on),
+    })
+}
+
+/// Changes when the walls have to be built again.
+fn building_hash(view: &View) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    view.day.hash(&mut hasher);
+    for room in &view.rooms {
+        room.color.hash(&mut hasher);
+    }
+    view.rooms.len().hash(&mut hasher);
+    hasher.finish()
+}
+
+impl World {
+    fn new(view: &View) -> Self {
+        let plan = Plan::new(view.rooms.len());
+        let shell = shell(&plan, &view.rooms, view.day);
+        Self {
+            hash: building_hash(view),
+            still: Arc::new(shell.solid.clone()),
+            crew: Crew::default(),
+            cat: Cat::new(&plan),
+            camera: Camera::new(&plan),
+            time: 0.0,
+            shell,
+            plan,
+        }
+    }
+
+    fn rebuild(&mut self, view: &View) {
+        let hash = building_hash(view);
+        if hash == self.hash {
+            return;
+        }
+        let plan = Plan::new(view.rooms.len());
+        self.shell = shell(&plan, &view.rooms, view.day);
+        self.still = Arc::new(self.shell.solid.clone());
+        self.hash = hash;
+        if plan != self.plan {
+            self.camera.rebuilt(&plan);
+            self.cat = Cat::new(&plan);
+            // Desks moved: everybody is at their new one at once.
+            self.crew = Crew::default();
+            self.plan = plan;
+        }
+    }
+
+    /// Whoever stands before the person, inside.
+    fn near(&self, view: &View) -> Option<Near> {
+        let (s, c) = self.camera.heading.sin_cos();
+        let before = |x: f32, z: f32| {
+            let (dx, dz) = (x - self.camera.x, z - self.camera.z);
+            let far = dx.hypot(dz).max(0.1);
+            (far < TALK && (dx * s + dz * c) / far > 0.72).then_some(far)
+        };
+        let workers = view.rooms.iter().flat_map(|room| &room.desks);
+        let workers = workers.filter_map(|worker| {
+            let man = self.crew.men.get(&worker.id)?;
+            Some((before(man.x, man.z)?, Near::Worker(worker.id)))
+        });
+        let cat = before(self.cat.x, self.cat.z).map(|far| (far, Near::Cat));
+        workers
+            .chain(cat)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, near)| near)
+    }
+
+    fn hint(&self, view: &View, near: Near, lens: &Lens<'_>) -> Option<Label> {
+        match near {
+            Near::Cat => {
+                let at = [self.cat.x, 26.0, self.cat.z];
+                labels::hint(lens, "Pet Mar3y", at)
+            }
+            Near::Worker(id) => {
+                let mut workers = view.rooms.iter().flat_map(|room| &room.desks);
+                let worker = workers.find(|worker| worker.id == id)?;
+                let man = self.crew.men.get(&id)?;
+                let high = if man.seated { 36.0 } else { 27.0 };
+                let words = format!("Talk to {}", worker.name);
+                labels::hint(lens, &words, [man.x, high, man.z])
+            }
+        }
+    }
+
+    /// Who is under a click.
+    fn under(&self, lens: &Lens<'_>, at: Point) -> Option<Near> {
+        let workers = self.crew.men.iter().map(|(id, man)| {
+            let up = if man.seated { 16.0 } else { 7.0 };
+            (Near::Worker(*id), [man.x, up, man.z])
+        });
+        let cat = (Near::Cat, [self.cat.x, 8.0, self.cat.z]);
+        workers
+            .chain([cat])
+            .filter_map(|(who, place)| Some((lens.place(place)?.distance(at), who)))
+            .filter(|(far, _)| *far < REACH)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, who)| who)
+    }
+}
+
+impl State {
+    fn lens<'a>(&self, world: &World, sight: &'a Sight, bounds: Rectangle) -> Lens<'a> {
+        Lens {
+            sight,
+            bounds,
+            inside: (world.camera.inside > 0.5).then_some((world.camera.x, world.camera.z)),
+        }
+    }
+
+    /// Takes over what changed since the last picture.
+    fn follow(&mut self, view: &View) {
+        let world = self.world.get_or_insert_with(|| World::new(view));
+        world.rebuild(view);
+        world.crew.follow(&view.rooms, &world.plan, view.still);
+        if view.resets != self.resets {
+            self.resets = view.resets;
+            world.camera.go_home();
+        }
+        if view.walking != self.walking {
+            self.walking = view.walking;
+            self.keys = Keys::default();
+            if view.walking {
+                world.camera.enter();
+            }
+        }
+        if view.picked != self.picked {
+            self.picked = view.picked;
+            let place = view.picked.and_then(|id| world.crew.men.get(&id));
+            if !view.walking {
+                let place = place.map(|man| (man.x, man.z));
+                world.camera.look_at(place, world.plan.width);
+            }
+        }
+    }
+
+    /// Moves everything on to `now` and makes the picture. Says when the next one is wanted.
+    fn advance(&mut self, view: &View, bounds: Rectangle, now: Instant) -> Option<Duration> {
+        let dt = self.last.map_or(0.0, |last| {
+            now.saturating_duration_since(last).as_secs_f32().min(0.1)
+        });
+        self.last = Some(now);
+        self.follow(view);
+        let keys = self.keys;
+        let world = self.world.as_mut()?;
+        let workers = || view.rooms.iter().flat_map(|room| &room.desks);
+        let busy = workers().any(|w| {
+            use crate::frame::model::State as Is;
+            !w.limited && matches!(w.state, Is::Working | Is::Needs)
+        });
+        if view.walking {
+            world.camera.stroll(dt, keys, &world.plan);
+        }
+        world.camera.step(dt, view.walking, view.still);
+        if !view.still {
+            world.time += dt;
+            world.crew.step(dt);
+            world.cat.step(dt, &world.plan, busy);
+        }
+        self.near = view.walking.then(|| world.near(view)).flatten();
+        let person = keys.any() || world.camera.glides() || self.drag.is_some();
+        let lively = !view.still && (busy || world.crew.moves() || world.cat.moves());
+        let same = self
+            .drawn
+            .as_ref()
+            .is_some_and(|(held, size)| held == view && *size == bounds.size());
+        if person || lively || !same {
+            self.paint(view, bounds, busy);
+        }
+        match (person, lively) {
+            (true, _) => Some(SMOOTH),
+            (_, true) if self.away => Some(AWAY),
+            (_, true) => Some(CALM),
+            _ => None,
+        }
+    }
+
+    fn paint(&mut self, view: &View, bounds: Rectangle, busy: bool) {
+        let Some(world) = self.world.as_ref() else {
+            return;
+        };
+        let aspect = bounds.width / bounds.height.max(1.0);
+        let sight = world.camera.sight(&world.plan, aspect);
+        let moment = Moment {
+            rooms: &view.rooms,
+            plan: &world.plan,
+            shell: &world.shell,
+            still: &world.still,
+            still_stamp: world.hash,
+            crew: &world.crew,
+            cat: &world.cat,
+            camera: &world.camera,
+            time: world.time,
+            day: view.day,
+            lively: busy && !view.still,
+        };
+        self.stamp += 1;
+        let frame = moment.frame(&sight, self.stamp);
+        let lens = self.lens(world, &sight, Rectangle::with_size(bounds.size()));
+        let mut words = labels::labels(&lens, &world.plan, &view.rooms, &world.crew);
+        let near = self.near.filter(|_| view.picked.is_none());
+        words.extend(near.and_then(|near| world.hint(view, near, &lens)));
+        self.labels = words;
+        self.frame = Some(Arc::new(frame));
+        self.drawn = Some((view.clone(), bounds.size()));
+    }
+
+    /// Takes a key of the walk. True when it was one.
+    fn key(&mut self, code: Code, down: bool) -> bool {
+        let held = match code {
+            Code::KeyW | Code::ArrowUp => &mut self.keys.ahead,
+            Code::KeyS | Code::ArrowDown => &mut self.keys.back,
+            Code::KeyA => &mut self.keys.left,
+            Code::KeyD => &mut self.keys.right,
+            Code::KeyQ | Code::ArrowLeft => &mut self.keys.turn_left,
+            Code::ArrowRight => &mut self.keys.turn_right,
+            _ => return false,
+        };
+        *held = down;
+        true
+    }
+
+    /// What a click or E does to somebody.
+    fn meet(&mut self, who: Option<Near>, picked: Option<u64>) -> Option<StageMsg> {
+        match who {
+            Some(Near::Cat) => {
+                if let Some(world) = &mut self.world {
+                    world.cat.pet();
+                }
+                None
+            }
+            Some(Near::Worker(id)) if picked == Some(id) => Some(StageMsg::Pick(None)),
+            Some(Near::Worker(id)) => Some(StageMsg::Pick(Some(id))),
+            None => picked.map(|_| StageMsg::Pick(None)),
+        }
+    }
+}
+
+impl<M> Stage<'_, M> {
+    fn keyboard(&self, state: &mut State, event: &keyboard::Event, shell: &mut Sent<'_, M>) {
+        match event {
+            keyboard::Event::ModifiersChanged(held) => state.keys.run = held.shift(),
+            keyboard::Event::KeyPressed {
+                key,
+                physical_key,
+                modifiers,
+                repeat,
+                ..
+            } if self.view.walking && self.view.keys => {
+                if modifiers.control() || modifiers.alt() || modifiers.logo() {
+                    return;
+                }
+                let escape = matches!(key, Key::Named(keyboard::key::Named::Escape));
+                let said = match physical_key {
+                    _ if escape && self.view.picked.is_some() => Some(StageMsg::Pick(None)),
+                    _ if escape => Some(StageMsg::Leave),
+                    Physical::Code(Code::KeyE) if !repeat => {
+                        state.meet(state.near, self.view.picked)
+                    }
+                    Physical::Code(Code::KeyE) => None,
+                    Physical::Code(code) if state.key(*code, true) => None,
+                    _ => return,
+                };
+                if let Some(said) = said {
+                    shell.publish((self.on)(said));
+                }
+                shell.capture_event();
+                shell.request_redraw();
+            }
+            keyboard::Event::KeyReleased {
+                physical_key: Physical::Code(code),
+                ..
+            } => {
+                state.key(*code, false);
+            }
+            _ => {}
+        }
+    }
+
+    fn mouse(
+        &self,
+        state: &mut State,
+        event: &mouse::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+        shell: &mut Sent<'_, M>,
+    ) {
+        match event {
+            mouse::Event::ButtonPressed(mouse::Button::Left) => {
+                if let Some(at) = cursor.position_over(bounds) {
+                    state.drag = Some(Drag {
+                        from: at,
+                        last: at,
+                        on: false,
+                    });
+                    shell.capture_event();
+                }
+            }
+            mouse::Event::CursorMoved { .. } => {
+                let (Some(drag), Some(at)) = (&mut state.drag, cursor.position()) else {
+                    return;
+                };
+                drag.on |= drag.from.distance(at) > DRAG;
+                if drag.on {
+                    let by = at - drag.last;
+                    drag.last = at;
+                    if let Some(world) = &mut state.world {
+                        if self.view.walking {
+                            world.camera.glance(by.x, by.y);
+                        } else {
+                            world.camera.spin(by.x, by.y);
+                        }
+                    }
+                    shell.request_redraw();
+                }
+            }
+            mouse::Event::ButtonReleased(mouse::Button::Left) => {
+                let Some(drag) = state.drag.take() else {
+                    return;
+                };
+                shell.request_redraw();
+                if drag.on {
+                    return;
+                }
+                let who = state.world.as_ref().and_then(|world| {
+                    let aspect = bounds.width / bounds.height.max(1.0);
+                    let sight = world.camera.sight(&world.plan, aspect);
+                    world.under(&state.lens(world, &sight, bounds), drag.from)
+                });
+                if let Some(said) = state.meet(who, self.view.picked) {
+                    shell.publish((self.on)(said));
+                }
+            }
+            mouse::Event::WheelScrolled { delta } => {
+                if self.view.walking || !cursor.is_over(bounds) {
+                    return;
+                }
+                let by = match delta {
+                    mouse::ScrollDelta::Lines { y, .. } => *y,
+                    mouse::ScrollDelta::Pixels { y, .. } => y / 60.0,
+                };
+                if let Some(world) = &mut state.world {
+                    world.camera.closer(by);
+                }
+                shell.capture_event();
+                shell.request_redraw();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Hands a finished frame to the renderer.
+struct Ready(Option<Arc<Frame>>);
+
+impl shader::Program<()> for Ready {
+    type State = ();
+    type Primitive = Picture;
+
+    fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> Picture {
+        Picture(self.0.clone().unwrap_or_default())
+    }
+}
+
+impl<M> Widget<M, Theme, Renderer> for Stage<'_, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::Node::new(limits.max())
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Sent<'_, M>,
+        _viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<State>();
+        let bounds = layout.bounds();
+        match event {
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                if bounds.width < 1.0 || bounds.height < 1.0 {
+                    return;
+                }
+                if let Some(wait) = state.advance(&self.view, bounds, *now) {
+                    shell.request_redraw_at(RedrawRequest::At(*now + wait));
+                }
+            }
+            Event::Window(window::Event::Unfocused) => {
+                state.away = true;
+                state.keys = Keys::default();
+            }
+            Event::Window(window::Event::Focused) => state.away = false,
+            _ if shell.is_event_captured() => {}
+            Event::Keyboard(event) => self.keyboard(state, event, shell),
+            Event::Mouse(event) => self.mouse(state, event, bounds, cursor, shell),
+            _ => {}
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let state = tree.state.downcast_ref::<State>();
+        if state.drag.as_ref().is_some_and(|drag| drag.on) {
+            mouse::Interaction::Grabbing
+        } else if cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Grab
+        } else {
+            mouse::Interaction::default()
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_ref::<State>();
+        let bounds = layout.bounds();
+        if matches!(renderer, Renderer::Secondary(_)) {
+            labels::no_card(renderer, style.text_color, bounds);
+            return;
+        }
+        if state.frame.is_none() {
+            return;
+        }
+        let picture: Shader<(), Ready> = Shader::new(Ready(state.frame.clone()));
+        let blank = Tree {
+            tag: tree::Tag::stateless(),
+            state: tree::State::new(()),
+            children: Vec::new(),
+        };
+        Widget::<(), Theme, Renderer>::draw(
+            &picture, &blank, renderer, theme, style, layout, cursor, viewport,
+        );
+        let corner = iced::Vector::new(bounds.x, bounds.y);
+        let here = Rectangle::with_size(bounds.size());
+        renderer.with_translation(corner, |renderer| {
+            labels::draw(renderer, &state.labels, here);
+            if self.view.walking {
+                labels::keys(renderer, here);
+            }
+        });
+    }
+}

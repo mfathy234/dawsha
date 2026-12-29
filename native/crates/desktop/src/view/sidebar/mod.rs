@@ -13,6 +13,7 @@ mod runs;
 mod session;
 
 pub(super) use menus::layers;
+pub(crate) use session::running_agents;
 
 use crate::app::carry::{CarryMsg, Thing};
 use crate::app::sidebar::{projects, sessions, Menu, SidebarMsg};
