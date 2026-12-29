@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::echo::Echo;
-use crate::pane_env::INHERITED_SESSION_VARS;
+use crate::pane_env::{CLAUDE_HOME_VAR, CLAUDE_LOGIN_VARS, INHERITED_SESSION_VARS};
 use dawsha_core::{
     diff::diff_styled,
     ids::SessionId,
@@ -182,6 +182,11 @@ impl Session {
         }
         for name in INHERITED_SESSION_VARS {
             builder.env_remove(name);
+        }
+        if spec.env.iter().any(|(name, _)| name == CLAUDE_HOME_VAR) {
+            for name in CLAUDE_LOGIN_VARS {
+                builder.env_remove(name);
+            }
         }
         // Agents read these to choose full colour.
         builder.env("TERM", "xterm-256color");

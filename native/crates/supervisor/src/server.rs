@@ -4,6 +4,7 @@
 use crate::folder_checks::FolderChecks;
 use crate::pane_env::{
     control_environment, ground_environment, new_pane_token, pane_environment, Launch,
+    CLAUDE_HOME_VAR,
 };
 use crate::recording;
 use crate::session::{Session, SpawnSpec};
@@ -171,6 +172,8 @@ struct Supervisor {
     terminal_progress: BTreeMap<SessionId, (u8, u8)>,
     launches: BTreeMap<SessionId, Launch>,
     tokens: BTreeMap<SessionId, PaneToken>,
+    /// The Claude config folder of each session that has its own account.
+    claude_homes: BTreeMap<SessionId, String>,
     /// The sessions that run a plain shell; only their folder is followed.
     shells: BTreeSet<SessionId>,
     folders: FolderChecks,
@@ -180,6 +183,8 @@ struct Supervisor {
     recording_folder: PathBuf,
     /// The connected window reads messages 33 and up.
     rich: bool,
+    /// The connected window reads `ClaudeHome`.
+    reads_homes: bool,
     /// The cell size the last window that wanted images gave; programs' images are kept while it is set.
     cell_pixels: Option<(u16, u16)>,
     /// The terminal's text and ground colours, as the window last said.
@@ -223,6 +228,7 @@ impl Supervisor {
             terminal_progress: BTreeMap::new(),
             launches: BTreeMap::new(),
             tokens: BTreeMap::new(),
+            claude_homes: BTreeMap::new(),
             shells: BTreeSet::new(),
             folders: FolderChecks::new(Arc::new(crate::paths::existing_folder)),
             ids: IdGenHolder::default(),
@@ -230,6 +236,7 @@ impl Supervisor {
             recorder: recording::new_recorder(folder.clone()),
             recording_folder: folder,
             rich: false,
+            reads_homes: false,
             cell_pixels: None,
             colors: None,
             sweep: recording::Sweep::default(),
@@ -284,6 +291,7 @@ impl Supervisor {
         }
         self.client = Some((generation, writer));
         self.rich = false;
+        self.reads_homes = false;
         let mut out = vec![Message::Welcome { generation }];
         for (id, session) in &mut self.sessions {
             let bytes = session.pump();
@@ -442,7 +450,7 @@ impl Supervisor {
                     cols,
                     rows,
                 };
-                self.spawn(generation, spec, &cwd, None);
+                self.spawn(generation, spec, &cwd, None, None);
             }
             Message::SpawnAsk {
                 request,
@@ -460,7 +468,26 @@ impl Supervisor {
                     cols,
                     rows,
                 };
-                self.spawn(generation, spec, &cwd, Some(request));
+                self.spawn(generation, spec, &cwd, Some(request), None);
+            }
+            Message::SpawnAs {
+                request,
+                program,
+                args,
+                cols,
+                rows,
+                cwd,
+                claude_home,
+            } => {
+                let spec = SpawnSpec {
+                    program,
+                    args,
+                    cwd: None,
+                    env: vec![],
+                    cols,
+                    rows,
+                };
+                self.spawn(generation, spec, &cwd, request, Some(claude_home));
             }
             Message::Kill { session } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
@@ -526,13 +553,25 @@ impl Supervisor {
             return;
         };
         self.rich = true;
+        self.reads_homes = asked & dawsha_core::message::FEATURE_ACCOUNTS != 0;
         self.cell_pixels = images.then_some((width, height));
         let mut out = vec![Message::Welcome {
             generation: dawsha_core::message::FEATURES
                 | dawsha_core::message::FEATURE_CLEAR_HISTORY
                 | dawsha_core::message::FEATURE_COLORS
+                | dawsha_core::message::FEATURE_ACCOUNTS
                 | dawsha_core::message::PASTES,
         }];
+        if self.reads_homes {
+            out.extend(
+                self.claude_homes
+                    .iter()
+                    .map(|(session, folder)| Message::ClaudeHome {
+                        session: *session,
+                        folder: folder.clone(),
+                    }),
+            );
+        }
         for (id, session) in &mut self.sessions {
             out.push(Message::MouseMode {
                 session: *id,
@@ -589,27 +628,50 @@ impl Supervisor {
         recording::list(Path::new(&self.recording_folder), &self.live_recordings())
     }
 
-    fn spawn(&mut self, generation: u64, spec: SpawnSpec, cwd: &str, ask_request: Option<u64>) {
+    /// Says why nothing was started, and answers the request when there was one.
+    fn not_started(&mut self, text: String, ask_request: Option<u64>) {
+        let mut messages = vec![Message::Notice { text }];
+        messages.extend(ask_request.map(|request| Message::SpawnAskResult {
+            request,
+            session: None,
+        }));
+        self.send_all(messages);
+    }
+
+    fn spawn(
+        &mut self,
+        generation: u64,
+        spec: SpawnSpec,
+        cwd: &str,
+        ask_request: Option<u64>,
+        claude_home: Option<String>,
+    ) {
         let folder = (!cwd.is_empty()).then(|| std::path::PathBuf::from(cwd));
         if let Some(dir) = folder.as_ref().filter(|d| !d.is_dir()) {
             let text = format!(
                 "The folder {} does not exist, so nothing was started.",
                 dir.display()
             );
-            let mut messages = vec![Message::Notice { text }];
-            if let Some(request) = ask_request {
-                messages.push(Message::SpawnAskResult {
-                    request,
-                    session: None,
-                });
-            }
-            self.send_all(messages);
+            self.not_started(text, ask_request);
+            return;
+        }
+        if claude_home
+            .as_deref()
+            .is_some_and(|home| crate::paths::existing_folder(home).is_none())
+        {
+            let text = "The account's folder does not exist, so nothing was started.".to_string();
+            self.not_started(text, ask_request);
             return;
         }
         let id = self.ids.0.next_id();
         let token = new_pane_token();
         let mut env = pane_environment(id);
         env.extend(self.colors.map(|(_, ground)| ground_environment(ground)));
+        env.extend(
+            claude_home
+                .clone()
+                .map(|home| (CLAUDE_HOME_VAR.to_string(), home)),
+        );
         match &token {
             Some(token) => {
                 let own = std::env::current_exe().ok();
@@ -673,6 +735,15 @@ impl Supervisor {
                     self.tokens.insert(id, token.clone());
                     out.push(Message::PaneToken { session: id, token });
                 }
+                if let Some(folder) = claude_home {
+                    self.claude_homes.insert(id, folder.clone());
+                    if self.reads_homes {
+                        out.push(Message::ClaudeHome {
+                            session: id,
+                            folder,
+                        });
+                    }
+                }
                 out.push(Message::Snapshot(snapshot));
                 self.send_all(out);
             }
@@ -682,14 +753,7 @@ impl Supervisor {
                     "Could not start {}. Check that it is installed, or pick another shell in Settings.",
                     spec.program
                 );
-                let mut messages = vec![Message::Notice { text }];
-                if let Some(request) = ask_request {
-                    messages.push(Message::SpawnAskResult {
-                        request,
-                        session: None,
-                    });
-                }
-                self.send_all(messages);
+                self.not_started(text, ask_request);
             }
         }
     }
@@ -802,6 +866,7 @@ impl Supervisor {
             self.launches.remove(&id);
             self.terminal_progress.remove(&id);
             self.tokens.remove(&id);
+            self.claude_homes.remove(&id);
             self.shells.remove(&id);
             self.folders.forget(id);
         }
