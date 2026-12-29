@@ -33,9 +33,10 @@ const DRAG: f32 = 6.0;
 /// How near a click has to be to somebody.
 const REACH: f32 = 34.0;
 const SMALL: f32 = 16.0;
-/// How near somebody has to stand to talk to them or to hit them, inside, and how straight before the person.
-const TALK: f32 = 58.0;
-const BEFORE: f32 = 0.72;
+/// How near somebody has to stand, inside, and how straight before the person: to talk to them, over their desk and
+/// the rug before it, and to hit them.
+const TALK: (f32, f32) = (92.0, 0.72);
+const HIT: (f32, f32) = (58.0, 0.72);
 /// Mar3y is small and quick, so it counts from farther away, more to the side, and a click near it is enough.
 const CAT_TALK: f32 = 84.0;
 const CAT_BEFORE: f32 = 0.45;
@@ -182,9 +183,9 @@ impl World {
     }
 
     /// The nearest one before the person: a worker, or one of its helpers.
-    fn reached(&self, view: &View) -> Option<(f32, Who)> {
+    fn reached(&self, view: &View, within: (f32, f32)) -> Option<(f32, Who)> {
         let all = self.crew.everybody(&view.rooms, &self.plan);
-        let near = |(who, [x, _, z]): (Who, V3)| Some((self.before((x, z), (TALK, BEFORE))?, who));
+        let near = |(who, [x, _, z]): (Who, V3)| Some((self.before((x, z), within)?, who));
         all.into_iter()
             .filter_map(near)
             .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -192,7 +193,7 @@ impl World {
 
     /// The toy lands on the nearest one before the person, if somebody is in reach. Never on Mar3y.
     fn land(&mut self, view: &View) {
-        if let Some((_, who)) = self.reached(view) {
+        if let Some((_, who)) = self.reached(view, HIT) {
             self.crew.take_hit(who);
         }
     }
@@ -200,7 +201,7 @@ impl World {
     /// Whoever stands before the person, inside.
     fn near(&self, view: &View) -> Option<Near> {
         let worker = self
-            .reached(view)
+            .reached(view, TALK)
             .map(|(far, who)| (far, Near::Worker(who)));
         let cat = self.before((self.cat.x, self.cat.z), (CAT_TALK, CAT_BEFORE));
         let cat = cat.map(|far| (far, Near::Cat));
