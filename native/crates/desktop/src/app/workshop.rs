@@ -8,6 +8,7 @@ use crate::pane::{Kind, Pane};
 use crate::workshop::facts::{rooms, Room, Who, Worker};
 use crate::workshop::StageMsg;
 use dawsha_core::message::HistoryRow;
+use iced::keyboard::{self, Key};
 use iced::Task;
 
 /// What the page remembers while it is open.
@@ -18,6 +19,47 @@ pub struct WorkshopState {
     /// Who stands before the person, inside.
     pub near: Option<Who>,
     pub resets: u32,
+    /// A key of the walk may still be held from before the terminal opened; its repeats are not for the agent.
+    held: bool,
+}
+
+/// The bar over the terminal of a card.
+pub const BAR: f32 = 44.0;
+/// The margins of the card and the heading of the page.
+const AROUND: (f32, f32) = (48.0, 100.0);
+const WIDEST: f32 = 900.0;
+const HIGHEST: f32 = 620.0;
+
+impl App {
+    /// The pane whose live terminal the card shows. Only while it does may keys go there.
+    pub fn workshop_pane(&self) -> Option<usize> {
+        if self.layout != Layout::Workshop {
+            return None;
+        }
+        let who = self.workshop.picked.filter(|who| who.helper.is_none())?;
+        let mine = |pane: &Pane| pane.snapshot.session.0 == who.session && !pane.ended();
+        let index = self.panes.iter().position(mine)?;
+        self.awake(index).then_some(index)
+    }
+
+    /// How wide the card is, and how high the terminal in it.
+    pub fn workshop_card(&self) -> (f32, f32) {
+        let area = self.grid_area();
+        let wide = (area.w * 0.62).clamp(560.0, WIDEST);
+        let high = (area.h - AROUND.1 - BAR).clamp(200.0, HIGHEST);
+        (wide.min(area.w - AROUND.0), high)
+    }
+
+    /// The same as the rectangle of a pane, whose heading comes off its height.
+    pub(super) fn workshop_rect(&self) -> crate::layout::Rect {
+        let (w, high) = self.workshop_card();
+        crate::layout::Rect {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h: high + crate::theme::PANE_HEADER,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +112,17 @@ pub fn building(app: &App) -> (Vec<Room>, usize) {
     rooms(held.collect())
 }
 
-/// The last rows on a session's screen in their colours, without the empty ones and the frames around them.
+/// A line drawn across a wide terminal, as long as a card holds.
+fn narrow(line: &str) -> String {
+    const LONGEST: usize = 60;
+    let drawn = |c: char| c == ' ' || ('\u{2500}'..='\u{257f}').contains(&c);
+    if line.chars().count() > LONGEST && line.chars().all(drawn) {
+        return line.chars().take(LONGEST).collect();
+    }
+    line.to_string()
+}
+
+/// The last rows on a session's screen in their colours.
 pub fn screen(app: &App, session: u64, most: usize) -> (Kind, Vec<HistoryRow>) {
     let mut panes = app.panes.iter();
     let Some(pane) = panes.find(|pane| pane.snapshot.session.0 == session) else {
@@ -81,15 +133,16 @@ pub fn screen(app: &App, session: u64, most: usize) -> (Kind, Vec<HistoryRow>) {
         0 => pane.snapshot.styles.as_slice(),
         _ => &[],
     };
-    let says = |(_, line): &(usize, &String)| line.chars().any(char::is_alphanumeric);
-    let rows: Vec<_> = pane.live_lines().iter().enumerate().filter(says).collect();
+    let lines = pane.live_lines();
+    let end = lines.iter().rposition(|line| !line.trim().is_empty());
+    let rows = &lines[..end.map_or(0, |at| at + 1)];
     let from = rows.len().saturating_sub(most);
-    let row = |&(at, line): &(usize, &String)| HistoryRow {
-        text: line.clone(),
+    let row = |at: usize| HistoryRow {
+        text: narrow(&lines[at]),
         runs: styles.get(at).cloned().unwrap_or_default(),
         ..HistoryRow::default()
     };
-    (pane.kind, rows[from..].iter().map(row).collect())
+    (pane.kind, (from..rows.len()).map(row).collect())
 }
 
 /// Leaving the page also leaves the walk.
@@ -100,7 +153,10 @@ pub(super) fn left(app: &mut App) {
 pub(super) fn update(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
     let state = &mut app.workshop;
     match message {
-        WorkshopMsg::Stage(StageMsg::Pick(picked)) => state.picked = picked,
+        WorkshopMsg::Stage(StageMsg::Pick(picked)) => {
+            (state.picked, state.held) = (picked, picked.is_some());
+            opened(app);
+        }
         WorkshopMsg::Stage(StageMsg::Near(near)) => state.near = near,
         WorkshopMsg::Stage(StageMsg::Leave) | WorkshopMsg::Walk(false) => {
             (state.walking, state.picked) = (false, None);
@@ -123,7 +179,126 @@ pub(super) fn update(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
     Task::none()
 }
 
+/// Gives the terminal of the card its size and the keys, as a press on a pane does.
+fn opened(app: &mut App) {
+    let Some(index) = app.workshop_pane() else {
+        return;
+    };
+    super::db::beside::release_keys(app);
+    super::care::finish_rename(app, true);
+    super::drawer::blur(app);
+    app.gutters.focused = None;
+    app.focused = index;
+    super::resize_all(app);
+}
+
+/// The keys the card keeps from the terminal: Shift+Esc, which closes it, and what is still held from the walk.
+pub(super) fn key(app: &mut App, event: &keyboard::Event) -> bool {
+    let keyboard::Event::KeyPressed {
+        key,
+        modifiers,
+        repeat,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    if app.workshop_pane().is_none() || app.show_settings || app.dialog_open() {
+        return false;
+    }
+    app.workshop.held &= repeat;
+    let escape = matches!(key, Key::Named(keyboard::key::Named::Escape));
+    if escape && modifiers.shift() {
+        app.workshop.picked = None;
+        return true;
+    }
+    app.workshop.held
+}
+
 /// Whether the page is the one on screen with nothing over it, so the keys are the walk's.
 pub fn has_keys(app: &App) -> bool {
-    app.layout == Layout::Workshop && !app.show_settings && !app.dialog_open()
+    let here = app.layout == Layout::Workshop && app.workshop_pane().is_none();
+    here && !app.show_settings && !app.dialog_open()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dawsha_core::ids::SessionId;
+    use dawsha_core::message::Message;
+    use dawsha_core::snapshot::{Cursor, Snapshot};
+    use iced::keyboard::{key::Named, Location, Modifiers};
+
+    fn pane(session: u64) -> Pane {
+        let snapshot = Snapshot {
+            session: SessionId(session),
+            seq: 1,
+            generation: Default::default(),
+            cols: 80,
+            rows: 24,
+            cursor: Cursor { row: 0, col: 0 },
+            lines: vec![String::new(); 24],
+            styles: Vec::new(),
+        };
+        Pane::new(snapshot, Kind::Claude)
+    }
+
+    fn press(app: &mut App, named: Named, modifiers: Modifiers, repeat: bool) {
+        let event = keyboard::Event::KeyPressed {
+            key: Key::Named(named),
+            modified_key: Key::Named(named),
+            physical_key: keyboard::key::Physical::Unidentified(
+                keyboard::key::NativeCode::Unidentified,
+            ),
+            location: Location::Standard,
+            modifiers,
+            text: None,
+            repeat,
+        };
+        let _ = crate::app::update(app, Msg::Key(event));
+    }
+
+    fn typed(app: &mut App) -> Vec<(u64, Vec<u8>)> {
+        let sent = std::mem::take(&mut app.unsent);
+        let input = |message| match message {
+            Message::Input { session, bytes } => Some((session.0, bytes)),
+            _ => None,
+        };
+        sent.into_iter().filter_map(input).collect()
+    }
+
+    #[test]
+    fn keys_reach_only_the_agent_whose_terminal_is_open() {
+        let mut app = App::new(None, String::new(), crate::settings::Settings::default());
+        app.panes = vec![pane(1), pane(2)];
+        app.layout = Layout::Workshop;
+        let pick = |app: &mut App, who| {
+            let picked = WorkshopMsg::Stage(StageMsg::Pick(who));
+            let _ = update(app, picked);
+        };
+        let none = Modifiers::default();
+
+        // Nobody chosen, or only a helper: Enter would answer a question that is not in view.
+        press(&mut app, Named::Enter, none, false);
+        let helper = Who {
+            session: 2,
+            helper: Some(7),
+        };
+        pick(&mut app, Some(helper));
+        press(&mut app, Named::Enter, none, false);
+        assert_eq!(typed(&mut app), []);
+
+        pick(&mut app, Some(Who::lead(2)));
+        assert_eq!(app.watched(), Some(1));
+        // Still held from the walk.
+        press(&mut app, Named::Space, none, true);
+        assert_eq!(typed(&mut app), []);
+        press(&mut app, Named::Escape, none, false);
+        press(&mut app, Named::Enter, none, false);
+        assert_eq!(typed(&mut app), [(2, vec![27]), (2, vec![13])]);
+
+        press(&mut app, Named::Escape, Modifiers::SHIFT, false);
+        press(&mut app, Named::Enter, none, false);
+        assert_eq!(typed(&mut app), []);
+    }
 }

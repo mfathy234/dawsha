@@ -671,7 +671,7 @@ impl<M> Widget<M, Theme, Renderer> for Stage<'_, M> {
         let here = Rectangle::with_size(bounds.size());
         renderer.with_translation(corner, |renderer| {
             labels::draw(renderer, &state.labels, here);
-            if self.view.walking {
+            if self.view.walking && self.view.keys {
                 labels::keys(renderer, here);
             }
         });

@@ -30,7 +30,7 @@ const KEYS: [(&str, &str); 8] = [
     ("Drag", "look around"),
     ("Click", "hit"),
     ("R", "hammer or slipper"),
-    ("E", "look closer"),
+    ("E", "open its terminal"),
     ("Space", "jump"),
     ("Shift", "run"),
     ("Esc", "leave"),

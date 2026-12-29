@@ -155,6 +155,7 @@ impl App {
         }
         match self.layout {
             Layout::Board => self.peeked(),
+            Layout::Workshop => self.workshop_pane(),
             Layout::Grid | Layout::Focus | Layout::Panel | Layout::Chat => Some(self.focused),
             _ => None,
         }

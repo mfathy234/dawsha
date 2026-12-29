@@ -275,6 +275,24 @@ pub fn plain_card<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) ->
         .into()
 }
 
+/// A terminal in a window of its own, over a page.
+pub fn terminal_window<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    width: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    container(content)
+        .width(Length::Fixed(width))
+        .clip(true)
+        .style(move |_| container::Style {
+            background: Some(look.p.surface.into()),
+            text_color: Some(look.p.term_fg),
+            ..super::card::overlay_style(&look, R_CARD)
+        })
+        .into()
+}
+
 /// The strip that widens or narrows the Side panel when dragged.
 pub fn resize_edge<'a, M: Clone + 'a>(press: M, release: M) -> Element<'a, M> {
     mouse_area(

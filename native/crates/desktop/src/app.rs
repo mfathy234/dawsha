@@ -2832,9 +2832,13 @@ impl App {
             | Layout::Projects
             | Layout::Inbox
             | Layout::Slow
-            | Layout::Workshop
             | Layout::Orchestrator
             | Layout::Notes => Vec::new(),
+            Layout::Workshop => self
+                .workshop_pane()
+                .map(|i| (i, self.workshop_rect()))
+                .into_iter()
+                .collect(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus if self.side_pane().is_some() => self.with_side_pane(),
             Layout::Focus | Layout::Panel => {
@@ -4579,6 +4583,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             };
             if app.carry.held.is_some() && is_escape(&event) {
                 app.carry.held = None;
+                return Task::none();
+            }
+            if workshop::key(app, &event) {
                 return Task::none();
             }
             if app.layout == Layout::Grid && gutters::key(app, &event) {

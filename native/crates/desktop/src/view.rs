@@ -216,6 +216,7 @@ mod work;
 mod work_releases;
 mod work_releases_cards;
 mod workshop;
+mod workshop_peek;
 
 mod work_rows;
 mod work_sessions;
