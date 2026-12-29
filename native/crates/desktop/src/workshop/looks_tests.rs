@@ -90,6 +90,7 @@ fn every_look_is_built_of_whole_blocks_and_not_too_many() {
             let parts = [
                 &built.solid,
                 &built.glass,
+                &built.roof_glass,
                 &built.left,
                 &built.right,
                 &built.front,
