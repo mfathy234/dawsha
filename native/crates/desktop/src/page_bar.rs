@@ -256,7 +256,7 @@ mod tests {
             ]
         );
         assert_eq!(folded.len(), all.len() - stand.len());
-        assert_eq!(folded.last(), Some(&Page::Notes));
+        assert_eq!(folded.last(), Some(&Page::Orchestrator));
         let (least, _) = fold(&all, Some(Page::Files), false, 0);
         assert_eq!(least, [Page::Home, Page::Sessions, Page::Files]);
     }
