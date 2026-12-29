@@ -1,4 +1,4 @@
-//! The Lantern family: Lantern and its three sisters, each with its own ground, own two colours and own light.
+//! The Lantern family: Lantern and its sisters, each with its own ground, own two colours and own light.
 
 use super::{hex, Ground, Prefs, Shades, Tint, DARK, LIGHT};
 use crate::settings::Theme;
@@ -12,7 +12,12 @@ pub enum Member {
     Harbor,
     Hearth,
     Aurora,
+    Blossom,
+    Eclipse,
 }
+
+/// How many sisters Lantern has.
+pub const SISTERS: usize = Member::ALL.len() - 1;
 
 /// The two colours a sister was given; nothing is that sister's own colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -32,11 +37,13 @@ struct Own {
 
 impl Member {
     /// Every member, in the order Settings shows them.
-    pub const ALL: [Member; 4] = [
+    pub const ALL: [Member; 6] = [
         Member::Lantern,
         Member::Harbor,
         Member::Hearth,
         Member::Aurora,
+        Member::Blossom,
+        Member::Eclipse,
     ];
 
     /// The member `theme` belongs to; Lantern for a theme outside the family.
@@ -45,6 +52,8 @@ impl Member {
             Theme::Harbor | Theme::HarborLight => Member::Harbor,
             Theme::Hearth | Theme::HearthLight => Member::Hearth,
             Theme::Aurora | Theme::AuroraLight => Member::Aurora,
+            Theme::Blossom | Theme::BlossomLight => Member::Blossom,
+            Theme::Eclipse | Theme::EclipseLight => Member::Eclipse,
             _ => Member::Lantern,
         }
     }
@@ -60,6 +69,10 @@ impl Member {
             (Member::Hearth, true) => Theme::HearthLight,
             (Member::Aurora, false) => Theme::Aurora,
             (Member::Aurora, true) => Theme::AuroraLight,
+            (Member::Blossom, false) => Theme::Blossom,
+            (Member::Blossom, true) => Theme::BlossomLight,
+            (Member::Eclipse, false) => Theme::Eclipse,
+            (Member::Eclipse, true) => Theme::EclipseLight,
         }
     }
 
@@ -69,6 +82,8 @@ impl Member {
             Member::Harbor => "Harbor",
             Member::Hearth => "Hearth",
             Member::Aurora => "Aurora",
+            Member::Blossom => "Blossom",
+            Member::Eclipse => "Eclipse",
         }
     }
 
@@ -79,6 +94,8 @@ impl Member {
             Member::Harbor => "Moonlight over water, one warm lamp on the quay",
             Member::Hearth => "Embers low in the corner, on dark brown",
             Member::Aurora => "A ribbon of teal and violet across a night sky",
+            Member::Blossom => "Soft petals of pink, one gold lamp behind them",
+            Member::Eclipse => "A thin ring of pale light around a hidden sun",
         }
     }
 
@@ -89,6 +106,8 @@ impl Member {
             Member::Harbor => "harbor",
             Member::Hearth => "hearth",
             Member::Aurora => "aurora",
+            Member::Blossom => "blossom",
+            Member::Eclipse => "eclipse",
         }
     }
 
@@ -99,6 +118,8 @@ impl Member {
             Member::Harbor => Some(0),
             Member::Hearth => Some(1),
             Member::Aurora => Some(2),
+            Member::Blossom => Some(3),
+            Member::Eclipse => Some(4),
         }
     }
 
@@ -112,6 +133,10 @@ impl Member {
             (Member::Hearth, true) => &HEARTH_LIGHT,
             (Member::Aurora, false) => &AURORA_DARK,
             (Member::Aurora, true) => &AURORA_LIGHT,
+            (Member::Blossom, false) => &BLOSSOM_DARK,
+            (Member::Blossom, true) => &BLOSSOM_LIGHT,
+            (Member::Eclipse, false) => &ECLIPSE_DARK,
+            (Member::Eclipse, true) => &ECLIPSE_LIGHT,
         }
     }
 
@@ -135,6 +160,18 @@ impl Member {
             }
             (Member::Aurora, true) => {
                 (0x0c5b53, 0x12746a, 0xffffff, 0x8a3c00, [0x22b29c, 0x8662e4])
+            }
+            (Member::Blossom, false) => {
+                (0xf7a8c4, 0xf7a8c4, 0x3a1024, 0xf0c46c, [0xf07aa6, 0xf0c46c])
+            }
+            (Member::Blossom, true) => {
+                (0x8e2a56, 0xa93a69, 0xffffff, 0x6e4b00, [0xe8709c, 0xe0ae4a])
+            }
+            (Member::Eclipse, false) => {
+                (0xf3d9a0, 0xf3d9a0, 0x2a1e05, 0xff9a5c, [0xf3d9a0, 0xff9a5c])
+            }
+            (Member::Eclipse, true) => {
+                (0x5e4400, 0x7a5a0a, 0xffffff, 0x8f3300, [0xb98a1e, 0xe8853a])
             }
         };
         Some(Own {
@@ -328,4 +365,49 @@ const AURORA_LIGHT: Ground = day(
     [0xc7c3d5, 0xe9e7f3],
     0xa01c42,
     light_terminal(0xf3f1fa, 0x221d33, 0x48415e, 0x554d6c),
+);
+
+const BLOSSOM_DARK: Ground = night(
+    0x140b12,
+    0x241722,
+    0x2c1e29,
+    [0xf6ecf2, 0xd9c6d2, 0xb8a2b0],
+    [0x2d212a, 0x1a1017, 0x1c1219],
+    0xff9088,
+    dark_terminal(0x1a1017, 0xe9d9e3, 0x2e202a, 0xa58f9e, 0xfaf3f7),
+);
+
+const BLOSSOM_LIGHT: Ground = day(
+    0xebdae2,
+    0xfaf1f5,
+    0xfdf7fa,
+    [0x26121d, 0x573f4c, 0x624957],
+    [0xd8c6cf, 0xf5e8ee],
+    0xa11d16,
+    light_terminal(0xfaf1f5, 0x2e1824, 0x573f4c, 0x624957),
+);
+
+const ECLIPSE_DARK: Ground = Ground {
+    // Denser than the others: the ring behind it is the brightest light of the family.
+    chrome: (0x0a0a0b, 0.62, 0x121213),
+    card: (0x18181a, 0.86, 0x18181a),
+    ..night(
+        0x0a0a0b,
+        0x18181a,
+        0x202022,
+        [0xf1f0ec, 0xc9c7c0, 0xaeaca4],
+        [0x232325, 0x101011, 0x121213],
+        0xff9c9c,
+        dark_terminal(0x101011, 0xe2e1dc, 0x262628, 0x95938b, 0xf8f7f3),
+    )
+};
+
+const ECLIPSE_LIGHT: Ground = day(
+    0xdedcd6,
+    0xf6f5f1,
+    0xfbfaf7,
+    [0x191815, 0x45433c, 0x504e46],
+    [0xcbc9c2, 0xebe9e4],
+    0xa31f1f,
+    light_terminal(0xf6f5f1, 0x22211d, 0x45433c, 0x504e46),
 );

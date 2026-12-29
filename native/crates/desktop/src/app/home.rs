@@ -117,12 +117,16 @@ pub(super) fn home_board_update(app: &mut App, message: HomeBoardMsg) -> Task<Ms
         }
         HomeBoardMsg::ClosePip => app.home.board.pip_dialog = None,
         HomeBoardMsg::Pip(change) => {
+            let together = matches!(change, PipChange::With(_) | PipChange::Bond(_));
             let before = app.settings.pip.who;
             change_settings(app, |settings| {
                 settings.pip = settings.pip.changed(change);
             });
             if app.settings.pip.who != before {
                 super::pip_play::arrived(app);
+            }
+            if together {
+                super::pip_play::scene_now(app);
             }
         }
         HomeBoardMsg::QuietTime(from, typed) => {

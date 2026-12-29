@@ -4,9 +4,10 @@
 use super::pip::Pip;
 use super::pip_person::{snores, stance, Stance};
 use super::pip_wear::{colors, hex, Colors};
-use super::{pip_antigravity, pip_claude, pip_codex};
+use super::{pip_antigravity, pip_claude, pip_codex, pip_mien};
 use crate::companion::Mood;
 use crate::companion_prefs::{Accessory, Coat, Who};
+use crate::gesture::{Gaze, Lips, Mien};
 use iced::widget::canvas::Frame;
 use iced::{Color, Point, Size};
 
@@ -127,7 +128,9 @@ fn shot(pip: &Pip, asleep: bool) -> Shot {
     let lift = pip.lift + pose.lift;
     let moving = matches!(pip.mood, Mood::Working | Mood::Waiting) && pip.breath != 0.0;
     let step = moving.then(|| pip.breath.abs() > 0.75);
-    let eyes = if stance == Stance::Sleep || pose.lids >= 0.6 || pose.yawn > 0.2 {
+    let eyes = if let Some(mien) = pose.mien.filter(|_| stance != Stance::Sleep) {
+        eyes_in(mien, pose.lids)
+    } else if stance == Stance::Sleep || pose.lids >= 0.6 || pose.yawn > 0.2 {
         Eyes::Shut
     } else if stance == Stance::Cheer {
         Eyes::Happy
@@ -159,7 +162,20 @@ fn shot(pip: &Pip, asleep: bool) -> Shot {
             x if x < -1.5 => -1,
             _ => 0,
         },
-        yawning: pose.yawn > 0.2,
+        yawning: pose.yawn > 0.2 || pose.mien.is_some_and(|mien| mien.lips == Lips::Shout),
+    }
+}
+
+/// The eyes of a scene, in whole cells: dizzy ones blink out of step.
+fn eyes_in(mien: Mien, lids: f32) -> Eyes {
+    match mien.gaze {
+        Gaze::Happy => Eyes::Happy,
+        Gaze::Shut => Eyes::Shut,
+        Gaze::Cross => Eyes::Half,
+        Gaze::Dizzy if mien.spin.sin() > 0.0 => Eyes::Shut,
+        Gaze::Dizzy => Eyes::Half,
+        Gaze::Open | Gaze::Wide if lids >= 0.3 => Eyes::Half,
+        Gaze::Open | Gaze::Wide => Eyes::Open,
     }
 }
 
@@ -190,10 +206,25 @@ fn picture(pip: &Pip, shot: &Shot) -> Grid {
     if shot.stance == Stance::Worried {
         sweat(&mut grid, anchor.top);
     }
+    if pip.pose.mien.is_some_and(|mien| mien.gaze == Gaze::Cross) {
+        cross_brows(&mut grid, anchor, shot.look, pip.who, colors(shot.coat).ink);
+    }
     if shot.stance == Stance::Work {
         laptop(&mut grid);
     }
     grid
+}
+
+/// Brows that fall toward the middle, on the upper half of the eyes.
+fn cross_brows(grid: &mut Grid, at: Anchor, look: i32, who: Who, ink: Color) {
+    let (color, row) = match who {
+        Who::Claude => (ink, at.eye_row),
+        _ => (Color::WHITE, at.eye_row - 1),
+    };
+    for (x, out) in at.eyes.into_iter().zip([-1, 1]) {
+        grid.dot(x + look, row, color);
+        grid.dot(x + look + out, row - 1, color);
+    }
 }
 
 /// The mascot as it sits idle, for the tray.
@@ -226,7 +257,19 @@ pub(super) fn draw(frame: &mut Frame, pip: &Pip, asleep: bool, scale: f32) {
         MIDDLE * scale - cell * COLS as f32 / 2.0,
         GROUND * scale - cell * GROUND_ROW,
     );
-    paint(frame, &picture(pip, &shot).0, origin, cell);
+    let grid = picture(pip, &shot);
+    paint(frame, &grid.0, origin, cell);
+    if pip.pose.mien.is_some() {
+        // On the first filled cell of a column right of the middle.
+        const COLUMN: usize = 14;
+        let top = grid.0.iter().position(|row| row[COLUMN].is_some());
+        let x = (origin.x + (COLUMN as f32 + 0.5) * cell) / scale;
+        let y = (origin.y + top.unwrap_or(0) as f32 * cell) / scale;
+        frame.with_save(|f| {
+            f.scale(scale);
+            pip_mien::worn_flower(f, pip.pose.mien, (x, y));
+        });
+    }
     if shot.stance == Stance::Sleep {
         frame.with_save(|f| {
             f.scale(scale);

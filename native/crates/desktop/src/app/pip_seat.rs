@@ -18,12 +18,14 @@ pub(crate) struct Seat {
     /// Pip's top left corner in the window.
     pub at: (f32, f32),
     pub size: f32,
+    /// What the second companion takes at its left.
+    pub beside: f32,
 }
 
 impl Seat {
     /// The room the foot leaves free at its end.
     pub fn room(&self) -> f32 {
-        self.size + AIR
+        self.beside + self.size + AIR
     }
 }
 
@@ -51,9 +53,10 @@ pub(crate) fn seat(app: &App) -> Option<Seat> {
         return None;
     }
     let set = app.settings.pip.size.pixels();
-    let beside = (rect.w - crate::view::chat_column(rect.w)) / 2.0;
+    let two = beside(app, set);
+    let margin = (rect.w - crate::view::chat_column(rect.w)) / 2.0;
     // A chat's message box is never under a large Pip.
-    let tight = rect.w < NARROW || (app.chat.shown(session) && beside < set + END);
+    let tight = rect.w < NARROW || (app.chat.shown(session) && margin < two + set + END);
     let size = if tight { set.min(SMALL) } else { set };
     let left = app.sidebar_width() + crate::theme::GAP + rect.x;
     let top = app.top_height() + crate::theme::GAP + rect.y;
@@ -61,7 +64,13 @@ pub(crate) fn seat(app: &App) -> Option<Seat> {
         session,
         at: (left + rect.w - END - size, top + rect.h - BOTTOM - size),
         size,
+        beside: beside(app, size),
     })
+}
+
+/// What the second companion takes at the left of one of this size; nothing without one.
+pub(crate) fn beside(app: &App, size: f32) -> f32 {
+    crate::view::companion::wide(app, size) - size
 }
 
 /// Pip's size now: the seat's while it sits or walks back there, else the chosen one.

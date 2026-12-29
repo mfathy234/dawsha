@@ -80,10 +80,11 @@ fn pet_room(app: &App) -> Rectangle {
         top -= super::FOCUS_CHIP.1;
         height += super::FOCUS_CHIP.1;
     }
+    let two = crate::app::pip_seat::beside(app, size);
     Rectangle {
-        x: left,
+        x: left - two,
         y: top,
-        width: size,
+        width: two + size,
         height,
     }
 }

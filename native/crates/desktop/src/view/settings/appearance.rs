@@ -491,7 +491,10 @@ fn companion<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         action(
             look,
             "Customize",
-            Some("Coat, accessory, behaviour and quiet hours in one place.".into()),
+            Some(
+                "A second companion, coat, accessory, behaviour and quiet hours in one place."
+                    .into(),
+            ),
             s.pip.who.customize_entry(),
             Some(Msg::HomeBoard(crate::app::HomeBoardMsg::CustomizePip)),
         )

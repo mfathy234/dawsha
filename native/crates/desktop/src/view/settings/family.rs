@@ -1,4 +1,4 @@
-//! Settings > Appearance: the Lantern family, its Dark | Light switch and four picture cards.
+//! Settings > Appearance: the Lantern family, its Dark | Light switch and the picture cards.
 
 use super::{Item, Keys};
 use crate::app::settings_screen::SettingsMsg;

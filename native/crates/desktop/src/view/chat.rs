@@ -105,7 +105,7 @@ fn under_pip(app: &App) -> Option<(SessionId, crate::layout::Rect)> {
     })?;
     let session = app.panes.get(index)?.snapshot.session;
     let beside = (rect.w - chat_rows::column_width(rect.w)) / 2.0;
-    let reaches = beside < app.settings.pip.size.pixels() + 16.0;
+    let reaches = beside < super::companion::wide(app, app.settings.pip.size.pixels()) + 16.0;
     (reaches && app.chat.shown(session)).then_some((session, rect))
 }
 

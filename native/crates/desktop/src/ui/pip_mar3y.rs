@@ -4,9 +4,11 @@
 use super::pip::{ellipse, fill_path, lid, white, yawn, Eyes, Mouth, Pip};
 use super::pip_cat_wear;
 use super::pip_mar3y_treats as treats;
+use super::pip_mien::{self, Pen};
 use super::pip_wear::{hex, Colors};
 use super::svg_path::svg_path;
 use crate::companion::Mood;
+use crate::gesture::{Gaze, Mien};
 use iced::widget::canvas::{Frame, LineCap, LineJoin, Path, Stroke};
 use iced::{Color, Point, Vector};
 
@@ -198,17 +200,18 @@ impl Brush {
         };
         placed(f, (at.x, at.y), at.turn, at.size, |f| {
             f.translate(Vector::new(-64.0, -64.0));
-            brush.bare_head(f, face);
+            brush.bare_head(f, face, pip.pose.mien);
             pip_cat_wear::draw(f, pip.accessory, self.wear, brush.px);
             if pip_cat_wear::is_hat(pip.accessory) {
                 for tip in TIPS {
                     fill_path(f, tip, self.wear.body);
                 }
             }
+            pip_mien::worn_flower(f, pip.pose.mien, (90.0, 30.0));
         });
     }
 
-    fn bare_head(self, f: &mut Frame, face: Face) {
+    fn bare_head(self, f: &mut Frame, face: Face, mien: Option<Mien>) {
         let wear = self.wear;
         for ear in EARS {
             self.shape(f, ear);
@@ -228,18 +231,22 @@ impl Brush {
             fill_path(f, lining, wear.cheek);
         }
         self.line(f, BROW, wear.shade, 2.2);
-        self.eyes(f, face);
+        self.gaze(f, face, mien);
+        let warm = pip_mien::blush(mien);
         let blush = Color {
-            a: 0.6,
+            a: 0.6 + 0.2 * warm.0,
             ..wear.cheek
         };
         for x in [29.0, 99.0] {
-            ellipse(f, (x, 81.0), (7.0, 4.2), blush);
+            ellipse(f, (x, 81.0), (7.0 + 1.5 * warm.0, 4.2 + warm.1), blush);
         }
         if face.whiskers && self.px * 128.0 >= WHISKERS_FROM * 0.7 {
             self.line(f, WHISKERS, wear.accent, 1.2);
         }
         fill_path(f, NOSE, NOSE_PINK);
+        if mien.is_some_and(|mien| pip_mien::lips(f, self.pen(), mien, NOSE_PINK, (64.0, 81.0))) {
+            return;
+        }
         match face.mouth {
             Snout::Smug => self.line(f, SMUG, wear.ink, 2.2),
             Snout::Plain => self.line(f, PLAIN, wear.ink, 2.2),
@@ -251,6 +258,33 @@ impl Brush {
             Snout::Yawn(open) => yawn(f, open, wear),
             Snout::Hidden => {}
         }
+    }
+
+    fn pen(self) -> Pen {
+        Pen {
+            ink: self.wear.ink,
+            px: self.px,
+            size: 1.0,
+        }
+    }
+
+    /// His own eyes, or the ones of the scene he is in.
+    fn gaze(self, f: &mut Frame, face: Face, mien: Option<Mien>) {
+        const AT: [(f32, f32); 2] = [(44.0, 63.0), (84.0, 63.0)];
+        let Some(mien) = mien else {
+            self.eyes(f, face);
+            return;
+        };
+        if pip_mien::eyes(f, self.pen(), mien, AT) {
+            return;
+        }
+        let eyes = if mien.gaze == Gaze::Wide {
+            Eyes::Wide
+        } else {
+            Eyes::Open
+        };
+        self.eyes(f, Face { eyes, ..face });
+        pip_mien::brows(f, self.pen(), mien, self.wear.body, (0.0, 0.0), AT);
     }
 
     fn eyes(self, f: &mut Frame, face: Face) {
@@ -317,7 +351,8 @@ pub(super) fn draw(
 
 fn awake(f: &mut Frame, brush: Brush, pip: Pip, eyes: Eyes, mouth: Mouth) {
     let pose = pip.pose;
-    let raised = pose.paws != (0.0, 0.0) || pose.wave > 0.0;
+    // He gets up from his cushion for the other companion.
+    let raised = pose.paws != (0.0, 0.0) || pose.wave > 0.0 || pose.mien.is_some();
     let look = (pip.look.0 + pose.look.0, pip.look.1 + pose.look.1);
     let snout = |rest: Snout| {
         if pose.yawn > 0.2 {

@@ -33,6 +33,9 @@ pub(super) struct HelperCache {
     rollouts: HashMap<PathBuf, Option<CodexHelper>>,
     listed: Option<(Instant, Vec<PathBuf>)>,
     fold: Fold,
+    /// When the program of the session that is read began, in Unix milliseconds: a helper that was last heard of
+    /// before that ended with the program it belonged to. 0 when it is not known.
+    begun_ms: i64,
 }
 
 /// What a session's resting helpers used, added up once instead of on every pass.
@@ -139,8 +142,9 @@ impl ChatReader {
                 }
             }
             let row = log.row.as_ref().filter(|_| !log.cut).map(|parser| {
-                let alive = parser.last_time() == 0
-                    || now_ms().saturating_sub(parser.last_time()) < QUIET_MS;
+                let last = parser.last_time();
+                let alive = last == 0
+                    || (now_ms().saturating_sub(last) < QUIET_MS && last >= self.helpers.begun_ms);
                 parser.row(&each.id, &each.about, parser.first_time(), alive)
             });
             rows.push(row);
@@ -385,6 +389,7 @@ impl ChatReader {
         agent_name: &str,
         session_id: &str,
         folder: &str,
+        begun_ms: i64,
         now: Instant,
     ) -> Result<Vec<InventoryHelper>, String> {
         let Some((agent, path)) = self.session_log(homes, agent_name, session_id, folder)? else {
@@ -394,6 +399,7 @@ impl ChatReader {
         let mut inventory = ChatInventory::default();
         // In this chat keeps the totals of the session it shows; this pass must not throw them away.
         let fold = std::mem::take(&mut self.helpers.fold);
+        self.helpers.begun_ms = begun_ms;
         let read = match agent {
             AgentKind::Claude => self.claude_helpers(&mut inventory, &path, session_id),
             AgentKind::Codex => {
@@ -402,6 +408,7 @@ impl ChatReader {
             }
         };
         self.helpers.fold = fold;
+        self.helpers.begun_ms = 0;
         read.map(|()| inventory.helpers)
     }
 }

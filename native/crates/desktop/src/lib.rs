@@ -70,6 +70,7 @@ pub mod diagram_draw;
 pub mod diagram_edit;
 pub mod diagram_rows;
 pub mod drawing;
+pub mod duo;
 pub mod explorer;
 pub mod external;
 pub mod factory_settings;

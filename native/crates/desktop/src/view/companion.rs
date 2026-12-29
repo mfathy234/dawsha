@@ -4,10 +4,12 @@
 
 use crate::app::{App, Msg, PipDrag, PipMsg};
 use crate::companion::{Companion, Mood};
-use crate::companion_prefs::{minute_of_day, PipChange, Who};
+use crate::companion_prefs::{minute_of_day, Bond, PipChange, Who};
+use crate::duo::{self, Scene};
 use crate::gesture::{self, Gesture, Pose, Swing};
 use crate::settings::Accent;
 use crate::ui::pip::{draw_pip, Pip};
+use crate::ui::pip_pair::{self, PAIR};
 use chrono::Timelike;
 use iced::widget::canvas::{self, Action, Frame};
 use iced::widget::mouse_area;
@@ -25,6 +27,8 @@ const GESTURE: Duration = Duration::from_millis(33);
 /// The same for the quick ones and in the hand.
 const QUICK: Duration = Duration::from_millis(16);
 /// A hop this fresh is still shown by a picture that has just come on screen.
+/// How long after the first the second companion makes the same gesture.
+const AFTER: Duration = Duration::from_millis(450);
 const HOP_FRESH: Duration = Duration::from_millis(500);
 
 /// What moves the companion, read from the window when the screen is built.
@@ -84,6 +88,7 @@ pub fn floating(app: &App, now: Instant) -> Element<'static, Msg> {
         motion: motion(app),
         eyes,
         drag: Some(Rc::clone(&app.pip_ui.drag)),
+        mate: mate(app, now),
     };
     let art = mouse_area(drawn(art, size))
         .on_press(Msg::Pip(PipMsg::Press))
@@ -95,6 +100,55 @@ pub fn floating(app: &App, now: Instant) -> Element<'static, Msg> {
         .into()
 }
 
+/// The companion and, at its left, the second one if there is one, each `size` pixels square. A click pets them.
+pub fn together(app: &App, size: f32, now: Instant) -> Element<'static, Msg> {
+    let art = Alive {
+        pip: pip_for(app, now),
+        motion: motion(app),
+        eyes: false,
+        drag: None,
+        mate: mate(app, now),
+    };
+    let art = mouse_area(drawn(art, size)).on_press(Msg::PetPressed);
+    crate::ui::focus::stop(art)
+        .press(|| vec![Msg::PetPressed])
+        .into()
+}
+
+/// How wide the picture of [`together`] is.
+pub fn wide(app: &App, size: f32) -> f32 {
+    size * if app.settings.pip.with.is_some() {
+        PAIR
+    } else {
+        1.0
+    }
+}
+
+fn mate(app: &App, now: Instant) -> Option<Mate> {
+    let who = app.settings.pip.with?;
+    let pip = pip_as(app, who, now);
+    let since = app
+        .pip_life
+        .stage
+        .since()
+        .filter(|_| crate::app::pip_may_move(app) && plays(pip.mood));
+    Some(Mate {
+        pip: Pip {
+            accessory: Some(pip.accessory)
+                .filter(|worn| worn.fits(who))
+                .unwrap_or_default(),
+            ..pip
+        },
+        bond: app.settings.pip.bond,
+        since,
+    })
+}
+
+/// Whether the two may play while the companion is in this mood: not while it calls and not asleep.
+pub fn plays(mood: Mood) -> bool {
+    matches!(mood, Mood::Idle | Mood::Working)
+}
+
 /// The moving picture itself, with no click of its own.
 pub fn alive(pip: Pip, motion: Motion, size: f32, eyes: bool) -> Element<'static, Msg> {
     let art = Alive {
@@ -102,13 +156,19 @@ pub fn alive(pip: Pip, motion: Motion, size: f32, eyes: bool) -> Element<'static
         motion,
         eyes,
         drag: None,
+        mate: None,
     };
     drawn(art, size)
 }
 
 fn drawn(art: Alive, size: f32) -> Element<'static, Msg> {
+    let wide = if art.mate.is_some() {
+        size * PAIR
+    } else {
+        size
+    };
     iced::widget::canvas(art)
-        .width(Length::Fixed(size))
+        .width(Length::Fixed(wide))
         .height(Length::Fixed(size))
         .into()
 }
@@ -149,6 +209,23 @@ struct Alive {
     eyes: bool,
     /// The hand that may hold it.
     drag: Option<Rc<Cell<Option<PipDrag>>>>,
+    mate: Option<Mate>,
+}
+
+/// The second companion, and the scene the two are in the middle of.
+struct Mate {
+    pip: Pip,
+    bond: Bond,
+    since: Option<Instant>,
+}
+
+impl Mate {
+    /// The scene at `now`, with the first companion at the right.
+    fn scene(&self, now: Instant) -> Option<Scene> {
+        let passed = now.saturating_duration_since(self.since?);
+        (passed < duo::length(self.bond))
+            .then(|| duo::scene(self.bond, passed.as_secs_f32()).mirrored())
+    }
 }
 
 /// What the widget keeps between frames.
@@ -212,11 +289,15 @@ impl Alive {
                 _
             ))
         );
+        let plays = self
+            .mate
+            .as_ref()
+            .is_some_and(|mate| mate.scene(now).is_some());
         if !motion.shown {
             None
         } else if animate && body.moving(Mood::Idle) {
             Some(Action::request_redraw())
-        } else if swings || quick {
+        } else if swings || quick || plays {
             Some(Action::request_redraw_at(now + QUICK))
         } else if self.gesture(now).is_some() {
             Some(Action::request_redraw_at(now + GESTURE))
@@ -281,6 +362,56 @@ impl Alive {
     }
 }
 
+impl Alive {
+    /// The two at `now`, the second one first, and what they play.
+    fn pair(&self, mate: &Mate, life: &Life, now: Instant) -> ([Pip; 2], Option<Scene>) {
+        let mut first = self.moment(life, now);
+        let mut second = mate.pip;
+        let scene = mate.scene(now).filter(|_| self.held().is_none());
+        // They do not breathe as one.
+        second.breath = -first.breath;
+        second.look = first.look;
+        if let Some(scene) = &scene {
+            for (pip, figure) in [(&mut first, scene.right), (&mut second, scene.left)] {
+                pip.mood = Mood::Idle;
+                pip.lift = 0.0;
+                pip.pose = figure.pose;
+            }
+            return ([second, first], Some(scene.clone()));
+        }
+        if self.held().is_some() {
+            second.mood = first.mood;
+            second.pose = first.pose;
+            return ([second, first], None);
+        }
+        let then = now.checked_sub(AFTER).unwrap_or(now);
+        let shared = self.gesture(then).filter(|(gesture, _)| shares(*gesture));
+        second.pose = match shared {
+            Some((gesture, t)) => gesture::pose(gesture, t, second.who),
+            None => Pose {
+                lids: first.pose.lids * f32::from(u8::from(self.gesture(now).is_none())),
+                ..Pose::default()
+            },
+        };
+        second.pose.lean += life.swing.angle;
+        ([second, first], None)
+    }
+}
+
+/// The gestures the second companion joins in.
+fn shares(gesture: Gesture) -> bool {
+    matches!(
+        gesture,
+        Gesture::Blink
+            | Gesture::SlowBlink
+            | Gesture::LookAround
+            | Gesture::Stretch
+            | Gesture::Yawn
+            | Gesture::Party
+            | Gesture::Worry
+    )
+}
+
 impl canvas::Program<Msg> for Alive {
     type State = Life;
 
@@ -322,8 +453,16 @@ impl canvas::Program<Msg> for Alive {
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        draw_pip(&mut frame, self.moment(life, Instant::now()), bounds.size());
+        let now = Instant::now();
+        let Some(mate) = &self.mate else {
+            let mut frame = Frame::new(renderer, bounds.size());
+            draw_pip(&mut frame, self.moment(life, now), bounds.size());
+            return vec![frame.into_geometry()];
+        };
+        let size = bounds.height;
+        let mut frame = Frame::with_bounds(renderer, pip_pair::reach(size));
+        let (two, scene) = self.pair(mate, life, now);
+        pip_pair::draw(&mut frame, two, scene.as_ref(), size);
         vec![frame.into_geometry()]
     }
 }

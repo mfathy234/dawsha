@@ -92,6 +92,7 @@ pub(super) fn stand(app: &App, session: u64) -> Option<(f32, f32)> {
     let from = text_end(app, &pane)?;
     let free = pane.rect.y + pane.rect.height - pane.foot - from;
     let size = app.settings.pip.size.pixels();
+    let two = super::pip_seat::beside(app, size);
     let countdown = if app.settings.pip.focus_until > 0 {
         crate::view::FOCUS_CHIP.1
     } else {
@@ -101,7 +102,7 @@ pub(super) fn stand(app: &App, session: u64) -> Option<(f32, f32)> {
         return None;
     }
     walk_spot(
-        (pane.rect.x, from, pane.rect.width, free),
+        (pane.rect.x + two, from, pane.rect.width - two, free),
         (app.window.width, app.window.height),
         size,
     )
@@ -161,6 +162,7 @@ pub(crate) fn card_spot(app: &App, width: f32) -> Option<Rectangle> {
     let height = card_height(note);
     let clear = kept_clear(app);
     let size = app.settings.pip.size.pixels();
+    let two = super::pip_seat::beside(app, size);
     let countdown = if app.settings.pip.focus_until > 0 {
         crate::view::FOCUS_CHIP.1
     } else {
@@ -175,9 +177,9 @@ pub(crate) fn card_spot(app: &App, width: f32) -> Option<Rectangle> {
     let room = app.window;
     let fits = |spot: &Rectangle, pet: (f32, f32)| {
         let pet = Rectangle {
-            x: pet.0,
+            x: pet.0 - two,
             y: pet.1 - countdown,
-            width: size,
+            width: two + size,
             height: size + countdown,
         };
         spot.x >= GAP

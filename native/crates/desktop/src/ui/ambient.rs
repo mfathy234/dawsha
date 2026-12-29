@@ -207,6 +207,9 @@ fn shade(key: Key, lamps: &[Lamp], u: f32, v: f32) -> [f32; 3] {
     if let Some(sheet) = members::sheet(key) {
         sheet.lay(u, v, &mut color);
     }
+    if let Some(ring) = members::ring(key) {
+        ring.lay(u, v, &mut color);
+    }
     color
 }
 

@@ -83,6 +83,7 @@ pub(super) fn give(app: &mut App, treat: Gesture) {
         return;
     }
     let now = Instant::now();
+    app.pip_life.stage = Default::default();
     app.pip_life.play.asleep = false;
     app.pip_life.play.start(treat, now);
     app.pip_life.fx.hearts(2, now + PLAY_HEARTS_AFTER);
@@ -104,6 +105,31 @@ pub(super) fn arrived(app: &mut App) {
     }
     if may_move(app) {
         burst(app, 3, false);
+    }
+}
+
+/// Begins, goes on with or ends a scene of the two companions. Says whether one is on.
+fn play_together(app: &mut App, shown: Mood, now: Instant) -> bool {
+    let free = may_move(app)
+        && !in_hand(app)
+        && !app.pip_ui.napping
+        && app.pip_life.note.is_none()
+        && app.pip_ui.intro.is_none()
+        && crate::view::companion::plays(shown);
+    let prefs = &app.settings.pip;
+    let bond = prefs.with.map(|_| prefs.bond).filter(|_| free);
+    let roll = u64::from(chrono::Local::now().timestamp_subsec_micros());
+    app.pip_life
+        .stage
+        .tick(bond, shown == Mood::Working, roll, now)
+}
+
+/// Shows the scene of the two right away: one of them or how they get on was just picked, or the menu asked.
+pub(super) fn scene_now(app: &mut App) {
+    if may_move(app) && app.settings.pip.with.is_some() {
+        app.pip_ui.napping = false;
+        app.pip_life.play.stop();
+        app.pip_life.stage.start(Instant::now());
     }
 }
 
@@ -129,6 +155,13 @@ pub(super) fn tick(app: &mut App, shown: Mood, now: Instant) {
         ))
     );
     if asked && may_move(app) {
+        app.pip_life.stage = Default::default();
+        return;
+    }
+    if play_together(app, shown, now) {
+        app.pip_life.play.asleep = false;
+        app.pip_life.play.stop();
+        app.pip_life.play.rest();
         return;
     }
     let asleep = app.pip_ui.napping || shown == Mood::Sleeping;

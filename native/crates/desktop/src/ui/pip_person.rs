@@ -1,7 +1,10 @@
 //! What the people companions share: the stance a mood or gesture puts one in, its face, arms, laptop and the
 //! things around it. Each character draws its own head and body, in the art units Pip and Mishmish use.
 
-use super::pip::{ellipse, eyes_of, fill_path, stroke_path, white, yawn, Eyes, Mouth, Pip};
+use super::pip::{
+    ellipse, eyes_of, fill_path, gaze, lips, stroke_path, white, yawn, Eyes, Mouth, Pip,
+};
+use super::pip_mien;
 use super::pip_wear::{self, hex, Colors};
 use crate::companion::Mood;
 use iced::widget::canvas::{Frame, Path};
@@ -72,7 +75,7 @@ pub(super) fn stance(pip: &Pip, asleep: bool) -> Stance {
     let pose = pip.pose;
     if asleep {
         Stance::Sleep
-    } else if pose.wave > 0.0 || pose.toy.is_some() {
+    } else if pose.wave > 0.0 || pose.toy.is_some() || pose.mien.is_some() {
         Stance::Sit
     } else if pip.mood == Mood::Waiting {
         Stance::Worried
@@ -145,6 +148,7 @@ fn head(frame: &mut Frame, person: &Person, shown: &Shown, px: f32) {
         if shown.pip.accessory.fits(shown.pip.who) {
             pip_wear::draw(f, shown.pip.accessory, shown.wear, px);
         }
+        pip_mien::worn_flower(f, shown.pip.pose.mien, (92.0, 34.0));
     });
 }
 
@@ -169,15 +173,17 @@ pub(super) fn face(frame: &mut Frame, shown: &Shown, px: f32) {
         }
         Stance::Work => eyes_of(frame, Eyes::Down, skin, look(2.5), pip.pose.lids),
         Stance::Sit | Stance::Sleep => {
-            eyes_of(frame, shown.eyes, skin, look(0.0), pip.pose.lids);
+            gaze(frame, shown.eyes, skin, look(0.0), &pip, px);
         }
     }
     let cheek = Color {
         a: 0.85,
         ..shown.wear.cheek
     };
-    ellipse(frame, (shown.cheeks.0, 82.0), (7.0, 4.2), cheek);
-    ellipse(frame, (shown.cheeks.1, 82.0), (7.0, 4.2), cheek);
+    let warm = pip_mien::blush(pip.pose.mien);
+    for x in [shown.cheeks.0, shown.cheeks.1] {
+        ellipse(frame, (x, 82.0), (7.0 + warm.0, 4.2 + warm.1), cheek);
+    }
     mouth(frame, shown, px);
 }
 
@@ -185,6 +191,9 @@ fn mouth(frame: &mut Frame, shown: &Shown, px: f32) {
     let (ink, cheek) = (shown.wear.ink, shown.wear.cheek);
     if shown.pip.pose.yawn > 0.2 {
         yawn(frame, shown.pip.pose.yawn, shown.wear);
+        return;
+    }
+    if lips(frame, shown.wear, &shown.pip, px, 80.0) {
         return;
     }
     match shown.stance {

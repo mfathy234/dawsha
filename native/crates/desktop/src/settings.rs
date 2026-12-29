@@ -105,6 +105,10 @@ pub enum Theme {
     HearthLight,
     Aurora,
     AuroraLight,
+    Blossom,
+    BlossomLight,
+    Eclipse,
+    EclipseLight,
     GridDark,
     DawshaCards,
     GraphiteCards,
@@ -126,7 +130,7 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 29] = [
         Self::Lantern,
         Self::LanternLight,
         Self::Harbor,
@@ -135,6 +139,10 @@ impl Theme {
         Self::HearthLight,
         Self::Aurora,
         Self::AuroraLight,
+        Self::Blossom,
+        Self::BlossomLight,
+        Self::Eclipse,
+        Self::EclipseLight,
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -165,6 +173,10 @@ impl Theme {
             Self::HearthLight => "hearth-light",
             Self::Aurora => "aurora",
             Self::AuroraLight => "aurora-light",
+            Self::Blossom => "blossom",
+            Self::BlossomLight => "blossom-light",
+            Self::Eclipse => "eclipse",
+            Self::EclipseLight => "eclipse-light",
             Self::GridDark => "grid-dark",
             Self::DawshaCards => "dawsha-cards",
             Self::GraphiteCards => "graphite-cards",
@@ -196,6 +208,10 @@ impl Theme {
             Self::HearthLight => "Hearth Light",
             Self::Aurora => "Aurora",
             Self::AuroraLight => "Aurora Light",
+            Self::Blossom => "Blossom",
+            Self::BlossomLight => "Blossom Light",
+            Self::Eclipse => "Eclipse",
+            Self::EclipseLight => "Eclipse Light",
             Self::GridDark => "Dawsha",
             Self::DawshaCards => "Dawsha Cards",
             Self::GraphiteCards => "Graphite Cards",
@@ -224,6 +240,8 @@ impl Theme {
                 | Self::HarborLight
                 | Self::HearthLight
                 | Self::AuroraLight
+                | Self::BlossomLight
+                | Self::EclipseLight
                 | Self::DawshaDaylight
                 | Self::DawshaDaylightDark
                 | Self::Paper
@@ -246,6 +264,10 @@ impl Theme {
             "hearth-light" => Self::HearthLight,
             "aurora" => Self::Aurora,
             "aurora-light" => Self::AuroraLight,
+            "blossom" => Self::Blossom,
+            "blossom-light" => Self::BlossomLight,
+            "eclipse" => Self::Eclipse,
+            "eclipse-light" => Self::EclipseLight,
             "grid-dark" | "Dark" | "dark" => Self::GridDark,
             "dawsha-cards" => Self::DawshaCards,
             "graphite-cards" => Self::GraphiteCards,
@@ -279,6 +301,10 @@ impl Theme {
                 | Self::HearthLight
                 | Self::Aurora
                 | Self::AuroraLight
+                | Self::Blossom
+                | Self::BlossomLight
+                | Self::Eclipse
+                | Self::EclipseLight
         )
     }
 

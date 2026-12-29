@@ -63,7 +63,18 @@ pub(super) fn read(app: &mut App, now: Instant) -> Task<Msg> {
             let request = crate::app::session::request_for(pane)?;
             let agent = crate::chat_log::agent_name(request.agent);
             let id = request.session_id?;
-            Some((pane.snapshot.session.0, agent, id, request.folder))
+            let begun = pane
+                .launch
+                .as_ref()
+                .and_then(|launch| i64::try_from(launch.started_at).ok());
+            let folder = request.folder;
+            Some((
+                pane.snapshot.session.0,
+                agent,
+                id,
+                folder,
+                begun.unwrap_or(0),
+            ))
         })
         .take(SESSIONS_MAX)
         .collect();
@@ -77,12 +88,12 @@ pub(super) fn read(app: &mut App, now: Instant) -> Task<Msg> {
             tokio::task::spawn_blocking(move || {
                 sessions
                     .into_iter()
-                    .map(|(session, agent, id, folder)| {
+                    .map(|(session, agent, id, folder, begun)| {
                         // Held for one session at a time, so In this chat does not wait for them all.
                         let each = reader
                             .lock()
                             .ok()
-                            .and_then(|mut r| found(&mut r, &homes, agent, &id, &folder));
+                            .and_then(|mut r| found(&mut r, &homes, agent, &id, &folder, begun));
                         (session, each)
                     })
                     .collect()
@@ -101,13 +112,16 @@ fn found(
     agent: &str,
     id: &str,
     folder: &str,
+    begun_ms: i64,
 ) -> Option<Vec<Found>> {
     let data = dawsha_supervisor::paths::data_dir();
     let now = Instant::now();
     let workers = reader
         .workers(homes, &data, agent, id, folder, now)
         .unwrap_or_default();
-    let helpers = reader.helpers_of(homes, agent, id, folder, now).ok()?;
+    let helpers = reader
+        .helpers_of(homes, agent, id, folder, begun_ms, now)
+        .ok()?;
     let mut found: Vec<Found> = workers
         .into_iter()
         .map(|worker| Found {
@@ -158,8 +172,10 @@ fn recent(list: Vec<String>, now: String) -> Vec<String> {
     list
 }
 
-/// The helpers that ended since the last read of their session. The first read of a session says nothing.
-fn ended<'a>(before: Option<&[Found]>, found: &'a [Found]) -> Vec<&'a Found> {
+/// The helpers that ended since the last read of their session. The first read of a session says nothing, and neither
+/// does one that ended before `opened_ms`, when the app opened: long logs are read in parts, so the old helpers of a
+/// session turn up one after the other.
+fn ended<'a>(before: Option<&[Found]>, found: &'a [Found], opened_ms: i64) -> Vec<&'a Found> {
     let Some(before) = before else {
         return Vec::new();
     };
@@ -170,13 +186,16 @@ fn ended<'a>(before: Option<&[Found]>, found: &'a [Found]) -> Vec<&'a Found> {
             before
                 .iter()
                 .find(|was| was.id == each.id)
-                .is_none_or(|was| was.state == WorkerState::Running)
+                .map_or(each.ended_ms >= opened_ms, |was| {
+                    was.state == WorkerState::Running
+                })
         })
         .collect()
 }
 
 pub(super) fn loaded(app: &mut App, reads: Vec<Read>) {
     app.news.reading = false;
+    let opened = super::opened_ms(app);
     let mut over = Vec::new();
     for (session, found) in reads {
         let Some(found) = found else {
@@ -184,7 +203,7 @@ pub(super) fn loaded(app: &mut App, reads: Vec<Read>) {
         };
         let before = app.news.helpers.get(&session).map(Vec::as_slice);
         over.extend(
-            ended(before, &found)
+            ended(before, &found, opened)
                 .into_iter()
                 .map(|each| (session, each.clone())),
         );
@@ -225,34 +244,37 @@ pub(super) fn loaded(app: &mut App, reads: Vec<Read>) {
 mod tests {
     use super::*;
 
-    fn helper(id: &str, state: WorkerState) -> Found {
+    fn helper(id: &str, state: WorkerState, ended_ms: i64) -> Found {
         Found {
             id: id.to_string(),
             maker: Maker::Claude,
             name: id.to_string(),
             state,
             started_ms: 0,
-            ended_ms: 0,
+            ended_ms,
             recent: Vec::new(),
         }
     }
 
     #[test]
-    fn a_helper_is_news_when_it_ends_and_not_when_first_read() {
+    fn a_helper_is_news_when_it_ends_and_never_for_an_old_end() {
+        const OPENED: i64 = 1000;
         let first = [
-            helper("a", WorkerState::Running),
-            helper("b", WorkerState::Done),
+            helper("a", WorkerState::Running, 0),
+            helper("b", WorkerState::Done, 10),
         ];
-        assert!(ended(None, &first).is_empty());
+        assert!(ended(None, &first, OPENED).is_empty());
         let next = [
-            helper("a", WorkerState::Done),
-            helper("b", WorkerState::Done),
-            helper("c", WorkerState::Failed),
+            helper("a", WorkerState::Done, 2000),
+            helper("b", WorkerState::Done, 10),
+            helper("quick", WorkerState::Failed, 2000),
+            // Its long log was only now read to its end.
+            helper("yesterday", WorkerState::Done, 20),
         ];
-        let over: Vec<&str> = ended(Some(&first), &next)
+        let over: Vec<&str> = ended(Some(&first), &next, OPENED)
             .iter()
             .map(|each| each.id.as_str())
             .collect();
-        assert_eq!(over, ["a", "c"]);
+        assert_eq!(over, ["a", "quick"]);
     }
 }

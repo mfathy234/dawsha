@@ -336,3 +336,28 @@ impl Who {
         format!("{count} agents are on it. {}", self.voice().watching)
     }
 }
+
+impl crate::companion_prefs::Bond {
+    /// What the two do, for the dialog.
+    pub fn told(self) -> &'static str {
+        match self {
+            Self::Love => {
+                "They scoot closer, put their heads together, and one gives the other a flower."
+            }
+            Self::Bicker => {
+                "A tug of war over the ball. It rolls away, they turn away, one peeks, and they make up."
+            }
+            Self::Fight => {
+                "A stare, a dust cloud, two dizzy heads. Nobody is hurt and they bump paws after."
+            }
+        }
+    }
+
+    pub fn menu_label(self) -> &'static str {
+        match self {
+            Self::Love => "Let them cuddle",
+            Self::Bicker => "Let them bicker",
+            Self::Fight => "Let them fight",
+        }
+    }
+}

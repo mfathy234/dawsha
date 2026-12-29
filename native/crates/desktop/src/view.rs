@@ -32,7 +32,7 @@ mod chat_strip;
 mod chat_thread;
 mod chat_turns;
 mod clips;
-mod companion;
+pub(crate) mod companion;
 mod compare;
 pub mod connected_accounts;
 mod db;
@@ -1030,6 +1030,8 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
     let now = std::time::Instant::now();
     let size = crate::app::pip_seat::size(app);
     let (mut left, mut top) = crate::app::pip_place(app, now);
+    let wide = companion::wide(app, size);
+    left -= wide - size;
     let mut body = column![floating(app, now)].align_x(iced::Alignment::Center);
     let until = app.settings.pip.focus_until;
     if until > 0 {
@@ -1057,7 +1059,7 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
             .width(FOCUS_CHIP.0)
             .height(FOCUS_CHIP.1);
         body = column![chip, body].align_x(iced::Alignment::Center);
-        left = (left - (FOCUS_CHIP.0 - size).max(0.0) / 2.0)
+        left = (left - (FOCUS_CHIP.0 - wide).max(0.0) / 2.0)
             .min(app.window.width - FOCUS_CHIP.0 - 8.0)
             .max(0.0);
         top = (top - FOCUS_CHIP.1).max(0.0);

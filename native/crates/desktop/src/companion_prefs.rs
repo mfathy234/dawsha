@@ -3,7 +3,7 @@
 use crate::companion::Mood;
 use serde_json::{Map, Value};
 
-/// The companions; a person has one at a time.
+/// The companions; a person has one, and may give it another one for company.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Who {
     #[default]
@@ -74,6 +74,15 @@ pub enum Accessory {
     BowTie,
 }
 
+/// How two companions get on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Bond {
+    #[default]
+    Love,
+    Bicker,
+    Fight,
+}
+
 /// How large Pip floats over the terminals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PipSize {
@@ -100,7 +109,7 @@ macro_rules! saved_names {
                 }
             }
 
-            fn from_id(id: &str) -> Option<Self> {
+            pub fn from_id(id: &str) -> Option<Self> {
                 Self::ALL.iter().copied().find(|item| item.id() == id)
             }
         }
@@ -167,6 +176,12 @@ saved_names!(
     (Crown, "crown", "Crown"),
     (Flower, "flower", "Flower"),
     (BowTie, "bow-tie", "Bow tie")
+);
+saved_names!(
+    Bond,
+    (Love, "love", "Love"),
+    (Bicker, "bicker", "Bicker"),
+    (Fight, "fight", "Fight")
 );
 saved_names!(
     PipSize,
@@ -270,6 +285,9 @@ impl PipSize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PipChange {
     Who(Who),
+    /// The second companion; none leaves the first alone.
+    With(Option<Who>),
+    Bond(Bond),
     Coat(Coat),
     MatchAccent(bool),
     Accessory(Accessory),
@@ -286,6 +304,9 @@ pub enum PipChange {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PipPrefs {
     pub who: Who,
+    /// The companion beside it, never the same one.
+    pub with: Option<Who>,
+    pub bond: Bond,
     /// Each companion's coat, in the order of [`Who::ALL`].
     pub coats: [Coat; Who::ALL.len()],
     pub accessory: Accessory,
@@ -311,8 +332,10 @@ pub struct PipPrefs {
 }
 
 /// The saved keys this version reads; any other one is kept as it was.
-const KNOWN_KEYS: [&str; 27] = [
+const KNOWN_KEYS: [&str; 29] = [
     "who",
+    "with",
+    "bond",
     "catPalette",
     "niloPalette",
     "pimPalette",
@@ -345,6 +368,8 @@ impl Default for PipPrefs {
     fn default() -> Self {
         Self {
             who: Who::Pip,
+            with: None,
+            bond: Bond::Love,
             coats: WARDROBES.map(|wardrobe| wardrobe.start),
             accessory: Accessory::None,
             size: PipSize::Medium,
@@ -404,8 +429,13 @@ impl PipPrefs {
                 .filter(|time| clock_minutes(time).is_some())
                 .map_or(fallback, str::to_string)
         };
+        let who = text("who").and_then(Who::from_id).unwrap_or(base.who);
         Self {
-            who: text("who").and_then(Who::from_id).unwrap_or(base.who),
+            who,
+            with: text("with")
+                .and_then(Who::from_id)
+                .filter(|with| *with != who),
+            bond: text("bond").and_then(Bond::from_id).unwrap_or(base.bond),
             coats: std::array::from_fn(|at| {
                 let who = Who::ALL[at];
                 text(who.wardrobe().key)
@@ -447,6 +477,8 @@ impl PipPrefs {
         let mut object = self.extra.clone();
         for (key, value) in [
             ("who", Value::from(self.who.id())),
+            ("with", Value::from(self.with.map(Who::id))),
+            ("bond", Value::from(self.bond.id())),
             ("accessory", Value::from(self.accessory.id())),
             ("size", Value::from(self.size.id())),
             ("reacts", Value::from(self.reacts)),
@@ -477,7 +509,20 @@ impl PipPrefs {
     pub fn changed(&self, change: PipChange) -> Self {
         let mut next = self.clone();
         match change {
-            PipChange::Who(who) => next.who = who,
+            // Picking the one that is already there swaps the two.
+            PipChange::Who(who) => {
+                if next.with == Some(who) {
+                    next.with = Some(next.who);
+                }
+                next.who = who;
+            }
+            PipChange::With(with) => {
+                if with == Some(next.who) {
+                    next.who = next.with.unwrap_or(next.who);
+                }
+                next.with = with.filter(|with| *with != next.who);
+            }
+            PipChange::Bond(bond) => next.bond = bond,
             PipChange::Coat(coat) => {
                 if let Some(&who) = Who::ALL.iter().find(|&&who| Coat::of(who).contains(&coat)) {
                     next.coats[who as usize] = coat;

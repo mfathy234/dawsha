@@ -27,7 +27,7 @@ pub(super) fn companion_tick(app: &mut App) {
     if !app.settings.companion {
         return;
     }
-    if was_working && working == 0 && needs == 0 {
+    if was_working && working == 0 && needs == 0 && !super::news::settling(app) {
         if !app
             .settings
             .pip

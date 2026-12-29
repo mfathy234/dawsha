@@ -5,11 +5,12 @@
 use super::pip_wear::{self, colors, Colors};
 use super::svg_path::svg_path;
 use super::{
-    pip_cat, pip_dot, pip_fen, pip_mar3y, pip_nilo, pip_person, pip_pim, pip_pixel, pip_toy,
+    pip_cat, pip_dot, pip_fen, pip_mar3y, pip_mien, pip_nilo, pip_person, pip_pim, pip_pixel,
+    pip_toy,
 };
 use crate::companion::Mood;
 use crate::companion_prefs::{Accessory, Coat, Who};
-use crate::gesture::Pose;
+use crate::gesture::{Gaze, Pose};
 use iced::mouse;
 use iced::widget::canvas as canvas_widget;
 use iced::widget::canvas::{self, Frame, LineCap, Path, Stroke};
@@ -120,7 +121,9 @@ pub fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
     }
     let mut pip = pip;
     if pose.lean != 0.0 {
-        let held = Vector::new(HELD.0 * scale, HELD.1 * scale);
+        // In a scene it leans on its feet; else from the point it hangs from.
+        let root = if pose.mien.is_some() { GROUND } else { HELD };
+        let held = Vector::new(root.0 * scale, root.1 * scale);
         frame.translate(held);
         frame.rotate(pose.lean);
         frame.translate(Vector::new(-held.x, -held.y));
@@ -167,17 +170,17 @@ fn draw_puppy(
     scale: f32,
 ) {
     if asleep {
-        draw_sleeping(frame, eyes, mouth, wear, pip);
+        draw_sleeping(frame, eyes, mouth, wear, pip, scale);
         frame.translate(Vector::new(0.0, 26.0));
         frame.scale_nonuniform(Vector::new(1.0, 0.8));
     } else {
-        draw_sitting(frame, eyes, mouth, wear, pip);
+        draw_sitting(frame, eyes, mouth, wear, pip, scale);
         frame.translate(Vector::new(pip.pose.nod.0, pip.pose.nod.1));
     }
     pip_wear::draw(frame, pip.accessory, wear, scale);
 }
 
-fn draw_sitting(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors, pip: Pip) {
+fn draw_sitting(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors, pip: Pip, px: f32) {
     let pose = pip.pose;
     turned(frame, TAIL_ROOT, pose.tail, |f| {
         fill_path(f, TAIL_SIT, wear.accent)
@@ -186,7 +189,7 @@ fn draw_sitting(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors, pip: 
     ellipse(frame, (64.0, 108.0), (11.0, 10.0), white(0.32));
     frame.with_save(|f| {
         f.translate(Vector::new(pose.nod.0, pose.nod.1));
-        head(f, eyes, mouth, wear, pip);
+        head(f, eyes, mouth, wear, pip, px);
     });
     ellipse(frame, (52.0, 119.0 - pose.paws.0), (9.0, 6.0), wear.accent);
     ellipse(frame, (76.0, 119.0 - pose.paws.1), (9.0, 6.0), wear.accent);
@@ -211,33 +214,36 @@ pub(super) fn turned(
     });
 }
 
-fn draw_sleeping(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors, pip: Pip) {
+fn draw_sleeping(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors, pip: Pip, px: f32) {
     fill_path(frame, TAIL_SLEEP, wear.accent);
     ellipse(frame, (64.0, 112.0), (34.0, 10.0), wear.body);
     frame.with_save(|f| {
         f.translate(Vector::new(0.0, 26.0));
         f.scale_nonuniform(Vector::new(1.0, 0.8));
-        head(f, eyes, mouth, wear, pip);
+        head(f, eyes, mouth, wear, pip, px);
     });
     ellipse(frame, (46.0, 118.0), (12.0, 6.0), wear.accent);
     ellipse(frame, (70.0, 119.0), (10.0, 5.0), wear.accent);
 }
 
-fn head(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors, pip: Pip) {
+fn head(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors, pip: Pip, px: f32) {
     ellipse(frame, (64.0, 64.0), (50.0, 44.0), wear.body);
     ellipse(frame, (64.0, 85.0), (21.0, 14.0), white(0.2));
     fill_path(frame, EAR_LEFT, wear.accent);
     fill_path(frame, EAR_RIGHT, wear.accent);
     fill_path(frame, TUFT, wear.accent);
-    eyes_of(frame, eyes, wear, pip.look, pip.pose.lids);
-    ellipse(frame, (25.0, 82.0), (9.0, 5.2), wear.cheek);
-    ellipse(frame, (103.0, 82.0), (9.0, 5.2), wear.cheek);
+    gaze(frame, eyes, wear, pip.look, &pip, px);
+    let warm = pip_mien::blush(pip.pose.mien);
+    let cheek = (9.0 + warm.0, 5.2 + warm.1);
+    ellipse(frame, (25.0, 82.0), cheek, wear.cheek);
+    ellipse(frame, (103.0, 82.0), cheek, wear.cheek);
     fill_path(frame, NOSE, wear.ink);
     if pip.pose.yawn > 0.2 {
         yawn(frame, pip.pose.yawn, wear);
-    } else {
+    } else if !lips(frame, wear, &pip, px, 84.0) {
         mouth_of(frame, mouth, wear);
     }
+    pip_mien::worn_flower(frame, pip.pose.mien, (92.0, 28.0));
 }
 
 pub(super) fn yawn(frame: &mut Frame, open: f32, wear: Colors) {
@@ -250,6 +256,47 @@ pub(super) fn yawn(frame: &mut Frame, open: f32, wear: Colors) {
         (2.5 + 2.5 * open, tall * 0.42),
         wear.cheek,
     );
+}
+
+fn pen(wear: Colors, px: f32) -> pip_mien::Pen {
+    pip_mien::Pen {
+        ink: wear.ink,
+        px,
+        size: 1.0,
+    }
+}
+
+/// The eyes of a companion with the common face: its own, or the ones of the scene it is in.
+pub(super) fn gaze(
+    frame: &mut Frame,
+    eyes: Eyes,
+    wear: Colors,
+    look: (f32, f32),
+    pip: &Pip,
+    px: f32,
+) {
+    const AT: [(f32, f32); 2] = [(46.0, 66.0), (82.0, 66.0)];
+    let Some(mien) = pip.pose.mien else {
+        eyes_of(frame, eyes, wear, look, pip.pose.lids);
+        return;
+    };
+    if pip_mien::eyes(frame, pen(wear, px), mien, AT) {
+        return;
+    }
+    let eyes = if mien.gaze == Gaze::Wide {
+        Eyes::Wide
+    } else {
+        Eyes::Open
+    };
+    eyes_of(frame, eyes, wear, look, pip.pose.lids);
+    pip_mien::brows(frame, pen(wear, px), mien, wear.body, look, AT);
+}
+
+/// The mouth of the scene it is in, under a nose that ends at `y`; false when it wears its own.
+pub(super) fn lips(frame: &mut Frame, wear: Colors, pip: &Pip, px: f32, y: f32) -> bool {
+    pip.pose
+        .mien
+        .is_some_and(|mien| pip_mien::lips(frame, pen(wear, px), mien, wear.cheek, (64.0, y)))
 }
 
 pub(super) fn eyes_of(frame: &mut Frame, eyes: Eyes, wear: Colors, look: (f32, f32), lids: f32) {

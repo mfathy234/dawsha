@@ -21,6 +21,12 @@ const NEEDS: Color = Color::from_rgb8(0xf5, 0x9a, 0x55);
 const DONE: Color = Color::from_rgb8(0x34, 0xd3, 0x99);
 const REST: Color = Color::from_rgb8(0xd3, 0xd3, 0xce);
 const INK: Color = Color::from_rgb8(0x26, 0x14, 0x08);
+/// The bar after a count of tasks, and what the plate takes for it.
+const BAR: Size = Size::new(46.0, 5.0);
+const BAR_GAP: f32 = 8.0;
+const TRACK: Color = Color::from_rgba8(255, 255, 255, 0.22);
+/// Between two plates over the same head.
+const APART: f32 = 3.0;
 /// From inside, words farther than this are left out.
 const FAR: f32 = 150.0;
 /// What the card of who stands near takes at the right, with its margins.
@@ -46,6 +52,8 @@ pub struct Label {
     at: Point,
     /// Whose name it is.
     who: Option<Who>,
+    /// How far the to-do list the words count has come, drawn as a bar after them.
+    share: Option<f32>,
 }
 
 impl Label {
@@ -56,8 +64,9 @@ impl Label {
 
     fn size(&self) -> Size {
         let (_, line, _) = self.role.metrics();
+        let bar = self.share.map_or(0.0, |_| BAR_GAP + BAR.width);
         Size::new(
-            text_width(&self.words, self.role, None) + PAD * 2.0,
+            text_width(&self.words, self.role, None) + PAD * 2.0 + bar,
             line + 4.0,
         )
     }
@@ -101,7 +110,21 @@ fn label(words: &str, role: Role, ink: Color, plate: Color, at: Point) -> Label 
         plate,
         at,
         who: None,
+        share: None,
     }
+}
+
+/// "3 of 7 tasks" of its to-do list, and the share that is done. A list left over from a turn long past is not told.
+fn tasks(worker: &Worker) -> Option<(String, f32)> {
+    let (done, total) = (worker.done.min(worker.total), worker.total);
+    if total == 0 || (done == total && worker.state == State::Idle) {
+        return None;
+    }
+    let word = if total == 1 { "task" } else { "tasks" };
+    Some((
+        format!("{done} of {total} {word}"),
+        done as f32 / total as f32,
+    ))
 }
 
 fn of_worker(
@@ -133,6 +156,15 @@ fn of_worker(
         }
         name
     }));
+    let head = lens.place([man.x, 27.0, man.z]);
+    let tasks = tasks(worker).zip(head).map(|((words, share), at)| Label {
+        share: Some(share),
+        ..label(&words, Role::Label, Color::WHITE, DARK, at)
+    });
+    let under = tasks
+        .as_ref()
+        .map_or(0.0, |tasks| tasks.size().height + APART);
+    labels.extend(tasks);
     if let Some(words) = cry.or_else(|| worker.tag().filter(|_| man.seated)) {
         let plate = match worker.state {
             _ if cry.is_some() => PAPER,
@@ -140,7 +172,7 @@ fn of_worker(
             State::Needs => NEEDS,
             _ => DONE,
         };
-        let over = lens.place([man.x, 27.0, man.z]);
+        let over = head.map(|at| Point::new(at.x, at.y - under));
         labels.extend(over.map(|at| label(words, Role::Label, INK, plate, at)));
     }
     labels
@@ -238,6 +270,20 @@ pub fn draw(renderer: &mut Renderer, labels: &[Label], clip: Rectangle) {
             plate(renderer, bounds, label.plate);
             let at = Point::new(bounds.x + PAD, bounds.y + 2.0);
             write(renderer, &label.words, label.role, label.ink, at, clip);
+            if let Some(share) = label.share {
+                let bar = Rectangle::new(
+                    Point::new(
+                        bounds.x + bounds.width - PAD - BAR.width,
+                        bounds.center_y() - BAR.height / 2.0,
+                    ),
+                    BAR,
+                );
+                plate(renderer, bar, TRACK);
+                if share > 0.0 {
+                    let width = (BAR.width * share).max(BAR.height);
+                    plate(renderer, Rectangle { width, ..bar }, DONE);
+                }
+            }
         });
     }
 }

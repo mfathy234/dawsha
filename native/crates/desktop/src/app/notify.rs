@@ -33,7 +33,10 @@ struct DoneAlert {
 pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
     let open: Vec<SessionId> = app.panes.iter().map(|p| p.snapshot.session).collect();
     app.needs.retain(&open);
-    let completed = done_notices(app);
+    let mut completed = done_notices(app);
+    if super::news::settling(app) {
+        completed.clear();
+    }
     super::news::finished(app, &completed);
     let mut alerts = Vec::new();
     let mut done = Vec::new();

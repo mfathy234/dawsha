@@ -35,6 +35,9 @@ const SAME_JOB_MS: i64 = 10_000;
 /// How long a finished worker stays in the list.
 const LISTED_MS: i64 = 10 * 60 * 1000;
 const ROWS_MAX: usize = 8;
+/// How long after the app opens the sessions are only looked at: until their screens and logs are read, they seem to
+/// start and stop without doing so.
+const SETTLES: Duration = Duration::from_secs(10);
 
 /// A row of the list behind the count.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +66,25 @@ pub enum Face {
 struct Span {
     started_ms: i64,
     stopped_ms: Option<i64>,
+    /// Whether its start was seen; a session found at work when the app opened began at an unknown time.
+    seen: bool,
+}
+
+impl Span {
+    /// How long it worked, when that is known.
+    fn took(self, end_ms: i64) -> Option<String> {
+        self.seen.then(|| minutes(self.started_ms, end_ms))
+    }
+}
+
+/// Whether the app opened so short a while ago that what the sessions seem to do is not yet to be believed.
+pub(super) fn settling(app: &App) -> bool {
+    app.started.elapsed() < SETTLES
+}
+
+/// When the app opened.
+fn opened_ms(app: &App) -> i64 {
+    now_ms() - i64::try_from(app.started.elapsed().as_millis()).unwrap_or(0)
 }
 
 #[derive(Debug)]
@@ -177,7 +199,9 @@ fn cheer(app: &mut App, kind: Kind) {
 
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     spans(app);
-    questions(app);
+    if !settling(app) {
+        questions(app);
+    }
     orchestrator(app);
     let held = with_companion(app) && speaking(app);
     app.news.board.rest(now, app.news.hovered, held);
@@ -192,6 +216,7 @@ fn speaking(app: &App) -> bool {
 
 fn spans(app: &mut App) {
     let now = now_ms();
+    let seen = !settling(app);
     let panes = &app.panes;
     app.news
         .spans
@@ -202,9 +227,11 @@ fn spans(app: &mut App) {
             let span = app.news.spans.entry(session).or_insert(Span {
                 started_ms: now,
                 stopped_ms: None,
+                seen,
             });
             if span.stopped_ms.is_some_and(|at| now - at > SAME_JOB_MS) {
                 span.started_ms = now;
+                span.seen = seen;
             }
             span.stopped_ms = None;
         } else if let Some(span) = app.news.spans.get_mut(&session) {
@@ -227,6 +254,7 @@ pub(super) fn finished(app: &mut App, sessions: &[SessionId]) {
         let span = app.news.spans.get(&session).copied().unwrap_or(Span {
             started_ms: now,
             stopped_ms: None,
+            seen: false,
         });
         let end = span.stopped_ms.unwrap_or(now);
         let workers = app.news.helpers.get(&session).map_or(0, |found| {
@@ -235,18 +263,24 @@ pub(super) fn finished(app: &mut App, sessions: &[SessionId]) {
                 .filter(|each| each.started_ms >= span.started_ms - SAME_JOB_MS)
                 .count()
         });
-        let took = minutes(span.started_ms, end);
+        let took = span.took(end);
         let news = if workers > 1 {
             News::new(
                 Kind::Job,
                 format!("session:{session}:{}", span.started_ms),
                 &pane.name,
             )
-            .line(&format!("{workers} workers in {took}"))
+            .line(&match took {
+                Some(took) => format!("{workers} workers in {took}"),
+                None => format!("{workers} workers"),
+            })
         } else {
             let maker = maker_of_kind(agent);
             News::new(Kind::Done, format!("session:{session}:{end}"), &pane.name)
-                .line(&format!("{}, {took}", maker_name(maker)))
+                .line(&match took {
+                    Some(took) => format!("{}, {took}", maker_name(maker)),
+                    None => maker_name(maker).to_string(),
+                })
                 .by(maker)
         };
         tell(app, news.opens(Open::Session(session)));
@@ -497,7 +531,10 @@ fn covered(app: &App, ask: &News) -> bool {
 }
 
 fn face(app: &App) -> Option<Face> {
-    if app.settings.news.show == Show::Off || (with_companion(app) && speaking(app)) {
+    if app.settings.news.show == Show::Off
+        || settling(app)
+        || (with_companion(app) && speaking(app))
+    {
         return None;
     }
     if let Some(items) = app.news.board.front(|ask| covered(app, ask)) {

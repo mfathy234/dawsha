@@ -6,7 +6,7 @@ use iced::Color;
 use serde_json::{json, Map, Value};
 
 mod family;
-pub use family::{Member, Pick};
+pub use family::{Member, Pick, SISTERS};
 
 /// One of the eight colours Main and Second choose from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -125,8 +125,8 @@ pub struct Prefs {
     pub second: Tint,
     /// Translucent layers over the ambient light; off draws plain opaque layers.
     pub glass: bool,
-    /// Harbor's, Hearth's and Aurora's colours.
-    pub sisters: [Pick; 3],
+    /// The sisters' colours, at the places of [`Member::sister`].
+    pub sisters: [Pick; SISTERS],
 }
 
 impl Default for Prefs {
@@ -135,7 +135,7 @@ impl Default for Prefs {
             main: Tint::Green,
             second: Tint::Orange,
             glass: true,
-            sisters: [Pick::default(); 3],
+            sisters: [Pick::default(); SISTERS],
         }
     }
 }
@@ -237,7 +237,7 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> Prefs {
         .and_then(|v| v.get("glass"))
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    let mut sisters = [Pick::default(); 3];
+    let mut sisters = [Pick::default(); SISTERS];
     for member in Member::ALL {
         let Some(at) = member.sister() else {
             continue;
