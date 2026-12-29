@@ -31,8 +31,13 @@ const WIDEST: f32 = 900.0;
 const HIGHEST: f32 = 620.0;
 
 impl App {
-    /// The pane whose live terminal the card shows. Only while it does may keys go there.
+    /// The pane whose live terminal the card shows. Only while it does may keys go there, and they go to the focused
+    /// pane: a card of any other is not shown.
     pub fn workshop_pane(&self) -> Option<usize> {
+        self.chosen_pane().filter(|&index| index == self.focused)
+    }
+
+    fn chosen_pane(&self) -> Option<usize> {
         if self.layout != Layout::Workshop {
             return None;
         }
@@ -86,6 +91,14 @@ fn worker(app: &App, session: &crate::frame::model::Session, pane: &Pane) -> Wor
         total: steps.map_or(0, |steps| steps.total),
         helpers: super::news::at_work(app, session.id),
     }
+}
+
+/// The worker whose terminal is open, also when newer sessions took its desk.
+pub fn chosen(app: &App) -> Option<Worker> {
+    let index = app.workshop_pane()?;
+    let sessions = sidebar::sessions(app);
+    let session = sessions.iter().find(|session| session.pane == index)?;
+    Some(worker(app, session, app.panes.get(index)?))
 }
 
 /// The rooms with their workers, and how many sessions found no desk. Terminals without an agent have none.
@@ -150,6 +163,21 @@ pub(super) fn left(app: &mut App) {
     app.workshop = WorkshopState::default();
 }
 
+/// After every message: a page left by any way forgets its walk, and a terminal closes for good when another session
+/// takes the keys, or when its own ends or sleeps. It would come back unasked, or show one agent and type to another.
+pub(super) fn settle(app: &mut App) {
+    if app.layout != Layout::Workshop {
+        if app.workshop != WorkshopState::default() {
+            left(app);
+        }
+        return;
+    }
+    let lead = app.workshop.picked.is_some_and(|who| who.helper.is_none());
+    if lead && app.workshop_pane().is_none() {
+        app.workshop.picked = None;
+    }
+}
+
 pub(super) fn update(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
     let state = &mut app.workshop;
     match message {
@@ -181,7 +209,7 @@ pub(super) fn update(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
 
 /// Gives the terminal of the card its size and the keys, as a press on a pane does.
 fn opened(app: &mut App) {
-    let Some(index) = app.workshop_pane() else {
+    let Some(index) = app.chosen_pane() else {
         return;
     };
     super::db::beside::release_keys(app);
@@ -297,6 +325,13 @@ mod tests {
         press(&mut app, Named::Enter, none, false);
         assert_eq!(typed(&mut app), [(2, vec![27]), (2, vec![13])]);
 
+        // Another session takes the keys: the terminal closes, and Enter reaches neither.
+        let _ = crate::app::update(&mut app, Msg::Focus(0));
+        assert_eq!(app.workshop.picked, None);
+        press(&mut app, Named::Enter, none, false);
+        assert_eq!(typed(&mut app), []);
+
+        pick(&mut app, Some(Who::lead(2)));
         press(&mut app, Named::Escape, Modifiers::SHIFT, false);
         press(&mut app, Named::Enter, none, false);
         assert_eq!(typed(&mut app), []);

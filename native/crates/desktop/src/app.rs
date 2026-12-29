@@ -3141,6 +3141,7 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
     tabs::settle(app);
     moves::settle(app, shown);
     page_bar::settle(app);
+    workshop::settle(app);
     if let Some(said) = said {
         notes_history::keep(app, said);
     }

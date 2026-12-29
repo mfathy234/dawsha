@@ -1416,6 +1416,11 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
         let shown = chat::pane_chat(app, p);
         return shown.map(move |message| Msg::FromPane(session, Box::new(message)));
     }
+    pane_terminal(app, pane, i, p)
+}
+
+/// The terminal itself, whatever else the pane shows in its place.
+fn pane_terminal<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
     let focused = i == app.focused && !crate::app::db::beside::has_keys(app);
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_press(Msg::Press(i))

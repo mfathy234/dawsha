@@ -228,6 +228,10 @@ impl Camera {
             at: lerp(self.now.at, self.goal.at, near),
         };
         self.aside = to(self.aside, self.aside_goal);
+        if !walking {
+            // A jump that the walk ended lands all the same.
+            self.fall(dt);
+        }
         let end = if walking { 1.0 } else { 0.0 };
         self.inside += (end - self.inside) * share(4.5);
         if (end - self.inside).abs() < 0.002 {

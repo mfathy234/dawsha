@@ -130,7 +130,7 @@ fn live<'a>(app: &'a App, look: &Look, worker: &Worker, p: Palette) -> Option<El
         Some(end.into()),
         wide,
     );
-    let body = container(super::pane_body(app, pane, index, p));
+    let body = container(super::pane_terminal(app, pane, index, p));
     let body = body.height(high).clip(true);
     let card = column![head, ui::seam(look), body];
     Some(ui::sessions::terminal_window(look, card, wide))
@@ -180,6 +180,12 @@ pub(super) fn shown<'a>(app: &'a App, look: &Look, rooms: &[Room]) -> Option<Ele
     };
     let state = &app.workshop;
     let picked = state.picked.and_then(find).map(|found| (found, true));
+    let seated = |who: Who| find(who).is_some();
+    let lead = state.picked.filter(|who| who.helper.is_none());
+    if lead.is_some_and(|who| !seated(who)) {
+        let worker = crate::app::workshop::chosen(app)?;
+        return live(app, look, &worker, look.p).map(opaque);
+    }
     let near = state.near.filter(|_| state.walking).and_then(find);
     let ((worker, helper), open) = picked.or(near.map(|found| (found, false)))?;
     let card = match helper {
