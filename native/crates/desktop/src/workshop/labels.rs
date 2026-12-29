@@ -225,6 +225,7 @@ pub fn hint(lens: &Lens<'_>, words: &str, at: V3) -> Option<Label> {
     if edge > lens.bounds.x + half {
         hint.at.x = hint.at.x.min(edge);
     }
+    hint.at.x = hint.at.x.max(lens.bounds.x + half + PAD);
     Some(hint)
 }
 

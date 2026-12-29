@@ -824,8 +824,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let page = crate::ui::ambient::ground(&crate::ui::Look::new(p), scene, content.push(body));
     let mut layers = stack![free_places(app), page, going];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
-    // The connection form and a low chat's cards reach into Pip's corner.
-    let in_the_way = app.db.connection_dialog_open || chat::hides_pip(app);
+    // The connection form and a low chat's cards reach into Pip's corner, and so does what the hand holds in the walk.
+    let walks = app.layout == Layout::Workshop && app.workshop.walking;
+    let in_the_way = app.db.connection_dialog_open || chat::hides_pip(app) || walks;
     let mut companion = Vec::new();
     if app.settings.companion && !replaying && !app.show_settings && !in_the_way {
         companion.push(crate::ui::seat_give_way(
