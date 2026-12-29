@@ -1,8 +1,8 @@
 //! Where each worker is and what it does there, worked out from what its session does.
 
 use super::building::{Plan, CORRIDOR};
-use super::facts::Room;
-use super::math::turn;
+use super::facts::{Room, Who};
+use super::math::{turn, V3};
 use super::people::{Doing, Pose};
 use crate::frame::model::State;
 use std::collections::HashMap;
@@ -22,6 +22,9 @@ const TEA: [(f32, f32); AT_TEA] = [
 /// How long a finished worker hops and its confetti flies, and how long a box flies to the shelf.
 pub const PARTY: f32 = 2.4;
 pub const FLIGHT: f32 = 0.8;
+/// Where helpers sit: along from the desk of who they work for, and before it.
+pub const HELPERS: [f32; 3] = [0.0, -17.0, 17.0];
+pub const BEFORE_DESK: f32 = 36.0;
 /// How long a worker is dizzy after a hit.
 pub const DIZZY: f32 = 1.5;
 const CRIES: [&str; 5] = [
@@ -48,25 +51,11 @@ pub struct Man {
     /// Seconds since it finished, and since its last step was done.
     pub party: Option<f32>,
     pub flight: Option<f32>,
-    /// Seconds since the person hit it, and how often they did.
-    pub hit: Option<f32>,
-    hits: usize,
 }
 
 impl Man {
     pub fn walks(&self) -> bool {
         !self.path.is_empty()
-    }
-
-    pub fn take_hit(&mut self) {
-        self.hit = Some(0.0);
-        self.hits += 1;
-    }
-
-    /// What it says while it is dizzy.
-    pub fn cry(&self) -> Option<&'static str> {
-        self.hit?;
-        Some(CRIES[(self.hits + self.room + self.desk) % CRIES.len()])
     }
 
     /// Its own rhythm, so no two move alike.
@@ -103,6 +92,8 @@ impl Man {
 #[derive(Debug, Default)]
 pub struct Crew {
     pub men: HashMap<u64, Man>,
+    /// Seconds since the last hit of each that got one, and how many it got.
+    hits: HashMap<Who, (f32, usize)>,
     opened: bool,
 }
 
@@ -140,8 +131,6 @@ impl Crew {
                     done: worker.done,
                     party: None,
                     flight: None,
-                    hit: None,
-                    hits: 0,
                 };
                 // Whoever is here when the page opens is in place; a later one comes in by the door.
                 let late = self.opened && !still && !self.men.contains_key(&worker.id);
@@ -178,6 +167,7 @@ impl Crew {
             }
         }
         self.men.retain(|id, _| open.contains(id));
+        self.hits.retain(|who, _| open.contains(&who.session));
         self.opened = true;
     }
 
@@ -191,13 +181,58 @@ impl Crew {
 
     /// Lets the dizzy ones come round, also where nothing else moves.
     pub fn recover(&mut self, dt: f32) {
-        for man in self.men.values_mut() {
-            man.hit = man.hit.map(|t| t + dt).filter(|t| *t < DIZZY);
+        for (age, _) in self.hits.values_mut() {
+            *age = (*age + dt).min(DIZZY);
         }
     }
 
     pub fn dizzy(&self) -> bool {
-        self.men.values().any(|man| man.hit.is_some())
+        self.hits.values().any(|(age, _)| *age < DIZZY)
+    }
+
+    pub fn take_hit(&mut self, who: Who) {
+        let (age, many) = self.hits.entry(who).or_insert((0.0, 0));
+        (*age, *many) = (0.0, *many + 1);
+    }
+
+    /// Seconds since a hit it is still dizzy from.
+    pub fn hit(&self, who: Who) -> Option<f32> {
+        self.hits
+            .get(&who)
+            .map(|(age, _)| *age)
+            .filter(|age| *age < DIZZY)
+    }
+
+    /// What it says while it is dizzy.
+    pub fn cry(&self, who: Who) -> Option<&'static str> {
+        self.hit(who)?;
+        let (_, many) = self.hits.get(&who)?;
+        let own = who.helper.unwrap_or(who.session) % CRIES.len() as u64;
+        Some(CRIES[(many + own as usize) % CRIES.len()])
+    }
+
+    /// Everybody with their place: the workers, and the helpers before their desks.
+    pub fn everybody(&self, rooms: &[Room], plan: &Plan) -> Vec<(Who, V3)> {
+        let mut all = Vec::new();
+        for (room, held) in rooms.iter().enumerate() {
+            for (desk, worker) in held.desks.iter().enumerate() {
+                if let Some(man) = self.men.get(&worker.id) {
+                    let up = if man.seated { 16.0 } else { 7.0 };
+                    all.push((Who::lead(worker.id), [man.x, up, man.z]));
+                }
+                let Some(at) = plan.desk(room, desk) else {
+                    continue;
+                };
+                for (helper, along) in worker.helpers.iter().zip(HELPERS) {
+                    let who = Who {
+                        session: worker.id,
+                        helper: Some(helper.key),
+                    };
+                    all.push((who, [at.0 + along, 5.0, at.1 + BEFORE_DESK]));
+                }
+            }
+        }
+        all
     }
 
     /// Whether somebody walks, hops or sends a box to the shelf.

@@ -3,7 +3,7 @@
 use super::building::{Plan, DEPTH};
 use super::camera::Sight;
 use super::crew::{Crew, Man};
-use super::facts::{Room, Worker};
+use super::facts::{Room, Who, Worker};
 use super::math::{project, V3};
 use crate::frame::model::State;
 use crate::ui::{fit_width, text_width, Role};
@@ -23,12 +23,13 @@ const REST: Color = Color::from_rgb8(0xd3, 0xd3, 0xce);
 const INK: Color = Color::from_rgb8(0x26, 0x14, 0x08);
 /// From inside, words farther than this are left out.
 const FAR: f32 = 150.0;
-const KEYS: [(&str, &str); 7] = [
+const KEYS: [(&str, &str); 8] = [
     ("W A S D", "walk"),
     ("Drag", "look around"),
     ("Click", "hit"),
     ("R", "hammer or slipper"),
-    ("E", "talk"),
+    ("E", "look closer"),
+    ("Space", "jump"),
     ("Shift", "run"),
     ("Esc", "leave"),
 ];
@@ -93,15 +94,26 @@ fn label(words: &str, role: Role, ink: Color, plate: Color, at: Point) -> Label 
     }
 }
 
-fn of_worker(lens: &Lens<'_>, plan: &Plan, worker: &Worker, man: &Man) -> Vec<Label> {
+fn of_worker(
+    lens: &Lens<'_>,
+    plan: &Plan,
+    worker: &Worker,
+    man: &Man,
+    cry: Option<&str>,
+) -> Vec<Label> {
     let mut labels = Vec::new();
     let desk = plan.desk(man.room, man.desk).filter(|_| man.seated);
     let place = match desk {
         Some((x, z)) => lens.place([x, 0.0, z + 27.0]),
         None => lens.place([man.x, 17.0, man.z]),
     };
-    labels.extend(place.map(|at| label(&worker.name, Role::Secondary, Color::WHITE, DARK, at)));
-    let cry = man.cry();
+    labels.extend(place.map(|at| {
+        let mut name = label(&worker.name, Role::Secondary, Color::WHITE, DARK, at);
+        if let Some(team) = worker.team() {
+            name.words = format!("{} \u{b7} {team}", name.words);
+        }
+        name
+    }));
     if let Some(words) = cry.or_else(|| worker.tag().filter(|_| man.seated)) {
         let plate = match worker.state {
             _ if cry.is_some() => PAPER,
@@ -119,7 +131,12 @@ fn of_worker(lens: &Lens<'_>, plan: &Plan, worker: &Worker, man: &Man) -> Vec<La
 pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<Label> {
     let mut labels = Vec::new();
     for spot in &plan.spots {
-        let high = if spot.upper { 44.0 } else { 40.0 };
+        // Under the ceiling for whoever is inside, over the wall for whoever looks from outside.
+        let high = match lens.inside {
+            Some(_) => 35.0,
+            None if spot.upper => 44.0,
+            None => 40.0,
+        };
         let name = spot.room.and_then(|at| rooms.get(at)).map(|r| &r.name);
         let place = lens.place([spot.x + 22.0, high, spot.z]);
         if let Some((name, at)) = name.zip(place) {
@@ -128,14 +145,20 @@ pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<
     }
     for worker in rooms.iter().flat_map(|room| &room.desks) {
         if let Some(man) = crew.men.get(&worker.id) {
-            labels.extend(of_worker(lens, plan, worker, man));
+            let cry = crew.cry(Who::lead(worker.id));
+            labels.extend(of_worker(lens, plan, worker, man, cry));
         }
+    }
+    for (who, [x, _, z]) in crew.everybody(rooms, plan) {
+        let cry = crew.cry(who).filter(|_| who.helper.is_some());
+        let place = cry.and_then(|words| Some((words, lens.place([x, 17.0, z])?)));
+        labels.extend(place.map(|(words, at)| label(words, Role::Label, INK, PAPER, at)));
     }
     debug_assert!(plan.spots.iter().all(|spot| spot.z < DEPTH));
     labels
 }
 
-/// "E  Talk to Checkout bug", over whoever stands before the person.
+/// "E  Look at Checkout bug", over whoever stands before the person.
 pub fn hint(lens: &Lens<'_>, words: &str, at: V3) -> Option<Label> {
     let at = lens.place(at)?;
     // It stays in the picture, however close the person comes.
@@ -213,14 +236,18 @@ pub fn keys(renderer: &mut Renderer, area: Rectangle) {
     const BETWEEN: f32 = 16.0;
     const GAP: f32 = 5.0;
     let wide = |words: &str, role| text_width(words, role, None).ceil();
-    let long: f32 = KEYS
-        .iter()
-        .map(|(key, does)| wide(key, Role::CardTitle) + GAP + wide(does, Role::Body) + BETWEEN)
-        .sum();
-    let size = Size::new(long + BETWEEN, 32.0);
-    if size.width > area.width {
-        return;
+    let long = |keys: &[(&str, &str)]| -> f32 {
+        let one = |(key, does): &(&str, &str)| {
+            wide(key, Role::CardTitle) + GAP + wide(does, Role::Body) + BETWEEN
+        };
+        keys.iter().map(one).sum::<f32>() + BETWEEN
+    };
+    // Where there is no room for all, the least needed go; the way out stays.
+    let mut shown = KEYS.to_vec();
+    while shown.len() > 2 && long(&shown) > area.width - BETWEEN {
+        shown.remove(shown.len() - 2);
     }
+    let size = Size::new(long(&shown), 32.0);
     let corner = Point::new(
         area.x + (area.width - size.width) / 2.0,
         area.y + area.height - size.height - 14.0,
@@ -228,7 +255,7 @@ pub fn keys(renderer: &mut Renderer, area: Rectangle) {
     renderer.with_layer(area, |renderer| {
         plate(renderer, Rectangle::new(corner, size), DARK);
         let mut x = corner.x + BETWEEN;
-        for (key, does) in KEYS {
+        for (key, does) in shown {
             let y = corner.y + 6.0;
             write(
                 renderer,

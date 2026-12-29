@@ -5,7 +5,7 @@ use super::{
     maker_name, maker_of_kind, minutes, refresh, running, tell, Msg, NewsMsg, READ_BUSY, READ_QUIET,
 };
 use crate::app::chat_reader::ChatReader;
-use crate::app::App;
+use crate::app::{App, Layout};
 use crate::news::{Kind, News, Open, Show};
 use dawsha_agents::worker_logs::WorkerState;
 use dawsha_agents::workers::AgentKind;
@@ -25,6 +25,8 @@ pub struct Found {
     pub(super) state: WorkerState,
     pub(super) started_ms: i64,
     pub(super) ended_ms: i64,
+    /// The last things it did, the newest at the end.
+    pub(super) recent: Vec<String>,
 }
 
 /// One session's helpers; None when they could not be read.
@@ -32,7 +34,12 @@ pub type Read = (u64, Option<Vec<Found>>);
 
 /// Reads the helpers of the open agent sessions off the window's thread.
 pub(super) fn read(app: &mut App, now: Instant) -> Task<Msg> {
-    if app.news.reading || app.settings.news.show == Show::Off {
+    if app.news.reading {
+        return Task::none();
+    }
+    // The workshop shows the helpers also to who wants no news of them.
+    if app.settings.news.show == Show::Off && app.layout != Layout::Workshop {
+        app.news.helpers.clear();
         return Task::none();
     }
     let busy = app.news.spans.values().any(|s| s.stopped_ms.is_none()) || running(app) > 0;
@@ -113,6 +120,7 @@ fn found(
             state: worker.state,
             started_ms: worker.started_at_ms,
             ended_ms: worker.ended_at_ms,
+            recent: recent(worker.recent, worker.activity),
         })
         .collect();
     for helper in helpers {
@@ -120,7 +128,7 @@ fn found(
             continue;
         }
         let name = if helper.label.is_empty() {
-            helper.activity
+            helper.activity.clone()
         } else {
             helper.label
         };
@@ -136,9 +144,18 @@ fn found(
             },
             started_ms: helper.started_at_ms,
             ended_ms: helper.ended_at_ms,
+            recent: recent(helper.recent, helper.activity),
         });
     }
     Some(found)
+}
+
+/// The last things a helper did, with the one it is at now where the list has none.
+fn recent(list: Vec<String>, now: String) -> Vec<String> {
+    if list.is_empty() && !now.is_empty() {
+        return vec![now];
+    }
+    list
 }
 
 /// The helpers that ended since the last read of their session. The first read of a session says nothing.
@@ -216,6 +233,7 @@ mod tests {
             state,
             started_ms: 0,
             ended_ms: 0,
+            recent: Vec::new(),
         }
     }
 

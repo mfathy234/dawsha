@@ -18,5 +18,5 @@ pub mod stage;
 mod tests;
 mod weapon;
 
-pub use facts::{Room, Worker};
+pub use facts::{Helper, Room, Who, Worker};
 pub use stage::{stage, StageMsg, View};

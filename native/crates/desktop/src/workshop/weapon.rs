@@ -7,9 +7,6 @@ use super::camera::{Camera, Sight};
 /// How long a blow takes, and when in it the toy lands.
 const SWING: f32 = 0.42;
 const LANDS: f32 = 0.15;
-/// How near a worker has to stand.
-pub const REACH: f32 = 44.0;
-
 /// What the person holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Toy {
@@ -27,10 +24,10 @@ const HAMMER: [(Size, u32); 5] = [
 ];
 const SLIPPER: [(Size, u32); 5] = [
     ([-1.9, -5.0, -0.5, 3.8, 11.6, 1.0], 0x2f_9e8f),
-    ([-1.5, -4.6, -0.7, 3.0, 10.8, 0.3], 0xf4_ddb8),
-    ([-2.1, 2.4, -1.9, 4.2, 1.5, 0.7], 0x26_5fb0),
-    ([-2.1, 2.4, -1.4, 0.5, 1.5, 1.2], 0x26_5fb0),
-    ([1.6, 2.4, -1.4, 0.5, 1.5, 1.2], 0x26_5fb0),
+    ([-1.5, -4.6, 0.4, 3.0, 10.8, 0.3], 0xf4_ddb8),
+    ([-2.1, 1.2, 1.2, 4.2, 2.2, 0.7], 0x26_5fb0),
+    ([-2.1, 1.2, 0.2, 0.5, 2.2, 1.2], 0x26_5fb0),
+    ([1.6, 1.2, 0.2, 0.5, 2.2, 1.2], 0x26_5fb0),
 ];
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -87,7 +84,7 @@ impl Weapon {
             .turned(0.35)
             .nodding(-0.25 - down * 1.25)
             .leaning(-0.16 + down * 0.4)
-            .sized(0.17);
+            .sized(0.125);
         let blocks = match self.toy {
             Toy::Hammer => HAMMER,
             Toy::Slipper => SLIPPER,

@@ -14,8 +14,10 @@ use crate::gesture::Gesture;
 use crate::mini::Pill;
 use crate::news::{Board, Kind, News, Open, Place, Show};
 use crate::pane::status_tail;
+use crate::pane::Kind as PaneKind;
 use crate::pip_life::{NoteKind, PipAct, Sound};
 use crate::pip_stats::Stat;
+use crate::workshop::facts::Helper;
 use dawsha_agents::worker_logs::WorkerState;
 use dawsha_core::ids::SessionId;
 use dawsha_models::Maker;
@@ -383,6 +385,31 @@ fn working_steps(app: &App) -> impl Iterator<Item = &Step> {
         .filter(|run| run.is_open())
         .flat_map(|run| &run.tasks)
         .filter(|task| matches!(task.state, TaskState::Working | TaskState::Checking))
+}
+
+/// The helpers that work for a session now, the oldest first, for its room in the workshop.
+pub(super) fn at_work(app: &App, session: u64) -> Vec<Helper> {
+    let found = app
+        .news
+        .helpers
+        .get(&session)
+        .map_or(&[][..], Vec::as_slice);
+    let mut found: Vec<&Found> = found
+        .iter()
+        .filter(|each| each.state == WorkerState::Running)
+        .collect();
+    found.sort_by_key(|each| (each.started_ms, &each.id));
+    let helper = |each: &&Found| Helper {
+        key: crate::workshop::facts::key_of(&each.id),
+        name: crate::news::one_line(&each.name, 60),
+        kind: match each.maker {
+            Maker::Codex | Maker::Local => PaneKind::Codex,
+            Maker::Antigravity => PaneKind::Antigravity,
+            Maker::Claude => PaneKind::Claude,
+        },
+        recent: each.recent.clone(),
+    };
+    found.iter().map(helper).collect()
 }
 
 fn running(app: &App) -> usize {

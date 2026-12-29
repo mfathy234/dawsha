@@ -217,7 +217,6 @@ mod work_releases;
 mod work_releases_cards;
 mod workshop;
 
-pub(crate) use sidebar::running_agents;
 mod work_rows;
 mod work_sessions;
 mod work_tickets;

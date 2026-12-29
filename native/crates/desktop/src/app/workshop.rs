@@ -5,17 +5,18 @@ use super::sessions::SessionsMsg;
 use super::{sidebar, App, Layout, Msg};
 use crate::frame::model::{project_color, sort_projects, State};
 use crate::pane::{Kind, Pane};
-use crate::workshop::facts::{rooms, Room, Worker};
+use crate::workshop::facts::{rooms, Room, Who, Worker};
 use crate::workshop::StageMsg;
+use dawsha_core::message::HistoryRow;
 use iced::Task;
 
 /// What the page remembers while it is open.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkshopState {
     pub walking: bool,
-    pub picked: Option<u64>,
+    pub picked: Option<Who>,
     /// Who stands before the person, inside.
-    pub near: Option<u64>,
+    pub near: Option<Who>,
     pub resets: u32,
 }
 
@@ -41,7 +42,7 @@ fn worker(app: &App, session: &crate::frame::model::Session, pane: &Pane) -> Wor
         limited: super::limit_switch::is_limited(app, id),
         done: steps.map_or(0, |steps| steps.done),
         total: steps.map_or(0, |steps| steps.total),
-        helpers: crate::view::running_agents(app, pane),
+        helpers: super::news::at_work(app, session.id),
     }
 }
 
@@ -69,16 +70,26 @@ pub fn building(app: &App) -> (Vec<Room>, usize) {
     rooms(held.collect())
 }
 
-/// The last lines on a session's screen, without the empty ones and the frames around them.
-pub fn screen(app: &App, session: u64, most: usize) -> Vec<String> {
+/// The last rows on a session's screen in their colours, without the empty ones and the frames around them.
+pub fn screen(app: &App, session: u64, most: usize) -> (Kind, Vec<HistoryRow>) {
     let mut panes = app.panes.iter();
     let Some(pane) = panes.find(|pane| pane.snapshot.session.0 == session) else {
-        return Vec::new();
+        return (Kind::Shell, Vec::new());
     };
-    let says = |line: &String| line.chars().any(char::is_alphanumeric);
-    let lines: Vec<String> = pane.reading_lines().into_iter().filter(says).collect();
-    let from = lines.len().saturating_sub(most);
-    lines[from..].to_vec()
+    // Scrolled back, the colours held are those of the older rows.
+    let styles = match pane.offset {
+        0 => pane.snapshot.styles.as_slice(),
+        _ => &[],
+    };
+    let says = |(_, line): &(usize, &String)| line.chars().any(char::is_alphanumeric);
+    let rows: Vec<_> = pane.live_lines().iter().enumerate().filter(says).collect();
+    let from = rows.len().saturating_sub(most);
+    let row = |&(at, line): &(usize, &String)| HistoryRow {
+        text: line.clone(),
+        runs: styles.get(at).cloned().unwrap_or_default(),
+        ..HistoryRow::default()
+    };
+    (pane.kind, rows[from..].iter().map(row).collect())
 }
 
 /// Leaving the page also leaves the walk.

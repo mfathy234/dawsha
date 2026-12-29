@@ -36,7 +36,7 @@ impl Place {
         }
     }
 
-    fn point(&self, x: f32, y: f32, z: f32) -> V3 {
+    pub fn point(&self, x: f32, y: f32, z: f32) -> V3 {
         [0, 1, 2].map(|i| self.at[i] + self.x[i] * x + self.y[i] * y + self.z[i] * z)
     }
 
@@ -141,6 +141,21 @@ impl Blocks {
     /// A block that takes light and throws a shadow.
     pub fn solid(&mut self, place: &Place, size: Size, rgb: u32) {
         self.put(place, size, rgb, 0.0);
+    }
+
+    /// A solid block with the grain of wood.
+    pub fn wood(&mut self, place: &Place, size: Size, rgb: u32) {
+        self.put(place, size, rgb, 0.1);
+    }
+
+    /// A solid block that is one of many in a figure, so its own edges stay sharp.
+    pub fn part(&mut self, place: &Place, size: Size, rgb: u32) {
+        self.put(place, size, rgb, 0.2);
+    }
+
+    /// A block over everything that lets the sun through.
+    pub fn ceiling(&mut self, place: &Place, size: Size, rgb: u32) {
+        self.put(place, size, rgb, 0.4);
     }
 
     /// A block that shines its own colour.

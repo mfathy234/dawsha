@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const CORNERS: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 const SMOOTH: u32 = 4;
 const SHADE: u32 = 2048;
 /// Lamps the shader has room for.
@@ -31,6 +32,8 @@ pub struct Frame {
     pub clear: Blocks,
     pub scene: Vec<f32>,
     pub sky: [f32; 4],
+    /// The lens in plain numbers, as [`super::camera::Sight`] has it.
+    pub glass: [f32; 4],
     /// The radius of the picture's corners.
     pub round: f32,
 }
@@ -90,6 +93,8 @@ struct Canvas {
     smooth: wgpu::TextureView,
     depth: wgpu::TextureView,
     done: wgpu::TextureView,
+    corners: wgpu::TextureView,
+    corner_group: wgpu::BindGroup,
     shade: wgpu::TextureView,
     shade_group: wgpu::BindGroup,
     show_group: wgpu::BindGroup,
@@ -100,6 +105,8 @@ pub struct Painter {
     clear: wgpu::RenderPipeline,
     shading: wgpu::RenderPipeline,
     show: wgpu::RenderPipeline,
+    corners: wgpu::RenderPipeline,
+    corner_layout: wgpu::BindGroupLayout,
     shade_layout: wgpu::BindGroupLayout,
     show_layout: wgpu::BindGroupLayout,
     shade_sampler: wgpu::Sampler,
@@ -165,10 +172,14 @@ const NUMBERS_KIND: wgpu::BindingType = wgpu::BindingType::Buffer {
 };
 
 const fn picture_kind(sample_type: wgpu::TextureSampleType) -> wgpu::BindingType {
+    many_kind(sample_type, false)
+}
+
+const fn many_kind(sample_type: wgpu::TextureSampleType, multisampled: bool) -> wgpu::BindingType {
     wgpu::BindingType::Texture {
         sample_type,
         view_dimension: wgpu::TextureViewDimension::D2,
-        multisampled: false,
+        multisampled,
     }
 }
 
@@ -278,7 +289,10 @@ impl Pipeline for Painter {
         let depth_kind = picture_kind(wgpu::TextureSampleType::Depth);
         let shade_layout = layout(device, &[depth_kind, compared]);
         let color_kind = picture_kind(wgpu::TextureSampleType::Float { filterable: true });
-        let show_layout = layout(device, &[color_kind, filtered, NUMBERS_KIND]);
+        let show_layout = layout(device, &[color_kind, filtered, NUMBERS_KIND, color_kind]);
+        let deep_kind = many_kind(wgpu::TextureSampleType::Depth, true);
+        let corner_layout = layout(device, &[deep_kind, NUMBERS_KIND]);
+        let corner_module = device.create_shader_module(wgpu::include_wgsl!("corners.wgsl"));
         let blocks = Way {
             module: &module,
             vertex: "block_vertex",
@@ -330,6 +344,20 @@ impl Pipeline for Painter {
                     samples: 1,
                 },
             ),
+            corners: pipeline(
+                device,
+                &Way {
+                    module: &corner_module,
+                    vertex: "corner_vertex",
+                    fragment: Some("corner_color"),
+                    layouts: &[&corner_layout],
+                    format: CORNERS,
+                    blend: None,
+                    blocks: false,
+                    writes_depth: false,
+                    samples: 1,
+                },
+            ),
             blocks: pipeline(device, &blocks),
             scene_group: group(device, &scene_layout, vec![scene.as_entire_binding()]),
             shade_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
@@ -337,7 +365,7 @@ impl Pipeline for Painter {
                 ..linear.clone()
             }),
             show_sampler: device.create_sampler(&linear),
-            page: uniform(device, 4),
+            page: uniform(device, 8),
             plain: !format.is_srgb(),
             still: Store::new(device, 0),
             moving: Store::new(device, 0),
@@ -345,6 +373,7 @@ impl Pipeline for Painter {
             scene,
             shade_layout,
             show_layout,
+            corner_layout,
             still_stamp: None,
             canvas: None,
             stamp: None,
@@ -366,10 +395,17 @@ impl Painter {
         use wgpu::BindingResource::{Sampler, TextureView};
         let done = picture(device, size, 1, COLOR, true);
         let shade = picture(device, (SHADE, SHADE), 1, DEPTH, true);
+        let depth = picture(device, size, SMOOTH, DEPTH, true);
+        let half = (size.0.div_ceil(2), size.1.div_ceil(2));
+        let corners = picture(device, half, 1, CORNERS, true);
         Canvas {
             size,
+            corner_group: group(
+                device,
+                &self.corner_layout,
+                vec![TextureView(&depth), self.page.as_entire_binding()],
+            ),
             smooth: picture(device, size, SMOOTH, COLOR, false),
-            depth: picture(device, size, SMOOTH, DEPTH, false),
             shade_group: group(
                 device,
                 &self.shade_layout,
@@ -382,8 +418,11 @@ impl Painter {
                     TextureView(&done),
                     Sampler(&self.show_sampler),
                     self.page.as_entire_binding(),
+                    TextureView(&corners),
                 ],
             ),
+            depth,
+            corners,
             done,
             shade,
         }
@@ -443,6 +482,23 @@ impl Painter {
         self.moving.draw(&mut pass);
         pass.set_pipeline(&self.clear);
         self.glass.draw(&mut pass);
+        drop(pass);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("workshop corners"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &canvas.corners,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.corners);
+        pass.set_bind_group(0, &canvas.corner_group, &[]);
+        pass.draw(0..3, 0..1);
     }
 }
 
@@ -472,7 +528,8 @@ impl Primitive for Picture {
             None => painter.canvas(device, size),
         };
         let plain = f32::from(u8::from(painter.plain));
-        let page = [size.0 as f32, size.1 as f32, frame.round * scale, plain];
+        let mut page = vec![size.0 as f32, size.1 as f32, frame.round * scale, plain];
+        page.extend(frame.glass);
         queue.write_buffer(&painter.page, 0, &bytes(&page));
         painter.fill(device, queue, frame);
         let mut encoder = device.create_command_encoder(&Default::default());

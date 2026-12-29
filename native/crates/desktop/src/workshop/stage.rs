@@ -5,12 +5,12 @@ use super::building::{shell, Plan, Shell};
 use super::camera::{Camera, Keys, Sight};
 use super::cat::Cat;
 use super::crew::Crew;
-use super::facts::Room;
+use super::facts::{Room, Who};
 use super::gpu::{Frame, Picture};
 use super::labels::{self, Label, Lens};
 use super::math::V3;
 use super::picture::Moment;
-use super::weapon::{self, Weapon};
+use super::weapon::Weapon;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Tree};
 use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell as Sent, Widget};
@@ -32,7 +32,8 @@ const AWAY: Duration = Duration::from_millis(125);
 const DRAG: f32 = 6.0;
 /// How near a click has to be to somebody.
 const REACH: f32 = 34.0;
-/// How near somebody has to stand to talk, inside, and how straight before the person.
+const SMALL: f32 = 16.0;
+/// How near somebody has to stand to talk to them or to hit them, inside, and how straight before the person.
 const TALK: f32 = 58.0;
 const BEFORE: f32 = 0.72;
 /// Mar3y is small and quick, so it counts from farther away, more to the side, and a click near it is enough.
@@ -44,11 +45,11 @@ const CAT_REACH: f32 = 60.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StageMsg {
     /// Chose a worker, or nobody.
-    Pick(Option<u64>),
+    Pick(Option<Who>),
     /// Left the walk.
     Leave,
     /// Somebody else stands before the person now, or nobody.
-    Near(Option<u64>),
+    Near(Option<Who>),
 }
 
 /// What to show.
@@ -57,7 +58,7 @@ pub struct View {
     pub rooms: Vec<Room>,
     pub day: bool,
     pub still: bool,
-    pub picked: Option<u64>,
+    pub picked: Option<Who>,
     pub walking: bool,
     /// Whether the keys are the walk's: not while a dialog is open.
     pub keys: bool,
@@ -67,7 +68,7 @@ pub struct View {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Near {
-    Worker(u64),
+    Worker(Who),
     Cat,
 }
 
@@ -100,9 +101,9 @@ struct State {
     drag: Option<Drag>,
     near: Option<Near>,
     /// What the page was told of it.
-    told: Option<u64>,
+    told: Option<Who>,
     played: bool,
-    picked: Option<u64>,
+    picked: Option<Who>,
     walking: bool,
     resets: u32,
     away: bool,
@@ -176,30 +177,31 @@ impl World {
         (far < reach && (dx * s + dz * c) / far > straight).then_some(far)
     }
 
-    /// The toy lands on the nearest worker before the person, if one is in reach. Never on Mar3y.
-    fn land(&mut self) {
-        let near = |(id, man): (&u64, &super::crew::Man)| {
-            let far = self.before((man.x, man.z), (weapon::REACH, BEFORE))?;
-            Some((far, *id))
-        };
-        let hit = self.crew.men.iter().filter_map(near);
-        let hit = hit.min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some(man) = hit.and_then(|(_, id)| self.crew.men.get_mut(&id)) {
-            man.take_hit();
+    /// The nearest one before the person: a worker, or one of its helpers.
+    fn reached(&self, view: &View) -> Option<(f32, Who)> {
+        let all = self.crew.everybody(&view.rooms, &self.plan);
+        let near = |(who, [x, _, z]): (Who, V3)| Some((self.before((x, z), (TALK, BEFORE))?, who));
+        all.into_iter()
+            .filter_map(near)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
+    /// The toy lands on the nearest one before the person, if somebody is in reach. Never on Mar3y.
+    fn land(&mut self, view: &View) {
+        if let Some((_, who)) = self.reached(view) {
+            self.crew.take_hit(who);
         }
     }
 
     /// Whoever stands before the person, inside.
     fn near(&self, view: &View) -> Option<Near> {
-        let workers = view.rooms.iter().flat_map(|room| &room.desks);
-        let workers = workers.filter_map(|worker| {
-            let man = self.crew.men.get(&worker.id)?;
-            let far = self.before((man.x, man.z), (TALK, BEFORE))?;
-            Some((far, Near::Worker(worker.id)))
-        });
+        let worker = self
+            .reached(view)
+            .map(|(far, who)| (far, Near::Worker(who)));
         let cat = self.before((self.cat.x, self.cat.z), (CAT_TALK, CAT_BEFORE));
         let cat = cat.map(|far| (far, Near::Cat));
-        workers
+        worker
+            .into_iter()
             .chain(cat)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, near)| near)
@@ -211,22 +213,27 @@ impl World {
                 let at = [self.cat.x, 26.0, self.cat.z];
                 labels::hint(lens, "Pet Mar3y", at)
             }
-            Near::Worker(id) => {
+            Near::Worker(who) => {
+                let all = self.crew.everybody(&view.rooms, &self.plan);
+                let (_, [x, _, z]) = all.into_iter().find(|(one, _)| *one == who)?;
                 let mut workers = view.rooms.iter().flat_map(|room| &room.desks);
-                let worker = workers.find(|worker| worker.id == id)?;
-                let man = self.crew.men.get(&id)?;
-                let high = if man.seated { 36.0 } else { 27.0 };
-                let words = format!("Talk to {}", worker.name);
-                labels::hint(lens, &words, [man.x, high, man.z])
+                let worker = workers.find(|worker| worker.id == who.session)?;
+                let seated = self.crew.men.get(&who.session).is_some_and(|m| m.seated);
+                let (name, high) = match who.helper {
+                    Some(key) => (&worker.helpers.iter().find(|h| h.key == key)?.name, 20.0),
+                    None => (&worker.name, if seated { 36.0 } else { 27.0 }),
+                };
+                labels::hint(lens, &format!("Look at {name}"), [x, high, z])
             }
         }
     }
 
     /// Who is under a click.
-    fn under(&self, lens: &Lens<'_>, at: Point) -> Option<Near> {
-        let workers = self.crew.men.iter().map(|(id, man)| {
-            let up = if man.seated { 16.0 } else { 7.0 };
-            (Near::Worker(*id), [man.x, up, man.z], REACH)
+    fn under(&self, view: &View, lens: &Lens<'_>, at: Point) -> Option<Near> {
+        let all = self.crew.everybody(&view.rooms, &self.plan);
+        let workers = all.into_iter().map(|(who, place)| {
+            let least = if who.helper.is_some() { SMALL } else { REACH };
+            (Near::Worker(who), place, least)
         });
         let cat = (Near::Cat, [self.cat.x, 8.0, self.cat.z], CAT_REACH);
         // The nearer the eyes, the larger they are and so is what counts as on them.
@@ -272,7 +279,7 @@ impl State {
         }
         if view.picked != self.picked {
             self.picked = view.picked;
-            let place = view.picked.and_then(|id| world.crew.men.get(&id));
+            let place = view.picked.and_then(|who| world.crew.men.get(&who.session));
             if !view.walking {
                 let place = place.map(|man| (man.x, man.z));
                 world.camera.look_at(place, world.plan.width);
@@ -304,14 +311,19 @@ impl State {
             world.cat.step(dt, &world.plan, busy);
         }
         if world.weapon.step(dt) {
-            world.land();
+            world.land(view);
         }
         world.crew.recover(dt);
         let near = view.walking.then(|| world.near(view)).flatten();
         let turned = self.near != near;
         self.near = near;
         let played = world.weapon.moves() || world.crew.dizzy();
-        let person = keys.any() || world.camera.glides() || self.drag.is_some() || played || turned;
+        let person = keys.any()
+            || world.camera.glides()
+            || world.camera.flies()
+            || self.drag.is_some()
+            || played
+            || turned;
         // One more picture after the last star, or it would stay.
         let ended = std::mem::replace(&mut self.played, played) && !played;
         let lively = !view.still && (busy || world.crew.moves() || world.cat.moves());
@@ -384,7 +396,7 @@ impl State {
     }
 
     /// What a click or E does to somebody.
-    fn meet(&mut self, who: Option<Near>, picked: Option<u64>) -> Option<StageMsg> {
+    fn meet(&mut self, who: Option<Near>, picked: Option<Who>) -> Option<StageMsg> {
         match who {
             Some(Near::Cat) => {
                 if let Some(world) = &mut self.world {
@@ -428,8 +440,14 @@ impl<M> Stage<'_, M> {
                         state.drawn = None;
                         None
                     }
-                    Physical::Code(Code::KeyF | Code::Space) => {
+                    Physical::Code(Code::KeyF) => {
                         state.swing();
+                        None
+                    }
+                    Physical::Code(Code::Space) => {
+                        if let Some(world) = &mut state.world {
+                            world.camera.jump();
+                        }
                         None
                     }
                     Physical::Code(code) if state.key(*code, true) => None,
@@ -499,7 +517,7 @@ impl<M> Stage<'_, M> {
                 let who = state.world.as_ref().and_then(|world| {
                     let aspect = bounds.width / bounds.height.max(1.0);
                     let sight = world.camera.sight(&world.plan, aspect);
-                    world.under(&state.lens(world, &sight, bounds), drag.from)
+                    world.under(&self.view, &state.lens(world, &sight, bounds), drag.from)
                 });
                 // Inside, a click is a blow, but for Mar3y and an open card.
                 if self.view.walking && who != Some(Near::Cat) && self.view.picked.is_none() {

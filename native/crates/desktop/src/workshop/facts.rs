@@ -2,11 +2,45 @@
 
 use crate::frame::model::State;
 use crate::pane::Kind;
+use std::hash::{Hash, Hasher};
 
 /// Desks in one room.
 pub const DESKS: usize = 2;
 /// The most rooms the building gets.
 pub const ROOMS: usize = 8;
+
+/// Somebody in the building: a session, or one of the helpers that work for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Who {
+    pub session: u64,
+    pub helper: Option<u64>,
+}
+
+impl Who {
+    pub fn lead(session: u64) -> Self {
+        Self {
+            session,
+            helper: None,
+        }
+    }
+}
+
+/// A helper at work for a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Helper {
+    /// Its id in short, the same as long as it works.
+    pub key: u64,
+    pub name: String,
+    pub kind: Kind,
+    /// The last things it did, the newest at the end.
+    pub recent: Vec<String>,
+}
+
+pub fn key_of(id: &str) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    id.hash(&mut hasher);
+    hasher.finish()
+}
 
 /// One agent session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,11 +55,20 @@ pub struct Worker {
     /// The steps of its to-do list.
     pub done: usize,
     pub total: usize,
-    /// Helpers at work for it now.
-    pub helpers: usize,
+    /// Helpers at work for it now, who share its room.
+    pub helpers: Vec<Helper>,
 }
 
 impl Worker {
+    /// How many work for it, in words.
+    pub fn team(&self) -> Option<String> {
+        match self.helpers.len() {
+            0 => None,
+            1 => Some("1 helper".to_string()),
+            n => Some(format!("{n} helpers")),
+        }
+    }
+
     /// The words over its head, when it has something to say.
     pub fn tag(&self) -> Option<&'static str> {
         match self.state {

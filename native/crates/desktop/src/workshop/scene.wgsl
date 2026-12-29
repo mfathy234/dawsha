@@ -31,6 +31,11 @@ struct Point {
     @location(2) @interpolate(flat) color: vec4f,
     @location(3) in_sun: vec3f,
     @location(4) face: vec2f,
+    // Where on its side of the block a spot is, from the middle, and how far the side goes.
+    @location(5) spot: vec2f,
+    @location(6) @interpolate(flat) half_side: vec2f,
+    @location(7) @interpolate(flat) along: vec3f,
+    @location(8) @interpolate(flat) up: vec3f,
 }
 
 var<private> CORNERS: array<vec3f, 24> = array<vec3f, 24>(
@@ -59,11 +64,22 @@ fn block_vertex(@builtin(vertex_index) vertex: u32, block: Block) -> Point {
     let at = corner(vertex);
     let world = stand(block, at);
     let side = vertex / 6u;
-    var axis = vec3f(block.x.x, block.y.x, block.z.x);
+    let wide = vec3f(block.x.x, block.y.x, block.z.x);
+    let high = vec3f(block.x.y, block.y.y, block.z.y);
+    let deep = vec3f(block.x.z, block.y.z, block.z.z);
+    var axis = wide;
+    var along = deep;
+    var up = high;
+    var spot = at.zy;
     if side / 2u == 1u {
-        axis = vec3f(block.x.y, block.y.y, block.z.y);
+        axis = high;
+        along = wide;
+        up = deep;
+        spot = at.xz;
     } else if side / 2u == 2u {
-        axis = vec3f(block.x.z, block.y.z, block.z.z);
+        axis = deep;
+        along = wide;
+        spot = at.xy;
     }
     let away = select(1.0, -1.0, side % 2u == 1u);
     var point: Point;
@@ -74,13 +90,17 @@ fn block_vertex(@builtin(vertex_index) vertex: u32, block: Block) -> Point {
     let sun = scene.sun_lens * vec4f(world, 1.0);
     point.in_sun = vec3f(sun.x * 0.5 + 0.5, 0.5 - sun.y * 0.5, sun.z);
     point.face = at.xy * 2.0 - 1.0;
+    point.half_side = vec2f(length(along), length(up)) * 0.5;
+    point.spot = (spot * 2.0 - 1.0) * point.half_side;
+    point.along = along / max(length(along), 0.00001);
+    point.up = up / max(length(up), 0.00001);
     return point;
 }
 
 @vertex
 fn shade_vertex(@builtin(vertex_index) vertex: u32, block: Block) -> @builtin(position) vec4f {
-    // A block that shines throws no shadow: it is folded away.
-    if block.color.w > 0.5 {
+    // A block that shines throws no shadow, nor does the ceiling: it is folded away.
+    if block.color.w > 0.35 {
         return vec4f(2.0, 2.0, 2.0, 1.0);
     }
     return scene.sun_lens * vec4f(stand(block, corner(vertex)), 1.0);
@@ -108,12 +128,54 @@ fn film(light: vec3f) -> vec3f {
     return clamp(back * (a / b), vec3f(0.0), vec3f(1.0));
 }
 
+fn chance(at: vec2f) -> f32 {
+    return fract(sin(dot(at, vec2f(127.1, 311.7))) * 43758.547);
+}
+
+fn cloud(at: vec2f) -> f32 {
+    let cell = floor(at);
+    let part = smoothstep(vec2f(0.0), vec2f(1.0), fract(at));
+    let low = mix(chance(cell), chance(cell + vec2f(1.0, 0.0)), part.x);
+    let high = mix(chance(cell + vec2f(0.0, 1.0)), chance(cell + vec2f(1.0, 1.0)), part.x);
+    return mix(low, high, part.y);
+}
+
+// The grain of wood: long streaks along the longer way of the board, other ones on each.
+fn grain(point: Point, pixel: f32) -> f32 {
+    let lies = point.half_side.x > point.half_side.y;
+    let spot = select(point.spot.yx, point.spot, lies);
+    let board = dot(floor(point.world - point.along * point.spot.x - point.up * point.spot.y), vec3f(1.7, 9.2, 4.1));
+    let streaks = cloud(vec2f(spot.x * 0.12, spot.y * 2.4) + board) * 0.6
+        + cloud(vec2f(spot.x * 0.35, spot.y * 6.0) + board) * 0.4;
+    return 1.0 + (streaks - 0.5) * 0.42 * clamp(0.35 / pixel, 0.0, 1.0);
+}
+
+// The edges of a block are a little round: there the light meets it from both sides.
+fn rounded(point: Point, normal: vec3f, pixel: f32) -> vec3f {
+    let least = min(point.half_side.x, point.half_side.y) * 2.0;
+    let edge = min(0.55, least * 0.18);
+    let shown = clamp(edge / pixel, 0.0, 1.0);
+    let bend = clamp(1.0 - (point.half_side - abs(point.spot)) / max(edge, 0.0001), vec2f(0.0), vec2f(1.0));
+    let to = sign(point.spot) * bend * bend * 0.75 * shown;
+    return normalize(normal + point.along * to.x + point.up * to.y);
+}
+
 @fragment
 fn block_color(point: Point) -> @location(0) vec4f {
+    let pixel = max(max(fwidth(point.spot.x), fwidth(point.spot.y)), 0.0001);
     if point.color.w > 0.5 {
         return vec4f(point.color.rgb, 1.0);
     }
-    let normal = normalize(point.normal);
+    // What it is made of: 0 plain, 0.1 wood, 0.2 one of many that make a figure, 0.4 the ceiling.
+    let made = point.color.w;
+    var normal = normalize(point.normal);
+    var paint = point.color.rgb;
+    if made < 0.15 {
+        normal = rounded(point, normal, pixel);
+    }
+    if made > 0.05 && made < 0.15 {
+        paint *= grain(point, pixel);
+    }
     var light = mix(scene.ground.rgb, scene.sky.rgb, normal.y * 0.5 + 0.5);
     let facing = max(dot(normal, scene.sun_from.xyz), 0.0);
     if facing > 0.0 {
@@ -126,7 +188,7 @@ fn block_color(point: Point) -> @location(0) vec4f {
         let left = clamp(1.0 - far / lamp.w, 0.0, 1.0);
         light += scene.lamps[i * 2u + 1u].rgb * pow(left, 1.7) * max(dot(normal, to / far), 0.0);
     }
-    return vec4f(film(point.color.rgb * light), 1.0);
+    return vec4f(film(paint * light), 1.0);
 }
 
 @fragment

@@ -1,25 +1,31 @@
 //! The Workshop page: its heading, the 3D building and the card of the chosen worker.
 
+use super::terminal::sized_line;
 use crate::app::workshop::{building, has_keys, screen as screen_of, WorkshopMsg};
 use crate::app::{App, Msg};
 use crate::frame::model::State;
 use crate::pane::Kind as Agent;
 use crate::theme::Palette;
+use crate::ui::bar::thin;
+use crate::ui::chip::Tone;
 use crate::ui::tokens::{R_CONTROL, SP2, SP3, SP4, SP5};
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
 use crate::workshop::facts::summary;
-use crate::workshop::{stage, Room, View, Worker};
+use crate::workshop::{stage, Helper, Room, StageMsg, View, Who, Worker};
+use dawsha_core::ids::SessionId;
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{column, container, row, stack, Space};
+use iced::widget::text::Wrapping;
+use iced::widget::{column, container, row, stack, Column};
 use iced::{Element, Length, Padding};
 
-const CARD: f32 = 296.0;
-/// A card with the session's screen is wider, for its lines.
-const WIDE: f32 = 420.0;
-/// The steps a card lists, and the lines of the screen it shows: fewer while the person only stands near.
-const STEPS: usize = 6;
-const LINES: usize = 12;
-const GLANCE: usize = 8;
+const EMPTY: f32 = 336.0;
+/// The card of who works on what, and the room for words in it.
+const WIDE: f32 = 520.0;
+const INNER: f32 = WIDE - SP4 * 2.0;
+/// The lines of the screen a card shows, fewer while the person only stands near, and the helpers it lists.
+const LINES: usize = 16;
+const GLANCE: usize = 10;
+const TEAM: usize = 5;
 
 fn send(message: WorkshopMsg) -> Msg {
     Msg::Workshop(message)
@@ -64,13 +70,14 @@ fn head<'a>(app: &App, look: &Look, rooms: &[Room], left: usize) -> Element<'a, 
         .into()
 }
 
-fn doing(worker: &Worker) -> &'static str {
+/// How a worker does, in words and in the colour its state has everywhere.
+fn doing(worker: &Worker) -> (&'static str, Tone) {
     match worker.state {
-        _ if worker.limited => "Waits for its usage limit",
-        State::Needs => "Needs you",
-        State::Working => "Working",
-        State::Done => "Finished",
-        State::Idle | State::Exited => "Resting",
+        _ if worker.limited => ("Waits for its limit", Tone::Muted),
+        State::Needs => ("Needs you", Tone::Needs),
+        State::Working => ("Working", Tone::Working),
+        State::Done => ("Finished", Tone::Done),
+        State::Idle | State::Exited => ("Resting", Tone::Muted),
     }
 }
 
@@ -83,99 +90,192 @@ fn agent(kind: Agent) -> &'static str {
     }
 }
 
-/// What is on the session's screen now, or None where there is nothing to read.
+/// The name, how it does, and the way to close a card that was opened.
+fn title<'a>(
+    look: &Look,
+    name: &str,
+    (words, tone): (&'static str, Tone),
+    open: bool,
+) -> Element<'a, Msg> {
+    let name = ui::fit_width(name, WIDE - 190.0, Role::DialogTitle, None);
+    let mut line = row![
+        container(ui::line(look, Role::DialogTitle, Ink::Text, name)).width(Length::Fill),
+        ui::chip(look, tone, words)
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    if open {
+        let close = send(WorkshopMsg::Stage(StageMsg::Pick(None)));
+        line = line.push(ui::icon_btn(
+            look,
+            icons::CLOSE,
+            "Close",
+            IconSize::Sm,
+            false,
+            Some(close),
+        ));
+    }
+    line.into()
+}
+
+/// The session's own terminal, as it is now and in its colours, or None where there is nothing to read.
 fn screen<'a>(app: &App, look: &Look, worker: &Worker, most: usize) -> Option<Element<'a, Msg>> {
-    let lines = screen_of(app, worker.id, most);
-    if lines.is_empty() {
+    let (kind, rows) = screen_of(app, worker.id, most);
+    if rows.is_empty() {
         return None;
     }
-    let room = WIDE - SP4 * 2.0 - SP3 * 2.0;
-    let rows = lines.into_iter().map(|line| {
-        let line = ui::fit_width(line.trim_end(), room, Role::MonoSm, None);
-        Element::from(ui::line(look, Role::MonoSm, Ink::Text2, line))
+    let (size, height, _) = Role::MonoSm.metrics();
+    let drawn = rows.iter().map(|row| {
+        let row = std::slice::from_ref(row);
+        let line = sized_line(app, row, kind, look.p, (size, Wrapping::None));
+        let line = container(line).width(Length::Fill).height(height);
+        line.clip(true).into()
     });
-    let rows = iced::widget::Column::with_children(rows).width(Length::Fill);
+    let rows = Column::with_children(drawn).width(Length::Fill);
     Some(ui::well_card(look, rows, R_CONTROL).padding(SP3).into())
 }
 
-/// Who stands before the person and what is on its screen, without a press.
-fn glance<'a>(app: &App, look: &Look, worker: &Worker) -> Option<Element<'a, Msg>> {
-    let screen = screen(app, look, worker, GLANCE)?;
-    let name = ui::fit_width(&worker.name, WIDE - SP5 * 2.0, Role::CardTitle, None);
-    let body = column![ui::line(look, Role::CardTitle, Ink::Text, name), screen].spacing(SP2);
-    Some(ui::floating_card(look, body, WIDE))
-}
-
-fn card<'a>(app: &'a App, look: &Look, worker: &Worker) -> Element<'a, Msg> {
-    let screen = screen(app, look, worker, LINES);
-    let wide = if screen.is_some() { WIDE } else { CARD };
-    let close = ui::icon_btn(
-        look,
-        icons::CLOSE,
-        "Close",
-        IconSize::Sm,
-        false,
-        Some(send(WorkshopMsg::Stage(crate::workshop::StageMsg::Pick(
-            None,
-        )))),
-    );
-    let name = ui::fit_width(&worker.name, wide - 72.0, Role::DialogTitle, None);
-    let title = row![
-        container(ui::line(look, Role::DialogTitle, Ink::Text, name)).width(Length::Fill),
-        close
+/// The step it is at, with how far the whole list is.
+fn step<'a>(app: &App, look: &Look, worker: &Worker) -> Option<Element<'a, Msg>> {
+    let plan = app.todo_feed.get(&SessionId(worker.id))?;
+    if plan.total == 0 {
+        return None;
+    }
+    let count = format!("{} of {}", plan.done, plan.total);
+    let now = match plan.current.as_str() {
+        "" if plan.done == plan.total => "All steps done",
+        "" => "Between two steps",
+        now => now,
+    };
+    let now = ui::fit_width(now, INNER - 70.0, Role::Body, None);
+    let words = row![
+        container(ui::line(look, Role::Body, Ink::Text, now)).width(Length::Fill),
+        ui::line(look, Role::Secondary, Ink::Text3, count)
     ]
     .align_y(Vertical::Center);
-    let mut line = format!("{}. {}.", agent(worker.kind), doing(worker));
-    if worker.helpers > 0 {
-        let many = if worker.helpers == 1 { "" } else { "s" };
-        line = format!("{line} {} helper{many} at work.", worker.helpers);
-    }
-    let mut body = column![title, ui::line(look, Role::Body, Ink::Text2, line)].spacing(SP2);
-    if worker.state == State::Needs && !worker.limited {
-        let words = "It waits for your answer. Open the session to read all of what it asks.";
-        body = body.push(ui::tc(look, Role::Body, Ink::Needs, words).width(Length::Fill));
-    }
-    let session = dawsha_core::ids::SessionId(worker.id);
-    let steps = app.todo_plans.get(&session).map_or(&[][..], Vec::as_slice);
-    // The list opens at the step it is on, with the one before it.
-    let on = steps.iter().take_while(|s| s.status == "completed").count();
-    let from = on.saturating_sub(1).min(steps.len().saturating_sub(STEPS));
-    for step in steps.iter().skip(from).take(STEPS) {
-        let done = step.status == "completed";
-        let ink = if done { Ink::Text3 } else { Ink::Text };
-        let words = ui::fit_width(&step.label, wide - 64.0, Role::Body, None);
-        let mark = if done {
-            icons::CHECK
-        } else {
-            icons::CHEVRON_RIGHT
-        };
-        body = body.push(
+    let part = plan.done as f32 / plan.total as f32;
+    Some(column![words, thin(look, part)].spacing(SP2).into())
+}
+
+/// Each helper with the thing it does now.
+fn team<'a>(look: &Look, worker: &Worker) -> Option<Element<'a, Msg>> {
+    let words = worker.team()?;
+    let mut list = column![ui::line(look, Role::Secondary, Ink::Text3, words)].spacing(SP2);
+    for helper in worker.helpers.iter().take(TEAM) {
+        let name = ui::fit_width(&helper.name, INNER * 0.5, Role::Body, None);
+        let now = helper.recent.last().map_or("Just started", String::as_str);
+        let now = ui::fit_width(now, INNER * 0.44, Role::Secondary, None);
+        list = list.push(
             row![
-                ui::icon_ink(look, mark, 12.0, ink),
-                ui::line(look, Role::Body, ink, words)
+                container(ui::line(look, Role::Body, Ink::Text, name)).width(Length::Fill),
+                ui::line(look, Role::Secondary, Ink::Text2, now)
             ]
             .spacing(SP2)
             .align_y(Vertical::Center),
         );
     }
-    let more = steps.len().saturating_sub(from + STEPS);
+    let more = worker.helpers.len().saturating_sub(TEAM);
     if more > 0 {
-        body = body.push(ui::line(
+        list = list.push(ui::line(
             look,
             Role::Secondary,
             Ink::Text3,
             format!("{more} more"),
         ));
     }
-    if let Some(screen) = screen {
-        body = body.push(screen);
+    Some(list.into())
+}
+
+fn open_session<'a>(look: &Look, session: u64) -> Element<'a, Msg> {
+    ui::btn(look, Kind::Primary, "Open session")
+        .size(ui::Size::Md)
+        .on_press(send(WorkshopMsg::Open(session)))
+        .into()
+}
+
+/// What a session works on. `open` when the person asked for it, and not only stands near.
+fn peek<'a>(app: &App, look: &Look, worker: &Worker, open: bool) -> Element<'a, Msg> {
+    let mut body = column![
+        title(look, &worker.name, doing(worker), open),
+        ui::line(look, Role::Secondary, Ink::Text2, agent(worker.kind))
+    ]
+    .spacing(SP3);
+    if worker.state == State::Needs && !worker.limited {
+        let words = "It waits for your answer. Open the session to read all of what it asks.";
+        body = body.push(ui::tc(look, Role::Body, Ink::Needs, words).width(Length::Fill));
     }
-    body = body.push(Space::new().height(Length::Fixed(0.0))).push(
-        ui::btn(look, Kind::Primary, "Open session")
-            .size(ui::Size::Md)
-            .on_press(send(WorkshopMsg::Open(worker.id))),
-    );
-    ui::floating_card(look, body, wide)
+    let lines = if open { LINES } else { GLANCE };
+    for part in [
+        step(app, look, worker),
+        screen(app, look, worker, lines),
+        team(look, worker),
+    ] {
+        body = body.push(part);
+    }
+    if open {
+        body = body.push(open_session(look, worker.id));
+    }
+    ui::floating_card(look, body, WIDE)
+}
+
+/// What a helper works on: it has no terminal of its own, so the last things it did stand here.
+fn helper_peek<'a>(look: &Look, worker: &Worker, helper: &Helper, open: bool) -> Element<'a, Msg> {
+    let lead = ui::fit_width(&worker.name, INNER - 140.0, Role::Secondary, None);
+    let line = format!("{} helper of {lead}", agent(helper.kind));
+    let mut body = column![
+        title(look, &helper.name, ("Working", Tone::Working), open),
+        ui::line(look, Role::Secondary, Ink::Text2, line)
+    ]
+    .spacing(SP3);
+    let lines = if open { LINES } else { GLANCE };
+    let from = helper.recent.len().saturating_sub(lines);
+    let last = helper.recent.len().saturating_sub(1);
+    let did = helper.recent.iter().enumerate().skip(from);
+    let did = did.map(|(at, did)| {
+        let ink = if at == last { Ink::Text } else { Ink::Text3 };
+        let did = ui::fit_width(did, INNER - SP3 * 2.0, Role::MonoSm, None);
+        ui::line(look, Role::MonoSm, ink, did).into()
+    });
+    let did = if helper.recent.is_empty() {
+        column![ui::line(look, Role::MonoSm, Ink::Text3, "Just started")]
+    } else {
+        Column::with_children(did)
+    };
+    body = body.push(ui::well_card(look, did, R_CONTROL).padding(SP3));
+    if open {
+        body = body.push(open_session(look, worker.id));
+    }
+    ui::floating_card(look, body, WIDE)
+}
+
+/// The card of whoever was chosen, else of whoever stands before the person.
+fn shown<'a>(app: &App, look: &Look, rooms: &[Room]) -> Option<Element<'a, Msg>> {
+    let find = |who: Who| {
+        let mut workers = rooms.iter().flat_map(|room| &room.desks);
+        let worker = workers.find(|worker| worker.id == who.session)?;
+        let Some(key) = who.helper else {
+            return Some((worker, None));
+        };
+        let helper = worker.helpers.iter().find(|helper| helper.key == key)?;
+        Some((worker, Some(helper)))
+    };
+    let state = &app.workshop;
+    let picked = state.picked.and_then(find).map(|found| (found, true));
+    let near = state.near.filter(|_| state.walking).and_then(find);
+    let ((worker, helper), open) = picked.or(near.map(|found| (found, false)))?;
+    Some(match helper {
+        Some(helper) => helper_peek(look, worker, helper, open),
+        None => peek(app, look, worker, open),
+    })
+}
+
+/// Whether the chosen one is still here.
+fn is_in(rooms: &[Room], who: Who) -> bool {
+    let mut workers = rooms.iter().flat_map(|room| &room.desks);
+    workers.any(|worker| {
+        let mut keys = worker.helpers.iter().map(|helper| helper.key);
+        worker.id == who.session && who.helper.is_none_or(|key| keys.any(|one| one == key))
+    })
 }
 
 pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -183,17 +283,13 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let (rooms, left) = building(app);
     let head = head(app, &look, &rooms, left);
     let empty = rooms.is_empty();
-    let find = |id: Option<u64>| {
-        let mut workers = rooms.iter().flat_map(|room| &room.desks);
-        workers.find(|worker| Some(worker.id) == id).cloned()
-    };
-    let chosen = find(app.workshop.picked);
-    let near = find(app.workshop.near.filter(|_| app.workshop.walking));
+    let shown = shown(app, &look, &rooms);
+    let picked = app.workshop.picked.filter(|who| is_in(&rooms, *who));
     let view = View {
         rooms,
         day: look.light,
         still: app.reduced_motion,
-        picked: chosen.as_ref().map(|worker| worker.id),
+        picked,
         walking: app.workshop.walking && !empty,
         keys: has_keys(app),
         resets: app.workshop.resets,
@@ -216,14 +312,9 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         .spacing(SP3)
         .width(Length::Fill)
         .align_x(Horizontal::Center);
-        let note = container(ui::floating_card(&look, start, CARD + 40.0));
+        let note = container(ui::floating_card(&look, start, EMPTY));
         layers = layers.push(note.center_x(Length::Fill).padding(Padding::ZERO.top(SP5)));
     }
-    let shown = match (&chosen, &near) {
-        (Some(worker), _) => Some(card(app, &look, worker)),
-        (None, Some(worker)) => glance(app, &look, worker),
-        _ => None,
-    };
     if let Some(shown) = shown {
         layers = layers.push(
             container(shown)

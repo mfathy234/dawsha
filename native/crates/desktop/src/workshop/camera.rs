@@ -9,6 +9,9 @@ const FAR: f32 = 3000.0;
 const EYES: f32 = 21.0;
 const WALK: f32 = 52.0;
 const RUN: f32 = 92.0;
+/// How fast a jump leaves the floor and how fast that is lost: about eight units high.
+const JUMP: f32 = 50.0;
+const FALL: f32 = 150.0;
 const OUTSIDE: f32 = 22.0;
 const INSIDE: f32 = 56.0;
 
@@ -47,6 +50,8 @@ pub struct Sight {
     pub right: V3,
     pub up: V3,
     pub back: V3,
+    /// Near, far, the height of the lens at one step away, and its width over its height.
+    pub glass: [f32; 4],
 }
 
 #[derive(Debug, Clone)]
@@ -61,6 +66,9 @@ pub struct Camera {
     pub heading: f32,
     pub tilt: f32,
     gone: f32,
+    /// How high over the floor the feet are, and how fast they rise.
+    feet: f32,
+    rise: f32,
 }
 
 fn home(plan: &Plan) -> View {
@@ -85,6 +93,8 @@ impl Camera {
             heading: FRAC_PI_2,
             tilt: -0.1,
             gone: 0.0,
+            feet: 0.0,
+            rise: 0.0,
         }
     }
 
@@ -105,6 +115,7 @@ impl Camera {
     pub fn enter(&mut self) {
         (self.x, self.z) = (12.0, CORRIDOR - 4.0);
         (self.heading, self.tilt, self.gone) = (FRAC_PI_2, -0.1, 0.0);
+        (self.feet, self.rise) = (0.0, 0.0);
     }
 
     pub fn spin(&mut self, dx: f32, dy: f32) {
@@ -135,8 +146,31 @@ impl Camera {
         }
     }
 
+    /// Jumps, from the floor only.
+    pub fn jump(&mut self) {
+        if !self.flies() {
+            self.rise = JUMP;
+        }
+    }
+
+    pub fn flies(&self) -> bool {
+        self.feet > 0.0 || self.rise > 0.0
+    }
+
+    fn fall(&mut self, dt: f32) {
+        if !self.flies() {
+            return;
+        }
+        self.feet += (self.rise - FALL * dt / 2.0) * dt;
+        self.rise -= FALL * dt;
+        if self.feet <= 0.0 {
+            (self.feet, self.rise) = (0.0, 0.0);
+        }
+    }
+
     /// One step of the walk. Walls stop one direction and leave the other, so the person slides along them.
     pub fn stroll(&mut self, dt: f32, keys: Keys, plan: &Plan) {
+        self.fall(dt);
         let way = |on: bool, off: bool| f32::from(u8::from(on)) - f32::from(u8::from(off));
         self.heading += way(keys.turn_left, keys.turn_right) * dt * 2.1;
         let (ahead, side) = (way(keys.ahead, keys.back), way(keys.right, keys.left));
@@ -210,7 +244,7 @@ impl Camera {
         let away = 690.0 * wide / self.now.zoom;
         let out = [s * flat * away, up * away, c * flat * away];
         let outside = [0, 1, 2].map(|i| self.now.at[i] + out[i]);
-        let within = [self.x, EYES + self.sway() * 0.35, self.z];
+        let within = [self.x, EYES + self.feet + self.sway() * 0.35, self.z];
         let (hs, hc) = self.heading.sin_cos();
         let (ts, tc) = self.tilt.sin_cos();
         let eye = lerp(outside, within, self.inside);
@@ -228,6 +262,7 @@ impl Camera {
             right: [turned[0], turned[4], turned[8]],
             up: [turned[1], turned[5], turned[9]],
             back: [turned[2], turned[6], turned[10]],
+            glass: [near, FAR, (fov.to_radians() / 2.0).tan(), aspect],
         }
     }
 }

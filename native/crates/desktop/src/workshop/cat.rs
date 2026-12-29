@@ -119,12 +119,20 @@ fn head(out: &mut Blocks, at: &Place, asleep: bool) {
         out.solid(at, [x + 0.7, 7.0, 0.9, 1.6, 1.6, 0.4], PINK);
     }
     out.solid(at, [-0.8, 2.0, 3.5, 1.6, 1.0, 0.5], PINK);
+    out.solid(at, [-1.9, 0.5, 3.3, 3.8, 1.6, 0.4], SHADE);
+    for (up, lean) in [(1.9, 0.08), (1.2, -0.08)] {
+        let whiskers = at.moved(0.0, up, 3.6).leaning(lean);
+        out.solid(&whiskers, [-7.0, 0.0, 0.0, 4.6, 0.12, 0.12], 0xd8_cfc6);
+        let whiskers = at.moved(0.0, up, 3.6).leaning(-lean);
+        out.solid(&whiskers, [2.4, 0.0, 0.0, 4.6, 0.12, 0.12], 0xd8_cfc6);
+    }
     for (x, color) in [(-3.6, 0x93_a83a), (1.4, 0x4d_a3e6)] {
         if asleep {
             out.lit(at, [x, 3.4, 3.5, 2.4, 0.7, 0.3], 0x57_4b45);
         } else {
             out.lit(at, [x, 3.0, 3.5, 2.2, 2.8, 0.3], color);
             out.lit(at, [x + 0.6, 3.2, 3.8, 1.0, 2.2, 0.2], 0x1d_1a18);
+            out.lit(at, [x + 0.5, 4.8, 3.95, 0.6, 0.6, 0.1], 0xff_ffff);
         }
     }
 }
@@ -142,6 +150,7 @@ fn walking(out: &mut Blocks, at: &Place, time: f32) {
     for (x, z, way) in legs {
         let foot = at.moved(x, 0.0, z + way * step * 1.6);
         out.solid(&foot, [-1.0, 0.0, -1.0, 2.0, 3.4, 2.0], COAT);
+        out.solid(&foot, [-1.1, 0.0, -1.0, 2.2, 1.0, 2.8], SHADE);
     }
     let tail = at.moved(0.0, 7.0, -7.4).nodding(-0.35 + step * 0.12);
     out.solid(&tail, [-0.9, 0.0, -0.9, 1.8, 8.0, 1.8], COAT);

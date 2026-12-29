@@ -4,8 +4,8 @@ use super::blocks::{chance, linear, Blocks, Place};
 use super::building::{Plan, Shell};
 use super::camera::{Camera, Sight};
 use super::cat::Cat;
-use super::crew::{pose, Crew, Man, DIZZY, FLIGHT, PARTY};
-use super::facts::{Room, Worker};
+use super::crew::{pose, Crew, Man, BEFORE_DESK, DIZZY, FLIGHT, HELPERS, PARTY};
+use super::facts::{Room, Who, Worker};
 use super::gpu::{Frame, LAMPS, SCENE};
 use super::math::{flat, looking, mul, unit, V3};
 use super::people::{self, Doing, Pose};
@@ -15,10 +15,9 @@ use std::sync::Arc;
 
 const LAMP: u32 = 0xff_b765;
 const METAL: u32 = 0x6b_747d;
-/// Boxes a shelf holds, crates that stand beside a desk, and helpers that find room before it.
+/// Boxes a shelf holds, and crates that stand beside a desk.
 const SHELF: usize = 5;
 const STACK: usize = 6;
-const HELPERS: usize = 3;
 /// The sun is lower at the left, so shadows fall to the back right.
 const SUN: V3 = [148.0, 330.0, 228.0];
 
@@ -104,6 +103,7 @@ impl Moment<'_> {
             moving: out.solid,
             clear: out.clear,
             sky,
+            glass: sight.glass,
             round: 14.0,
         }
     }
@@ -162,7 +162,7 @@ impl Moment<'_> {
         let seated = man.is_some_and(|m| m.seated);
         let works = worker.is_some_and(|w| w.state == State::Working && !w.limited) && seated;
         let asks = worker.is_some_and(|w| w.state == State::Needs && !w.limited) && seated;
-        laptop(&mut out.solid, &at, works || asks);
+        laptop(&mut out.solid, &at, works || asks, self.time);
         self.lamp(out, sight, (x, z), works);
         let Some((worker, man)) = held else {
             return;
@@ -172,7 +172,7 @@ impl Moment<'_> {
         }
         steps(&mut out.solid, &at, worker, man);
         self.man(out, sight, worker, man);
-        self.helpers(&mut out.solid, &at, worker);
+        self.helpers(out, &at, worker);
     }
 
     fn lamp(&self, out: &mut Out, sight: &Sight, (x, z): (f32, f32), on: bool) {
@@ -201,13 +201,8 @@ impl Moment<'_> {
         let stool = if man.seated { 9.2 } else { 0.0 };
         let hop = man.party.map_or(0.0, |t| (t * 7.0).sin().abs() * 5.0);
         let at = Place::HERE.moved(man.x, stool + hop, man.z);
-        let mut body = at.turned(man.heading);
-        if let Some(age) = man.hit.filter(|_| !self.calm) {
-            let left = 1.0 - age / DIZZY;
-            let flat = 1.0 - 0.45 * (1.0 - age / 0.3).max(0.0);
-            body = body.leaning((age * 17.0).sin() * 0.3 * left).pressed(flat);
-            stars(&mut out.clear, [man.x, stool + 16.0, man.z], age);
-        }
+        let over = [man.x, stool + 16.0, man.z];
+        let body = self.struck(out, at.turned(man.heading), Who::lead(worker.id), over);
         people::person(&mut out.solid, body, worker.kind, &pose);
         if pose.doing == Doing::Sleeps && self.lively {
             for i in 0..2u8 {
@@ -222,10 +217,27 @@ impl Moment<'_> {
         }
     }
 
-    fn helpers(&self, out: &mut Blocks, at: &Place, worker: &Worker) {
-        let shown = worker.helpers.min(HELPERS);
-        for (i, along) in [0.0, -17.0, 17.0].into_iter().take(shown).enumerate() {
-            let at = at.moved(along, 0.8, 36.0);
+    /// How somebody stands who was just hit: pressed flat, then wobbling under stars.
+    fn struck(&self, out: &mut Out, body: Place, who: Who, over: V3) -> Place {
+        let Some(age) = self.crew.hit(who).filter(|_| !self.calm) else {
+            return body;
+        };
+        let left = 1.0 - age / DIZZY;
+        let flat = 1.0 - 0.45 * (1.0 - age / 0.3).max(0.0);
+        stars(&mut out.clear, over, age);
+        body.leaning((age * 17.0).sin() * 0.3 * left).pressed(flat)
+    }
+
+    /// The helpers share the room of who they work for: smaller, each at a crate of its own.
+    fn helpers(&self, out: &mut Out, desk: &Place, worker: &Worker) {
+        for (i, (helper, along)) in worker.helpers.iter().zip(HELPERS).enumerate() {
+            let at = desk.moved(along, 0.8, BEFORE_DESK);
+            let who = Who {
+                session: worker.id,
+                helper: Some(helper.key),
+            };
+            let body = self.struck(out, at.sized(0.62), who, at.point(0.0, 10.5, 0.0));
+            let out = &mut out.solid;
             out.solid(&at, [-7.0, 0.0, 5.0, 14.0, 4.0, 7.0], 0xa8_7446);
             out.solid(&at, [-7.0, 4.0, 5.0, 14.0, 0.8, 7.0], 0xd2_9c68);
             out.solid(&at, [-3.6, 4.8, 6.0, 7.2, 0.5, 4.0], METAL);
@@ -235,7 +247,7 @@ impl Moment<'_> {
                 time: self.time + i as f32 * 0.7,
                 ..Pose::default()
             };
-            people::person(out, at.sized(0.62), worker.kind, &pose);
+            people::person(out, body, helper.kind, &pose);
         }
     }
 
@@ -260,12 +272,25 @@ impl Moment<'_> {
     }
 }
 
-fn laptop(out: &mut Blocks, at: &Place, open: bool) {
+/// The laptop. Its screen looks at the worker, with lines that come in while it types.
+fn laptop(out: &mut Blocks, at: &Place, open: bool, time: f32) {
     if open {
         let at = at.moved(0.0, 10.4, 11.0);
         out.solid(&at, [-6.5, 0.0, 0.0, 13.0, 0.7, 7.0], METAL);
         out.solid(&at, [-6.0, 0.5, 6.4, 12.0, 5.6, 0.8], METAL);
         out.solid(&at, [-1.0, 2.4, 7.2, 2.0, 2.0, 0.3], 0xcf_f7e6);
+        for row in 0..3u8 {
+            let z = 1.0 + f32::from(row) * 1.5;
+            out.solid(&at, [-5.4, 0.7, z, 10.8, 0.2, 1.1], 0x33_3a41);
+        }
+        out.lit(&at, [-5.5, 1.0, 6.3, 11.0, 4.7, 0.12], 0x10_1b18);
+        let page = (time * 1.4).floor();
+        for row in 0..5u8 {
+            let long = 2.0 + chance(page - f32::from(row)) * 6.6;
+            let color = [0x5f_e0b0, 0x8f_b7ff, 0xf2_c14e][usize::from(row) % 3];
+            let up = 1.5 + f32::from(row) * 0.85;
+            out.lit(&at, [4.9 - long, up, 6.2, long, 0.36, 0.1], color);
+        }
     } else {
         out.solid(at, [-6.5, 10.4, 12.0, 13.0, 1.2, 8.0], METAL);
     }

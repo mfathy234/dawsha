@@ -16,6 +16,11 @@ pub const CORRIDOR: f32 = 72.0;
 const CUT: u32 = 0xb9_8e68;
 const FRAME: u32 = 0x4a_3a30;
 const LOW_WALL: u32 = 0x7a_5d48;
+/// The colours that are wood wherever they stand.
+const WOOD: [u32; 14] = [
+    CUT, 0x6e_4a34, 0xa8_7a50, 0xb9_8352, 0x7e_5334, 0xc0_8a58, 0x8a_5b38, 0x74_492b, 0x4b_3122,
+    0x5b_3d2b, 0xd2_9c68, 0x8a_5d37, LOW_WALL, FRAME,
+];
 const LOUNGE: u32 = 0x4c_6242;
 
 /// A place in the building for one room.
@@ -137,7 +142,11 @@ struct Mason {
 
 impl Mason {
     fn put(&mut self, size: Size, color: u32) {
-        self.out.solid(&Place::HERE, size, color);
+        if WOOD.contains(&color) {
+            self.out.wood(&Place::HERE, size, color);
+        } else {
+            self.out.solid(&Place::HERE, size, color);
+        }
     }
 
     fn all(&mut self, blocks: &[(Size, u32)]) {
@@ -156,7 +165,8 @@ impl Mason {
                 if end > start {
                     let shade = chance(from * 3.1 + f32::from(row) * 17.0 + z);
                     let color = mix(0xa5_734e, 0x8e_5f3e, shade);
-                    self.put([start, 0.0, z + down, end - start, 0.3, deep], color);
+                    let board = [start, 0.0, z + down, end - start, 0.3, deep];
+                    self.out.wood(&Place::HERE, board, color);
                 }
                 from += 64.0;
             }
@@ -249,6 +259,53 @@ impl Mason {
             ([x - 20.0, 10.4, z + 13.0, 6.0, 0.4, 7.0], 0xf3_eadb),
             ([x + 16.0, 10.4, z + 13.0, 4.0, 0.6, 4.0], 0x33_383d),
             ([x + 17.6, 11.0, z + 14.6, 0.8, 7.0, 0.8], 0x33_383d),
+        ]);
+        self.chair(x, z, rug);
+        self.things(x, z);
+    }
+
+    fn chair(&mut self, x: f32, z: f32, cloth: u32) {
+        let dark = mix(cloth, 0x1a_1414, 0.35);
+        self.all(&[
+            ([x - 5.6, 11.5, z + 0.7, 11.2, 10.5, 1.3], cloth),
+            (
+                [x - 4.6, 12.6, z + 1.9, 9.2, 8.0, 0.4],
+                mix(cloth, 0xff_ffff, 0.14),
+            ),
+            ([x - 1.0, 8.6, z + 0.5, 2.0, 4.0, 0.8], 0x33_383d),
+            ([x - 9.4, 13.0, z + 3.0, 1.6, 0.9, 6.0], dark),
+            ([x + 7.8, 13.0, z + 3.0, 1.6, 0.9, 6.0], dark),
+            ([x - 9.0, 9.0, z + 5.4, 0.8, 4.0, 1.0], 0x33_383d),
+            ([x + 8.2, 9.0, z + 5.4, 0.8, 4.0, 1.0], 0x33_383d),
+        ]);
+    }
+
+    /// What lies on a desk: pens, a mouse, notes and a little cactus.
+    fn things(&mut self, x: f32, z: f32) {
+        self.all(&[
+            ([x - 12.4, 10.4, z + 12.4, 2.4, 2.8, 2.4], 0x3f_6f8f),
+            ([x - 12.0, 12.6, z + 12.9, 0.4, 2.6, 0.4], 0xf2_c14e),
+            ([x - 11.2, 12.6, z + 13.4, 0.4, 2.1, 0.4], 0xe0_4b3c),
+            ([x - 11.0, 12.6, z + 12.6, 0.4, 2.9, 0.4], 0x5f_c08f),
+            ([x + 8.6, 10.4, z + 13.0, 1.7, 0.7, 2.4], 0x2c_3238),
+            ([x - 19.4, 10.8, z + 14.0, 4.4, 0.1, 0.4], 0x9a_9184),
+            ([x - 19.4, 10.8, z + 15.2, 3.6, 0.1, 0.4], 0x9a_9184),
+            ([x - 19.4, 10.8, z + 16.4, 4.0, 0.1, 0.4], 0x9a_9184),
+            ([x - 13.4, 10.4, z + 17.4, 3.0, 0.3, 3.0], 0xff_d966),
+            ([x + 11.6, 10.4, z + 12.0, 2.4, 2.0, 2.4], 0xc4_6a44),
+            ([x + 12.0, 12.2, z + 12.4, 1.6, 2.6, 1.6], 0x4b_9159),
+            ([x + 13.4, 13.0, z + 12.9, 0.9, 1.2, 0.7], 0x4b_9159),
+        ]);
+    }
+
+    /// A picture of hills in a frame.
+    fn painting(&mut self, x: f32) {
+        self.all(&[
+            ([x, 17.0, -0.1, 12.0, 10.0, 0.8], 0x5b_3d2b),
+            ([x + 0.9, 17.9, 0.5, 10.2, 8.2, 0.4], 0xf0_d9a8),
+            ([x + 0.9, 17.9, 0.7, 10.2, 2.6, 0.4], 0x5e_8f6a),
+            ([x + 5.0, 20.5, 0.7, 4.6, 1.6, 0.4], 0x7f_a97c),
+            ([x + 2.0, 22.6, 0.7, 2.0, 2.0, 0.4], 0xe8_7f4a),
         ]);
     }
 
@@ -364,6 +421,7 @@ pub fn shell(plan: &Plan, rooms: &[Room], day: bool) -> Shell {
         if spot.upper {
             mason.back_wall(x, wall_color(color(spot)));
             mason.window(x + 78.0, day);
+            mason.painting(x + 148.0);
             for (from, long) in [(x - 2.0, 79.0), (x + 103.0, 75.0)] {
                 mason.put([from, 0.0, 60.0, long, 7.0, 2.0], LOW_WALL);
                 mason.put([from, 7.0, 59.6, long, 1.0, 2.8], CUT);
@@ -387,7 +445,39 @@ pub fn shell(plan: &Plan, rooms: &[Room], day: bool) -> Shell {
     }
     mason.put([0.0, 0.0, DEPTH - 1.0, wide, 3.0, 2.0], LOW_WALL);
     mason.put([0.0, 3.0, DEPTH - 1.4, wide, 0.8, 2.8], CUT);
-    walls_around(mason, plan, &color)
+    let mut shell = walls_around(mason, plan, &color);
+    roof(&mut shell.front, plan, day);
+    shell
+}
+
+/// What is over the head of whoever walks inside: boards, beams, a skylight along the corridor and hanging lamps.
+fn roof(out: &mut Blocks, plan: &Plan, day: bool) {
+    let here = &Place::HERE;
+    let wide = plan.width + 6.0;
+    for (z, deep) in [(-3.0, 65.0), (LOWER, DEPTH + 3.0 - LOWER)] {
+        out.ceiling(here, [-3.0, 41.4, z, wide, 1.0, deep], 0xe6_d3b8);
+    }
+    let sky = if day { 0xbf_e0f3 } else { 0x14_2040 };
+    out.lit(here, [-3.0, 42.0, 62.0, wide, 0.4, 24.0], sky);
+    for z in [60.6, LOWER - 1.0] {
+        out.ceiling(here, [-3.0, 39.4, z, wide, 2.6, 2.4], 0x7e_5334);
+    }
+    let beams = (plan.width / 30.333).round();
+    let mut at = 0.0;
+    while at <= beams {
+        let x = at * 30.333 - 1.2;
+        out.ceiling(here, [x, 39.0, -3.0, 2.4, 2.4, DEPTH + 6.0], 0x8a_5b38);
+        at += 1.0;
+    }
+    let mut x = 91.0;
+    while x < plan.width {
+        for z in [38.0, 74.0, 122.0] {
+            out.ceiling(here, [x - 0.2, 33.0, z - 0.2, 0.4, 7.0, 0.4], 0x2a_2a2a);
+            out.ceiling(here, [x - 3.0, 31.0, z - 3.0, 6.0, 2.2, 6.0], 0x2f_4a43);
+            out.lit(here, [x - 2.0, 30.6, z - 2.0, 4.0, 0.6, 4.0], 0xff_e2ae);
+        }
+        x += ROOM;
+    }
 }
 
 fn walls_around(mason: Mason, plan: &Plan, color: &dyn Fn(&Spot) -> u32) -> Shell {

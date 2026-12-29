@@ -110,14 +110,25 @@ fn limbs(kind: Kind) -> Limbs {
 fn body(out: &mut Blocks, at: &Place, kind: Kind) {
     match kind {
         Kind::Codex => {
-            for (row, (x, w)) in (0u8..).zip(CLOUD) {
-                let (row, deep) = (f32::from(row), (w * 0.68).max(4.0));
+            // Two thin slices for each row, half way to the next, so the cloud looks round.
+            for half in 0..CLOUD.len() * 2 - 1 {
+                let (x, w) = CLOUD[half / 2];
+                let (next, wide) = CLOUD[half.div_ceil(2)];
+                let (x, w) = ((x + next) / 2.0, (w + wide) / 2.0);
+                let row = half as f32 / 2.0;
+                let deep = (w * 0.68).max(4.0);
                 let color = ramp(&[0xb1_a7ff, 0x7a_9dff, 0x39_41ff], row / 8.0);
-                out.solid(
-                    at,
-                    [x - 11.0, 10.0 - row, -deep / 2.0, w, 1.02, deep],
-                    color,
-                );
+                let size = [x - 11.0, 10.5 - row, -deep / 2.0, w, 0.52, deep];
+                out.part(at, size, color);
+                let size = [
+                    x - 10.4,
+                    10.5 - row,
+                    -deep / 2.0 - 0.5,
+                    w - 1.2,
+                    0.52,
+                    deep + 1.0,
+                ];
+                out.part(at, size, color);
             }
         }
         Kind::Antigravity => {
@@ -127,7 +138,7 @@ fn body(out: &mut Blocks, at: &Place, kind: Kind) {
                     if !open {
                         let (x, row) = (f32::from(x), f32::from(row));
                         let size = [x - 11.0, 12.0 - row, -2.6, 1.0, 1.02, 5.2];
-                        out.solid(at, size, arch_color(x, row));
+                        out.part(at, size, arch_color(x, row));
                     }
                 }
             }
@@ -135,6 +146,9 @@ fn body(out: &mut Blocks, at: &Place, kind: Kind) {
         Kind::Claude | Kind::Shell => {
             out.solid(at, [-6.0, 2.6, -4.0, 12.0, 7.4, 8.0], CLAY);
             out.solid(at, [-6.0, 2.0, -4.0, 12.0, 0.6, 8.0], 0xb9_5f43);
+            for x in [-5.3, 3.7] {
+                out.solid(at, [x, 4.5, 3.6, 1.6, 0.9, 0.55], 0xee_9a80);
+            }
         }
     }
 }
@@ -177,6 +191,33 @@ fn eyes(out: &mut Blocks, at: &Place, kind: Kind, shut: bool) {
     for cell in cells {
         out.lit(at, *cell, color);
     }
+    // A glint, so the eyes look alive.
+    if color == INK && !shut {
+        for x in [-3.9, 2.9] {
+            out.lit(at, [x, 7.2, 4.3, 0.5, 0.5, 0.2], WHITE);
+        }
+    }
+}
+
+/// The headset of a worker at work.
+fn headset(out: &mut Blocks, at: &Place, kind: Kind) {
+    let (half, top) = match kind {
+        Kind::Codex => (7.3, 11.1),
+        Kind::Antigravity => return,
+        Kind::Claude | Kind::Shell => (6.1, 10.1),
+    };
+    let dark = 0x2b_3138;
+    out.solid(
+        at,
+        [-half - 0.6, top, -0.7, half * 2.0 + 1.2, 0.7, 1.4],
+        dark,
+    );
+    for side in [-1.0f32, 1.0] {
+        let x = side * (half + 0.3);
+        out.solid(at, [x - 0.4, 7.4, -0.5, 0.8, top - 7.0, 1.0], dark);
+        out.solid(at, [x - 0.7, 6.2, -1.5, 1.4, 3.2, 3.0], 0x3a_434c);
+    }
+    out.solid(at, [half - 0.1, 5.4, 1.0, 0.5, 0.5, 4.0], dark);
 }
 
 fn arms(out: &mut Blocks, at: &Place, limbs: &Limbs, pose: &Pose, step: f32) {
@@ -225,13 +266,19 @@ pub fn person(out: &mut Blocks, at: Place, kind: Kind, pose: &Pose) {
     }
     body(out, &trunk, kind);
     eyes(out, &trunk, kind, sleeps || pose.blinks);
+    if pose.doing == Doing::Types {
+        headset(out, &trunk, kind);
+    }
     arms(out, &trunk, &limbs, pose, step);
     if !sleeps {
         for (i, (x, z)) in limbs.legs.iter().enumerate() {
             let way = if i % 2 == 0 { 1.0 } else { -1.0 };
             let up = (way * step).max(0.0) * 1.3;
             let foot = [-0.6, 0.0, -0.6, 1.2, 2.3, 1.2];
-            out.solid(&at.moved(*x, up, *z), foot, limbs.leg_color);
+            let leg = at.moved(*x, up, *z);
+            out.solid(&leg, foot, limbs.leg_color);
+            let shoe = mix(limbs.leg_color, 0x1c_1420, 0.45);
+            out.solid(&leg, [-0.8, 0.0, -0.8, 1.6, 0.8, 2.2], shoe);
         }
     }
     if pose.cup {
@@ -254,4 +301,7 @@ pub fn step_box(out: &mut Blocks, at: &Place, done: bool) {
     out.solid(at, [-3.0, 0.0, -3.0, 6.0, 6.0, 6.0], side);
     out.solid(at, [-0.5, 0.1, -3.1, 1.0, 6.0, 6.2], tape);
     out.solid(at, [-3.05, 2.5, -3.05, 6.1, 0.8, 6.1], band);
+    if !done {
+        out.solid(at, [0.9, 3.7, 2.8, 1.7, 1.2, 0.3], 0xf3_eadb);
+    }
 }

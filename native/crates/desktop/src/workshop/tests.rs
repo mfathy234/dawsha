@@ -1,7 +1,7 @@
 use super::building::{Plan, CORRIDOR, DESK_X};
 use super::camera::{Camera, Keys};
 use super::crew::{Crew, PARTY};
-use super::facts::{rooms, summary, Room, Worker, DESKS, ROOMS};
+use super::facts::{key_of, rooms, summary, Helper, Room, Who, Worker, DESKS, ROOMS};
 use crate::frame::model::State;
 use crate::pane::Kind;
 
@@ -14,7 +14,7 @@ fn worker(id: u64, state: State) -> Worker {
         limited: false,
         done: 0,
         total: 3,
-        helpers: 0,
+        helpers: Vec::new(),
     }
 }
 
@@ -136,16 +136,20 @@ fn a_blow_lands_once_and_the_worker_comes_round() {
     let mut crew = Crew::default();
     let rooms = vec![room("Shop", vec![worker(1, State::Working)])];
     crew.follow(&rooms, &plan, false);
-    crew.men.get_mut(&1).expect("a worker").take_hit();
-    assert!(crew.men[&1].cry().is_some());
+    crew.take_hit(Who::lead(1));
+    assert!(crew.cry(Who::lead(1)).is_some());
     crew.recover(super::crew::DIZZY + 0.1);
-    assert!(!crew.dizzy() && crew.men[&1].cry().is_none() && crew.men[&1].seated);
+    assert!(!crew.dizzy() && crew.cry(Who::lead(1)).is_none() && crew.men[&1].seated);
 }
 
 #[test]
 fn the_shaders_are_sound() {
     // Read by the same library that reads them when the page opens; a mistake there would close the window.
-    for source in [include_str!("scene.wgsl"), include_str!("show.wgsl")] {
+    for source in [
+        include_str!("scene.wgsl"),
+        include_str!("show.wgsl"),
+        include_str!("corners.wgsl"),
+    ] {
         let module = iced::wgpu::naga::front::wgsl::parse_str(source);
         let module = module.unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
         let mut check = iced::wgpu::naga::valid::Validator::new(
@@ -154,4 +158,46 @@ fn the_shaders_are_sound() {
         );
         check.validate(&module).expect("a sound shader");
     }
+}
+
+#[test]
+fn a_helper_sits_in_the_room_of_its_lead_and_can_be_hit_alone() {
+    let mut lead = worker(1, State::Working);
+    lead.helpers = ["a", "b"]
+        .map(|id| Helper {
+            key: key_of(id),
+            name: id.into(),
+            kind: Kind::Codex,
+            recent: Vec::new(),
+        })
+        .to_vec();
+    let rooms = [room("Shop", vec![lead])];
+    let plan = Plan::new(1);
+    let mut crew = Crew::default();
+    crew.follow(&rooms, &plan, true);
+    let all = crew.everybody(&rooms, &plan);
+    assert_eq!(all.len(), 3);
+    let lead_at = all[0].1;
+    for (who, [x, _, z]) in &all[1..] {
+        assert_eq!(who.session, 1);
+        assert!((x - lead_at[0]).abs() < 30.0 && z - lead_at[2] > 10.0);
+    }
+    crew.take_hit(all[1].0);
+    assert!(crew.cry(all[1].0).is_some());
+    assert!(crew.cry(all[0].0).is_none() && crew.cry(all[2].0).is_none());
+}
+
+#[test]
+fn a_jump_goes_up_and_lands_on_the_floor_again() {
+    let plan = Plan::new(1);
+    let mut camera = Camera::new(&plan);
+    camera.enter();
+    camera.jump();
+    let mut time = 0.0;
+    while camera.flies() {
+        camera.stroll(0.016, Keys::default(), &plan);
+        time += 0.016;
+        assert!(time < 1.0, "it never lands");
+    }
+    assert!(time > 0.4);
 }
