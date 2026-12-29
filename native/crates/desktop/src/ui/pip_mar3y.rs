@@ -310,7 +310,7 @@ impl Brush {
             ellipse(f, (x - 3.0, y - 4.0), (2.9, 2.9), white(1.0));
             ellipse(f, (x + 2.6, y + 3.8), (1.3, 1.3), white(1.0));
             if face.lids > 0.05 {
-                lid(f, (cx, cy), ry, face.lids, self.wear, 2.4 * self.px);
+                lid(f, (cx, cy), ry, (face.lids, 0.0), self.wear, 2.4 * self.px);
             }
         }
     }

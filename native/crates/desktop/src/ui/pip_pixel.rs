@@ -246,8 +246,23 @@ pub(crate) fn resting(who: Who, coat: Coat) -> Grid {
     grid
 }
 
-/// Draws the mascot in a frame whose pixels are `scale` to the art unit, with its snores and its toy.
-pub(super) fn draw(frame: &mut Frame, pip: &Pip, asleep: bool, scale: f32) {
+/// The cells a leaning mascot may move to either side.
+const SWAY: usize = 4;
+
+/// The picture leaning by `angle` from the row `root`: whole rows step aside, so every cell stays a square.
+fn leaning(grid: &Grid, angle: f32, root: f32) -> [[Option<Color>; COLS + 2 * SWAY]; ROWS] {
+    std::array::from_fn(|row| {
+        let aside = (angle.sin() * (root - row as f32 - 0.5)).round() as i32;
+        let start = (SWAY as i32 + aside).clamp(0, 2 * SWAY as i32) as usize;
+        let mut line = [None; COLS + 2 * SWAY];
+        line[start..start + COLS].copy_from_slice(&grid.0[row]);
+        line
+    })
+}
+
+/// Draws the mascot in a frame whose pixels are `scale` to the art unit, with its snores and its toy. It leans from
+/// the height `root` of the art.
+pub(super) fn draw(frame: &mut Frame, pip: &Pip, asleep: bool, root: f32, scale: f32) {
     let shot = shot(pip, asleep);
     // The entrance grows it evenly; other stretches would bend the squares.
     let (wide, tall) = pip.pose.squash;
@@ -257,12 +272,14 @@ pub(super) fn draw(frame: &mut Frame, pip: &Pip, asleep: bool, scale: f32) {
         MIDDLE * scale - cell * COLS as f32 / 2.0,
         GROUND * scale - cell * GROUND_ROW,
     );
-    let grid = picture(pip, &shot);
-    paint(frame, &grid.0, origin, cell);
+    let root = GROUND_ROW + (root - GROUND) / CELL;
+    let grid = leaning(&picture(pip, &shot), pip.pose.lean, root);
+    let origin = Point::new(origin.x - SWAY as f32 * cell, origin.y);
+    paint(frame, &grid, origin, cell);
     if pip.pose.mien.is_some() {
         // On the first filled cell of a column right of the middle.
-        const COLUMN: usize = 14;
-        let top = grid.0.iter().position(|row| row[COLUMN].is_some());
+        const COLUMN: usize = SWAY + 14;
+        let top = grid.iter().position(|row| row[COLUMN].is_some());
         let x = (origin.x + (COLUMN as f32 + 0.5) * cell) / scale;
         let y = (origin.y + top.unwrap_or(0) as f32 * cell) / scale;
         frame.with_save(|f| {

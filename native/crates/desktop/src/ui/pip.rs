@@ -25,7 +25,9 @@ const HELD: (f32, f32) = (64.0, 26.0);
 /// The point the tail turns on.
 const TAIL_ROOT: (f32, f32) = (82.0, 104.0);
 /// How far the middle of a lowered eyelid hangs below its ends.
-const LID_SAG: f32 = 9.0;
+const LID_SAG: f32 = 5.0;
+/// How much farther down its outer end hangs, and the inner one less, against half the eye.
+const TILT: f32 = 0.3;
 /// The eyelids past this are simply shut.
 const SHUT: f32 = 0.82;
 
@@ -120,9 +122,9 @@ pub fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
         (asleep, eyes, mouth) = (false, Eyes::Closed, Mouth::Smile);
     }
     let mut pip = pip;
-    if pose.lean != 0.0 {
-        // In a scene it leans on its feet; else from the point it hangs from.
-        let root = if pose.mien.is_some() { GROUND } else { HELD };
+    // In a scene it leans on its feet; else from the point it hangs from.
+    let root = if pose.mien.is_some() { GROUND } else { HELD };
+    if pose.lean != 0.0 && !pip_pixel::is_pixel(pip.who) {
         let held = Vector::new(root.0 * scale, root.1 * scale);
         frame.translate(held);
         frame.rotate(pose.lean);
@@ -132,7 +134,7 @@ pub fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
         pip.look = pose.look;
     }
     if pip_pixel::is_pixel(pip.who) {
-        pip_pixel::draw(frame, &pip, asleep, scale);
+        pip_pixel::draw(frame, &pip, asleep, root.1, scale);
         return;
     }
     frame.scale(scale);
@@ -310,29 +312,33 @@ pub(super) fn eyes_of(frame: &mut Frame, eyes: Eyes, wear: Colors, look: (f32, f
         stroke_path(frame, EYES_CLOSED, 3.2, wear.ink);
         return;
     }
-    for cx in [46.0, 82.0] {
+    for (cx, outward) in [(46.0, -1.0), (82.0, 1.0)] {
         eye(frame, cx, ry, wear.ink, look);
         if lids > 0.05 {
-            lid(frame, (cx + look.0, 66.0 + look.1), ry, lids, wear, 2.0);
+            let at = (cx + look.0, 66.0 + look.1);
+            lid(frame, at, ry, (lids, outward), wear, 2.0);
         }
     }
 }
 
 /// The upper eyelid: the top of the eye covered with the coat, along a dark lash line that sags a
-/// little, so half-shut eyes look drowsy and not cross.
+/// little and falls `outward`, to the left (-1) or the right (1), so half-shut eyes look drowsy and not cross.
 pub(super) fn lid(
     frame: &mut Frame,
     (cx, cy): (f32, f32),
     ry: f32,
-    down: f32,
+    (down, outward): (f32, f32),
     wear: Colors,
     lash: f32,
 ) {
     let (rx, ry) = (11.2, ry + 0.7);
-    let edge = (2.0 * down - 1.0).clamp(-1.0, 1.0).asin();
+    let edge = |tilt: f32| (2.0 * down - 1.0 + tilt * TILT).clamp(-1.0, 1.0).asin();
     let at = |angle: f32| Point::new(cx + rx * angle.cos(), cy + ry * angle.sin());
-    let (from, to) = (std::f32::consts::PI - edge, std::f32::consts::TAU + edge);
-    let sag = Point::new(cx, at(from).y + LID_SAG * down);
+    let (from, to) = (
+        std::f32::consts::PI - edge(-outward),
+        std::f32::consts::TAU + edge(outward),
+    );
+    let sag = Point::new(cx, (at(from).y + at(to).y) / 2.0 + LID_SAG * down);
     let cover = Path::new(|path| {
         path.move_to(at(from));
         for step in 1..=16 {

@@ -2,6 +2,21 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.1.0] - 2026-12-29
+
+### Added
+
+- **Workshop,** a new page: your projects as rooms in a small 3D building, with every open agent at a desk. What you see is real: who works, who needs you, who is done, and the helpers that share a lead's room.
+- **Tasks over each agent:** in the Workshop, how many tasks of its list are done, with a bar.
+- **Walk inside** the Workshop: look around, jump, pet Mar3y, or throw a slipper at an agent. A hit is only for show and never interrupts the work.
+- **An agent's terminal in the Workshop:** press an agent's name, or walk up and press E, and its real terminal opens. Read along, type, or answer a question there.
+- **Two companions:** choose a second one in **Customize**. The two sit side by side and now and then play a little scene: they love, bicker or fight. Nobody gets hurt, and they stop at once when a session needs you.
+- **Two new themes,** each in dark and light: **Blossom** and **Eclipse**.
+
+### Fixed
+
+- **The companion's news after opening the app** no longer tells you about workers that finished long ago, counts workers of a closed session, or makes up how long something took.
+
 ## [2.0.10] - 2026-12-28
 
 ### Changed
