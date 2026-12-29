@@ -222,8 +222,16 @@ fn cross_brows(grid: &mut Grid, at: Anchor, look: i32, who: Who, ink: Color) {
         _ => (Color::WHITE, at.eye_row - 1),
     };
     for (x, out) in at.eyes.into_iter().zip([-1, 1]) {
-        grid.dot(x + look, row, color);
-        grid.dot(x + look + out, row - 1, color);
+        for (x, y) in [(x + look, row), (x + look + out, row - 1)] {
+            // On the face only, or a cell would hang in the air beside it.
+            let face = |x: i32, y: i32| {
+                let (x, y) = (usize::try_from(x).ok()?, usize::try_from(y).ok()?);
+                *grid.0.get(y)?.get(x)?
+            };
+            if face(x, y).is_some() {
+                grid.dot(x, y, color);
+            }
+        }
     }
 }
 
