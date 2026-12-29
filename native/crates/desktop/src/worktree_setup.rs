@@ -11,8 +11,20 @@ use std::path::{Path, PathBuf};
 /// The file that holds the pending worktrees, next to the settings file.
 pub const PENDING_FILE: &str = "pending-worktrees.json";
 
+/// The Claude account a start uses.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Account {
+    /// The one the resumed conversation ran on last, else the main one.
+    #[default]
+    Kept,
+    /// The same as another session's: its own account, or None for the main one.
+    Same(Option<String>),
+    /// This saved account, which gets its folder now if it has none.
+    Own(String),
+}
+
 /// How one launch differs from the settings, as the dialog that asked for it chose.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Opening {
     /// Whether the session opens as a chat; None follows the settings.
     pub chat: Option<bool>,
@@ -20,6 +32,8 @@ pub struct Opening {
     pub full_access: bool,
     /// Never add the full access flag: the session takes over from one that did not have it.
     pub capped: bool,
+    /// The Claude account it runs on.
+    pub account: Account,
 }
 
 /// A setup command running in a worktree, and the agent that starts there once it succeeds. The command's script is removed

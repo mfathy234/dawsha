@@ -12,6 +12,7 @@ use crate::agent_control::folder::check_start_folder;
 use crate::agent_control::reply::{err, ok};
 use crate::agent_control::rules::{open_limit, project_for_folder};
 use crate::settings::AgentOpened;
+use crate::worktree_setup::Account;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::Task;
@@ -135,7 +136,10 @@ pub(super) fn open(app: &mut App, job: Job, spec: OpenSpec) -> Task<Msg> {
         "codex" => 2,
         _ => 3,
     };
-    let Some(command) = super::launch::spawn_launcher(app, index, Vec::new(), spec.folder.clone())
+    let account = Account::Same(super::own_account::of(app, job.caller.session));
+    let folder = spec.folder.clone();
+    let Some(command) =
+        super::launch::spawn_capped(app, index, Vec::new(), folder, None, false, account)
     else {
         job.finish(&err(
             "dawsha_unavailable",

@@ -143,6 +143,10 @@ pub struct Pane {
     pub handed: bool,
     /// Started without full access for that reason.
     pub capped: bool,
+    /// The saved Claude account it runs on by itself, as the supervisor says; None for the main one.
+    pub account: Option<String>,
+    /// The other account's conversation it goes on in a copy of, which is not this pane's own.
+    pub copied_from: Option<String>,
 }
 
 impl Pane {
@@ -153,6 +157,8 @@ impl Pane {
             output_at: std::time::Instant::now(),
             handed: false,
             capped: false,
+            account: None,
+            copied_from: None,
             rank,
             snapshot,
             kind,

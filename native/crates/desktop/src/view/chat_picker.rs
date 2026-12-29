@@ -4,6 +4,7 @@ use super::top_bar::limits;
 use crate::app::{App, ComposeMsg, Msg, SwitchMsg, PICKER_SEARCH};
 use crate::chat_compose::{limit_of, ChatMenu};
 use crate::model_list::{kind_of, maker_name, maker_of, same_model, short_name, shown, Picker};
+use crate::pane::Kind;
 use crate::ui::tokens::{ICON_XL, SP1, SP2};
 use crate::ui::{self, icons, IconSize, Ink, Lead, Look, Role};
 use dawsha_models::{Catalog, Maker, Model};
@@ -27,12 +28,20 @@ pub(super) fn mark<'a>(app: &App, look: &Look, maker: Maker) -> Element<'a, Msg>
     ui::mark(look, letter, bg, fg, ICON_XL)
 }
 
-/// The share of a maker's limit that is left, when anything reports it.
+/// The Claude account the open chat runs on by itself; None for the main one.
+fn chat_account(app: &App) -> Option<&str> {
+    let session = app.chat.active_session()?;
+    let mut panes = app.panes.iter();
+    let pane = panes.find(|pane| pane.snapshot.session == session)?;
+    pane.account.as_deref()
+}
+
+/// The share of a maker's limit that is left on the open chat's account, when anything reports it.
 pub(super) fn left_of(app: &App, maker: Maker) -> Option<u8> {
     if maker == Maker::Local {
         return None;
     }
-    let usage = limits::usage(app)
+    let usage = limits::usage_on(app, chat_account(app))
         .into_iter()
         .find(|usage| usage.agent == kind_of(maker))?;
     let used = usage.windows.iter().map(|window| window.percent).max()?;
@@ -45,10 +54,12 @@ pub(super) fn has_room(app: &App, maker: Maker) -> bool {
         return true;
     }
     let now = chrono::Utc::now().timestamp_millis();
+    let account = chat_account(app);
     let stopped = app
         .panes
         .iter()
         .filter(|pane| maker_of(pane.kind, pane.local) == maker)
+        .filter(|pane| pane.kind != Kind::Claude || pane.account.as_deref() == account)
         .filter_map(|pane| pane.agent_session.as_ref())
         .any(|id| limit_of(app.live.statuses.get(id), now).is_some());
     !stopped && left_of(app, maker) != Some(0)

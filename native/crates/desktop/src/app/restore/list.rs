@@ -89,6 +89,7 @@ fn on_screen(app: &App, groups: &mut Vec<SessionId>) -> Vec<Entry> {
                     place: pane.place.clone(),
                     handed: pane.handed,
                     capped: pane.capped,
+                    account: pane.account.clone(),
                 },
             }
         })

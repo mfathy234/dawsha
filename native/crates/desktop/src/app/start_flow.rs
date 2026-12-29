@@ -8,7 +8,7 @@ use crate::file_actions::{run_file_action, FileAction};
 use crate::model_list::Choice;
 use crate::pane::Kind;
 use crate::settings::Settings;
-use crate::worktree_setup::Opening;
+use crate::worktree_setup::{Account, Opening};
 use dawsha_models::start_args;
 use dawsha_workspace::SessionWorktree;
 use iced::Task;
@@ -33,6 +33,8 @@ pub struct Launch {
     pub kind: Kind,
     pub chat: Option<bool>,
     pub full_access: bool,
+    /// The Claude account picked; the main one is `Same(None)`.
+    pub account: Account,
     pub prompt: Option<String>,
     /// The model picked for a new chat.
     pub model: Option<Choice>,
@@ -141,6 +143,7 @@ pub(super) fn launch(app: &mut App, launch: Launch, cwd: String, worktree: bool)
         chat: launch.chat,
         full_access: launch.full_access,
         capped: false,
+        account: launch.account,
     };
     if let Some(choice) = launch.model {
         let args = start_args(&choice.model, choice.effort.as_deref(), None);

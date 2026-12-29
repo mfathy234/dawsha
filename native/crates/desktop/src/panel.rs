@@ -215,6 +215,10 @@ pub struct PendingResume {
     pub args: Vec<String>,
     /// The command line the supervisor will report for the new session.
     pub command: String,
+    /// Its own account; None for the main one.
+    pub account: Option<String>,
+    /// It moves to another account, where the conversation goes on in a copy.
+    pub copied: bool,
     /// When it was asked for.
     pub since: Instant,
 }
@@ -230,6 +234,10 @@ pub struct FailedResume {
     pub conversation: Option<String>,
     /// The arguments to try again with.
     pub args: Vec<String>,
+    /// Its own account; None for the main one.
+    pub account: Option<String>,
+    /// It moves to another account, where the conversation goes on in a copy.
+    pub copied: bool,
     /// What went wrong.
     pub reason: String,
 }

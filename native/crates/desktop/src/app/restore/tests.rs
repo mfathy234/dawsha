@@ -23,6 +23,7 @@ fn pane(kind: Kind, folder: &str, session: u64, tab: (usize, bool), rank: u32) -
     SavedPane {
         handed: false,
         capped: false,
+        account: None,
         place: None,
         kind,
         folder: folder.to_string(),

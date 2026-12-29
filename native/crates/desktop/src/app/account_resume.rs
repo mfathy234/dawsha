@@ -6,6 +6,7 @@ use super::{position, App};
 use crate::account_resume::{restore_resume_flags, RestoreTab};
 use crate::pane::{name_panes, Kind};
 use crate::panel::{ClaudeResumeTab, FailedResume, PendingResume};
+use crate::worktree_setup::Account;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use std::time::{Duration, Instant};
@@ -13,10 +14,11 @@ use std::time::{Duration, Instant};
 /// How long a restarted session may take to show up.
 const START_WAIT: Duration = Duration::from_secs(20);
 
+/// The Claude sessions an account switch moves: those on the main account.
 pub(super) fn running_claude_tabs(app: &App) -> Vec<ClaudeResumeTab> {
     app.panes
         .iter()
-        .filter(|pane| pane.kind == Kind::Claude && !pane.ended())
+        .filter(|pane| pane.kind == Kind::Claude && !pane.ended() && pane.account.is_none())
         .map(|pane| ClaudeResumeTab {
             session: pane.snapshot.session,
             conversation: pane.agent_session.clone(),
@@ -62,41 +64,50 @@ pub(super) fn restart_account_tabs(app: &mut App, tabs: Vec<ClaudeResumeTab>) {
         app.send(Message::Kill {
             session: tab.session,
         });
-        start(app, tab.session, tab.cwd, tab.conversation, args);
+        start(
+            app,
+            FailedResume {
+                old: tab.session,
+                cwd: tab.cwd,
+                conversation: tab.conversation,
+                args,
+                account: None,
+                copied: false,
+                reason: String::new(),
+            },
+        );
     }
 }
 
-fn start(
-    app: &mut App,
-    old: SessionId,
-    cwd: String,
-    conversation: Option<String>,
-    args: Vec<String>,
-) {
+/// Starts what a tab is to run again. Returns whether it was asked for.
+pub(super) fn start(app: &mut App, tab: FailedResume) -> bool {
     let launcher = super::LAUNCHERS
         .iter()
         .position(|(kind, _, _)| *kind == Kind::Claude);
-    let capped = capped(app, old);
+    let capped = capped(app, tab.old);
+    let account = super::own_account::still(app, tab.account.clone());
     let command = launcher.and_then(|index| {
-        super::launch::spawn_capped(app, index, args.clone(), cwd.clone(), None, capped)
+        let (args, cwd) = (tab.args.clone(), tab.cwd.clone());
+        let on = Account::Same(account.clone());
+        super::launch::spawn_capped(app, index, args, cwd, None, capped, on)
     });
-    match command {
-        Some(command) => app.panel.accounts.resuming.push(PendingResume {
-            old,
-            cwd,
-            conversation,
-            args,
-            command,
-            since: Instant::now(),
-        }),
-        None => app.panel.accounts.resume_failed.push(FailedResume {
-            old,
-            cwd,
-            conversation,
-            args,
-            reason: "Claude Code's launcher is unavailable.".into(),
-        }),
-    }
+    let Some(command) = command else {
+        let reason = app.status.clone();
+        let failed = FailedResume { reason, ..tab };
+        app.panel.accounts.resume_failed.push(failed);
+        return false;
+    };
+    app.panel.accounts.resuming.push(PendingResume {
+        old: tab.old,
+        cwd: tab.cwd,
+        conversation: tab.conversation,
+        args: tab.args,
+        command,
+        account,
+        copied: tab.copied,
+        since: Instant::now(),
+    });
+    true
 }
 
 /// Whether the program of `session` may only be started again without full access.
@@ -126,7 +137,8 @@ pub(super) fn restart_pane(app: &mut App, i: usize) {
     let scan = dawsha_agents::scan::Agent::Claude;
     let args = match (kind, &conversation) {
         (Kind::Claude, Some(id)) => dawsha_agents::scan::resume_args(scan, id),
-        (Kind::Claude, None) => vec!["--continue".to_string()],
+        // The latest conversation of the folder can be another account's.
+        (Kind::Claude, None) if pane.account.is_none() => vec!["--continue".to_string()],
         (Kind::Codex, Some(id)) => {
             dawsha_agents::scan::resume_args(dawsha_agents::scan::Agent::Codex, id)
         }
@@ -136,8 +148,11 @@ pub(super) fn restart_pane(app: &mut App, i: usize) {
         _ => Vec::new(),
     };
     let capped = capped(app, session);
+    let account = super::own_account::still(app, app.panes[i].account.clone());
     app.send(Message::Kill { session });
-    let spawned = super::launch::spawn_capped(app, index, args.clone(), cwd.clone(), None, capped);
+    let on = Account::Same(account.clone());
+    let spawned =
+        super::launch::spawn_capped(app, index, args.clone(), cwd.clone(), None, capped, on);
     if let Some(command) = spawned {
         app.panel.accounts.resuming.push(PendingResume {
             old: session,
@@ -145,6 +160,8 @@ pub(super) fn restart_pane(app: &mut App, i: usize) {
             conversation,
             args,
             command,
+            account,
+            copied: false,
             since: Instant::now(),
         });
     }
@@ -159,11 +176,11 @@ pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) -> bool {
     let session = new.snapshot.session;
     let cwd = new.launch.as_ref().map(|launch| launch.cwd.as_str());
     let command = app.commands.get(&session);
-    let Some(found) =
-        app.panel.accounts.resuming.iter().position(|pending| {
-            Some(&pending.command) == command && cwd == Some(pending.cwd.as_str())
-        })
-    else {
+    let Some(found) = app.panel.accounts.resuming.iter().position(|pending| {
+        Some(&pending.command) == command
+            && cwd == Some(pending.cwd.as_str())
+            && pending.account == new.account
+    }) else {
         return false;
     };
     let pending = app.panel.accounts.resuming.remove(found);
@@ -174,7 +191,12 @@ pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) -> bool {
         return true;
     };
     pane.rank = app.panes[old].rank;
-    pane.agent_session = pending.conversation;
+    // A copy has an id of its own, which is matched once Claude has made it.
+    if pending.copied {
+        pane.copied_from = pending.conversation;
+    } else {
+        pane.agent_session = pending.conversation;
+    }
     pane.mine = app.panes[old].mine.clone();
     pane.handed = app.panes[old].handed;
     pane.capped = app.panes[old].handed || app.panes[old].capped;
@@ -270,6 +292,8 @@ fn fail(app: &mut App, pending: PendingResume, reason: String) {
         cwd: pending.cwd,
         conversation: pending.conversation,
         args: pending.args,
+        account: pending.account,
+        copied: pending.copied,
         reason,
     });
 }
@@ -280,11 +304,5 @@ pub(super) fn retry_resume(app: &mut App) {
         return;
     }
     let failed = app.panel.accounts.resume_failed.remove(0);
-    start(
-        app,
-        failed.old,
-        failed.cwd,
-        failed.conversation,
-        failed.args,
-    );
+    start(app, failed);
 }

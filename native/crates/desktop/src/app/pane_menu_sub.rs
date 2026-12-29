@@ -1,6 +1,7 @@
 //! The lists that take the pane menu's place: Move pane, Tag and New terminal.
 
 use super::care::CareMsg;
+use super::own_account::{Move, OwnMsg};
 use super::pane_menu::{Item, PaneMenuMsg, Row, Sub};
 use super::sidebar::SidebarMsg;
 use super::{App, Msg, LAUNCHERS};
@@ -58,6 +59,23 @@ pub(super) fn rows(app: &App, i: usize, sub: Sub) -> Vec<Row> {
                 rows.push(plain("Remove tag".into(), Some(set(None)), false));
             }
             rows
+        }
+        Sub::Account => {
+            let refused = super::own_account::move_refused(app, pane);
+            crate::view::own_account::choices(app)
+                .into_iter()
+                .map(|(to, label)| {
+                    let here = pane.account == to;
+                    let session = pane.snapshot.session;
+                    let ask = OwnMsg::Ask(Move { session, to });
+                    let press = (!here && refused.is_none()).then_some(Msg::Own(ask));
+                    let mut row = plain(label, press, here);
+                    if let (Row::Item(item), false) = (&mut row, here) {
+                        item.reason = refused;
+                    }
+                    row
+                })
+                .collect()
         }
         Sub::Terminal => {
             let shells = |shell: bool| {
