@@ -96,7 +96,7 @@ impl Moment<'_> {
             moving: out.solid,
             clear: out.clear,
             sky,
-            round: if within { 14.0 } else { 0.0 },
+            round: 14.0,
         }
     }
 
