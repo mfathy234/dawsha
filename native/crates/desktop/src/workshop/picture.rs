@@ -176,7 +176,7 @@ impl Moment<'_> {
             (times(sky.fog, 1.0), 0.0),
             (times(sky.orb.unwrap_or(0), 1.0), orb),
         ];
-        for (row, ([a, b, c], d)) in numbers.chunks_exact_mut(4).zip(rows) {
+        for (row, ([a, b, c], d)) in numbers.as_chunks_mut::<4>().0.iter_mut().zip(rows) {
             row.copy_from_slice(&[a, b, c, d]);
         }
         numbers

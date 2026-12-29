@@ -99,7 +99,7 @@ impl Adrift {
         for (how, phase, count) in &self.runs {
             let (along, up, bright) = how.at(time, *phase);
             let end = from + count * NUMBERS;
-            for block in out.0[from..end].chunks_exact_mut(NUMBERS) {
+            for block in out.0[from..end].as_chunks_mut::<NUMBERS>().0 {
                 block[3] += along;
                 block[7] += up;
                 for part in &mut block[12..15] {
