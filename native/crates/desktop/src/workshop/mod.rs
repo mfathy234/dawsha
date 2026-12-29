@@ -6,10 +6,13 @@ pub mod blocks;
 mod building;
 mod camera;
 mod cat;
+pub mod choice;
 mod crew;
 pub mod facts;
 mod gpu;
 mod labels;
+#[cfg(test)]
+mod looks_tests;
 mod math;
 mod people;
 mod picture;
@@ -18,5 +21,6 @@ pub mod stage;
 mod tests;
 mod weapon;
 
+pub use choice::{Choices, Decor, Light, Scenery};
 pub use facts::{Helper, Room, Who, Worker};
 pub use stage::{stage, StageMsg, View};

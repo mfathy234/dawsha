@@ -536,6 +536,11 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         Block::Group("Motion", "", vec![behaviour::reduce_motion(app, look)]),
         Block::Group("Companion", "", companion(app, look)),
         Block::Group(
+            "Workshop",
+            "The building where your agents work.",
+            super::workshop::rows(app, look),
+        ),
+        Block::Group(
             "Pages in the bar",
             "A hidden page keeps everything it has and keeps working.",
             pages::rows(app, look),

@@ -2,11 +2,11 @@
 //! sessions and opens them; a question an agent asks is answered in its session.
 
 use super::sessions::SessionsMsg;
-use super::{sidebar, App, Layout, Msg};
+use super::{change_settings, sidebar, App, Layout, Msg};
 use crate::frame::model::{project_color, sort_projects, State};
 use crate::pane::{Kind, Pane};
 use crate::workshop::facts::{rooms, Room, Who, Worker};
-use crate::workshop::StageMsg;
+use crate::workshop::{Decor, Light, Scenery, StageMsg};
 use dawsha_core::message::HistoryRow;
 use iced::keyboard::{self, Key};
 use iced::Task;
@@ -76,6 +76,10 @@ pub enum WorkshopMsg {
     Reset,
     /// Shows the session in its terminal.
     Open(u64),
+    /// How the building looks, what stands round it and the hour: kept in the settings.
+    Decor(Decor),
+    Scenery(Scenery),
+    Light(Light),
 }
 
 fn worker(app: &App, session: &crate::frame::model::Session, pane: &Pane) -> Worker {
@@ -179,6 +183,16 @@ pub(super) fn settle(app: &mut App) {
 }
 
 pub(super) fn update(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
+    match message {
+        WorkshopMsg::Decor(decor) => change_settings(app, |s| s.workshop.decor = decor),
+        WorkshopMsg::Scenery(scenery) => change_settings(app, |s| s.workshop.scenery = scenery),
+        WorkshopMsg::Light(light) => change_settings(app, |s| s.workshop.light = light),
+        other => return walk(app, other),
+    }
+    Task::none()
+}
+
+fn walk(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
     let state = &mut app.workshop;
     match message {
         WorkshopMsg::Stage(StageMsg::Pick(picked)) => {
@@ -203,6 +217,7 @@ pub(super) fn update(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
             let shown = super::update(app, Msg::Sessions(SessionsMsg::Show));
             return Task::batch([shown, super::update(app, Msg::Focus(index))]);
         }
+        WorkshopMsg::Decor(_) | WorkshopMsg::Scenery(_) | WorkshopMsg::Light(_) => {}
     }
     Task::none()
 }
