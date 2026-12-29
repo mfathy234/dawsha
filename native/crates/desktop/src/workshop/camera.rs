@@ -200,7 +200,7 @@ impl Camera {
     pub fn sight(&self, plan: &Plan, aspect: f32) -> Sight {
         let (s, c) = self.now.around.sin_cos();
         let (up, flat) = self.now.above.sin_cos();
-        let wide = (plan.width / 364.0 * 1.717 / aspect).max(0.62);
+        let wide = (plan.width / 364.0 * 1.717 / aspect).max(0.82);
         let away = 690.0 * wide / self.now.zoom;
         let out = [s * flat * away, up * away, c * flat * away];
         let outside = [0, 1, 2].map(|i| self.now.at[i] + out[i]);

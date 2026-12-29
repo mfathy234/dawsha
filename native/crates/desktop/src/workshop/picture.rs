@@ -43,8 +43,9 @@ struct Out {
     lamps: Vec<(V3, V3, f32)>,
 }
 
+/// The colour of a light: its plain numbers, as the picture this was drawn after has them.
 fn times(color: u32, by: f32) -> V3 {
-    linear(color).map(|v| v * by)
+    [16, 8, 0].map(|shift| f32::from((color >> shift) as u8) / 255.0 * by)
 }
 
 /// The spring of the whole app: a little past the end, then at rest.
