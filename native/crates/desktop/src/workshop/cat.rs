@@ -94,7 +94,8 @@ impl Cat {
         }
     }
 
-    pub fn draw(&self, out: &mut Blocks, time: f32) {
+    /// `bed` is how high he lies on his cushion.
+    pub fn draw(&self, out: &mut Blocks, time: f32, bed: f32) {
         let at = Place::HERE.moved(self.x, 0.3, self.z);
         match self.mood {
             Mood::Walks => walking(out, &at.turned(self.heading), time),
@@ -106,7 +107,7 @@ impl Cat {
                 };
                 sitting(out, &at.turned(0.25), time, wag);
             }
-            Mood::Sleeps => lying(out, &at.moved(0.0, 3.3, 0.0).turned(0.25)),
+            Mood::Sleeps => lying(out, &at.moved(0.0, bed, 0.0).turned(0.25)),
         }
     }
 }

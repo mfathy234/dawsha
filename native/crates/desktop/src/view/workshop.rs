@@ -4,15 +4,17 @@ use super::workshop_peek::shown;
 use crate::app::workshop::{building, has_keys, WorkshopMsg};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
-use crate::ui::tokens::{SP2, SP3, SP4, SP5};
-use crate::ui::{self, Ink, Kind, Look, Role};
+use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP5};
+use crate::ui::{self, Choice, Ink, Kind, Look, Role};
 use crate::workshop::facts::summary;
-use crate::workshop::{stage, Room, View, Who};
+use crate::workshop::{stage, Decor, Light, Room, Scenery, View, Who};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, row, stack};
 use iced::{Element, Length, Padding};
 
 const EMPTY: f32 = 336.0;
+/// How wide each of the three choices is.
+const CHOICE: f32 = 200.0;
 
 fn send(message: WorkshopMsg) -> Msg {
     Msg::Workshop(message)
@@ -57,6 +59,41 @@ fn head<'a>(app: &App, look: &Look, rooms: &[Room], left: usize) -> Element<'a, 
         .into()
 }
 
+fn listed(all: &[(&str, &str)]) -> Vec<Choice> {
+    all.iter()
+        .map(|(id, name)| Choice::new(*id, *name))
+        .collect()
+}
+
+/// The three choices as drop-downs: the look, the scenery and the light.
+pub(super) fn pickers<'a>(app: &App, look: &Look) -> [(&'static str, Element<'a, Msg>); 3] {
+    let held = app.settings.workshop;
+    let decors = Decor::ALL.map(|one| (one.id(), one.name()));
+    let sceneries = Scenery::ALL.map(|one| (one.id(), one.name()));
+    let lights = Light::ALL.map(|one| (one.id(), one.name()));
+    let decor = ui::select_field(look, listed(&decors), held.decor.id(), CHOICE, |id| {
+        send(WorkshopMsg::Decor(Decor::from_id(Some(id.as_str()))))
+    });
+    let scenery = ui::select_field(look, listed(&sceneries), held.scenery.id(), CHOICE, |id| {
+        send(WorkshopMsg::Scenery(Scenery::from_id(Some(id.as_str()))))
+    });
+    let light = ui::select_field(look, listed(&lights), held.light.id(), CHOICE, |id| {
+        send(WorkshopMsg::Light(Light::from_id(Some(id.as_str()))))
+    });
+    [("Look", decor), ("Scenery", scenery), ("Light", light)]
+}
+
+/// The choices in a row under the heading, each under its name; they wrap in a narrow window.
+fn choice_row<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let fields = pickers(app, look).into_iter().map(|(name, field)| {
+        column![ui::tc(look, Role::Secondary, Ink::Text2, name), field]
+            .spacing(SP1)
+            .into()
+    });
+    let fields = iced::widget::Row::with_children(fields).spacing(SP3).wrap();
+    container(fields).padding(Padding::from([0.0, SP2])).into()
+}
+
 /// Whether the chosen one is still here.
 fn is_in(rooms: &[Room], who: Who) -> bool {
     let mut workers = rooms.iter().flat_map(|room| &room.desks);
@@ -70,12 +107,15 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let (rooms, left) = building(app);
     let head = head(app, &look, &rooms, left);
+    let choices = choice_row(app, &look);
     let empty = rooms.is_empty();
     let shown = shown(app, &look, &rooms);
     let picked = app.workshop.picked.filter(|who| is_in(&rooms, *who));
     let view = View {
         rooms,
-        day: look.light,
+        day: app.settings.workshop.light.is_day(look.light),
+        decor: app.settings.workshop.decor,
+        scenery: app.settings.workshop.scenery,
         still: app.reduced_motion,
         picked,
         walking: app.workshop.walking && !empty,
@@ -116,5 +156,8 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
                 .padding(SP4),
         );
     }
-    column![head, layers].padding(SP2).spacing(SP2).into()
+    column![head, choices, layers]
+        .padding(SP2)
+        .spacing(SP2)
+        .into()
 }

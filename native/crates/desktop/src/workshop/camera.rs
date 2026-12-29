@@ -5,6 +5,9 @@ use super::math::{lens, lerp, looking, mul, unit, M4, V3};
 use std::f32::consts::FRAC_PI_2;
 
 const FAR: f32 = 3000.0;
+/// How far the lens sees when something stands round the building, and how low the eye may then come.
+const FAR_ROUND: f32 = 7000.0;
+const LOW: (f32, f32) = (0.32, 0.14);
 /// How high the person's eyes are inside.
 const EYES: f32 = 21.0;
 const WALK: f32 = 52.0;
@@ -52,6 +55,8 @@ pub struct Sight {
     pub back: V3,
     /// Near, far, the height of the lens at one step away, and its width over its height.
     pub glass: [f32; 4],
+    /// How far the eye stands from what it looks at; 0 inside.
+    pub off: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -72,9 +77,19 @@ pub struct Camera {
     /// How high over the floor the feet are, and how fast they rise.
     feet: f32,
     rise: f32,
+    /// Whether something stands round the building: then the first view is lower, to show it.
+    open: bool,
 }
 
-fn home(plan: &Plan) -> View {
+fn home(plan: &Plan, open: bool) -> View {
+    if open {
+        return View {
+            around: 0.34,
+            above: 0.41,
+            zoom: 1.23,
+            at: [plan.width / 2.0, 16.0, 58.0],
+        };
+    }
     View {
         around: 0.3,
         above: 0.57,
@@ -91,8 +106,9 @@ fn away(plan: &Plan, aspect: f32, zoom: f32) -> f32 {
 
 impl Camera {
     pub fn new(plan: &Plan) -> Self {
-        let home = home(plan);
+        let home = home(plan, false);
         Self {
+            open: false,
             now: home,
             goal: home,
             home,
@@ -111,11 +127,27 @@ impl Camera {
 
     /// The building got wider or narrower.
     pub fn rebuilt(&mut self, plan: &Plan) {
-        self.home = home(plan);
+        self.home = home(plan, self.open);
         self.goal.at = self.home.at;
         if !plan.is_free(self.x, self.z) {
             self.enter();
         }
+    }
+
+    /// Something stands round the building now, or nothing does: the eye goes to the first view of that.
+    pub fn look_round(&mut self, plan: &Plan, open: bool) {
+        if self.open != open {
+            self.open = open;
+            self.home = home(plan, open);
+            self.goal = self.home;
+        }
+    }
+
+    /// The same before the first picture: the eye is there at once.
+    pub fn opened(mut self, plan: &Plan, open: bool) -> Self {
+        self.look_round(plan, open);
+        self.now = self.goal;
+        self
     }
 
     pub fn go_home(&mut self) {
@@ -131,7 +163,8 @@ impl Camera {
 
     pub fn spin(&mut self, dx: f32, dy: f32) {
         self.goal.around = (self.goal.around - dx * 0.006).clamp(-0.95, 0.95);
-        self.goal.above = (self.goal.above + dy * 0.005).clamp(0.32, 1.25);
+        let low = if self.open { LOW.1 } else { LOW.0 };
+        self.goal.above = (self.goal.above + dy * 0.005).clamp(low, 1.25);
     }
 
     pub fn glance(&mut self, dx: f32, dy: f32) {
@@ -281,13 +314,15 @@ impl Camera {
         let near = if self.inside > 0.0 { 1.0 } else { 20.0 };
         let fov = OUTSIDE + (INSIDE - OUTSIDE) * self.inside;
         let turned = looking(eye, ahead);
+        let far = if self.open { FAR_ROUND } else { FAR };
         Sight {
             eye,
-            lens: mul(&lens(fov, aspect, near, FAR), &turned),
+            off: if self.inside > 0.5 { 0.0 } else { away },
+            lens: mul(&lens(fov, aspect, near, far), &turned),
             right: [turned[0], turned[4], turned[8]],
             up: [turned[1], turned[5], turned[9]],
             back: [turned[2], turned[6], turned[10]],
-            glass: [near, FAR, (fov.to_radians() / 2.0).tan(), aspect],
+            glass: [near, far, (fov.to_radians() / 2.0).tan(), aspect],
         }
     }
 }

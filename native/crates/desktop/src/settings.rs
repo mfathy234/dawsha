@@ -684,6 +684,8 @@ pub struct Settings {
     pub pip: crate::companion_prefs::PipPrefs,
     /// Whether and where the companion's news is told.
     pub news: crate::news::NewsPrefs,
+    /// The Workshop's look, scenery and hour.
+    pub workshop: crate::workshop::Choices,
     /// Home's cards: which show, their order and sizes.
     pub home_layout: crate::home_layout::HomeLayout,
     /// The person's own to-dos on Home.
@@ -922,6 +924,7 @@ impl Default for Settings {
             companion: true,
             pip: Default::default(),
             news: Default::default(),
+            workshop: Default::default(),
             show_all_ports: false,
             board_filters: Default::default(),
             home_layout: Default::default(),
@@ -1331,6 +1334,11 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     settings.news = crate::news::NewsPrefs {
         show: crate::news::Show::from_id(word("newsShow")),
         place: crate::news::Place::from_id(word("newsWhere")),
+    };
+    settings.workshop = crate::workshop::Choices {
+        decor: crate::workshop::Decor::from_id(word("workshopLook")),
+        scenery: crate::workshop::Scenery::from_id(word("workshopScenery")),
+        light: crate::workshop::Light::from_id(word("workshopLight")),
     };
     if let Some(v) = obj.get("homeTodos") {
         settings.home_todos = crate::home_todos::parse(v);
@@ -1910,6 +1918,9 @@ pub fn to_json(settings: &Settings) -> String {
     val["tellEarly"] = settings.tell_early.to_json();
     val["newsShow"] = settings.news.show.id().into();
     val["newsWhere"] = settings.news.place.id().into();
+    val["workshopLook"] = settings.workshop.decor.id().into();
+    val["workshopScenery"] = settings.workshop.scenery.id().into();
+    val["workshopLight"] = settings.workshop.light.id().into();
     val["limitSwitch"] = settings.limit_switch.to_json();
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     val["triedProjects"] = settings.tried_projects.iter().cloned().collect();

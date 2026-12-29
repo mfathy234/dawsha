@@ -1,13 +1,14 @@
 //! The widget that shows the workshop, turns it, and lets the person walk inside.
 
 use super::blocks::Blocks;
-use super::building::{shell, Plan, Shell};
+use super::building::{shell, Made, Plan, Shell};
 use super::camera::{Camera, Keys, Sight};
 use super::cat::Cat;
 use super::crew::Crew;
 use super::facts::{Room, Who};
 use super::gpu::{Frame, Picture};
 use super::labels::{self, Label, Lens};
+use super::looks::style;
 use super::math::V3;
 use super::picture::Moment;
 use super::weapon::Weapon;
@@ -58,6 +59,8 @@ pub enum StageMsg {
 pub struct View {
     pub rooms: Vec<Room>,
     pub day: bool,
+    pub decor: super::Decor,
+    pub scenery: super::Scenery,
     pub still: bool,
     pub picked: Option<Who>,
     pub walking: bool,
@@ -132,6 +135,8 @@ pub fn stage<'a, M: 'a>(view: View, on: impl Fn(StageMsg) -> M + 'a) -> Element<
 fn building_hash(view: &View) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     view.day.hash(&mut hasher);
+    view.decor.hash(&mut hasher);
+    view.scenery.hash(&mut hasher);
     for room in &view.rooms {
         room.color.hash(&mut hasher);
     }
@@ -139,16 +144,25 @@ fn building_hash(view: &View) -> u64 {
     hasher.finish()
 }
 
+/// What the building of this view is made of.
+fn made(view: &View) -> Made<'static> {
+    Made {
+        style: style(view.decor),
+        round: view.scenery,
+        day: view.day,
+    }
+}
+
 impl World {
     fn new(view: &View) -> Self {
-        let plan = Plan::new(view.rooms.len());
-        let shell = shell(&plan, &view.rooms, view.day);
+        let plan = Plan::styled(view.rooms.len(), style(view.decor));
+        let shell = shell(&plan, &view.rooms, &made(view));
         Self {
             hash: building_hash(view),
             still: Arc::new(shell.solid.clone()),
             crew: Crew::default(),
             cat: Cat::new(&plan),
-            camera: Camera::new(&plan),
+            camera: Camera::new(&plan).opened(&plan, view.scenery != super::Scenery::None),
             weapon: Weapon::default(),
             time: 0.0,
             shell,
@@ -161,17 +175,22 @@ impl World {
         if hash == self.hash {
             return;
         }
-        let plan = Plan::new(view.rooms.len());
-        self.shell = shell(&plan, &view.rooms, view.day);
+        let plan = Plan::styled(view.rooms.len(), style(view.decor));
+        self.shell = shell(&plan, &view.rooms, &made(view));
         self.still = Arc::new(self.shell.solid.clone());
         self.hash = hash;
-        if plan != self.plan {
+        if plan.spots != self.plan.spots {
             self.camera.rebuilt(&plan);
             self.cat = Cat::new(&plan);
             // Desks moved: everybody is at their new one at once.
             self.crew = Crew::default();
-            self.plan = plan;
+        } else if !plan.is_free(self.camera.x, self.camera.z) {
+            // Another look put something where the person stands.
+            self.camera.rebuilt(&plan);
         }
+        self.camera
+            .look_round(&plan, view.scenery != super::Scenery::None);
+        self.plan = plan;
     }
 
     /// How far a place is from the person, when it is within `reach` and straight enough before them.
@@ -364,6 +383,7 @@ impl State {
             rooms: &view.rooms,
             plan: &world.plan,
             shell: &world.shell,
+            style: style(view.decor),
             still: &world.still,
             still_stamp: world.hash,
             crew: &world.crew,

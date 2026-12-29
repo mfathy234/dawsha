@@ -6,14 +6,14 @@ use super::camera::{Camera, Sight};
 use super::cat::Cat;
 use super::crew::{pose, Crew, Man, BEFORE_DESK, DIZZY, FLIGHT, HELPERS, PARTY};
 use super::facts::{Room, Who, Worker};
-use super::gpu::{Frame, LAMPS, SCENE};
+use super::gpu::{Frame, LAMPS, ROUND, SCENE};
+use super::looks::Style;
 use super::math::{flat, looking, mul, unit, V3};
 use super::people::{self, Doing, Pose};
 use super::weapon::Weapon;
 use crate::frame::model::State;
 use std::sync::Arc;
 
-const LAMP: u32 = 0xff_b765;
 const METAL: u32 = 0x6b_747d;
 /// Boxes a shelf holds, and crates that stand beside a desk.
 const SHELF: usize = 5;
@@ -26,6 +26,8 @@ pub struct Moment<'a> {
     pub rooms: &'a [Room],
     pub plan: &'a Plan,
     pub shell: &'a Shell,
+    /// The look of the building: its lamps, its benches and Mar3y's bed.
+    pub style: &'a dyn Style,
     pub still: &'a Arc<Blocks>,
     pub still_stamp: u64,
     pub crew: &'a Crew,
@@ -83,8 +85,10 @@ impl Moment<'_> {
                 self.desk(&mut out, sight, room, desk);
             }
         }
-        self.cat.draw(&mut out.solid, self.time);
+        self.cat.draw(&mut out.solid, self.time, self.style.bed());
         self.corridor(&mut out);
+        self.lights(&mut out, sight);
+        self.round(&mut out.solid, sight);
         if within {
             self.weapon
                 .draw(&mut out.solid, sight, self.camera, self.calm);
@@ -147,8 +151,44 @@ impl Moment<'_> {
             numbers.extend(color);
             numbers.push(0.0);
         }
-        numbers.resize(SCENE, 0.0);
+        numbers.resize(SCENE - ROUND, 0.0);
+        numbers.extend(self.sky(sight));
         numbers
+    }
+
+    /// The sky and the fading of far things, as the end of the shader's `Scene` reads them.
+    fn sky(&self, sight: &Sight) -> [f32; ROUND] {
+        let mut numbers = [0.0; ROUND];
+        let Some(sky) = self.shell.sky else {
+            return numbers;
+        };
+        let more = (sight.off - 640.0).max(0.0);
+        let time = if self.calm { 0.0 } else { self.time };
+        // How wide a pixel is one step away, for a picture some 700 high: stars are a little more.
+        let pixel = sight.glass[2] * 2.0 / 700.0 * 1.3;
+        let orb = f32::from(u8::from(sky.orb.is_some()));
+        let rows = [
+            (times(sky.fog, 1.0), 1.0),
+            ([sky.reach.0 + more, sky.reach.1 + more, time], sky.stars),
+            (sight.eye, pixel),
+            (times(sky.zenith, 1.0), 0.0),
+            (times(sky.horizon, 1.0), 0.0),
+            (times(sky.fog, 1.0), 0.0),
+            (times(sky.orb.unwrap_or(0), 1.0), orb),
+        ];
+        for (row, ([a, b, c], d)) in numbers.chunks_exact_mut(4).zip(rows) {
+            row.copy_from_slice(&[a, b, c, d]);
+        }
+        numbers
+    }
+
+    /// The sky behind everything and what moves by itself round the building.
+    fn round(&self, out: &mut Blocks, sight: &Sight) {
+        if self.shell.sky.is_some() {
+            out.sky(sight.eye);
+            let time = if self.calm { 0.0 } else { self.time };
+            self.shell.adrift.draw(out, time);
+        }
     }
 
     fn desk(&self, out: &mut Out, sight: &Sight, room: usize, desk: usize) {
@@ -176,24 +216,33 @@ impl Moment<'_> {
     }
 
     fn lamp(&self, out: &mut Out, sight: &Sight, (x, z): (f32, f32), on: bool) {
-        let head = [x + 14.0, 17.6, z + 13.0, 6.0, 3.0, 4.0];
+        self.style.lamp_head(&mut out.solid, x, z, on);
         if !on {
-            out.solid.solid(&Place::HERE, head, 0x7a_6a4c);
             return;
         }
-        out.solid.lit(&Place::HERE, head, 0xff_e0a0);
         let bright = if self.day { 0.47 } else { 2.6 };
-        out.lamps
-            .push(([x + 8.0, 22.0, z + 22.0], times(LAMP, bright), 92.0));
+        let light = times(self.style.lamp(), bright);
+        out.lamps.push(([x + 8.0, 22.0, z + 22.0], light, 92.0));
         let glow = if self.day { 0.3 } else { 0.8 };
-        let at = Place::facing(
-            [x + 17.0, 18.5, z + 17.0],
-            sight.right,
-            sight.up,
-            sight.back,
-        );
+        let middle = self.style.lamp_glow(x, z);
+        let at = Place::facing(middle, sight.right, sight.up, sight.back);
         let size = [-17.0, -17.0, 0.0, 34.0, 34.0, 0.0];
-        out.clear.glow(&at, size, 0xff_c878, glow);
+        out.clear.glow(&at, size, self.style.glow(), glow);
+    }
+
+    /// The lights that are always on.
+    fn lights(&self, out: &mut Out, sight: &Sight) {
+        let by = |(day, night): (f32, f32)| if self.day { day } else { night };
+        for lamp in &self.shell.lights.lamps {
+            let light = times(lamp.color, by(lamp.bright));
+            out.lamps.push((lamp.at, light, lamp.reach));
+        }
+        for glow in &self.shell.lights.glows {
+            let at = Place::facing(glow.at, sight.right, sight.up, sight.back);
+            let (half, strength) = (glow.size, by(glow.strength));
+            let size = [-half, -half, 0.0, half * 2.0, half * 2.0, 0.0];
+            out.clear.glow(&at, size, glow.color, strength);
+        }
     }
 
     fn man(&self, out: &mut Out, sight: &Sight, worker: &Worker, man: &Man) {
@@ -238,8 +287,7 @@ impl Moment<'_> {
             };
             let body = self.struck(out, at.sized(0.62), who, at.point(0.0, 10.5, 0.0));
             let out = &mut out.solid;
-            out.solid(&at, [-7.0, 0.0, 5.0, 14.0, 4.0, 7.0], 0xa8_7446);
-            out.solid(&at, [-7.0, 4.0, 5.0, 14.0, 0.8, 7.0], 0xd2_9c68);
+            self.style.bench(out, &at);
             out.solid(&at, [-3.6, 4.8, 6.0, 7.2, 0.5, 4.0], METAL);
             out.solid(&at, [-3.6, 4.8, 9.6, 7.2, 4.4, 0.6], METAL);
             let pose = Pose {
@@ -255,7 +303,8 @@ impl Moment<'_> {
         let hall = if self.day { 0.2 } else { 1.7 };
         let mut x = 91.0;
         while x < self.plan.width {
-            out.lamps.push(([x, 30.0, 78.0], times(LAMP, hall), 100.0));
+            let light = times(self.style.lamp(), hall);
+            out.lamps.push(([x, 30.0, 78.0], light, 100.0));
             x += 182.0;
         }
         if self.lively {

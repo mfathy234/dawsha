@@ -26,6 +26,7 @@ mod sessions;
 mod shortcuts;
 mod terminal;
 mod updates;
+mod workshop;
 
 use super::stops::Stops;
 use crate::app::settings_screen::SettingsMsg;
