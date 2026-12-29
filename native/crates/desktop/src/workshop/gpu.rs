@@ -15,7 +15,9 @@ const SHADE: u32 = 2048;
 /// Lamps the shader has room for.
 pub const LAMPS: usize = 24;
 /// Numbers in the shader's `Scene`.
-pub const SCENE: usize = 16 * 2 + 4 * 4 + LAMPS * 8;
+pub const SCENE: usize = 16 * 2 + 4 * 4 + LAMPS * 8 + ROUND;
+/// Of those, the numbers at the end for the sky and the fading of far things.
+pub const ROUND: usize = 7 * 4;
 const CUBE: u32 = 36;
 /// Frames of the window without the workshop before its pictures are given back.
 const UNUSED: u32 = 3;

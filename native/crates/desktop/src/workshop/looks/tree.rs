@@ -117,6 +117,9 @@ impl Style for Tree {
     fn glow(&self) -> u32 {
         0xe6_f07a
     }
+    fn ground(&self) -> f32 {
+        -50.0
+    }
     fn bed(&self) -> f32 {
         2.1
     }

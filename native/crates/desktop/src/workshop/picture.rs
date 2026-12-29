@@ -6,7 +6,7 @@ use super::camera::{Camera, Sight};
 use super::cat::Cat;
 use super::crew::{pose, Crew, Man, BEFORE_DESK, DIZZY, FLIGHT, HELPERS, PARTY};
 use super::facts::{Room, Who, Worker};
-use super::gpu::{Frame, LAMPS, SCENE};
+use super::gpu::{Frame, LAMPS, ROUND, SCENE};
 use super::looks::Style;
 use super::math::{flat, looking, mul, unit, V3};
 use super::people::{self, Doing, Pose};
@@ -88,6 +88,7 @@ impl Moment<'_> {
         self.cat.draw(&mut out.solid, self.time, self.style.bed());
         self.corridor(&mut out);
         self.lights(&mut out, sight);
+        self.round(&mut out.solid, sight);
         if within {
             self.weapon
                 .draw(&mut out.solid, sight, self.camera, self.calm);
@@ -150,8 +151,44 @@ impl Moment<'_> {
             numbers.extend(color);
             numbers.push(0.0);
         }
-        numbers.resize(SCENE, 0.0);
+        numbers.resize(SCENE - ROUND, 0.0);
+        numbers.extend(self.sky(sight));
         numbers
+    }
+
+    /// The sky and the fading of far things, as the end of the shader's `Scene` reads them.
+    fn sky(&self, sight: &Sight) -> [f32; ROUND] {
+        let mut numbers = [0.0; ROUND];
+        let Some(sky) = self.shell.sky else {
+            return numbers;
+        };
+        let more = (sight.off - 640.0).max(0.0);
+        let time = if self.calm { 0.0 } else { self.time };
+        // How wide a pixel is one step away, for a picture some 700 high: stars are a little more.
+        let pixel = sight.glass[2] * 2.0 / 700.0 * 1.3;
+        let orb = f32::from(u8::from(sky.orb.is_some()));
+        let rows = [
+            (times(sky.fog, 1.0), 1.0),
+            ([sky.reach.0 + more, sky.reach.1 + more, time], sky.stars),
+            (sight.eye, pixel),
+            (times(sky.zenith, 1.0), 0.0),
+            (times(sky.horizon, 1.0), 0.0),
+            (times(sky.fog, 1.0), 0.0),
+            (times(sky.orb.unwrap_or(0), 1.0), orb),
+        ];
+        for (row, ([a, b, c], d)) in numbers.chunks_exact_mut(4).zip(rows) {
+            row.copy_from_slice(&[a, b, c, d]);
+        }
+        numbers
+    }
+
+    /// The sky behind everything and what moves by itself round the building.
+    fn round(&self, out: &mut Blocks, sight: &Sight) {
+        if self.shell.sky.is_some() {
+            out.sky(sight.eye);
+            let time = if self.calm { 0.0 } else { self.time };
+            self.shell.adrift.draw(out, time);
+        }
     }
 
     fn desk(&self, out: &mut Out, sight: &Sight, room: usize, desk: usize) {

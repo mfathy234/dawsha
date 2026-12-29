@@ -9,7 +9,7 @@ mod station;
 mod today;
 mod tree;
 
-pub use mason::Mason;
+pub use mason::{pick, steps, Mason};
 
 use super::blocks::{mix, Blocks, Place};
 use super::building::Spot;
@@ -85,6 +85,10 @@ pub trait Style: Sync {
     }
     fn glow(&self) -> u32 {
         0xff_c878
+    }
+    /// How far under the floor the ground lies.
+    fn ground(&self) -> f32 {
+        -9.0
     }
     /// How high Mar3y lies on his cushion.
     fn bed(&self) -> f32 {

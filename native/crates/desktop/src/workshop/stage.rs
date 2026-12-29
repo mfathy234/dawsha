@@ -162,7 +162,7 @@ impl World {
             still: Arc::new(shell.solid.clone()),
             crew: Crew::default(),
             cat: Cat::new(&plan),
-            camera: Camera::new(&plan),
+            camera: Camera::new(&plan).opened(&plan, view.scenery != super::Scenery::None),
             weapon: Weapon::default(),
             time: 0.0,
             shell,
@@ -188,6 +188,8 @@ impl World {
             // Another look put something where the person stands.
             self.camera.rebuilt(&plan);
         }
+        self.camera
+            .look_round(&plan, view.scenery != super::Scenery::None);
         self.plan = plan;
     }
 

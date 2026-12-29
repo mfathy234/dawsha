@@ -144,6 +144,9 @@ impl Style for Library {
     fn glow(&self) -> u32 {
         0xff_e2a8
     }
+    fn ground(&self) -> f32 {
+        -13.0
+    }
     fn bed(&self) -> f32 {
         3.6
     }

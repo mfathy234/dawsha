@@ -101,3 +101,31 @@ fn every_look_is_built_of_whole_blocks_and_not_too_many() {
         }
     }
 }
+
+#[test]
+fn what_stands_round_is_whole_and_nothing_round_leaves_the_building_alone() {
+    let plan = Plan::new(4);
+    let plain = shell(&plan, &rooms(4), &Made::today(false));
+    assert!(plain.sky.is_none() && plain.adrift.count() == 0);
+    for round in Scenery::ALL.into_iter().filter(|s| *s != Scenery::None) {
+        for day in [true, false] {
+            let made = Made {
+                round,
+                day,
+                ..Made::today(day)
+            };
+            let built = shell(&plan, &rooms(4), &made);
+            assert!(built.sky.is_some(), "{round:?} has no sky");
+            let land = built.solid.count() - plain.solid.count();
+            assert!((1..7000).contains(&land), "{round:?} takes {land} blocks");
+            let mut moved = super::blocks::Blocks::default();
+            built.adrift.draw(&mut moved, 31.0);
+            assert_eq!(moved.count(), built.adrift.count());
+            let all = moved.0.iter().chain(&built.solid.0);
+            assert!(
+                all.into_iter().all(|v| v.is_finite()),
+                "{round:?} is broken"
+            );
+        }
+    }
+}

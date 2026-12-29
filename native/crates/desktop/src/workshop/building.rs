@@ -4,6 +4,7 @@ use super::blocks::{mix, Blocks};
 use super::choice::Scenery;
 use super::facts::Room;
 use super::looks::{Lights, Mason, Style, Wall};
+use super::scenery::{round, Adrift, Sky};
 
 /// One room and the wall beside it.
 pub const ROOM: f32 = 182.0;
@@ -138,6 +139,9 @@ pub struct Shell {
     pub front: Blocks,
     /// The lights that are always on.
     pub lights: Lights,
+    /// What moves by itself round the building, and the sky over it when something stands round it.
+    pub adrift: Adrift,
+    pub sky: Option<Sky>,
 }
 
 /// What a building is made of and stands in.
@@ -195,6 +199,13 @@ pub fn shell(plan: &Plan, rooms: &[Room], made: &Made<'_>) -> Shell {
     style.curb(&mut mason, plan.width);
     let mut shell = walls_around(mason, plan, made, &color);
     shell.lights = lights;
+    if let Some(land) = round(made.round, style.ground(), plan.width, made.day) {
+        shell.solid.0.extend_from_slice(&land.blocks.0);
+        shell.lights.lamps.extend(land.lights.lamps);
+        shell.lights.glows.extend(land.lights.glows);
+        shell.adrift = land.adrift;
+        shell.sky = Some(land.sky);
+    }
     shell
 }
 
@@ -276,6 +287,6 @@ fn walls_around(mason: Mason, plan: &Plan, made: &Made<'_>, color: &dyn Fn(&Spot
         left,
         right,
         front: front.out,
-        lights: Lights::default(),
+        ..Shell::default()
     }
 }

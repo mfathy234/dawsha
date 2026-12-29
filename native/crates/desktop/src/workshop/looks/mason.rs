@@ -1,7 +1,7 @@
 //! Lays the blocks of a building: plain ones, shining ones, ones with a narrower top, glass, and groups of them
 //! turned where they stand.
 
-use crate::workshop::blocks::{Blocks, Place, Size};
+use crate::workshop::blocks::{Blocks, Place, Size, Top, SQUARE};
 use crate::workshop::math::V3;
 
 pub struct Mason {
@@ -9,6 +9,8 @@ pub struct Mason {
     pub glass: Blocks,
     /// The colours that get the grain of wood.
     wood: &'static [u32],
+    /// Whether this lays what stands far off, which throws no shadow.
+    far: bool,
     at: Place,
 }
 
@@ -28,13 +30,24 @@ impl Mason {
             out: Blocks::default(),
             glass: Blocks::default(),
             wood,
+            far: false,
             at: Place::HERE,
+        }
+    }
+
+    /// Lays what stands round the building, far off.
+    pub fn far() -> Self {
+        Self {
+            far: true,
+            ..Self::new(&[])
         }
     }
 
     /// A plain block; wood where its colour is one.
     pub fn b(&mut self, size: Size, color: u32) {
-        if self.wood.contains(&color) {
+        if self.far {
+            self.out.far(&self.at, size, color, SQUARE);
+        } else if self.wood.contains(&color) {
             self.out.wood(&self.at, size, color);
         } else {
             self.out.solid(&self.at, size, color);
@@ -54,8 +67,29 @@ impl Mason {
 
     /// A block whose top keeps `across` of its width and `deep` of its depth.
     pub fn tp(&mut self, size: Size, color: u32, [across, deep]: [f32; 2]) {
-        self.out
-            .narrowed(&self.at, size, color, [across, deep, 0.0, 0.0]);
+        self.shaped(size, color, [across, deep, 0.0, 0.0]);
+    }
+
+    /// The same with its top pushed `along` and `back`, in units.
+    pub fn pushed(&mut self, size: Size, color: u32, top: [f32; 2], [along, back]: [f32; 2]) {
+        self.shaped(
+            size,
+            color,
+            [top[0], top[1], along / size[3], back / size[5]],
+        );
+    }
+
+    fn shaped(&mut self, size: Size, color: u32, top: Top) {
+        if self.far {
+            self.out.far(&self.at, size, color, top);
+        } else {
+            self.out.narrowed(&self.at, size, color, top);
+        }
+    }
+
+    /// A block out in space, lit as by day whatever the hour.
+    pub fn sunny(&mut self, size: Size, color: u32) {
+        self.out.sunny(&self.at, size, color);
     }
 
     /// The same that shines.

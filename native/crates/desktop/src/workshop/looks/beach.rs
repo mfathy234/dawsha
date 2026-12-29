@@ -111,6 +111,9 @@ impl Style for Beach {
     fn lamp(&self) -> u32 {
         0xff_c070
     }
+    fn ground(&self) -> f32 {
+        -30.0
+    }
     fn bed(&self) -> f32 {
         1.9
     }

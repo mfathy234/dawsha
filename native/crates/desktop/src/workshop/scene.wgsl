@@ -11,6 +11,18 @@ struct Scene {
     sun_from: vec4f,
     // Where each lamp is and how far it reaches, then its colour.
     lamps: array<vec4f, 48>,
+    // The colour far things fade to, as the screen shows it; w is 1 when something stands round the building.
+    fog: vec4f,
+    // Where the fading starts and where it is whole, the time, and the stars: 0 none, 1 over the land, 2 all round.
+    reach: vec4f,
+    // The eye; w is how wide a pixel is one step away.
+    eye: vec4f,
+    // The sky overhead, at its edge and under it, as the screen shows them.
+    zenith: vec4f,
+    horizon: vec4f,
+    low: vec4f,
+    // The sun or the moon; w is 1 when there is one.
+    orb: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -119,6 +131,10 @@ fn block_vertex(@builtin(vertex_index) vertex: u32, block: Block) -> Point {
     point.spot = (spot * 2.0 - 1.0) * point.half_side;
     point.along = along / max(length(along), 0.00001);
     point.up = up / max(length(up), 0.00001);
+    if block.color.w > 2.5 {
+        // The sky stands behind everything.
+        point.position.z = point.position.w * 0.999999;
+    }
     return point;
 }
 
@@ -132,6 +148,11 @@ fn shade_vertex(@builtin(vertex_index) vertex: u32, block: Block) -> @builtin(po
 }
 
 fn sunlit(point: Point) -> f32 {
+    // The land round the building is wider than the shade's picture: out there the sun reaches everything.
+    let lies = point.in_sun;
+    if scene.fog.w > 0.5 && (min(lies.x, lies.y) < 0.0 || max(lies.x, lies.y) > 1.0 || lies.z > 1.0) {
+        return 1.0;
+    }
     let step = 1.0 / f32(textureDimensions(shade).x);
     var sum = 0.0;
     for (var x = -1; x <= 1; x++) {
@@ -185,16 +206,97 @@ fn rounded(point: Point, normal: vec3f, pixel: f32) -> vec3f {
     return normalize(normal + point.along * to.x + point.up * to.y);
 }
 
+// A colour as the screen shows it, and back to the light it is.
+fn shown(light: vec3f) -> vec3f {
+    let low = light * 12.92;
+    let high = 1.055 * pow(max(light, vec3f(0.0)), vec3f(1.0 / 2.4)) - 0.055;
+    return select(high, low, light <= vec3f(0.0031308));
+}
+
+fn light_of(color: vec3f) -> vec3f {
+    let low = color / 12.92;
+    let high = pow((max(color, vec3f(0.0)) + 0.055) / 1.055, vec3f(2.4));
+    return select(high, low, color <= vec3f(0.04045));
+}
+
+// Far things fade into the edge of the sky, at most by `most`.
+fn faded(color: vec3f, world: vec3f, most: f32) -> vec3f {
+    if scene.fog.w < 0.5 {
+        return color;
+    }
+    let far = length(world - scene.eye.xyz);
+    let part = clamp((far - scene.reach.x) / (scene.reach.y - scene.reach.x), 0.0, 1.0);
+    if part <= 0.0 {
+        return color;
+    }
+    let fog = part * part * (3.0 - 2.0 * part) * most;
+    return light_of(mix(shown(color), scene.fog.rgb, fog));
+}
+
+fn star_chance(at: vec3f) -> f32 {
+    return fract(sin(dot(at, vec3f(127.1, 311.7, 74.7))) * 43758.547);
+}
+
+// A star where `to` looks at one: the sky is cut in squares, and one in ten holds a star.
+fn star(to: vec3f) -> f32 {
+    let size = abs(to);
+    let most = max(size.x, max(size.y, size.z));
+    let grid = to / most * 46.0;
+    let cell = floor(grid);
+    let off = abs(fract(grid) - 0.5) * (1.0 - step(vec3f(most), size));
+    let odd = star_chance(cell);
+    let wide = clamp(scene.eye.w * 46.0 * (0.6 + star_chance(cell + 7.0)), 0.02, 0.5);
+    let over = to.y > 0.02 || scene.reach.w > 1.5;
+    if odd <= 0.9 || !over || max(off.x, max(off.y, off.z)) >= wide {
+        return 0.0;
+    }
+    let twinkle = 0.75 + 0.25 * sin(scene.reach.z * 0.8 + odd * 900.0);
+    return (0.4 + 0.6 * star_chance(cell + 3.0)) * twinkle;
+}
+
+// The sky where `to` looks: its colours, its stars and its sun or moon.
+fn sky_color(to: vec3f) -> vec3f {
+    var color = mix(scene.horizon.rgb, scene.low.rgb, clamp(-to.y * 5.0, 0.0, 1.0));
+    if to.y > 0.0 {
+        color = mix(scene.horizon.rgb, scene.zenith.rgb, pow(clamp(to.y * 1.5, 0.0, 1.0), 0.7));
+    }
+    if scene.reach.w > 0.5 {
+        color = mix(color, vec3f(0.93, 0.95, 1.0), star(to));
+    }
+    let orb = normalize(vec3f(-0.32, 0.3, -1.0));
+    if scene.orb.w > 0.5 && dot(to, orb) > 0.0 {
+        let right = normalize(cross(orb, vec3f(0.0, 1.0, 0.0)));
+        let up = cross(right, orb);
+        let off = max(abs(dot(to, right)), abs(dot(to, up)));
+        if off < 0.05 {
+            color = scene.orb.rgb;
+        } else if off < 0.12 {
+            color = mix(color, scene.orb.rgb, (0.12 - off) * 2.2);
+        }
+    }
+    return light_of(color);
+}
+
 @fragment
 fn block_color(point: Point) -> @location(0) vec4f {
     let pixel = max(max(fwidth(point.spot.x), fwidth(point.spot.y)), 0.0001);
-    if point.color.w > 0.5 {
-        return vec4f(point.color.rgb, 1.0);
+    if point.color.w > 2.5 {
+        return vec4f(sky_color(normalize(point.world - scene.eye.xyz)), 1.0);
     }
-    // What it is made of: 0 plain, 0.1 wood, 0.2 one of many that make a figure, 0.4 the ceiling.
+    if point.color.w > 0.5 {
+        return vec4f(faded(point.color.rgb, point.world, 0.85), 1.0);
+    }
+    // What it is made of: 0 plain, 0.1 wood, 0.2 one of many that make a figure, 0.4 the ceiling and what stands
+    // far off, 0.45 what is out in space.
     let made = point.color.w;
     var normal = normalize(point.normal);
     var paint = point.color.rgb;
+    if made > 0.425 {
+        // Out in space the sun always shines, whatever the hour in the building.
+        let day = mix(vec3f(0.2, 0.22, 0.3), vec3f(0.62, 0.64, 0.7), normal.y * 0.5 + 0.5)
+            + vec3f(1.0, 0.96, 0.9) * max(dot(normal, scene.sun_from.xyz), 0.0);
+        return vec4f(faded(film(paint * day), point.world, 1.0), 1.0);
+    }
     if made < 0.15 {
         normal = rounded(point, normal, pixel);
     }
@@ -213,7 +315,7 @@ fn block_color(point: Point) -> @location(0) vec4f {
         let left = clamp(1.0 - far / lamp.w, 0.0, 1.0);
         light += scene.lamps[i * 2u + 1u].rgb * pow(left, 1.7) * max(dot(normal, to / far), 0.0);
     }
-    return vec4f(film(paint * light), 1.0);
+    return vec4f(faded(film(paint * light), point.world, 1.0), 1.0);
 }
 
 @fragment

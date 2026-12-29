@@ -17,6 +17,7 @@ mod looks_tests;
 mod math;
 mod people;
 mod picture;
+mod scenery;
 pub mod stage;
 #[cfg(test)]
 mod tests;
