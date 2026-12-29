@@ -11,7 +11,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Walk inside** the Workshop: look around, jump, pet Mar3y, or throw a slipper at an agent. A hit is only for show and never interrupts the work.
 - **An agent's terminal in the Workshop:** press an agent's name, or walk up and press E, and its real terminal opens. Read along, type, or answer a question there.
 - **Two companions:** choose a second one in **Customize**. The two sit side by side and now and then play a little scene: they love, bicker or fight. Nobody gets hurt, and they stop at once when a session needs you.
-- **Two new themes,** each in dark and light: **Blossom** and **Eclipse**.
+- **Seven new themes,** each in dark and light: **Blossom**, **Eclipse**, **Reef**, **Dusk**, **Glacier**, **Fold** and **Crystal**. Reef, Dusk, Glacier and Fold bring their own colours for the terminal and for SQL. Crystal is clear glass over soft colour.
 
 ### Fixed
 

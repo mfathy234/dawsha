@@ -66,8 +66,26 @@ fn rgb(value: u32) -> Color {
     Color::from_rgb8(r, g, b)
 }
 
+/// The theme's own colours when it has them, else the released ones.
+pub fn palette(look: &Look) -> Palette {
+    let shared = shared(look.light);
+    let own = look.p.lantern.and_then(|l| l.member.code(look.light));
+    own.map_or(shared, |own| Palette {
+        background: look.p.well,
+        foreground: look.p.text,
+        gutter: look.p.text3,
+        selection: look.p.selection,
+        keyword: own.keyword,
+        kind: own.kind,
+        string: own.string,
+        comment: own.comment,
+        number: own.number,
+        punctuation: look.p.text,
+    })
+}
+
 /// The released palette: Dark+ for dark themes, Light+ for light ones.
-pub fn palette(light: bool) -> Palette {
+fn shared(light: bool) -> Palette {
     let comment = |value| Color {
         a: 0.8,
         ..rgb(value)
@@ -101,15 +119,15 @@ pub fn palette(light: bool) -> Palette {
     }
 }
 
-/// Which lines to colour, and in which theme kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Which lines to colour, and in which colours.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Settings {
     /// The first line on screen.
     pub first: usize,
     /// The line after the last one on screen.
     pub end: usize,
-    /// Whether the theme is light.
-    pub light: bool,
+    /// The theme's colours.
+    pub colours: Palette,
 }
 
 /// What is still open at the end of a line.
@@ -240,7 +258,7 @@ impl Highlighter for SqlHighlighter {
     }
 
     fn update(&mut self, settings: &Settings) {
-        let first = if settings.light == self.settings.light {
+        let first = if settings.colours == self.settings.colours {
             settings.first.min(self.settings.first)
         } else {
             0
@@ -254,7 +272,7 @@ impl Highlighter for SqlHighlighter {
     }
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
-        let colours = palette(self.settings.light);
+        let colours = self.settings.colours;
         let shown = (self.settings.first..self.settings.end).contains(&self.line);
         let before = self.states.get(self.line).copied().unwrap_or(Open::Nothing);
         let (after, spans) = scan(line, before, shown.then_some(&colours));
@@ -271,7 +289,7 @@ impl Highlighter for SqlHighlighter {
 
 /// Statements written out with the editor's colours, one paragraph each.
 pub fn preview<'a, M: 'a>(look: &Look, sql: &str, failed: bool) -> Element<'a, M> {
-    let colours = palette(look.light);
+    let colours = palette(look);
     let (size, _, font) = Role::MonoSm.metrics();
     let plain = if failed { look.p.err } else { look.p.text };
     let mut spans = Vec::new();

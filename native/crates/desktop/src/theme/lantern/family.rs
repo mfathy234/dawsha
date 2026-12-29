@@ -1,5 +1,6 @@
 //! The Lantern family: Lantern and its sisters, each with its own ground, own two colours and own light.
 
+use super::late;
 use super::{hex, Ground, Prefs, Shades, Tint, DARK, LIGHT};
 use crate::settings::Theme;
 use iced::Color;
@@ -14,6 +15,11 @@ pub enum Member {
     Aurora,
     Blossom,
     Eclipse,
+    Reef,
+    Dusk,
+    Glacier,
+    Fold,
+    Crystal,
 }
 
 /// How many sisters Lantern has.
@@ -37,13 +43,18 @@ struct Own {
 
 impl Member {
     /// Every member, in the order Settings shows them.
-    pub const ALL: [Member; 6] = [
+    pub const ALL: [Member; 11] = [
         Member::Lantern,
         Member::Harbor,
         Member::Hearth,
         Member::Aurora,
         Member::Blossom,
         Member::Eclipse,
+        Member::Reef,
+        Member::Dusk,
+        Member::Glacier,
+        Member::Fold,
+        Member::Crystal,
     ];
 
     /// The member `theme` belongs to; Lantern for a theme outside the family.
@@ -54,6 +65,11 @@ impl Member {
             Theme::Aurora | Theme::AuroraLight => Member::Aurora,
             Theme::Blossom | Theme::BlossomLight => Member::Blossom,
             Theme::Eclipse | Theme::EclipseLight => Member::Eclipse,
+            Theme::Reef | Theme::ReefLight => Member::Reef,
+            Theme::Dusk | Theme::DuskLight => Member::Dusk,
+            Theme::Glacier | Theme::GlacierLight => Member::Glacier,
+            Theme::Fold | Theme::FoldLight => Member::Fold,
+            Theme::Crystal | Theme::CrystalLight => Member::Crystal,
             _ => Member::Lantern,
         }
     }
@@ -73,6 +89,16 @@ impl Member {
             (Member::Blossom, true) => Theme::BlossomLight,
             (Member::Eclipse, false) => Theme::Eclipse,
             (Member::Eclipse, true) => Theme::EclipseLight,
+            (Member::Reef, false) => Theme::Reef,
+            (Member::Reef, true) => Theme::ReefLight,
+            (Member::Dusk, false) => Theme::Dusk,
+            (Member::Dusk, true) => Theme::DuskLight,
+            (Member::Glacier, false) => Theme::Glacier,
+            (Member::Glacier, true) => Theme::GlacierLight,
+            (Member::Fold, false) => Theme::Fold,
+            (Member::Fold, true) => Theme::FoldLight,
+            (Member::Crystal, false) => Theme::Crystal,
+            (Member::Crystal, true) => Theme::CrystalLight,
         }
     }
 
@@ -84,6 +110,11 @@ impl Member {
             Member::Aurora => "Aurora",
             Member::Blossom => "Blossom",
             Member::Eclipse => "Eclipse",
+            Member::Reef => "Reef",
+            Member::Dusk => "Dusk",
+            Member::Glacier => "Glacier",
+            Member::Fold => "Fold",
+            Member::Crystal => "Crystal",
         }
     }
 
@@ -96,6 +127,11 @@ impl Member {
             Member::Aurora => "A ribbon of teal and violet across a night sky",
             Member::Blossom => "Soft petals of pink, one gold lamp behind them",
             Member::Eclipse => "A thin ring of pale light around a hidden sun",
+            Member::Reef => "A slow glow rising from below, on deep sea ink",
+            Member::Dusk => "The last line of light along the horizon",
+            Member::Glacier => "Pale light down one crevasse, on blue slate",
+            Member::Fold => "A crease of amethyst in dark graphite",
+            Member::Crystal => "Clear panes of glass over soft colour",
         }
     }
 
@@ -108,6 +144,11 @@ impl Member {
             Member::Aurora => "aurora",
             Member::Blossom => "blossom",
             Member::Eclipse => "eclipse",
+            Member::Reef => "reef",
+            Member::Dusk => "dusk",
+            Member::Glacier => "glacier",
+            Member::Fold => "fold",
+            Member::Crystal => "crystal",
         }
     }
 
@@ -120,6 +161,11 @@ impl Member {
             Member::Aurora => Some(2),
             Member::Blossom => Some(3),
             Member::Eclipse => Some(4),
+            Member::Reef => Some(5),
+            Member::Dusk => Some(6),
+            Member::Glacier => Some(7),
+            Member::Fold => Some(8),
+            Member::Crystal => Some(9),
         }
     }
 
@@ -137,6 +183,16 @@ impl Member {
             (Member::Blossom, true) => &BLOSSOM_LIGHT,
             (Member::Eclipse, false) => &ECLIPSE_DARK,
             (Member::Eclipse, true) => &ECLIPSE_LIGHT,
+            (Member::Reef, false) => &late::REEF_DARK,
+            (Member::Reef, true) => &late::REEF_LIGHT,
+            (Member::Dusk, false) => &late::DUSK_DARK,
+            (Member::Dusk, true) => &late::DUSK_LIGHT,
+            (Member::Glacier, false) => &late::GLACIER_DARK,
+            (Member::Glacier, true) => &late::GLACIER_LIGHT,
+            (Member::Fold, false) => &late::FOLD_DARK,
+            (Member::Fold, true) => &late::FOLD_LIGHT,
+            (Member::Crystal, false) => &late::CRYSTAL_DARK,
+            (Member::Crystal, true) => &late::CRYSTAL_LIGHT,
         }
     }
 
@@ -173,6 +229,24 @@ impl Member {
             (Member::Eclipse, true) => {
                 (0x5e4400, 0x7a5a0a, 0xffffff, 0x8f3300, [0xb98a1e, 0xe8853a])
             }
+            (Member::Reef, false) => (0x6fd6c8, 0x5fcfc0, 0x06201d, 0xf0a184, [0x2fb8a8, 0xf0a184]),
+            (Member::Reef, true) => (0x095f57, 0x0f7a70, 0xf2fbf9, 0x9a3c1f, [0x7fd8c8, 0xf0a184]),
+            (Member::Dusk, false) => (0xc0b1ee, 0xb7a6e8, 0x1a1433, 0xf0b089, [0x9a7fc0, 0xe09a78]),
+            (Member::Dusk, true) => (0x5a40a6, 0x6247b0, 0xf6f2ff, 0x8e3f19, [0xc9b6ee, 0xf2c0a2]),
+            (Member::Glacier, false) => {
+                (0xafd9f0, 0xa6d3ec, 0x0b2230, 0xe6a3c6, [0xbfe4f5, 0x6fa6c8])
+            }
+            (Member::Glacier, true) => {
+                (0x14577e, 0x1c6a94, 0xf0f9ff, 0x8a2f61, [0xffffff, 0x9cc4dc])
+            }
+            (Member::Fold, false) => (0xccb6f7, 0xbba2eb, 0x27193b, 0xf1b487, [0xc6a0f6, 0xac83d2]),
+            (Member::Fold, true) => (0x63418f, 0x69459a, 0xfbf8ff, 0x904519, [0xa785d4, 0x9264bf]),
+            (Member::Crystal, false) => {
+                (0xa9c8ff, 0xa9c8ff, 0x0b1c3d, 0xffb8d2, [0x4a7dff, 0xff7ab0])
+            }
+            (Member::Crystal, true) => {
+                (0x173f8f, 0x2a5cc4, 0xffffff, 0x8a1f52, [0x5a94ff, 0xff8fbe])
+            }
         };
         Some(Own {
             ink,
@@ -208,7 +282,17 @@ impl Member {
     pub fn shades(self, prefs: Prefs, light: bool) -> (Shades, Shades) {
         let pick = prefs.pick(self);
         let (main, second) = self.own(light);
-        let chosen = |tint: Option<Tint>, own: Shades| tint.map_or(own, |tint| tint.shades(light));
+        let chosen = |tint: Option<Tint>, own: Shades| {
+            let picked = tint.map_or(own, |tint| tint.shades(light));
+            if tint.is_none() || light || self != Member::Crystal {
+                return picked;
+            }
+            // On clear dark glass more of the light comes through, so words need a paler colour.
+            Shades {
+                ink: super::over(picked.ink, Color::WHITE, 0.35),
+                ..picked
+            }
+        };
         (chosen(pick.main, main), chosen(pick.second, second))
     }
 
@@ -231,14 +315,20 @@ impl Member {
 }
 
 /// Terminal colours in the order [`super::terminal`] reads them, around Lantern's sixteen.
-const fn dark_terminal(well: u32, text: u32, black: u32, quiet: u32, bright: u32) -> [u32; 18] {
+pub(super) const fn dark_terminal(
+    well: u32,
+    text: u32,
+    black: u32,
+    quiet: u32,
+    bright: u32,
+) -> [u32; 18] {
     [
         well, text, black, 0xfc9c9c, 0x34d399, 0xf5b54a, 0x7fb0f5, 0xb7a2f2, 0x4fd1e0, text, quiet,
         0xfdb5b5, 0x6ee7b7, 0xfcd34d, 0xa5c8f8, 0xcdbdf6, 0x7fe0ea, bright,
     ]
 }
 
-const fn light_terminal(well: u32, text: u32, quiet: u32, white: u32) -> [u32; 18] {
+pub(super) const fn light_terminal(well: u32, text: u32, quiet: u32, white: u32) -> [u32; 18] {
     [
         well, text, text, 0xa31f1f, 0x116329, 0x6b4300, 0x0a58c2, 0x7043a0, 0x17707a, white, quiet,
         0x8e1b1b, 0x0e5423, 0x5a3800, 0x084a9f, 0x5e3788, 0x125d66, white,
@@ -246,7 +336,7 @@ const fn light_terminal(well: u32, text: u32, quiet: u32, white: u32) -> [u32; 1
 }
 
 /// A sister's dark ground: the mockup's base, pane, popover and text; the rest follows from them.
-const fn night(
+pub(super) const fn night(
     base: u32,
     pane: u32,
     pop: u32,
@@ -277,7 +367,7 @@ const fn night(
 }
 
 /// A sister's light ground; its washes and hairlines are its text colour.
-const fn day(
+pub(super) const fn day(
     base: u32,
     pane: u32,
     pop: u32,

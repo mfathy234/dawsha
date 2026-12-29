@@ -109,6 +109,16 @@ pub enum Theme {
     BlossomLight,
     Eclipse,
     EclipseLight,
+    Reef,
+    ReefLight,
+    Dusk,
+    DuskLight,
+    Glacier,
+    GlacierLight,
+    Fold,
+    FoldLight,
+    Crystal,
+    CrystalLight,
     GridDark,
     DawshaCards,
     GraphiteCards,
@@ -130,7 +140,7 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 39] = [
         Self::Lantern,
         Self::LanternLight,
         Self::Harbor,
@@ -143,6 +153,16 @@ impl Theme {
         Self::BlossomLight,
         Self::Eclipse,
         Self::EclipseLight,
+        Self::Reef,
+        Self::ReefLight,
+        Self::Dusk,
+        Self::DuskLight,
+        Self::Glacier,
+        Self::GlacierLight,
+        Self::Fold,
+        Self::FoldLight,
+        Self::Crystal,
+        Self::CrystalLight,
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -177,6 +197,16 @@ impl Theme {
             Self::BlossomLight => "blossom-light",
             Self::Eclipse => "eclipse",
             Self::EclipseLight => "eclipse-light",
+            Self::Reef => "reef",
+            Self::ReefLight => "reef-light",
+            Self::Dusk => "dusk",
+            Self::DuskLight => "dusk-light",
+            Self::Glacier => "glacier",
+            Self::GlacierLight => "glacier-light",
+            Self::Fold => "fold",
+            Self::FoldLight => "fold-light",
+            Self::Crystal => "crystal",
+            Self::CrystalLight => "crystal-light",
             Self::GridDark => "grid-dark",
             Self::DawshaCards => "dawsha-cards",
             Self::GraphiteCards => "graphite-cards",
@@ -212,6 +242,16 @@ impl Theme {
             Self::BlossomLight => "Blossom Light",
             Self::Eclipse => "Eclipse",
             Self::EclipseLight => "Eclipse Light",
+            Self::Reef => "Reef",
+            Self::ReefLight => "Reef Light",
+            Self::Dusk => "Dusk",
+            Self::DuskLight => "Dusk Light",
+            Self::Glacier => "Glacier",
+            Self::GlacierLight => "Glacier Light",
+            Self::Fold => "Fold",
+            Self::FoldLight => "Fold Light",
+            Self::Crystal => "Crystal",
+            Self::CrystalLight => "Crystal Light",
             Self::GridDark => "Dawsha",
             Self::DawshaCards => "Dawsha Cards",
             Self::GraphiteCards => "Graphite Cards",
@@ -242,6 +282,11 @@ impl Theme {
                 | Self::AuroraLight
                 | Self::BlossomLight
                 | Self::EclipseLight
+                | Self::ReefLight
+                | Self::DuskLight
+                | Self::GlacierLight
+                | Self::FoldLight
+                | Self::CrystalLight
                 | Self::DawshaDaylight
                 | Self::DawshaDaylightDark
                 | Self::Paper
@@ -268,6 +313,16 @@ impl Theme {
             "blossom-light" => Self::BlossomLight,
             "eclipse" => Self::Eclipse,
             "eclipse-light" => Self::EclipseLight,
+            "reef" => Self::Reef,
+            "reef-light" => Self::ReefLight,
+            "dusk" => Self::Dusk,
+            "dusk-light" => Self::DuskLight,
+            "glacier" => Self::Glacier,
+            "glacier-light" => Self::GlacierLight,
+            "fold" => Self::Fold,
+            "fold-light" => Self::FoldLight,
+            "crystal" => Self::Crystal,
+            "crystal-light" => Self::CrystalLight,
             "grid-dark" | "Dark" | "dark" => Self::GridDark,
             "dawsha-cards" => Self::DawshaCards,
             "graphite-cards" => Self::GraphiteCards,
@@ -305,6 +360,16 @@ impl Theme {
                 | Self::BlossomLight
                 | Self::Eclipse
                 | Self::EclipseLight
+                | Self::Reef
+                | Self::ReefLight
+                | Self::Dusk
+                | Self::DuskLight
+                | Self::Glacier
+                | Self::GlacierLight
+                | Self::Fold
+                | Self::FoldLight
+                | Self::Crystal
+                | Self::CrystalLight
         )
     }
 
