@@ -85,8 +85,8 @@ fn home(plan: &Plan, open: bool) -> View {
     if open {
         return View {
             around: 0.34,
-            above: 0.41,
-            zoom: 1.23,
+            above: 0.44,
+            zoom: 0.92,
             at: [plan.width / 2.0, 16.0, 58.0],
         };
     }
@@ -173,7 +173,7 @@ impl Camera {
     }
 
     pub fn closer(&mut self, by: f32) {
-        self.goal.zoom = (self.goal.zoom * (by * 0.12).exp()).clamp(0.8, 5.0);
+        self.goal.zoom = (self.goal.zoom * (by * 0.12).exp()).clamp(0.6, 5.0);
     }
 
     /// Leaves room at the right for a card that covers this share of the picture.

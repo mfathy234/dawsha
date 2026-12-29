@@ -80,6 +80,9 @@ impl Moment<'_> {
                 out.solid.0.extend_from_slice(&wall.0);
             }
         }
+        if within {
+            out.clear.0.extend_from_slice(&self.shell.roof_glass.0);
+        }
         for room in 0..self.rooms.len() {
             for desk in 0..super::facts::DESKS {
                 self.desk(&mut out, sight, room, desk);

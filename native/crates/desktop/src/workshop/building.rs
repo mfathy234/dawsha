@@ -133,6 +133,8 @@ impl Plan {
 pub struct Shell {
     pub solid: Blocks,
     pub glass: Blocks,
+    /// The glass in the roof, there only while the roof is.
+    pub roof_glass: Blocks,
     pub left: Blocks,
     pub right: Blocks,
     /// Only for whoever walks inside: it would hide the rooms from outside.
@@ -279,11 +281,10 @@ fn walls_around(mason: Mason, plan: &Plan, made: &Made<'_>, color: &dyn Fn(&Spot
     style.roof(&mut front, x, made.day, made.open());
     let left = outer(made, -3.0, (of(0), of(columns)), -1.0);
     right.0.shrink_to_fit();
-    let mut glass = mason.glass;
-    glass.0.extend_from_slice(&front.glass.0);
     Shell {
         solid: mason.out,
-        glass,
+        glass: mason.glass,
+        roof_glass: front.glass,
         left,
         right,
         front: front.out,
