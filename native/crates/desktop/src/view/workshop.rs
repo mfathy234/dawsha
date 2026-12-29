@@ -114,6 +114,8 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let view = View {
         rooms,
         day: app.settings.workshop.light.is_day(look.light),
+        decor: app.settings.workshop.decor,
+        scenery: app.settings.workshop.scenery,
         still: app.reduced_motion,
         picked,
         walking: app.workshop.walking && !empty,

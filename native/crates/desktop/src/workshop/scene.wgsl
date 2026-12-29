@@ -22,6 +22,8 @@ struct Block {
     @location(1) y: vec4f,
     @location(2) z: vec4f,
     @location(3) color: vec4f,
+    // How much of the top is left across and deep, and how far it is pushed along each.
+    @location(4) top: vec4f,
 }
 
 struct Point {
@@ -59,10 +61,30 @@ fn stand(block: Block, at: vec3f) -> vec3f {
         + vec3f(block.x.z, block.y.z, block.z.z) * at.z;
 }
 
+// A corner of the block, with the top narrowed or pushed aside as the block asks.
+fn shaped(block: Block, at: vec3f) -> vec3f {
+    let top = vec2f(0.5) + (at.xz - vec2f(0.5)) * block.top.xy + block.top.zw;
+    let moved = select(at.xz, top, at.y > 0.5);
+    return vec3f(moved.x, at.y, moved.y);
+}
+
+// Which way a side of a narrowed block looks: across three of its corners, turned to the side `plain` is on.
+fn slanted(block: Block, side: u32, plain: vec3f) -> vec3f {
+    let a = stand(block, shaped(block, CORNERS[side * 4u]));
+    let b = stand(block, shaped(block, CORNERS[side * 4u + 1u]));
+    let c = stand(block, shaped(block, CORNERS[side * 4u + 2u]));
+    let across = cross(b - a, c - a);
+    if dot(across, across) < 0.0000001 {
+        return plain;
+    }
+    let way = normalize(across);
+    return select(way, -way, dot(way, plain) < 0.0);
+}
+
 @vertex
 fn block_vertex(@builtin(vertex_index) vertex: u32, block: Block) -> Point {
     let at = corner(vertex);
-    let world = stand(block, at);
+    let world = stand(block, shaped(block, at));
     let side = vertex / 6u;
     let wide = vec3f(block.x.x, block.y.x, block.z.x);
     let high = vec3f(block.x.y, block.y.y, block.z.y);
@@ -86,6 +108,9 @@ fn block_vertex(@builtin(vertex_index) vertex: u32, block: Block) -> Point {
     point.position = scene.lens * vec4f(world, 1.0);
     point.world = world;
     point.normal = axis / max(length(axis), 0.00001) * away;
+    if any(block.top != vec4f(1.0, 1.0, 0.0, 0.0)) {
+        point.normal = slanted(block, side, point.normal);
+    }
     point.color = block.color;
     let sun = scene.sun_lens * vec4f(world, 1.0);
     point.in_sun = vec3f(sun.x * 0.5 + 0.5, 0.5 - sun.y * 0.5, sun.z);
@@ -103,7 +128,7 @@ fn shade_vertex(@builtin(vertex_index) vertex: u32, block: Block) -> @builtin(po
     if block.color.w > 0.35 {
         return vec4f(2.0, 2.0, 2.0, 1.0);
     }
-    return scene.sun_lens * vec4f(stand(block, corner(vertex)), 1.0);
+    return scene.sun_lens * vec4f(stand(block, shaped(block, corner(vertex))), 1.0);
 }
 
 fn sunlit(point: Point) -> f32 {

@@ -3,7 +3,7 @@
 use super::math::V3;
 
 /// Numbers the graphics card reads for one block.
-pub const NUMBERS: usize = 16;
+pub const NUMBERS: usize = 20;
 
 /// Where a group of blocks stands, how it is turned and how large it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -122,13 +122,21 @@ pub fn chance(n: f32) -> f32 {
 
 /// The corner nearest the start of all axes, then width, height and depth.
 pub type Size = [f32; 6];
+/// The top of a block: how much of its width and of its depth is left, and how far it is pushed along each, in
+/// widths and depths.
+pub type Top = [f32; 4];
+const SQUARE: Top = [1.0, 1.0, 0.0, 0.0];
 
 /// Blocks, as the numbers the graphics card reads.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Blocks(pub Vec<f32>);
 
 impl Blocks {
-    fn put(&mut self, place: &Place, [x, y, z, w, h, d]: Size, rgb: u32, kind: f32) {
+    fn put(&mut self, place: &Place, size: Size, rgb: u32, kind: f32) {
+        self.shaped(place, size, rgb, kind, SQUARE);
+    }
+
+    fn shaped(&mut self, place: &Place, [x, y, z, w, h, d]: Size, rgb: u32, kind: f32, top: Top) {
         let corner = place.point(x, y, z);
         let [r, g, b] = linear(rgb);
         for i in 0..3 {
@@ -136,6 +144,17 @@ impl Blocks {
                 .extend([place.x[i] * w, place.y[i] * h, place.z[i] * d, corner[i]]);
         }
         self.0.extend([r, g, b, kind]);
+        self.0.extend(top);
+    }
+
+    /// A solid block whose top is narrower or pushed aside. Its edges stay sharp.
+    pub fn narrowed(&mut self, place: &Place, size: Size, rgb: u32, top: Top) {
+        self.shaped(place, size, rgb, 0.2, top);
+    }
+
+    /// The same, shining its own colour.
+    pub fn lit_narrowed(&mut self, place: &Place, size: Size, rgb: u32, top: Top) {
+        self.shaped(place, size, rgb, 1.0, top);
     }
 
     /// A block that takes light and throws a shadow.

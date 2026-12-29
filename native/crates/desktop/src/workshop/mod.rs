@@ -11,6 +11,7 @@ mod crew;
 pub mod facts;
 mod gpu;
 mod labels;
+mod looks;
 #[cfg(test)]
 mod looks_tests;
 mod math;
