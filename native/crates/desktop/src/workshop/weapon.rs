@@ -80,11 +80,11 @@ impl Weapon {
         let down = if still { 0.0 } else { self.down() };
         let sway = if still { 0.0 } else { camera.sway() };
         let hand = Place::facing(sight.eye, sight.right, sight.up, sight.back)
-            .moved(1.75 - down * 0.9, -0.95 + sway * 0.12, -3.3 - down * 0.5)
+            .moved(1.75 - down * 0.9, -1.15 + sway * 0.12, -3.3 - down * 0.5)
             .turned(0.35)
             .nodding(-0.25 - down * 1.25)
             .leaning(-0.16 + down * 0.4)
-            .sized(0.125);
+            .sized(0.105);
         let blocks = match self.toy {
             Toy::Hammer => HAMMER,
             Toy::Slipper => SLIPPER,

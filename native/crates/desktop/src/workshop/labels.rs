@@ -23,6 +23,8 @@ const REST: Color = Color::from_rgb8(0xd3, 0xd3, 0xce);
 const INK: Color = Color::from_rgb8(0x26, 0x14, 0x08);
 /// From inside, words farther than this are left out.
 const FAR: f32 = 150.0;
+/// What the card of who stands near takes at the right, with its margins.
+const CARD: f32 = 552.0;
 const KEYS: [(&str, &str); 8] = [
     ("W A S D", "walk"),
     ("Drag", "look around"),
@@ -104,7 +106,15 @@ fn of_worker(
     let mut labels = Vec::new();
     let desk = plan.desk(man.room, man.desk).filter(|_| man.seated);
     let place = match desk {
-        Some((x, z)) => lens.place([x, 0.0, z + 27.0]),
+        Some((x, z)) => {
+            // Before its helpers, not over them.
+            let before = if worker.helpers.is_empty() {
+                27.0
+            } else {
+                57.0
+            };
+            lens.place([x, 0.0, z + before])
+        }
         None => lens.place([man.x, 17.0, man.z]),
     };
     labels.extend(place.map(|at| {
@@ -168,6 +178,12 @@ pub fn hint(lens: &Lens<'_>, words: &str, at: V3) -> Option<Label> {
     );
     let mut hint = label("", Role::SectionTitle, INK, NEEDS, Point::new(at.x, y));
     hint.words = fit_width(&format!("E  {words}"), 260.0, Role::SectionTitle, None);
+    // Left of the card at the right, where there is room beside it.
+    let half = hint.size().width / 2.0;
+    let edge = lens.bounds.x + lens.bounds.width - CARD - half;
+    if edge > lens.bounds.x + half {
+        hint.at.x = hint.at.x.min(edge);
+    }
     Some(hint)
 }
 
