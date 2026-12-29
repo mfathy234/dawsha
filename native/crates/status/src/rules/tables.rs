@@ -145,7 +145,11 @@ fn claude_rules() -> Vec<AgentRule> {
             1070,
             AfterLastRule,
             vec![
-                contains("esc to cancel"),
+                // A conversation of another account is asked about with "esc to exit".
+                any(vec![
+                    contains("esc to cancel"),
+                    contains("enter to confirm · esc to exit"),
+                ]),
                 any(vec![
                     contains("enter to confirm"),
                     regex(r"^[ \t]*enter to select\s*·\s*esc to cancel\s*$"),
