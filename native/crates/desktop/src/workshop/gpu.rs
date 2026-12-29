@@ -17,7 +17,7 @@ pub const LAMPS: usize = 24;
 pub const SCENE: usize = 16 * 2 + 4 * 4 + LAMPS * 8;
 const CUBE: u32 = 36;
 /// Frames of the window without the workshop before its pictures are given back.
-const UNUSED: u32 = 20;
+const UNUSED: u32 = 3;
 
 /// Everything one picture is made of.
 #[derive(Debug, Default)]

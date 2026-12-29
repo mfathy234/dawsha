@@ -22,6 +22,15 @@ const TEA: [(f32, f32); AT_TEA] = [
 /// How long a finished worker hops and its confetti flies, and how long a box flies to the shelf.
 pub const PARTY: f32 = 2.4;
 pub const FLIGHT: f32 = 0.8;
+/// How long a worker is dizzy after a hit.
+pub const DIZZY: f32 = 1.5;
+const CRIES: [&str; 5] = [
+    "Ouch!",
+    "Hey!",
+    "I'm on it!",
+    "Not the head!",
+    "Faster, OK!",
+];
 
 /// One worker of the building.
 #[derive(Debug, Clone)]
@@ -39,11 +48,25 @@ pub struct Man {
     /// Seconds since it finished, and since its last step was done.
     pub party: Option<f32>,
     pub flight: Option<f32>,
+    /// Seconds since the person hit it, and how often they did.
+    pub hit: Option<f32>,
+    hits: usize,
 }
 
 impl Man {
     pub fn walks(&self) -> bool {
         !self.path.is_empty()
+    }
+
+    pub fn take_hit(&mut self) {
+        self.hit = Some(0.0);
+        self.hits += 1;
+    }
+
+    /// What it says while it is dizzy.
+    pub fn cry(&self) -> Option<&'static str> {
+        self.hit?;
+        Some(CRIES[(self.hits + self.room + self.desk) % CRIES.len()])
     }
 
     /// Its own rhythm, so no two move alike.
@@ -117,6 +140,8 @@ impl Crew {
                     done: worker.done,
                     party: None,
                     flight: None,
+                    hit: None,
+                    hits: 0,
                 };
                 // Whoever is here when the page opens is in place; a later one comes in by the door.
                 let late = self.opened && !still && !self.men.contains_key(&worker.id);
@@ -162,6 +187,17 @@ impl Crew {
             man.count(dt);
             man.seated = man.at_tea.is_none() && man.path.is_empty();
         }
+    }
+
+    /// Lets the dizzy ones come round, also where nothing else moves.
+    pub fn recover(&mut self, dt: f32) {
+        for man in self.men.values_mut() {
+            man.hit = man.hit.map(|t| t + dt).filter(|t| *t < DIZZY);
+        }
+    }
+
+    pub fn dizzy(&self) -> bool {
+        self.men.values().any(|man| man.hit.is_some())
     }
 
     /// Whether somebody walks, hops or sends a box to the shelf.

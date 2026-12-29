@@ -23,9 +23,11 @@ const REST: Color = Color::from_rgb8(0xd3, 0xd3, 0xce);
 const INK: Color = Color::from_rgb8(0x26, 0x14, 0x08);
 /// From inside, words farther than this are left out.
 const FAR: f32 = 150.0;
-const KEYS: [(&str, &str); 5] = [
+const KEYS: [(&str, &str); 7] = [
     ("W A S D", "walk"),
     ("Drag", "look around"),
+    ("Click", "hit"),
+    ("R", "hammer or slipper"),
     ("E", "talk"),
     ("Shift", "run"),
     ("Esc", "leave"),
@@ -99,8 +101,10 @@ fn of_worker(lens: &Lens<'_>, plan: &Plan, worker: &Worker, man: &Man) -> Vec<La
         None => lens.place([man.x, 17.0, man.z]),
     };
     labels.extend(place.map(|at| label(&worker.name, Role::Secondary, Color::WHITE, DARK, at)));
-    if let Some(words) = worker.tag().filter(|_| man.seated) {
+    let cry = man.cry();
+    if let Some(words) = cry.or_else(|| worker.tag().filter(|_| man.seated)) {
         let plate = match worker.state {
+            _ if cry.is_some() => PAPER,
             _ if worker.limited => REST,
             State::Needs => NEEDS,
             _ => DONE,

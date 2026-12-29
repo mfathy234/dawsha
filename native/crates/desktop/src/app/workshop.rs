@@ -14,6 +14,8 @@ use iced::Task;
 pub struct WorkshopState {
     pub walking: bool,
     pub picked: Option<u64>,
+    /// Who stands before the person, inside.
+    pub near: Option<u64>,
     pub resets: u32,
 }
 
@@ -67,6 +69,18 @@ pub fn building(app: &App) -> (Vec<Room>, usize) {
     rooms(held.collect())
 }
 
+/// The last lines on a session's screen, without the empty ones and the frames around them.
+pub fn screen(app: &App, session: u64, most: usize) -> Vec<String> {
+    let mut panes = app.panes.iter();
+    let Some(pane) = panes.find(|pane| pane.snapshot.session.0 == session) else {
+        return Vec::new();
+    };
+    let says = |line: &String| line.chars().any(char::is_alphanumeric);
+    let lines: Vec<String> = pane.reading_lines().into_iter().filter(says).collect();
+    let from = lines.len().saturating_sub(most);
+    lines[from..].to_vec()
+}
+
 /// Leaving the page also leaves the walk.
 pub(super) fn left(app: &mut App) {
     app.workshop = WorkshopState::default();
@@ -76,6 +90,7 @@ pub(super) fn update(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
     let state = &mut app.workshop;
     match message {
         WorkshopMsg::Stage(StageMsg::Pick(picked)) => state.picked = picked,
+        WorkshopMsg::Stage(StageMsg::Near(near)) => state.near = near,
         WorkshopMsg::Stage(StageMsg::Leave) | WorkshopMsg::Walk(false) => {
             (state.walking, state.picked) = (false, None);
         }

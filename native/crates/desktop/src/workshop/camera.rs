@@ -42,6 +42,7 @@ impl Keys {
 /// What the lens sees now.
 #[derive(Debug, Clone, Copy)]
 pub struct Sight {
+    pub eye: V3,
     pub lens: M4,
     pub right: V3,
     pub up: V3,
@@ -182,6 +183,11 @@ impl Camera {
         }
     }
 
+    /// The up and down of the person's steps, from -1 to 1.
+    pub fn sway(&self) -> f32 {
+        (self.gone * 0.45).sin()
+    }
+
     /// Whether it is still on its way.
     pub fn glides(&self) -> bool {
         let (a, b) = (self.now, self.goal);
@@ -204,8 +210,7 @@ impl Camera {
         let away = 690.0 * wide / self.now.zoom;
         let out = [s * flat * away, up * away, c * flat * away];
         let outside = [0, 1, 2].map(|i| self.now.at[i] + out[i]);
-        let bob = (self.gone * 0.45).sin() * 0.35;
-        let within = [self.x, EYES + bob, self.z];
+        let within = [self.x, EYES + self.sway() * 0.35, self.z];
         let (hs, hc) = self.heading.sin_cos();
         let (ts, tc) = self.tilt.sin_cos();
         let eye = lerp(outside, within, self.inside);
@@ -218,6 +223,7 @@ impl Camera {
         let fov = OUTSIDE + (INSIDE - OUTSIDE) * self.inside;
         let turned = looking(eye, ahead);
         Sight {
+            eye,
             lens: mul(&lens(fov, aspect, near, FAR), &turned),
             right: [turned[0], turned[4], turned[8]],
             up: [turned[1], turned[5], turned[9]],

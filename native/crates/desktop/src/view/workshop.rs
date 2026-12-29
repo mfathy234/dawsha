@@ -1,11 +1,11 @@
 //! The Workshop page: its heading, the 3D building and the card of the chosen worker.
 
-use crate::app::workshop::{building, has_keys, WorkshopMsg};
+use crate::app::workshop::{building, has_keys, screen as screen_of, WorkshopMsg};
 use crate::app::{App, Msg};
 use crate::frame::model::State;
 use crate::pane::Kind as Agent;
 use crate::theme::Palette;
-use crate::ui::tokens::{SP2, SP3, SP4, SP5};
+use crate::ui::tokens::{R_CONTROL, SP2, SP3, SP4, SP5};
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
 use crate::workshop::facts::summary;
 use crate::workshop::{stage, Room, View, Worker};
@@ -14,8 +14,12 @@ use iced::widget::{column, container, row, stack, Space};
 use iced::{Element, Length, Padding};
 
 const CARD: f32 = 296.0;
-/// The steps a card lists.
+/// A card with the session's screen is wider, for its lines.
+const WIDE: f32 = 420.0;
+/// The steps a card lists, and the lines of the screen it shows: fewer while the person only stands near.
 const STEPS: usize = 6;
+const LINES: usize = 12;
+const GLANCE: usize = 8;
 
 fn send(message: WorkshopMsg) -> Msg {
     Msg::Workshop(message)
@@ -79,7 +83,32 @@ fn agent(kind: Agent) -> &'static str {
     }
 }
 
+/// What is on the session's screen now, or None where there is nothing to read.
+fn screen<'a>(app: &App, look: &Look, worker: &Worker, most: usize) -> Option<Element<'a, Msg>> {
+    let lines = screen_of(app, worker.id, most);
+    if lines.is_empty() {
+        return None;
+    }
+    let room = WIDE - SP4 * 2.0 - SP3 * 2.0;
+    let rows = lines.into_iter().map(|line| {
+        let line = ui::fit_width(line.trim_end(), room, Role::MonoSm, None);
+        Element::from(ui::line(look, Role::MonoSm, Ink::Text2, line))
+    });
+    let rows = iced::widget::Column::with_children(rows).width(Length::Fill);
+    Some(ui::well_card(look, rows, R_CONTROL).padding(SP3).into())
+}
+
+/// Who stands before the person and what is on its screen, without a press.
+fn glance<'a>(app: &App, look: &Look, worker: &Worker) -> Option<Element<'a, Msg>> {
+    let screen = screen(app, look, worker, GLANCE)?;
+    let name = ui::fit_width(&worker.name, WIDE - SP5 * 2.0, Role::CardTitle, None);
+    let body = column![ui::line(look, Role::CardTitle, Ink::Text, name), screen].spacing(SP2);
+    Some(ui::floating_card(look, body, WIDE))
+}
+
 fn card<'a>(app: &'a App, look: &Look, worker: &Worker) -> Element<'a, Msg> {
+    let screen = screen(app, look, worker, LINES);
+    let wide = if screen.is_some() { WIDE } else { CARD };
     let close = ui::icon_btn(
         look,
         icons::CLOSE,
@@ -90,7 +119,7 @@ fn card<'a>(app: &'a App, look: &Look, worker: &Worker) -> Element<'a, Msg> {
             None,
         )))),
     );
-    let name = ui::fit_width(&worker.name, CARD - 72.0, Role::DialogTitle, None);
+    let name = ui::fit_width(&worker.name, wide - 72.0, Role::DialogTitle, None);
     let title = row![
         container(ui::line(look, Role::DialogTitle, Ink::Text, name)).width(Length::Fill),
         close
@@ -114,7 +143,7 @@ fn card<'a>(app: &'a App, look: &Look, worker: &Worker) -> Element<'a, Msg> {
     for step in steps.iter().skip(from).take(STEPS) {
         let done = step.status == "completed";
         let ink = if done { Ink::Text3 } else { Ink::Text };
-        let words = ui::fit_width(&step.label, CARD - 64.0, Role::Body, None);
+        let words = ui::fit_width(&step.label, wide - 64.0, Role::Body, None);
         let mark = if done {
             icons::CHECK
         } else {
@@ -138,12 +167,15 @@ fn card<'a>(app: &'a App, look: &Look, worker: &Worker) -> Element<'a, Msg> {
             format!("{more} more"),
         ));
     }
+    if let Some(screen) = screen {
+        body = body.push(screen);
+    }
     body = body.push(Space::new().height(Length::Fixed(0.0))).push(
         ui::btn(look, Kind::Primary, "Open session")
             .size(ui::Size::Md)
             .on_press(send(WorkshopMsg::Open(worker.id))),
     );
-    ui::floating_card(look, body, CARD)
+    ui::floating_card(look, body, wide)
 }
 
 pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -151,12 +183,12 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let (rooms, left) = building(app);
     let head = head(app, &look, &rooms, left);
     let empty = rooms.is_empty();
-    let picked = app.workshop.picked;
-    let chosen = rooms
-        .iter()
-        .flat_map(|room| &room.desks)
-        .find(|worker| Some(worker.id) == picked)
-        .cloned();
+    let find = |id: Option<u64>| {
+        let mut workers = rooms.iter().flat_map(|room| &room.desks);
+        workers.find(|worker| Some(worker.id) == id).cloned()
+    };
+    let chosen = find(app.workshop.picked);
+    let near = find(app.workshop.near.filter(|_| app.workshop.walking));
     let view = View {
         rooms,
         day: look.light,
@@ -187,9 +219,14 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         let note = container(ui::floating_card(&look, start, CARD + 40.0));
         layers = layers.push(note.center_x(Length::Fill).padding(Padding::ZERO.top(SP5)));
     }
-    if let Some(worker) = chosen {
+    let shown = match (&chosen, &near) {
+        (Some(worker), _) => Some(card(app, &look, worker)),
+        (None, Some(worker)) => glance(app, &look, worker),
+        _ => None,
+    };
+    if let Some(shown) = shown {
         layers = layers.push(
-            container(card(app, &look, &worker))
+            container(shown)
                 .width(Length::Fill)
                 .align_x(Horizontal::Right)
                 .padding(SP4),

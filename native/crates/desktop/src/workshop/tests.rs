@@ -127,6 +127,22 @@ fn a_worker_rests_at_the_cart_and_walks_back_to_its_desk() {
 }
 
 #[test]
+fn a_blow_lands_once_and_the_worker_comes_round() {
+    let mut weapon = super::weapon::Weapon::default();
+    weapon.hit();
+    let landed = (0..20).filter(|_| weapon.step(0.05)).count();
+    assert_eq!((landed, weapon.moves()), (1, false));
+    let plan = Plan::new(1);
+    let mut crew = Crew::default();
+    let rooms = vec![room("Shop", vec![worker(1, State::Working)])];
+    crew.follow(&rooms, &plan, false);
+    crew.men.get_mut(&1).expect("a worker").take_hit();
+    assert!(crew.men[&1].cry().is_some());
+    crew.recover(super::crew::DIZZY + 0.1);
+    assert!(!crew.dizzy() && crew.men[&1].cry().is_none() && crew.men[&1].seated);
+}
+
+#[test]
 fn the_shaders_are_sound() {
     // Read by the same library that reads them when the page opens; a mistake there would close the window.
     for source in [include_str!("scene.wgsl"), include_str!("show.wgsl")] {

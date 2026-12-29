@@ -74,6 +74,14 @@ impl Place {
         }
     }
 
+    /// Pressed flat to `by` of its height.
+    pub fn pressed(self, by: f32) -> Self {
+        Self {
+            y: self.y.map(|v| v * by),
+            ..self
+        }
+    }
+
     pub fn sized(self, by: f32) -> Self {
         let grow = |axis: V3| axis.map(|v| v * by);
         Self {

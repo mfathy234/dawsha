@@ -16,6 +16,7 @@ mod picture;
 pub mod stage;
 #[cfg(test)]
 mod tests;
+mod weapon;
 
 pub use facts::{Room, Worker};
 pub use stage::{stage, StageMsg, View};

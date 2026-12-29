@@ -4,11 +4,12 @@ use super::blocks::{chance, linear, Blocks, Place};
 use super::building::{Plan, Shell};
 use super::camera::{Camera, Sight};
 use super::cat::Cat;
-use super::crew::{pose, Crew, Man, FLIGHT, PARTY};
+use super::crew::{pose, Crew, Man, DIZZY, FLIGHT, PARTY};
 use super::facts::{Room, Worker};
 use super::gpu::{Frame, LAMPS, SCENE};
 use super::math::{flat, looking, mul, unit, V3};
 use super::people::{self, Doing, Pose};
+use super::weapon::Weapon;
 use crate::frame::model::State;
 use std::sync::Arc;
 
@@ -33,6 +34,9 @@ pub struct Moment<'a> {
     pub camera: &'a Camera,
     pub time: f32,
     pub day: bool,
+    pub weapon: &'a Weapon,
+    /// Whether nothing may move by itself.
+    pub calm: bool,
     /// Whether things float, flicker and steam.
     pub lively: bool,
 }
@@ -82,6 +86,10 @@ impl Moment<'_> {
         }
         self.cat.draw(&mut out.solid, self.time);
         self.corridor(&mut out);
+        if within {
+            self.weapon
+                .draw(&mut out.solid, sight, self.camera, self.calm);
+        }
         let sky = if within {
             let [r, g, b] = linear(if self.day { 0xa9_d3ec } else { 0x0a_1020 });
             [r, g, b, 1.0]
@@ -193,7 +201,14 @@ impl Moment<'_> {
         let stool = if man.seated { 9.2 } else { 0.0 };
         let hop = man.party.map_or(0.0, |t| (t * 7.0).sin().abs() * 5.0);
         let at = Place::HERE.moved(man.x, stool + hop, man.z);
-        people::person(&mut out.solid, at.turned(man.heading), worker.kind, &pose);
+        let mut body = at.turned(man.heading);
+        if let Some(age) = man.hit.filter(|_| !self.calm) {
+            let left = 1.0 - age / DIZZY;
+            let flat = 1.0 - 0.45 * (1.0 - age / 0.3).max(0.0);
+            body = body.leaning((age * 17.0).sin() * 0.3 * left).pressed(flat);
+            stars(&mut out.clear, [man.x, stool + 16.0, man.z], age);
+        }
+        people::person(&mut out.solid, body, worker.kind, &pose);
         if pose.doing == Doing::Sleeps && self.lively {
             for i in 0..2u8 {
                 let part = (self.time * 0.35 + f32::from(i) / 2.0 + man.beat()).fract();
@@ -283,6 +298,39 @@ fn steps(out: &mut Blocks, at: &Place, worker: &Worker, man: &Man) {
             None => at.moved(shelf.0, shelf.1, shelf.2),
         };
         people::step_box(out, &place.sized(0.95), true);
+    }
+}
+
+/// Three little stars that go round a dizzy head, and the sheets of paper the blow sent up.
+fn stars(out: &mut Blocks, over: V3, age: f32) {
+    let fade = ((DIZZY - age) * 3.0).min(1.0) * 0.99;
+    for i in 0..3u8 {
+        let round = age * 6.0 + f32::from(i) * std::f32::consts::TAU / 3.0;
+        let at = Place::HERE
+            .moved(over[0], over[1], over[2])
+            .turned(round)
+            .moved(8.5, (round * 1.5).sin(), 0.0);
+        for size in [
+            [-1.4, -0.45, -0.45, 2.8, 0.9, 0.9],
+            [-0.45, -1.4, -0.45, 0.9, 2.8, 0.9],
+        ] {
+            out.clear(&at, size, 0xff_d95a, fade);
+        }
+    }
+    for i in 0..7u8 {
+        let n = f32::from(i);
+        let across = (chance(n * 5.0) - 0.5) * 34.0 * age;
+        let ahead = (chance(n * 9.0) - 0.2) * 22.0 * age;
+        let up = (18.0 + chance(n * 2.0) * 16.0) * age - 22.0 * age * age;
+        let at = Place::HERE
+            .moved(
+                over[0] + across,
+                (over[1] - 6.0 + up).max(0.8),
+                over[2] + 6.0 + ahead,
+            )
+            .turned(age * 4.0 + n)
+            .nodding(age * 5.0 + n);
+        out.clear(&at, [-1.5, 0.0, -2.0, 3.0, 0.15, 4.0], 0xf6_efe2, fade);
     }
 }
 

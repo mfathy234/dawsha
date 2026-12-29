@@ -8,7 +8,9 @@ use super::crew::Crew;
 use super::facts::Room;
 use super::gpu::{Frame, Picture};
 use super::labels::{self, Label, Lens};
+use super::math::V3;
 use super::picture::Moment;
+use super::weapon::{self, Weapon};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Tree};
 use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell as Sent, Widget};
@@ -30,8 +32,13 @@ const AWAY: Duration = Duration::from_millis(125);
 const DRAG: f32 = 6.0;
 /// How near a click has to be to somebody.
 const REACH: f32 = 34.0;
-/// How near somebody has to stand to talk, inside.
+/// How near somebody has to stand to talk, inside, and how straight before the person.
 const TALK: f32 = 58.0;
+const BEFORE: f32 = 0.72;
+/// Mar3y is small and quick, so it counts from farther away, more to the side, and a click near it is enough.
+const CAT_TALK: f32 = 84.0;
+const CAT_BEFORE: f32 = 0.45;
+const CAT_REACH: f32 = 60.0;
 
 /// What the person did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +47,8 @@ pub enum StageMsg {
     Pick(Option<u64>),
     /// Left the walk.
     Leave,
+    /// Somebody else stands before the person now, or nobody.
+    Near(Option<u64>),
 }
 
 /// What to show.
@@ -76,6 +85,7 @@ struct World {
     crew: Crew,
     cat: Cat,
     camera: Camera,
+    weapon: Weapon,
     time: f32,
 }
 
@@ -89,6 +99,9 @@ struct State {
     keys: Keys,
     drag: Option<Drag>,
     near: Option<Near>,
+    /// What the page was told of it.
+    told: Option<u64>,
+    played: bool,
     picked: Option<u64>,
     walking: bool,
     resets: u32,
@@ -130,6 +143,7 @@ impl World {
             crew: Crew::default(),
             cat: Cat::new(&plan),
             camera: Camera::new(&plan),
+            weapon: Weapon::default(),
             time: 0.0,
             shell,
             plan,
@@ -154,20 +168,37 @@ impl World {
         }
     }
 
+    /// How far a place is from the person, when it is within `reach` and straight enough before them.
+    fn before(&self, (x, z): (f32, f32), (reach, straight): (f32, f32)) -> Option<f32> {
+        let (s, c) = self.camera.heading.sin_cos();
+        let (dx, dz) = (x - self.camera.x, z - self.camera.z);
+        let far = dx.hypot(dz).max(0.1);
+        (far < reach && (dx * s + dz * c) / far > straight).then_some(far)
+    }
+
+    /// The toy lands on the nearest worker before the person, if one is in reach. Never on Mar3y.
+    fn land(&mut self) {
+        let near = |(id, man): (&u64, &super::crew::Man)| {
+            let far = self.before((man.x, man.z), (weapon::REACH, BEFORE))?;
+            Some((far, *id))
+        };
+        let hit = self.crew.men.iter().filter_map(near);
+        let hit = hit.min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some(man) = hit.and_then(|(_, id)| self.crew.men.get_mut(&id)) {
+            man.take_hit();
+        }
+    }
+
     /// Whoever stands before the person, inside.
     fn near(&self, view: &View) -> Option<Near> {
-        let (s, c) = self.camera.heading.sin_cos();
-        let before = |x: f32, z: f32| {
-            let (dx, dz) = (x - self.camera.x, z - self.camera.z);
-            let far = dx.hypot(dz).max(0.1);
-            (far < TALK && (dx * s + dz * c) / far > 0.72).then_some(far)
-        };
         let workers = view.rooms.iter().flat_map(|room| &room.desks);
         let workers = workers.filter_map(|worker| {
             let man = self.crew.men.get(&worker.id)?;
-            Some((before(man.x, man.z)?, Near::Worker(worker.id)))
+            let far = self.before((man.x, man.z), (TALK, BEFORE))?;
+            Some((far, Near::Worker(worker.id)))
         });
-        let cat = before(self.cat.x, self.cat.z).map(|far| (far, Near::Cat));
+        let cat = self.before((self.cat.x, self.cat.z), (CAT_TALK, CAT_BEFORE));
+        let cat = cat.map(|far| (far, Near::Cat));
         workers
             .chain(cat)
             .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -195,13 +226,20 @@ impl World {
     fn under(&self, lens: &Lens<'_>, at: Point) -> Option<Near> {
         let workers = self.crew.men.iter().map(|(id, man)| {
             let up = if man.seated { 16.0 } else { 7.0 };
-            (Near::Worker(*id), [man.x, up, man.z])
+            (Near::Worker(*id), [man.x, up, man.z], REACH)
         });
-        let cat = (Near::Cat, [self.cat.x, 8.0, self.cat.z]);
+        let cat = (Near::Cat, [self.cat.x, 8.0, self.cat.z], CAT_REACH);
+        // The nearer the eyes, the larger they are and so is what counts as on them.
+        let far = |[x, y, z]: V3, least: f32| {
+            let middle = lens.place([x, y, z])?;
+            let edge = lens.place([x, y + 12.0, z]);
+            let reach = edge.map_or(least, |edge| middle.distance(edge).max(least));
+            Some(middle.distance(at) / reach)
+        };
         workers
             .chain([cat])
-            .filter_map(|(who, place)| Some((lens.place(place)?.distance(at), who)))
-            .filter(|(far, _)| *far < REACH)
+            .filter_map(|(who, place, least)| Some((far(place, least)?, who)))
+            .filter(|(far, _)| *far < 1.0)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, who)| who)
     }
@@ -265,14 +303,23 @@ impl State {
             world.crew.step(dt);
             world.cat.step(dt, &world.plan, busy);
         }
-        self.near = view.walking.then(|| world.near(view)).flatten();
-        let person = keys.any() || world.camera.glides() || self.drag.is_some();
+        if world.weapon.step(dt) {
+            world.land();
+        }
+        world.crew.recover(dt);
+        let near = view.walking.then(|| world.near(view)).flatten();
+        let turned = self.near != near;
+        self.near = near;
+        let played = world.weapon.moves() || world.crew.dizzy();
+        let person = keys.any() || world.camera.glides() || self.drag.is_some() || played || turned;
+        // One more picture after the last star, or it would stay.
+        let ended = std::mem::replace(&mut self.played, played) && !played;
         let lively = !view.still && (busy || world.crew.moves() || world.cat.moves());
         let same = self
             .drawn
             .as_ref()
             .is_some_and(|(held, size)| held == view && *size == bounds.size());
-        if person || lively || !same {
+        if person || lively || ended || !same {
             self.paint(view, bounds, busy);
         }
         match (person, lively) {
@@ -298,6 +345,8 @@ impl State {
             crew: &world.crew,
             cat: &world.cat,
             camera: &world.camera,
+            weapon: &world.weapon,
+            calm: view.still,
             time: world.time,
             day: view.day,
             lively: busy && !view.still,
@@ -326,6 +375,12 @@ impl State {
         };
         *held = down;
         true
+    }
+
+    fn swing(&mut self) {
+        if let Some(world) = &mut self.world {
+            world.weapon.hit();
+        }
     }
 
     /// What a click or E does to somebody.
@@ -366,6 +421,17 @@ impl<M> Stage<'_, M> {
                         state.meet(state.near, self.view.picked)
                     }
                     Physical::Code(Code::KeyE) => None,
+                    Physical::Code(Code::KeyR) => {
+                        if let Some(world) = state.world.as_mut().filter(|_| !repeat) {
+                            world.weapon.swap();
+                        }
+                        state.drawn = None;
+                        None
+                    }
+                    Physical::Code(Code::KeyF | Code::Space) => {
+                        state.swing();
+                        None
+                    }
                     Physical::Code(code) if state.key(*code, true) => None,
                     _ => return,
                 };
@@ -435,7 +501,10 @@ impl<M> Stage<'_, M> {
                     let sight = world.camera.sight(&world.plan, aspect);
                     world.under(&state.lens(world, &sight, bounds), drag.from)
                 });
-                if let Some(said) = state.meet(who, self.view.picked) {
+                // Inside, a click is a blow, but for Mar3y and an open card.
+                if self.view.walking && who != Some(Near::Cat) && self.view.picked.is_none() {
+                    state.swing();
+                } else if let Some(said) = state.meet(who, self.view.picked) {
                     shell.publish((self.on)(said));
                 }
             }
@@ -512,6 +581,14 @@ impl<M> Widget<M, Theme, Renderer> for Stage<'_, M> {
                 }
                 if let Some(wait) = state.advance(&self.view, bounds, *now) {
                     shell.request_redraw_at(RedrawRequest::At(*now + wait));
+                }
+                let near = match state.near {
+                    Some(Near::Worker(id)) => Some(id),
+                    _ => None,
+                };
+                if near != state.told {
+                    state.told = near;
+                    shell.publish((self.on)(StageMsg::Near(near)));
                 }
             }
             Event::Window(window::Event::Unfocused) => {
