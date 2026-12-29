@@ -11,6 +11,8 @@ use iced::{Element, Length};
 
 /// The narrowest inside that takes two cards a row.
 const TWO_CARDS: f32 = 440.0;
+/// The narrowest inside that takes three.
+const THREE_CARDS: f32 = 840.0;
 
 fn send(message: SettingsMsg) -> Msg {
     Msg::SettingsScreen(message)
@@ -44,7 +46,11 @@ fn head<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
 }
 
 fn cards<'a>(app: &App, look: &Look, inner: f32) -> Element<'a, Msg> {
-    let count = if inner >= TWO_CARDS { 2 } else { 1 };
+    let count = match inner {
+        wide if wide >= THREE_CARDS => 3,
+        wide if wide >= TWO_CARDS => 2,
+        _ => 1,
+    };
     let width = (inner - ui::tokens::SP4 * (count as f32 - 1.0)) / count as f32;
     let light = shows_light(app);
     let prefs = app.settings.lantern;
