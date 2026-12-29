@@ -60,6 +60,8 @@ pub struct View {
     pub still: bool,
     pub picked: Option<Who>,
     pub walking: bool,
+    /// How wide the card at the right is, 0 without one.
+    pub card: f32,
     /// Whether the keys are the walk's: not while a dialog is open.
     pub keys: bool,
     /// Goes up each time the person asks for the first view again.
@@ -104,6 +106,8 @@ struct State {
     told: Option<Who>,
     played: bool,
     picked: Option<Who>,
+    /// Where the chosen one stood when the camera last turned to them.
+    aimed: Option<(f32, f32)>,
     walking: bool,
     resets: u32,
     away: bool,
@@ -262,7 +266,7 @@ impl State {
     }
 
     /// Takes over what changed since the last picture.
-    fn follow(&mut self, view: &View) {
+    fn follow(&mut self, view: &View, size: Size) {
         let world = self.world.get_or_insert_with(|| World::new(view));
         world.rebuild(view);
         world.crew.follow(&view.rooms, &world.plan, view.still);
@@ -277,12 +281,19 @@ impl State {
                 world.camera.enter();
             }
         }
-        if view.picked != self.picked {
-            self.picked = view.picked;
-            let place = view.picked.and_then(|who| world.crew.men.get(&who.session));
+        let place = view.picked.and_then(|who| world.crew.men.get(&who.session));
+        let place = place.map(|man| (man.x, man.z));
+        // They may walk to their desk while the person talks to them.
+        let left = |(x, z): (f32, f32), (ax, az): (f32, f32)| (x - ax).hypot(z - az) > 14.0;
+        let gone = place.zip(self.aimed).is_some_and(|(at, was)| left(at, was));
+        if view.picked != self.picked || gone {
+            (self.picked, self.aimed) = (view.picked, place);
+            let aspect = size.width / size.height.max(1.0);
+            let covered = (view.card / size.width.max(1.0)).min(0.75);
+            world.camera.make_room(covered, aspect);
             if !view.walking {
-                let place = place.map(|man| (man.x, man.z));
-                world.camera.look_at(place, world.plan.width);
+                let plan = &world.plan;
+                world.camera.look_at(place, plan, covered, aspect);
             }
         }
     }
@@ -293,7 +304,7 @@ impl State {
             now.saturating_duration_since(last).as_secs_f32().min(0.1)
         });
         self.last = Some(now);
-        self.follow(view);
+        self.follow(view, bounds.size());
         let keys = self.keys;
         let world = self.world.as_mut()?;
         let workers = || view.rooms.iter().flat_map(|room| &room.desks);
@@ -514,11 +525,18 @@ impl<M> Stage<'_, M> {
                 if drag.on {
                     return;
                 }
-                let who = state.world.as_ref().and_then(|world| {
+                // The names are placed from the corner of the picture.
+                let here = drag.from - iced::Vector::new(bounds.x, bounds.y);
+                let mut names = state.labels.iter().rev();
+                let named = names.find_map(|label| label.named(here));
+                let named = named.filter(|_| !self.view.walking).map(Near::Worker);
+                let under = || {
+                    let world = state.world.as_ref()?;
                     let aspect = bounds.width / bounds.height.max(1.0);
                     let sight = world.camera.sight(&world.plan, aspect);
                     world.under(&self.view, &state.lens(world, &sight, bounds), drag.from)
-                });
+                };
+                let who = named.or_else(under);
                 // Inside, a click is a blow, but for Mar3y and an open card.
                 if self.view.walking && who != Some(Near::Cat) && self.view.picked.is_none() {
                     state.swing();

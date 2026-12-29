@@ -44,9 +44,16 @@ pub struct Label {
     ink: Color,
     plate: Color,
     at: Point,
+    /// Whose name it is.
+    who: Option<Who>,
 }
 
 impl Label {
+    /// Whose name stands here, if one does.
+    pub fn named(&self, at: Point) -> Option<Who> {
+        self.who.filter(|_| self.bounds().contains(at))
+    }
+
     fn size(&self) -> Size {
         let (_, line, _) = self.role.metrics();
         Size::new(
@@ -93,6 +100,7 @@ fn label(words: &str, role: Role, ink: Color, plate: Color, at: Point) -> Label 
         ink,
         plate,
         at,
+        who: None,
     }
 }
 
@@ -119,6 +127,7 @@ fn of_worker(
     };
     labels.extend(place.map(|at| {
         let mut name = label(&worker.name, Role::Secondary, Color::WHITE, DARK, at);
+        name.who = Some(Who::lead(worker.id));
         if let Some(team) = worker.team() {
             name.words = format!("{} \u{b7} {team}", name.words);
         }

@@ -79,6 +79,11 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         still: app.reduced_motion,
         picked,
         walking: app.workshop.walking && !empty,
+        card: match picked {
+            Some(_) if app.workshop_pane().is_some() => app.workshop_card().0 + SP4 * 2.0,
+            Some(_) => super::workshop_peek::GLANCE + SP4 * 2.0,
+            None => 0.0,
+        },
         keys: has_keys(app),
         resets: app.workshop.resets,
     };

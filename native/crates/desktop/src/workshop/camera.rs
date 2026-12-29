@@ -66,6 +66,9 @@ pub struct Camera {
     pub heading: f32,
     pub tilt: f32,
     gone: f32,
+    /// How far the eyes turn away inside, so that a card does not cover who stands before them, and where to.
+    aside: f32,
+    aside_goal: f32,
     /// How high over the floor the feet are, and how fast they rise.
     feet: f32,
     rise: f32,
@@ -80,6 +83,12 @@ fn home(plan: &Plan) -> View {
     }
 }
 
+/// How far the eyes stand from what they look at, outside.
+fn away(plan: &Plan, aspect: f32, zoom: f32) -> f32 {
+    let wide = (plan.width / 364.0 * 1.717 / aspect).max(0.82);
+    690.0 * wide / zoom
+}
+
 impl Camera {
     pub fn new(plan: &Plan) -> Self {
         let home = home(plan);
@@ -92,6 +101,8 @@ impl Camera {
             z: 67.0,
             heading: FRAC_PI_2,
             tilt: -0.1,
+            aside: 0.0,
+            aside_goal: 0.0,
             gone: 0.0,
             feet: 0.0,
             rise: 0.0,
@@ -132,12 +143,21 @@ impl Camera {
         self.goal.zoom = (self.goal.zoom * (by * 0.12).exp()).clamp(0.8, 5.0);
     }
 
-    /// Comes up to a worker, or goes back to the middle.
-    pub fn look_at(&mut self, place: Option<(f32, f32)>, wide: f32) {
+    /// Leaves room at the right for a card that covers this share of the picture.
+    pub fn make_room(&mut self, covered: f32, aspect: f32) {
+        let half = (INSIDE.to_radians() / 2.0).tan() * aspect;
+        self.aside_goal = (covered * half).atan();
+    }
+
+    /// Comes up to a worker, who then stands beside such a card, or goes back to the middle.
+    pub fn look_at(&mut self, place: Option<(f32, f32)>, plan: &Plan, covered: f32, aspect: f32) {
         match place {
             Some((x, z)) => {
-                self.goal.at = [x + 26.0, 8.0, z + 8.0];
-                self.goal.zoom = self.goal.zoom.max(1.9 * wide / 364.0);
+                self.goal.zoom = self.goal.zoom.max(1.9 * plan.width / 364.0);
+                let half = (OUTSIDE.to_radians() / 2.0).tan() * aspect;
+                let right = covered * half * away(plan, aspect, self.goal.zoom);
+                let (s, c) = self.goal.around.sin_cos();
+                self.goal.at = [x + c * right, 8.0, z + 8.0 - s * right];
             }
             None => {
                 self.goal.at = self.home.at;
@@ -207,13 +227,14 @@ impl Camera {
             zoom: to(self.now.zoom, self.goal.zoom),
             at: lerp(self.now.at, self.goal.at, near),
         };
+        self.aside = to(self.aside, self.aside_goal);
         let end = if walking { 1.0 } else { 0.0 };
         self.inside += (end - self.inside) * share(4.5);
         if (end - self.inside).abs() < 0.002 {
             self.inside = end;
         }
         if !self.glides() {
-            self.now = self.goal;
+            (self.now, self.aside) = (self.goal, self.aside_goal);
         }
     }
 
@@ -228,6 +249,7 @@ impl Camera {
         let apart = (a.around - b.around).abs()
             + (a.above - b.above).abs()
             + (a.zoom - b.zoom).abs()
+            + (self.aside - self.aside_goal).abs()
             + (0..3).map(|i| (a.at[i] - b.at[i]).abs()).sum::<f32>() / 50.0;
         apart > 0.002 || (self.inside > 0.0 && self.inside < 1.0)
     }
@@ -240,12 +262,11 @@ impl Camera {
     pub fn sight(&self, plan: &Plan, aspect: f32) -> Sight {
         let (s, c) = self.now.around.sin_cos();
         let (up, flat) = self.now.above.sin_cos();
-        let wide = (plan.width / 364.0 * 1.717 / aspect).max(0.82);
-        let away = 690.0 * wide / self.now.zoom;
+        let away = away(plan, aspect, self.now.zoom);
         let out = [s * flat * away, up * away, c * flat * away];
         let outside = [0, 1, 2].map(|i| self.now.at[i] + out[i]);
         let within = [self.x, EYES + self.feet + self.sway() * 0.35, self.z];
-        let (hs, hc) = self.heading.sin_cos();
+        let (hs, hc) = (self.heading - self.aside).sin_cos();
         let (ts, tc) = self.tilt.sin_cos();
         let eye = lerp(outside, within, self.inside);
         let ahead = lerp(

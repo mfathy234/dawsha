@@ -18,7 +18,7 @@ use iced::widget::{column, container, opaque, row, Column};
 use iced::{Element, Length, Padding};
 
 /// The card of who stands near, and of a helper.
-const GLANCE: f32 = 520.0;
+pub(super) const GLANCE: f32 = 520.0;
 const GLANCE_HIGH: f32 = 250.0;
 const LINES: usize = 24;
 /// What the mark, the state and the buttons take from the width of a heading.
