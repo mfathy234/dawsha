@@ -187,6 +187,8 @@ pub struct PipLife {
     /// When each session that is working, or waiting in the middle of it, began.
     pub working_since: HashMap<u64, Instant>,
     pub play: Play,
+    /// The scenes with the second companion.
+    pub stage: crate::duo::Stage,
     pub need_since: HashMap<u64, (Instant, String)>,
     /// The waiting session whose question was answered or opened from the note.
     pub answered: Option<u64>,

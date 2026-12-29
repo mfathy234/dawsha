@@ -2,8 +2,11 @@
 //! curled tail that give it an outline of its own. The art is drawn a little small about the ground, so its ears
 //! keep the same room above them that Pip's head has for a hop.
 
-use super::pip::{ellipse, eyes_of, fill_path, stroke_path, turned, white, yawn, Eyes, Mouth, Pip};
+use super::pip::{
+    ellipse, fill_path, gaze, lips, stroke_path, turned, white, yawn, Eyes, Mouth, Pip,
+};
 use super::pip_cat_wear;
+use super::pip_mien;
 use super::pip_wear::Colors;
 use super::svg_path::svg_path;
 use crate::companion::Mood;
@@ -142,10 +145,11 @@ fn head(frame: &mut Frame, pip: Pip, eyes: Eyes, mouth: Mouth, wear: Colors, px:
     fill_path(frame, MUZZLE, white(0.5));
     // Pip's line, thinned on a small cat so its face does not fill in.
     let line = (4.4 * px).clamp(0.9, 2.2);
-    let lids = pip.pose.lids;
-    eyes_of(frame, eyes, wear, pip.look, lids);
-    ellipse(frame, (28.0, 82.0), (7.5, 4.4), faded(wear.cheek, 0.75));
-    ellipse(frame, (100.0, 82.0), (7.5, 4.4), faded(wear.cheek, 0.75));
+    gaze(frame, eyes, wear, pip.look, &pip, px);
+    let warm = pip_mien::blush(pip.pose.mien);
+    let cheek = (7.5 + warm.0, 4.4 + warm.1);
+    ellipse(frame, (28.0, 82.0), cheek, faded(wear.cheek, 0.75));
+    ellipse(frame, (100.0, 82.0), cheek, faded(wear.cheek, 0.75));
     whiskers(frame, wear, px);
     fill_path(frame, NOSE, between(wear.cheek, wear.ink, 0.25));
     if pip.pose.yawn > 0.2 {
@@ -153,9 +157,10 @@ fn head(frame: &mut Frame, pip: Pip, eyes: Eyes, mouth: Mouth, wear: Colors, px:
     } else if pip.mood == Mood::Waiting {
         stroke_path(frame, "M64 82.5v3", line, wear.ink);
         meow(frame, wear);
-    } else {
+    } else if !lips(frame, wear, &pip, px, 82.0) {
         mouth_of(frame, mouth, wear, line);
     }
+    pip_mien::worn_flower(frame, pip.pose.mien, (86.0, 32.0));
 }
 
 fn whiskers(frame: &mut Frame, wear: Colors, px: f32) {

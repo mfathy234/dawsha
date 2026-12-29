@@ -2,13 +2,13 @@
 //! Home asks before Reset stands here too.
 
 use crate::app::{App, HomeBoardMsg, Msg};
-use crate::companion_prefs::{Accessory, Coat, PipChange, PipSize, Who};
+use crate::companion_prefs::{Accessory, Bond, Coat, PipChange, PipSize, Who};
 use crate::home_data::HomeAsk;
 use crate::home_layout::{preset, widget_title};
 use crate::theme::Palette;
 use crate::ui::pip_wear::colors;
 use crate::ui::{self, tokens::*, Ink, Kind, Look, Role};
-use crate::view::companion::{alive, motion, pip_as};
+use crate::view::companion::{alive, motion, pip_as, together};
 use iced::widget::{column, container, mouse_area, row, Row, Space};
 use iced::{Alignment, Element, Length};
 
@@ -22,6 +22,9 @@ const AROUND_OPTIONS: f32 = 432.0;
 /// The options never get less than this, however short the window.
 const LEAST_OPTIONS: f32 = 160.0;
 const SWATCH: f32 = 26.0;
+/// The two as the choice of the second one shows them, and its drop-downs.
+const PAIR_ART: f32 = 72.0;
+const PICKER: f32 = 200.0;
 
 fn send(message: HomeBoardMsg) -> Msg {
     Msg::HomeBoard(message)
@@ -170,6 +173,54 @@ fn chips<T: Copy + PartialEq + 'static>(
         .into()
 }
 
+/// The second companion and how the two get on, with the two as they are now.
+fn pair(app: &App, look: &Look) -> Element<'static, Msg> {
+    let pip = &app.settings.pip;
+    let nobody = ui::picker::Choice::new("", "Nobody");
+    let others = Who::ALL
+        .iter()
+        .filter(|who| **who != pip.who)
+        .map(|who| ui::picker::Choice::new(who.id(), who.name()));
+    let with = ui::select_field(
+        look,
+        std::iter::once(nobody).chain(others).collect(),
+        pip.with.map_or("", Who::id),
+        PICKER,
+        |id| pick(PipChange::With(Who::from_id(&id))),
+    );
+    let field = |label: &'static str, field: Element<'static, Msg>| {
+        row![
+            container(ui::tc(look, Role::Secondary, Ink::Text2, label)).width(Length::Fixed(48.0)),
+            field
+        ]
+        .spacing(SP2)
+        .align_y(Alignment::Center)
+    };
+    let mut fields = column![field("With", with)].spacing(SP2);
+    if pip.with.is_none() {
+        return fields.into();
+    }
+    let bonds = Bond::ALL
+        .iter()
+        .map(|bond| ui::picker::Choice::new(bond.id(), bond.label()))
+        .collect();
+    let mood = ui::select_field(look, bonds, pip.bond.id(), PICKER, |id| {
+        pick(PipChange::Bond(Bond::from_id(&id).unwrap_or_default()))
+    });
+    fields = fields.push(field("Mood", mood)).push(ui::tc(
+        look,
+        Role::Secondary,
+        Ink::Text2,
+        pip.bond.told(),
+    ));
+    let art = container(together(app, PAIR_ART, std::time::Instant::now()))
+        .padding(iced::Padding::ZERO.top(SP5));
+    row![fields.width(Length::Fill), art]
+        .spacing(SP4)
+        .align_y(Alignment::End)
+        .into()
+}
+
 fn options(app: &App, look: &Look, from: &str, to: &str) -> Element<'static, Msg> {
     let pip = &app.settings.pip;
     let ember = app.settings.accent == crate::settings::Accent::Ember;
@@ -205,6 +256,8 @@ fn options(app: &App, look: &Look, from: &str, to: &str) -> Element<'static, Msg
         .spacing(SP2)
     });
     column![
+        head(look, "Together"),
+        pair(app, look),
         coat,
         head(look, "Accessory"),
         chips(

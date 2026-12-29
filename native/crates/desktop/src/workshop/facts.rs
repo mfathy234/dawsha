@@ -1,0 +1,137 @@
+//! Who works in which room: the agent sessions that are open now, two to a room, by project.
+
+use crate::frame::model::State;
+use crate::pane::Kind;
+use std::hash::{Hash, Hasher};
+
+/// Desks in one room.
+pub const DESKS: usize = 2;
+/// The most rooms the building gets.
+pub const ROOMS: usize = 8;
+
+/// Somebody in the building: a session, or one of the helpers that work for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Who {
+    pub session: u64,
+    pub helper: Option<u64>,
+}
+
+impl Who {
+    pub fn lead(session: u64) -> Self {
+        Self {
+            session,
+            helper: None,
+        }
+    }
+}
+
+/// A helper at work for a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Helper {
+    /// Its id in short, the same as long as it works.
+    pub key: u64,
+    pub name: String,
+    pub kind: Kind,
+    /// The last things it did, the newest at the end.
+    pub recent: Vec<String>,
+}
+
+pub fn key_of(id: &str) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    id.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// One agent session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Worker {
+    /// The supervisor's session number.
+    pub id: u64,
+    pub name: String,
+    pub kind: Kind,
+    pub state: State,
+    /// Waits for its usage limit to end.
+    pub limited: bool,
+    /// The steps of its to-do list.
+    pub done: usize,
+    pub total: usize,
+    /// Helpers at work for it now, who share its room.
+    pub helpers: Vec<Helper>,
+}
+
+impl Worker {
+    /// How many work for it, in words.
+    pub fn team(&self) -> Option<String> {
+        match self.helpers.len() {
+            0 => None,
+            1 => Some("1 helper".to_string()),
+            n => Some(format!("{n} helpers")),
+        }
+    }
+
+    /// The words over its head, when it has something to say.
+    pub fn tag(&self) -> Option<&'static str> {
+        match self.state {
+            _ if self.limited => Some("At its limit"),
+            State::Needs => Some("Needs you"),
+            State::Done => Some("Finished"),
+            _ => None,
+        }
+    }
+}
+
+/// One room: a project and up to [`DESKS`] of its sessions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Room {
+    pub name: String,
+    pub color: u32,
+    pub desks: Vec<Worker>,
+}
+
+/// Puts each project's workers in rooms of its own. The second value is how many found no desk.
+pub fn rooms(projects: Vec<Room>) -> (Vec<Room>, usize) {
+    let all: Vec<Room> = projects
+        .into_iter()
+        .flat_map(|project| {
+            let Room { name, color, desks } = project;
+            desks
+                .chunks(DESKS)
+                .map(|desks| Room {
+                    name: name.clone(),
+                    color,
+                    desks: desks.to_vec(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let left = all.iter().skip(ROOMS).map(|room| room.desks.len()).sum();
+    (all.into_iter().take(ROOMS).collect(), left)
+}
+
+/// "1 needs you, 2 working, 1 finished": the line beside the title. The first value is the part that needs the person.
+pub fn summary(rooms: &[Room], left: usize) -> (Option<String>, String) {
+    let of = |wanted: State| {
+        let workers = rooms.iter().flat_map(|room| &room.desks);
+        workers.filter(|w| !w.limited && w.state == wanted).count()
+    };
+    let limited = rooms.iter().flat_map(|room| &room.desks);
+    let limited = limited.filter(|w| w.limited).count();
+    let needs = match of(State::Needs) {
+        0 => None,
+        1 => Some("1 needs you".to_string()),
+        n => Some(format!("{n} need you")),
+    };
+    let rest = [
+        (of(State::Working), "working"),
+        (of(State::Done), "finished"),
+        (of(State::Idle), "resting"),
+        (limited, "at a limit"),
+        (left, "with no room left"),
+    ];
+    let rest: Vec<String> = rest
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, word)| format!("{n} {word}"))
+        .collect();
+    (needs, rest.join(", "))
+}

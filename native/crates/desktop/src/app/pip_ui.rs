@@ -30,8 +30,8 @@ pub struct Drag {
     last: (Point, Instant),
     speed: (f32, f32),
     moved: bool,
-    /// The farthest its top left corner may go.
-    room: (f32, f32),
+    /// How far its top left corner may go.
+    room: Room,
 }
 
 impl Drag {
@@ -89,6 +89,8 @@ pub enum PipMsg {
     /// One of the treats of [`Who::treats`](crate::companion_prefs::Who::treats).
     Give(crate::gesture::Gesture),
     Switch,
+    /// The scene with the second companion.
+    Together,
     Nap,
     Customize,
     Hide,
@@ -97,17 +99,29 @@ pub enum PipMsg {
     ReplayIntro,
 }
 
-/// The farthest Pip's top left corner may go.
-fn room(app: &App) -> (f32, f32) {
-    let size = app.settings.pip.size.pixels();
-    (
-        (app.window.width - size - EDGE).max(EDGE),
-        (app.window.height - size - EDGE).max(EDGE),
-    )
+/// How far Pip's top left corner may go. The second companion at its left stays in the window too.
+#[derive(Debug, Clone, Copy)]
+struct Room {
+    left: f32,
+    right: f32,
+    bottom: f32,
 }
 
-fn within((right, bottom): (f32, f32), (left, top): (f32, f32)) -> (f32, f32) {
-    (left.clamp(EDGE, right), top.clamp(EDGE, bottom))
+fn room(app: &App) -> Room {
+    let size = app.settings.pip.size.pixels();
+    let left = EDGE + super::pip_seat::beside(app, size);
+    Room {
+        left,
+        right: (app.window.width - size - EDGE).max(left),
+        bottom: (app.window.height - size - EDGE).max(EDGE),
+    }
+}
+
+fn within(room: Room, (left, top): (f32, f32)) -> (f32, f32) {
+    (
+        left.clamp(room.left, room.right),
+        top.clamp(EDGE, room.bottom),
+    )
 }
 
 pub(crate) fn inside(app: &App, (left, top): (f32, f32)) -> (f32, f32) {
@@ -116,14 +130,21 @@ pub(crate) fn inside(app: &App, (left, top): (f32, f32)) -> (f32, f32) {
 
 /// The point a saved spot stands for in this window.
 pub(crate) fn from_spot(app: &App, (x, y): (f32, f32)) -> (f32, f32) {
-    let (right, bottom) = room(app);
-    (EDGE + x * (right - EDGE), EDGE + y * (bottom - EDGE))
+    let room = room(app);
+    (
+        room.left + x * (room.right - room.left),
+        EDGE + y * (room.bottom - EDGE),
+    )
 }
 
 fn to_spot(app: &App, (left, top): (f32, f32)) -> (f32, f32) {
-    let (right, bottom) = room(app);
-    let share = |at: f32, far: f32| ((at - EDGE) / (far - EDGE).max(1.0)).clamp(0.0, 1.0);
-    (share(left, right), share(top, bottom))
+    let room = room(app);
+    let share =
+        |at: f32, from: f32, far: f32| ((at - from) / (far - from).max(1.0)).clamp(0.0, 1.0);
+    (
+        share(left, room.left, room.right),
+        share(top, EDGE, room.bottom),
+    )
 }
 
 /// Where Pip is now: in the hand, on its way, or in its place.
@@ -220,6 +241,10 @@ pub(super) fn update_pip(app: &mut App, message: PipMsg) -> Task<Msg> {
         PipMsg::Give(treat) => {
             app.pip_ui.menu = None;
             super::pip_play::give(app, treat);
+        }
+        PipMsg::Together => {
+            app.pip_ui.menu = None;
+            super::pip_play::scene_now(app);
         }
         PipMsg::Switch => {
             app.pip_ui.menu = None;

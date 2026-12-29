@@ -106,6 +106,11 @@ fn menu(app: &App, look: &Look, at: iced::Point) -> Element<'static, Msg> {
                 .map(|&(label, treat)| item(label, None, Some(PipMsg::Give(treat)))),
         );
     }
+    let together = app.settings.pip.with.filter(|_| moves);
+    if together.is_some() {
+        let words = app.settings.pip.bond.menu_label();
+        items.push(item(words, None, Some(PipMsg::Together)));
+    }
     items.extend([
         item(
             if app.pip_ui.napping {
@@ -122,7 +127,8 @@ fn menu(app: &App, look: &Look, at: iced::Point) -> Element<'static, Msg> {
         item(who.hide_label(), None, Some(PipMsg::Hide)),
     ]);
     // A pat and a toy are in the height already.
-    let height = MENU_HEIGHT + treats.len().saturating_sub(2) as f32 * MENU_ROW;
+    let more = treats.len().saturating_sub(2) + usize::from(together.is_some());
+    let height = MENU_HEIGHT + more as f32 * MENU_ROW;
     let x = at.x.min(app.window.width - MENU_WIDTH - SP2).max(SP2);
     let y = at.y.min(app.window.height - height).max(SP2);
     ui::popup_layer(

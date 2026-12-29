@@ -87,6 +87,40 @@ impl Gesture {
     }
 }
 
+/// The eyes of a scene between two companions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Gaze {
+    #[default]
+    Open,
+    Wide,
+    Happy,
+    Shut,
+    Cross,
+    Dizzy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Lips {
+    #[default]
+    Smile,
+    Flat,
+    Frown,
+    Shout,
+    Wavy,
+}
+
+/// The face of a companion in a scene with another one.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Mien {
+    pub gaze: Gaze,
+    pub lips: Lips,
+    /// How far the dizzy eyes have turned, in radians.
+    pub spin: f32,
+    pub blush: f32,
+    /// The size of the flower on its head, 0 for none.
+    pub flower: f32,
+}
+
 /// How the picture differs from the resting one. The default changes nothing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
@@ -115,6 +149,8 @@ pub struct Pose {
     pub lean: f32,
     /// What Mar3y was given and how far he is with it.
     pub treat: Option<(Gesture, f32)>,
+    /// Its face while it plays a scene with the other companion.
+    pub mien: Option<Mien>,
 }
 
 impl Default for Pose {
@@ -133,6 +169,7 @@ impl Default for Pose {
             awake: false,
             lean: 0.0,
             treat: None,
+            mien: None,
         }
     }
 }

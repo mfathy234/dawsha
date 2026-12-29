@@ -2,12 +2,16 @@
 //! twice the size of its first one, so it shares the others' ground.
 
 use super::pip::{ellipse, fill_path, turned, white, Pip};
+use super::pip_mien::{self, Pen};
 use super::pip_person::{block, line, snores};
 use super::pip_wear::{self, hex, Colors};
 use crate::companion::Mood;
 use iced::widget::canvas::Frame;
 use iced::{Color, Vector};
 
+/// Its eyes, and their size against the puppy's.
+const EYES: [(f32, f32); 2] = [(53.0, 45.6), (75.0, 45.6)];
+const SCREEN: f32 = 0.55;
 const SHELL: u32 = 0xf8fafc;
 const OUTLINE: u32 = 0xcbd5e1;
 /// How far an arm turns about its shoulder to point up.
@@ -28,6 +32,8 @@ enum Face {
 fn face_of(pip: &Pip, asleep: bool) -> Face {
     if asleep {
         Face::Sleep
+    } else if pip.pose.mien.is_some() {
+        Face::Rest
     } else if pip.pose.wave > 0.0 || pip.mood == Mood::Waiting {
         Face::Greet
     } else if pip.lift > 0.0 || pip.pose.lift > 6.0 {
@@ -75,10 +81,25 @@ pub(super) fn draw(frame: &mut Frame, pip: Pip, asleep: bool, wear: Colors, px: 
             a: if face == Face::Cheer { 0.85 } else { 0.45 },
             ..wear.cheek
         };
-        ellipse(f, (43.6, 58.0), (3.4, 3.4), cheek);
-        ellipse(f, (84.4, 58.0), (3.4, 3.4), cheek);
-        eyes(f, &pip, face, eye, px);
-        mouth(f, &pip, face, eye, px);
+        let warm = pip_mien::blush(pip.pose.mien).0 * 0.6;
+        ellipse(f, (43.6, 58.0), (3.4 + warm, 3.4), cheek);
+        ellipse(f, (84.4, 58.0), (3.4 + warm, 3.4), cheek);
+        let pen = Pen {
+            ink: eye,
+            px,
+            size: SCREEN,
+        };
+        let mien = pip.pose.mien;
+        if !mien.is_some_and(|mien| pip_mien::eyes(f, pen, mien, EYES)) {
+            eyes(f, &pip, face, eye, px);
+        }
+        if let Some(mien) = mien {
+            pip_mien::brows(f, pen, mien, screen, pip.look, EYES);
+        }
+        if !mien.is_some_and(|mien| pip_mien::lips(f, pen, mien, screen, (64.0, 53.5))) {
+            mouth(f, &pip, face, eye, px);
+        }
+        pip_mien::worn_flower(f, mien, (90.0, 22.0));
         if pip.accessory.fits(pip.who) {
             pip_wear::draw(f, pip.accessory, wear, px);
         }

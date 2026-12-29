@@ -491,7 +491,10 @@ fn companion<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         action(
             look,
             "Customize",
-            Some("Coat, accessory, behaviour and quiet hours in one place.".into()),
+            Some(
+                "A second companion, coat, accessory, behaviour and quiet hours in one place."
+                    .into(),
+            ),
             s.pip.who.customize_entry(),
             Some(Msg::HomeBoard(crate::app::HomeBoardMsg::CustomizePip)),
         )
@@ -532,6 +535,11 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         ),
         Block::Group("Motion", "", vec![behaviour::reduce_motion(app, look)]),
         Block::Group("Companion", "", companion(app, look)),
+        Block::Group(
+            "Workshop",
+            "The building where your agents work.",
+            super::workshop::rows(app, look),
+        ),
         Block::Group(
             "Pages in the bar",
             "A hidden page keeps everything it has and keeps working.",

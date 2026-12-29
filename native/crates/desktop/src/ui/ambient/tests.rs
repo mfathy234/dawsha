@@ -51,7 +51,7 @@ fn the_light_falls_without_bands() {
     ] {
         assert_no_bands(key(light, home, mood));
     }
-    for member in [Member::Harbor, Member::Hearth, Member::Aurora] {
+    for member in Member::ALL.into_iter().filter(|m| *m != Member::Lantern) {
         for light in [false, true] {
             assert_no_bands(Key {
                 member,

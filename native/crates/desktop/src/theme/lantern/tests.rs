@@ -36,6 +36,19 @@ fn the_colours_survive_a_save_and_bad_values_fall_back() {
                     second: None,
                 },
                 Pick::default(),
+                Pick::default(),
+                Pick {
+                    main: None,
+                    second: Some(Tint::Rose),
+                },
+                Pick::default(),
+                Pick::default(),
+                Pick::default(),
+                Pick {
+                    main: Some(Tint::Gold),
+                    second: None,
+                },
+                Pick::default(),
             ],
         },
         ..Default::default()
@@ -198,6 +211,12 @@ fn pairs(member: Member) -> Vec<Prefs> {
 
 #[test]
 fn every_sister_reads_on_base_card_and_raised() {
+    let mut weak = std::collections::BTreeMap::<String, (f32, String)>::new();
+    let mut note = |place: String, ratio: f32, pick: &Pick| {
+        if ratio < weak.get(&place).map_or(4.5, |found| found.0) {
+            weak.insert(place, (ratio, format!("{pick:?}")));
+        }
+    };
     for member in Member::ALL.into_iter().filter(|m| *m != Member::Lantern) {
         for light in [false, true] {
             let theme = member.theme(light);
@@ -231,17 +250,14 @@ fn every_sister_reads_on_base_card_and_raised() {
                     }
                     let chrome = laid(ground, glass.chrome);
                     for (name, ink) in &inks[..3] {
-                        let ratio = contrast(*ink, chrome);
-                        assert!(ratio >= 4.5, "{theme:?}: {name} on chrome is {ratio:.2}");
+                        let place = format!("{theme:?}: {name} on chrome");
+                        note(place, contrast(*ink, chrome), &prefs.pick(member));
                     }
                 }
                 for (layer, fill) in layers {
                     for (name, ink) in inks {
-                        let ratio = contrast(ink, fill);
-                        assert!(
-                            ratio >= 4.5,
-                            "{theme:?} {prefs:?}: {name} on {layer} is {ratio:.2}"
-                        );
+                        let place = format!("{theme:?}: {name} on {layer}");
+                        note(place, contrast(ink, fill), &prefs.pick(member));
                     }
                 }
                 assert!(contrast(p.on_accent, p.accent) >= 4.5, "{theme:?} button");
@@ -264,6 +280,7 @@ fn every_sister_reads_on_base_card_and_raised() {
             assert!(contrast(t.selection, t.background) >= 1.2, "{theme:?}");
         }
     }
+    assert!(weak.is_empty(), "{weak:#?}");
 }
 
 #[test]

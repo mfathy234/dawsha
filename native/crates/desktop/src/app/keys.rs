@@ -311,7 +311,8 @@ fn chat_key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
 /// Whether a terminal is on the screen; only then may a key no field used go to it. Anywhere else
 /// Enter could answer an agent's question the user does not see.
 pub(super) fn terminal_shown(app: &App) -> bool {
-    matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
+    let page = matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel);
+    (page || app.workshop_pane().is_some())
         && !app.show_settings
         && app.recording_replay.is_none()
         && !super::db::beside::has_keys(app)

@@ -11,7 +11,7 @@ use crate::ui::glyph_fonts;
 use crate::ui::keyed_rows::{key, keyed_rows};
 use dawsha_core::style::{is_plain, look_at, Look, Run};
 use iced::widget::text::Shaping;
-use iced::widget::text::Span;
+use iced::widget::text::{Span, Wrapping};
 use iced::widget::{rich_text, span, text, Column};
 use iced::{Element, Length};
 
@@ -275,7 +275,18 @@ pub(super) fn history_line<'a>(
     kind: crate::pane::Kind,
     p: Palette,
 ) -> Element<'a, Msg> {
-    let size = app.settings.font_size;
+    let wraps = Wrapping::default();
+    sized_line(app, rows, kind, p, (app.settings.font_size, wraps))
+}
+
+/// [`history_line`] at a size of its own.
+pub(super) fn sized_line<'a>(
+    app: &App,
+    rows: &[dawsha_core::message::HistoryRow],
+    kind: crate::pane::Kind,
+    p: Palette,
+    (size, wraps): (f32, Wrapping),
+) -> Element<'a, Msg> {
     let dark = !app.settings.theme.is_light();
     let font = crate::ui::fonts::terminal();
     let mut chars = Vec::new();
@@ -293,7 +304,7 @@ pub(super) fn history_line<'a>(
                 raw: &row.text,
                 runs: &row.runs,
                 visual: kind.prints_visual_order(),
-                height: app.cell().1,
+                height: app.cell().1 * size / app.settings.font_size.max(1.0),
                 size,
             };
             let style = RowStyle {
@@ -339,7 +350,7 @@ pub(super) fn history_line<'a>(
         }
         start = end;
     }
-    rich_text(spans).size(size).into()
+    rich_text(spans).size(size).wrapping(wraps).into()
 }
 
 /// What decides how one character is drawn.

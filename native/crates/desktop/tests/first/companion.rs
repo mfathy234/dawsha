@@ -135,3 +135,21 @@ fn the_toy_plays_to_its_end_while_the_companion_sleeps() {
     let playing = app.pip_life.play.current().map(|(gesture, _)| gesture);
     assert_eq!(playing, Some(Gesture::Play));
 }
+
+#[test]
+fn the_second_companion_is_never_the_first_one_and_is_saved() {
+    use dawsha_desktop::companion_prefs::Bond;
+    let two = PipPrefs::default()
+        .changed(PipChange::With(Some(Who::Mar3y)))
+        .changed(PipChange::Bond(Bond::Fight));
+    assert_eq!((two.who, two.with), (Who::Pip, Some(Who::Mar3y)));
+    // Picking the one that is there already swaps the two, from either side.
+    let swapped = two.changed(PipChange::Who(Who::Mar3y));
+    assert_eq!((swapped.who, swapped.with), (Who::Mar3y, Some(Who::Pip)));
+    let back = swapped.changed(PipChange::With(Some(Who::Mar3y)));
+    assert_eq!((back.who, back.with), (Who::Pip, Some(Who::Mar3y)));
+    assert_eq!(PipPrefs::from_value(&two.to_value()), two);
+    let twice = serde_json::json!({"who": "dot", "with": "dot"});
+    assert_eq!(PipPrefs::from_value(&twice).with, None);
+    assert_eq!(two.changed(PipChange::With(None)).with, None);
+}

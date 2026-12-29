@@ -6,7 +6,7 @@ use crate::home::CardGroups;
 use crate::pip_stats::PipStats;
 use crate::theme::Palette;
 use crate::ui::{self, dash, Look};
-use crate::view::companion::{motion, pip, pip_for};
+use crate::view::companion::{together, wide};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, mouse_area, row, Column, Space};
 use iced::{Element, Length, Padding};
@@ -19,6 +19,8 @@ const CHIPS: f32 = 152.0;
 const ART_WIDE: f32 = 176.0;
 const ART_TALL: f32 = 128.0;
 const ART_ROW: f32 = 96.0;
+/// The size of each of two against that of one.
+const PAIR_SIZE: f32 = 0.7;
 const NOTE_TALL: f32 = 240.0;
 /// The most of a note shown before it scrolls.
 const NOTE_HEIGHT: f32 = 200.0;
@@ -109,8 +111,8 @@ fn chips(app: &App, look: &Look, align: Horizontal) -> Element<'static, Msg> {
 
 /// The companion's picture. It takes the floating one's place only while it is in view itself.
 fn art(app: &App, size: f32, mark: bool) -> Element<'static, Msg> {
-    let picture = pip_for(app, Instant::now());
-    let art = mouse_area(pip(picture, motion(app), size)).on_right_press(Msg::Pip(PipMsg::Menu));
+    let art =
+        mouse_area(together(app, size, Instant::now())).on_right_press(Msg::Pip(PipMsg::Menu));
     // A companion being dragged or introducing itself keeps floating.
     let seated = app.pip_ui.drag.get().is_none() && app.pip_ui.intro.is_none();
     if !seated {
@@ -140,6 +142,13 @@ pub(super) fn companion(
         PetForm::Tall => ART_TALL,
         PetForm::Row => ART_ROW,
     };
+    // Two are a little smaller, so the words beside them keep their room.
+    let art_size = if app.settings.pip.with.is_some() {
+        art_size * PAIR_SIZE
+    } else {
+        art_size
+    };
+    let art_wide = wide(app, art_size);
     // What the floating companion would say is said here while it sits this part out.
     let note = app.pip_life.note.clone().filter(|_| shown);
     let align = match form {
@@ -152,7 +161,7 @@ pub(super) fn companion(
                 PetForm::Wide => super::pip_note::WIDTH,
                 PetForm::Tall => NOTE_TALL,
                 PetForm::Row => {
-                    (width - art_size - ui::tokens::SP2).clamp(0.0, super::pip_note::WIDTH)
+                    (width - art_wide - ui::tokens::SP2).clamp(0.0, super::pip_note::WIDTH)
                 }
             };
             // The same light bubble as the companion's short words, in every theme.
@@ -186,8 +195,8 @@ pub(super) fn companion(
     let picture = shown.then(|| art(app, art_size, note.is_none()));
     let remove = app.home.board.editing.then(|| remove_tool("pip", who, p));
     let taken = match form {
-        PetForm::Tall => said_width.max(art_size),
-        _ => said_width + ui::tokens::SP2 + art_size,
+        PetForm::Tall => said_width.max(art_wide),
+        _ => said_width + ui::tokens::SP2 + art_wide,
     };
     let content: Element<'static, Msg> = match form {
         PetForm::Tall => column![]

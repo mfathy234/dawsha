@@ -105,6 +105,20 @@ pub enum Theme {
     HearthLight,
     Aurora,
     AuroraLight,
+    Blossom,
+    BlossomLight,
+    Eclipse,
+    EclipseLight,
+    Reef,
+    ReefLight,
+    Dusk,
+    DuskLight,
+    Glacier,
+    GlacierLight,
+    Fold,
+    FoldLight,
+    Crystal,
+    CrystalLight,
     GridDark,
     DawshaCards,
     GraphiteCards,
@@ -126,7 +140,7 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 39] = [
         Self::Lantern,
         Self::LanternLight,
         Self::Harbor,
@@ -135,6 +149,20 @@ impl Theme {
         Self::HearthLight,
         Self::Aurora,
         Self::AuroraLight,
+        Self::Blossom,
+        Self::BlossomLight,
+        Self::Eclipse,
+        Self::EclipseLight,
+        Self::Reef,
+        Self::ReefLight,
+        Self::Dusk,
+        Self::DuskLight,
+        Self::Glacier,
+        Self::GlacierLight,
+        Self::Fold,
+        Self::FoldLight,
+        Self::Crystal,
+        Self::CrystalLight,
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -165,6 +193,20 @@ impl Theme {
             Self::HearthLight => "hearth-light",
             Self::Aurora => "aurora",
             Self::AuroraLight => "aurora-light",
+            Self::Blossom => "blossom",
+            Self::BlossomLight => "blossom-light",
+            Self::Eclipse => "eclipse",
+            Self::EclipseLight => "eclipse-light",
+            Self::Reef => "reef",
+            Self::ReefLight => "reef-light",
+            Self::Dusk => "dusk",
+            Self::DuskLight => "dusk-light",
+            Self::Glacier => "glacier",
+            Self::GlacierLight => "glacier-light",
+            Self::Fold => "fold",
+            Self::FoldLight => "fold-light",
+            Self::Crystal => "crystal",
+            Self::CrystalLight => "crystal-light",
             Self::GridDark => "grid-dark",
             Self::DawshaCards => "dawsha-cards",
             Self::GraphiteCards => "graphite-cards",
@@ -196,6 +238,20 @@ impl Theme {
             Self::HearthLight => "Hearth Light",
             Self::Aurora => "Aurora",
             Self::AuroraLight => "Aurora Light",
+            Self::Blossom => "Blossom",
+            Self::BlossomLight => "Blossom Light",
+            Self::Eclipse => "Eclipse",
+            Self::EclipseLight => "Eclipse Light",
+            Self::Reef => "Reef",
+            Self::ReefLight => "Reef Light",
+            Self::Dusk => "Dusk",
+            Self::DuskLight => "Dusk Light",
+            Self::Glacier => "Glacier",
+            Self::GlacierLight => "Glacier Light",
+            Self::Fold => "Fold",
+            Self::FoldLight => "Fold Light",
+            Self::Crystal => "Crystal",
+            Self::CrystalLight => "Crystal Light",
             Self::GridDark => "Dawsha",
             Self::DawshaCards => "Dawsha Cards",
             Self::GraphiteCards => "Graphite Cards",
@@ -224,6 +280,13 @@ impl Theme {
                 | Self::HarborLight
                 | Self::HearthLight
                 | Self::AuroraLight
+                | Self::BlossomLight
+                | Self::EclipseLight
+                | Self::ReefLight
+                | Self::DuskLight
+                | Self::GlacierLight
+                | Self::FoldLight
+                | Self::CrystalLight
                 | Self::DawshaDaylight
                 | Self::DawshaDaylightDark
                 | Self::Paper
@@ -246,6 +309,20 @@ impl Theme {
             "hearth-light" => Self::HearthLight,
             "aurora" => Self::Aurora,
             "aurora-light" => Self::AuroraLight,
+            "blossom" => Self::Blossom,
+            "blossom-light" => Self::BlossomLight,
+            "eclipse" => Self::Eclipse,
+            "eclipse-light" => Self::EclipseLight,
+            "reef" => Self::Reef,
+            "reef-light" => Self::ReefLight,
+            "dusk" => Self::Dusk,
+            "dusk-light" => Self::DuskLight,
+            "glacier" => Self::Glacier,
+            "glacier-light" => Self::GlacierLight,
+            "fold" => Self::Fold,
+            "fold-light" => Self::FoldLight,
+            "crystal" => Self::Crystal,
+            "crystal-light" => Self::CrystalLight,
             "grid-dark" | "Dark" | "dark" => Self::GridDark,
             "dawsha-cards" => Self::DawshaCards,
             "graphite-cards" => Self::GraphiteCards,
@@ -279,6 +356,20 @@ impl Theme {
                 | Self::HearthLight
                 | Self::Aurora
                 | Self::AuroraLight
+                | Self::Blossom
+                | Self::BlossomLight
+                | Self::Eclipse
+                | Self::EclipseLight
+                | Self::Reef
+                | Self::ReefLight
+                | Self::Dusk
+                | Self::DuskLight
+                | Self::Glacier
+                | Self::GlacierLight
+                | Self::Fold
+                | Self::FoldLight
+                | Self::Crystal
+                | Self::CrystalLight
         )
     }
 
@@ -593,6 +684,8 @@ pub struct Settings {
     pub pip: crate::companion_prefs::PipPrefs,
     /// Whether and where the companion's news is told.
     pub news: crate::news::NewsPrefs,
+    /// The Workshop's look, scenery and hour.
+    pub workshop: crate::workshop::Choices,
     /// Home's cards: which show, their order and sizes.
     pub home_layout: crate::home_layout::HomeLayout,
     /// The person's own to-dos on Home.
@@ -831,6 +924,7 @@ impl Default for Settings {
             companion: true,
             pip: Default::default(),
             news: Default::default(),
+            workshop: Default::default(),
             show_all_ports: false,
             board_filters: Default::default(),
             home_layout: Default::default(),
@@ -1240,6 +1334,11 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     settings.news = crate::news::NewsPrefs {
         show: crate::news::Show::from_id(word("newsShow")),
         place: crate::news::Place::from_id(word("newsWhere")),
+    };
+    settings.workshop = crate::workshop::Choices {
+        decor: crate::workshop::Decor::from_id(word("workshopLook")),
+        scenery: crate::workshop::Scenery::from_id(word("workshopScenery")),
+        light: crate::workshop::Light::from_id(word("workshopLight")),
     };
     if let Some(v) = obj.get("homeTodos") {
         settings.home_todos = crate::home_todos::parse(v);
@@ -1819,6 +1918,9 @@ pub fn to_json(settings: &Settings) -> String {
     val["tellEarly"] = settings.tell_early.to_json();
     val["newsShow"] = settings.news.show.id().into();
     val["newsWhere"] = settings.news.place.id().into();
+    val["workshopLook"] = settings.workshop.decor.id().into();
+    val["workshopScenery"] = settings.workshop.scenery.id().into();
+    val["workshopLight"] = settings.workshop.light.id().into();
     val["limitSwitch"] = settings.limit_switch.to_json();
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     val["triedProjects"] = settings.tried_projects.iter().cloned().collect();

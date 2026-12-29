@@ -38,7 +38,7 @@ fn pip_room(app: &App) -> f32 {
     let over_bar =
         top + size > app.window.height - BAR_HEIGHT && left + size > app.window.width - size;
     if over_bar {
-        (app.window.width - left).max(0.0)
+        (app.window.width - left + crate::app::pip_seat::beside(app, size)).max(0.0)
     } else {
         0.0
     }

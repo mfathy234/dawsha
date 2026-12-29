@@ -42,7 +42,8 @@ pub struct Scene {
 const WIDTH: u32 = 480;
 const HEIGHT: u32 = 300;
 const FADE: Duration = Duration::from_millis(600);
-const KEPT: usize = 10;
+/// Settings shows every member of the family at once, beside the window's own light.
+const KEPT: usize = Member::ALL.len() + 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
@@ -206,6 +207,9 @@ fn shade(key: Key, lamps: &[Lamp], u: f32, v: f32) -> [f32; 3] {
     }
     if let Some(sheet) = members::sheet(key) {
         sheet.lay(u, v, &mut color);
+    }
+    if let Some(ring) = members::ring(key) {
+        ring.lay(u, v, &mut color);
     }
     color
 }

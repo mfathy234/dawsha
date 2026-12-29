@@ -57,7 +57,21 @@ pub(super) fn base(theme: Theme) -> Palette {
         | Theme::Hearth
         | Theme::HearthLight
         | Theme::Aurora
-        | Theme::AuroraLight => {
+        | Theme::AuroraLight
+        | Theme::Blossom
+        | Theme::BlossomLight
+        | Theme::Eclipse
+        | Theme::EclipseLight
+        | Theme::Reef
+        | Theme::ReefLight
+        | Theme::Dusk
+        | Theme::DuskLight
+        | Theme::Glacier
+        | Theme::GlacierLight
+        | Theme::Fold
+        | Theme::FoldLight
+        | Theme::Crystal
+        | Theme::CrystalLight => {
             return super::lantern::palette(theme, super::lantern::Prefs::default(), false)
         }
         Theme::GridDark => (

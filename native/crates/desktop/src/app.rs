@@ -209,6 +209,7 @@ mod update;
 pub mod when_done;
 mod windows;
 mod work;
+pub mod workshop;
 mod worktree_flow;
 
 use std::sync::Arc;
@@ -527,6 +528,8 @@ pub enum Layout {
     Inbox,
     /// What sessions waited for and what uses the processor.
     Slow,
+    /// The sessions as workers in a 3D building.
+    Workshop,
     /// The person's notes and tasks.
     Notes,
     /// The Orchestrator's page: the inbox, the runs as lines and last night's report.
@@ -558,6 +561,7 @@ impl Layout {
             "projects" => Some(Layout::Projects),
             "inbox" => Some(Layout::Inbox),
             "slow" => Some(Layout::Slow),
+            "workshop" => Some(Layout::Workshop),
             "orchestrator" => Some(Layout::Orchestrator),
             "notes" => Some(Layout::Notes),
             _ => None,
@@ -810,6 +814,8 @@ pub struct App {
     pub chat_search: crate::chat_search::ChatSearch,
     /// The What is slow page.
     pub slow: slow::SlowState,
+    /// The Workshop page.
+    pub workshop: workshop::WorkshopState,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
     pub pane_menu: pane_menu::PaneMenu,
@@ -1318,6 +1324,8 @@ pub enum Msg {
     Commands(palette::CommandMsg),
     /// The What is slow page.
     Slow(slow::SlowMsg),
+    /// The Workshop page.
+    Workshop(workshop::WorkshopMsg),
     Paste(Option<String>),
     /// The clipboard's image, saved for a paste into a terminal.
     PastedImage(SessionId, Result<Option<std::path::PathBuf>, String>),
@@ -2414,6 +2422,7 @@ impl App {
             keyboard: Default::default(),
             chat_search: Default::default(),
             slow: Default::default(),
+            workshop: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             pane_menu: pane_menu::PaneMenu::default(),
             sessions: sessions::SessionsState::default(),
@@ -2825,6 +2834,11 @@ impl App {
             | Layout::Slow
             | Layout::Orchestrator
             | Layout::Notes => Vec::new(),
+            Layout::Workshop => self
+                .workshop_pane()
+                .map(|i| (i, self.workshop_rect()))
+                .into_iter()
+                .collect(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus if self.side_pane().is_some() => self.with_side_pane(),
             Layout::Focus | Layout::Panel => {
@@ -3127,6 +3141,7 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
     tabs::settle(app);
     moves::settle(app, shown);
     page_bar::settle(app);
+    workshop::settle(app);
     if let Some(said) = said {
         notes_history::keep(app, said);
     }
@@ -4560,6 +4575,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Focus(_) => {}
         Msg::Commands(message) => return palette::update(app, message),
         Msg::Slow(message) => return slow::update(app, message),
+        Msg::Workshop(message) => return workshop::update(app, message),
         Msg::Key(event) => {
             app.modifiers = match &event {
                 keyboard::Event::KeyPressed { modifiers, .. }
@@ -4568,6 +4584,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             };
             if app.carry.held.is_some() && is_escape(&event) {
                 app.carry.held = None;
+                return Task::none();
+            }
+            if workshop::key(app, &event) {
                 return Task::none();
             }
             if app.layout == Layout::Grid && gutters::key(app, &event) {
@@ -4834,6 +4853,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             recordings::leave_replay(app);
             if layout != Layout::Services {
                 app.services.runtime.stop_container_log();
+            }
+            if layout != Layout::Workshop {
+                workshop::left(app);
             }
             app.layout = layout;
             sessions::chosen(app, layout);

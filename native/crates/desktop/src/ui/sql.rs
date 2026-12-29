@@ -137,12 +137,12 @@ pub fn sql_editor<'a, M: Clone + 'a>(
         height,
         offset,
     } = view;
-    let colours = sql_highlight::palette(look.light);
+    let colours = sql_highlight::palette(&look);
     let (first, end) = shown_lines(offset, height);
     let settings = sql_highlight::Settings {
         first,
         end,
-        light: look.light,
+        colours,
     };
     let (size, _, font) = Role::Mono.metrics();
     let lines = content.line_count().max(1);

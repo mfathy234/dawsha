@@ -165,6 +165,10 @@ fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
         .working_since
         .retain(|session, _| panes.iter().any(|pane| pane.snapshot.session.0 == *session));
     app.pip_life.working = working;
+    if super::news::settling(app) {
+        // Screens that are only being read again are no news.
+        (began, finished, long) = (false, Vec::new(), Vec::new());
+    }
     let done = !finished.is_empty();
     if began || done {
         app.pip_ui.napping = false;

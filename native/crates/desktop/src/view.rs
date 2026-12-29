@@ -32,7 +32,7 @@ mod chat_strip;
 mod chat_thread;
 mod chat_turns;
 mod clips;
-mod companion;
+pub(crate) mod companion;
 mod compare;
 pub mod connected_accounts;
 mod db;
@@ -215,6 +215,9 @@ mod when_done;
 mod work;
 mod work_releases;
 mod work_releases_cards;
+mod workshop;
+mod workshop_peek;
+
 mod work_rows;
 mod work_sessions;
 mod work_tickets;
@@ -821,8 +824,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let page = crate::ui::ambient::ground(&crate::ui::Look::new(p), scene, content.push(body));
     let mut layers = stack![free_places(app), page, going];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
-    // The connection form and a low chat's cards reach into Pip's corner.
-    let in_the_way = app.db.connection_dialog_open || chat::hides_pip(app);
+    // The connection form and a low chat's cards reach into Pip's corner, and so does what the hand holds in the walk.
+    let walks = app.layout == Layout::Workshop && app.workshop.walking;
+    let in_the_way = app.db.connection_dialog_open || chat::hides_pip(app) || walks;
     let mut companion = Vec::new();
     if app.settings.companion && !replaying && !app.show_settings && !in_the_way {
         companion.push(crate::ui::seat_give_way(
@@ -1027,6 +1031,8 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
     let now = std::time::Instant::now();
     let size = crate::app::pip_seat::size(app);
     let (mut left, mut top) = crate::app::pip_place(app, now);
+    let wide = companion::wide(app, size);
+    left -= wide - size;
     let mut body = column![floating(app, now)].align_x(iced::Alignment::Center);
     let until = app.settings.pip.focus_until;
     if until > 0 {
@@ -1054,7 +1060,7 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
             .width(FOCUS_CHIP.0)
             .height(FOCUS_CHIP.1);
         body = column![chip, body].align_x(iced::Alignment::Center);
-        left = (left - (FOCUS_CHIP.0 - size).max(0.0) / 2.0)
+        left = (left - (FOCUS_CHIP.0 - wide).max(0.0) / 2.0)
             .min(app.window.width - FOCUS_CHIP.0 - 8.0)
             .max(0.0);
         top = (top - FOCUS_CHIP.1).max(0.0);
@@ -1090,6 +1096,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if let Some(page) = pages::page_view(app, p) {
         return page;
+    }
+    if app.layout == Layout::Workshop {
+        return workshop::page(app, p);
     }
     if app.layout == Layout::Slow {
         return slow::page(app, p);
@@ -1407,6 +1416,11 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
         let shown = chat::pane_chat(app, p);
         return shown.map(move |message| Msg::FromPane(session, Box::new(message)));
     }
+    pane_terminal(app, pane, i, p)
+}
+
+/// The terminal itself, whatever else the pane shows in its place.
+fn pane_terminal<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
     let focused = i == app.focused && !crate::app::db::beside::has_keys(app);
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_press(Msg::Press(i))

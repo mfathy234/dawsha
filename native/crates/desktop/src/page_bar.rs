@@ -15,6 +15,7 @@ pub enum Page {
     Home,
     Board,
     Sessions,
+    Workshop,
     Orchestrator,
     Notes,
     Missions,
@@ -29,10 +30,11 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Home,
         Self::Board,
         Self::Sessions,
+        Self::Workshop,
         Self::Orchestrator,
         Self::Notes,
         Self::Missions,
@@ -51,6 +53,12 @@ impl Page {
             Self::Home => ("home", "Home", Layout::Home, icons::NAV_HOME),
             Self::Board => ("board", "Board", Layout::TeamBoard, icons::NAV_BRIEF),
             Self::Sessions => ("sessions", "Sessions", Layout::Grid, icons::TERMINAL),
+            Self::Workshop => (
+                "workshop",
+                "Workshop",
+                Layout::Workshop,
+                icons::NAV_WORKSHOP,
+            ),
             Self::Orchestrator => (
                 "orchestrator",
                 "Orchestrator",
@@ -243,12 +251,12 @@ mod tests {
                 Page::Home,
                 Page::Board,
                 Page::Sessions,
-                Page::Orchestrator,
+                Page::Workshop,
                 Page::Slow
             ]
         );
         assert_eq!(folded.len(), all.len() - stand.len());
-        assert_eq!(folded.last(), Some(&Page::Notes));
+        assert_eq!(folded.last(), Some(&Page::Orchestrator));
         let (least, _) = fold(&all, Some(Page::Files), false, 0);
         assert_eq!(least, [Page::Home, Page::Sessions, Page::Files]);
     }
@@ -301,7 +309,7 @@ mod tests {
     #[test]
     fn the_orchestrator_stands_after_sessions_and_a_first_run_keeps_it_under_more() {
         let at = |page: Page| Page::ALL.iter().position(|p| *p == page);
-        assert_eq!(at(Page::Orchestrator), at(Page::Sessions).map(|at| at + 1));
+        assert_eq!(at(Page::Orchestrator), at(Page::Workshop).map(|at| at + 1));
         assert_eq!(Page::from_id("orchestrator"), Some(Page::Orchestrator));
         assert_eq!(Page::of(Layout::Orchestrator), Some(Page::Orchestrator));
         assert!(PagePrefs::first_run().is_hidden(Page::Orchestrator));
