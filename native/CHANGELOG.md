@@ -2,6 +2,23 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [Unreleased]
+
+### Added
+
+- **A Claude account for one session:** choose an **Account** in **New session** or **New chat**, and that session runs on it while your others stay on the main account. Two sessions can work on two accounts at the same time. You sign in once per account, in its first session; this sign-in is separate from the one used for switching.
+- **Each Claude session shows its account** in its header, in the account's colour, with the email, plan and limits when you point at it. A session that needs a sign-in, or is signed in as someone else, says so.
+- **Move one session** to another account from its **…** menu, under **Account…**. Dawsha asks first, because the other account gets the history. The conversation goes on in a copy and the original stays where it was.
+
+### Changed
+
+- Switching accounts leaves sessions on their own account alone, and a limit on such a session no longer counts for the main account.
+- An account cannot be removed while a session runs on it. Removing it also removes its sign-in for sessions; your conversations stay.
+
+### Fixed
+
+- A session shows **Needs you** when Claude asks what to do with a conversation that belongs to another account. It showed **Idle**.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added
