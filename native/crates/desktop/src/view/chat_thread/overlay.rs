@@ -104,3 +104,25 @@ pub(super) fn copy_menu<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg
             .into(),
     )
 }
+
+/// Copy and Quote beside the pointer at the end of a selected passage.
+pub(super) fn selection_bar<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
+    let select = &app.chat.view.select;
+    let at = select
+        .at
+        .filter(|_| select.range().is_some() && select.menu.is_none())?;
+    let bar = row![
+        ui::btn(look, ui::Kind::Ghost, "Quote")
+            .size(ui::Size::Sm)
+            .on_press(crate::app::chat_select::msg(SelectMsg::Quote)),
+        ui::btn(look, ui::Kind::Ghost, "Copy")
+            .size(ui::Size::Sm)
+            .on_press(crate::app::chat_select::msg(SelectMsg::Copy)),
+    ]
+    .spacing(ui::tokens::SP1);
+    Some(
+        container(bar)
+            .padding(iced::Padding::ZERO.top(at.y + ui::tokens::H_MD).left(at.x))
+            .into(),
+    )
+}

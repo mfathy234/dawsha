@@ -19,8 +19,12 @@ pub enum SelectMsg {
         from: Pos,
         to: Pos,
         shift: bool,
+        at: Point,
     },
-    Drag(Pos),
+    Drag {
+        to: Pos,
+        at: Point,
+    },
     /// A press that was not on the thread's text.
     Outside,
     Menu(Point),
@@ -39,6 +43,8 @@ pub struct Select {
     pub focused: bool,
     /// Where the right-click menu stands in the thread.
     pub menu: Option<Point>,
+    /// The end of the selection in the thread, for its action bar.
+    pub at: Option<Point>,
 }
 
 impl Select {

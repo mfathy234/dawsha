@@ -157,7 +157,7 @@ impl<'a, M: Clone + Send + 'static> SelectArea<'a, M> {
     ) {
         let single = mouse::click::Kind::Single;
         if let Some((at, ..)) = self.hit(tree, layout, renderer, point, single) {
-            shell.publish((self.report)(SelectMsg::Drag(at)));
+            shell.publish((self.report)(SelectMsg::Drag { to: at, at: point }));
         }
     }
 
@@ -194,7 +194,12 @@ impl<'a, M: Clone + Send + 'static> SelectArea<'a, M> {
             moved: false,
             link: link.filter(|_| single && !shift),
         });
-        shell.publish((self.report)(SelectMsg::Press { from, to, shift }));
+        shell.publish((self.report)(SelectMsg::Press {
+            from,
+            to,
+            shift,
+            at: point,
+        }));
     }
 
     fn pointer(
