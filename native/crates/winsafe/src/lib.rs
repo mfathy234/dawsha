@@ -14,6 +14,7 @@ pub mod process_cost;
 pub mod process_tree;
 pub mod screen;
 pub mod shell;
+pub mod snap;
 pub mod sound;
 pub mod taskbar;
 #[cfg(all(windows, feature = "webview"))]

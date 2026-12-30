@@ -8,7 +8,7 @@ use crate::watch::{
 
 const MAX_TARGETS: usize = 200;
 const POLL_HIDDEN_MS: u64 = 300_000;
-const PR_VIEW_FIELDS: &str = "state,mergeStateStatus,statusCheckRollup,reviewDecision,url,number,title,isDraft,headRefOid,headRefName,baseRefName";
+const PR_VIEW_FIELDS: &str = "state,closedAt,mergeStateStatus,statusCheckRollup,reviewDecision,url,number,title,isDraft,headRefOid,headRefName,baseRefName";
 
 /// A session whose pull request should be watched.
 #[derive(Clone, Debug, Eq, PartialEq)]

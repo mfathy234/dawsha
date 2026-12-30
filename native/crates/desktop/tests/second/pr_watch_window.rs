@@ -33,6 +33,7 @@ fn watched_pr() -> WatchState {
         number: 42,
         title: "Review the board".into(),
         url: "https://github.com/example/repo/pull/42".into(),
+        closed_at: None,
         state: "OPEN".into(),
         is_draft: false,
         head_sha: "abc123".into(),

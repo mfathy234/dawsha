@@ -1351,6 +1351,12 @@ pub enum Msg {
     Paste(Option<String>),
     /// The clipboard's image, saved for a paste into a terminal.
     PastedImage(SessionId, Result<Option<std::path::PathBuf>, String>),
+    /// The global window-picture shortcut was pressed.
+    SnapWindow,
+    /// A window picture was captured for the active message box.
+    SnapCaptured(SessionId, bool, Result<std::path::PathBuf, String>),
+    /// Windows could not register the saved window-picture shortcut.
+    SnapShortcutError(String),
     /// Marks the next agent in the open New session menu, so Enter starts it.
     NewOther,
     /// A window event (moved, resized, close requested...) for the main or the Mini window.
@@ -4692,6 +4698,38 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Paste(_) if app.chat_shown() => return chat::paste_image(),
         Msg::Paste(_) => return paste::image(app),
         Msg::PastedImage(session, saved) => paste::image_saved(app, session, saved),
+        Msg::SnapWindow => {
+            let target = if app.chat_shown() {
+                app.chat.active_session().map(|session| (session, true))
+            } else {
+                paste::target(app).map(|session| (session, false))
+            };
+            let Some((session, chat)) = target else {
+                app.status = "Choose a message box before taking a window picture.".into();
+                return Task::none();
+            };
+            return crate::work::perform(
+                async { crate::snap::capture_to_paste() },
+                move |result| Msg::SnapCaptured(session, chat, result),
+            );
+        }
+        Msg::SnapCaptured(session, chat, result) => match result {
+            Ok(_)
+                if !app
+                    .panes
+                    .iter()
+                    .any(|pane| pane.snapshot.session == session && !pane.ended()) =>
+            {
+                app.status = "The session for that picture is no longer here.".into()
+            }
+            Ok(path) if chat => self::chat::snap_captured(app, session, path),
+            Ok(path) if !chat => paste::image_saved(app, session, Ok(Some(path))),
+            Ok(_) => {
+                app.status = "The active message box changed before the picture was ready.".into()
+            }
+            Err(error) => app.status = error,
+        },
+        Msg::SnapShortcutError(error) => app.status = error,
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
             if visible && !app.window_visible {

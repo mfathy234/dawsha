@@ -867,6 +867,10 @@ pub struct Settings {
     pub keybindings: crate::shortcuts::Overrides,
     /// The key that opens the command palette (Dawsha 1's `paletteShortcut`).
     pub palette_shortcut: String,
+    /// Whether the global window picture shortcut is active.
+    pub snap_window: bool,
+    /// Shortcut used to capture the foreground window.
+    pub snap_window_key: String,
     /// The commands lately run from the palette, newest first.
     pub palette_recent: Vec<String>,
     /// The picture behind the session panes (Dawsha 1's `theme.image`).
@@ -1054,6 +1058,8 @@ impl Default for Settings {
             tasks: Vec::new(),
             keybindings: Default::default(),
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
+            snap_window: false,
+            snap_window_key: crate::snap::DEFAULT_SHORTCUT.into(),
             palette_recent: Vec::new(),
             background_image: BackgroundImage::default(),
             care: Default::default(),
@@ -1197,6 +1203,20 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
                 settings.confirm_close = true;
                 warnings.push("confirmClose must be a boolean".into());
             }
+        }
+    }
+
+    if let Some(v) = obj.get("snapWindowKey").and_then(Value::as_str) {
+        if crate::snap::parse_shortcut(v).is_ok() {
+            settings.snap_window_key = v.to_owned();
+        } else {
+            warnings.push("snapWindowKey is not a supported shortcut".into());
+        }
+    }
+    if let Some(v) = obj.get("snapWindow") {
+        match v.as_bool() {
+            Some(enabled) => settings.snap_window = enabled,
+            None => warnings.push("snapWindow must be a boolean".into()),
         }
     }
 
@@ -1989,6 +2009,8 @@ pub fn to_json(settings: &Settings) -> String {
     });
     // The macro above is at its limit of keys.
     val["warnSharedFile"] = settings.warn_shared_file.into();
+    val["snapWindow"] = settings.snap_window.into();
+    val["snapWindowKey"] = settings.snap_window_key.clone().into();
     val["recordDay"] = settings.record_day.into();
     val["inboxSources"] = settings.inbox_sources.to_json();
     val["factoryTools"] = settings.factory_tools.to_json();
