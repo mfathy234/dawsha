@@ -1,16 +1,16 @@
-//! The Workshop page: who works in which room now, whom the person chose and whether they walk inside. It only shows
-//! sessions and opens them; a question an agent asks is answered in its session.
+//! The Workshop page: who works in which room now, whom the person chose and whether they walk inside. In 3D a question
+//! an agent asks is answered in its session; the flat page also has Allow and Deny.
 
 use super::sessions::SessionsMsg;
 use super::{change_settings, sidebar, App, Layout, Msg};
 use crate::frame::model::{monogram, project_color, sort_projects, State};
-use crate::frame::project::Project;
+use crate::frame::project::{Project, Sort};
 use crate::pane::{Kind, Pane};
 use crate::ui::project_icon::Content;
 use crate::view::workshop_review::{ABOUT, FOOT};
 use crate::workshop::facts::{rooms, Room, Who, Worker};
 use crate::workshop::sign::Sign;
-use crate::workshop::{Decor, Light, Review, Scenery, StageMsg};
+use crate::workshop::{Decor, Light, Mode, Review, Scenery, StageMsg};
 use dawsha_core::message::HistoryRow;
 use iced::keyboard::{self, Key};
 use iced::Task;
@@ -23,6 +23,10 @@ pub struct WorkshopState {
     pub picked: Option<Who>,
     /// Who stands before the person, inside.
     pub near: Option<Who>,
+    /// Whom the flat page shows beside its rooms.
+    pub seat: Option<Who>,
+    /// The 3D view cannot be drawn on this PC.
+    pub no_card: bool,
     pub resets: u32,
     /// Who is called into the person's office. Only for show: no session is told.
     pub review: Option<Review>,
@@ -94,7 +98,10 @@ pub enum WorkshopMsg {
     Reset,
     /// Shows the session in its terminal.
     Open(u64),
-    /// How the building looks, what stands round it and the hour: kept in the settings.
+    /// A place pressed on the flat page.
+    Seat(Who),
+    /// How the page looks, what stands round the building and the hour: kept in the settings.
+    View(Mode),
     Decor(Decor),
     Scenery(Scenery),
     Light(Light),
@@ -142,12 +149,26 @@ fn sign_of(app: &App, project: &Project) -> Arc<Sign> {
 
 /// The rooms with their workers, and how many sessions found no desk. Terminals without an agent have none.
 pub fn building(app: &App) -> (Vec<Room>, usize) {
+    let (held, _) = held(app, app.settings.sidebar.sort);
+    rooms(held)
+}
+
+/// The rooms of the flat page: one for each project with somebody in it, with all of them, and its project. They keep
+/// their places, so an order by last use is left aside.
+pub fn everyone(app: &App) -> (Vec<Room>, Vec<Project>) {
+    let sort = match app.settings.sidebar.sort {
+        Sort::Recent => Sort::Manual,
+        sort => sort,
+    };
+    let (held, projects) = held(app, sort);
+    let both = held.into_iter().zip(projects);
+    both.filter(|(room, _)| !room.desks.is_empty()).unzip()
+}
+
+/// Every project as a room with all who work for it, and the projects in the same order.
+fn held(app: &App, sort: Sort) -> (Vec<Room>, Vec<Project>) {
     let sessions = sidebar::sessions(app);
-    let projects = sort_projects(
-        &sidebar::projects(app),
-        app.settings.sidebar.sort,
-        &sessions,
-    );
+    let projects = sort_projects(&sidebar::projects(app), sort, &sessions);
     let held = projects.iter().map(|project| {
         let mine = sessions.iter().filter(|s| s.project == project.id);
         let desks = mine.filter_map(|session| {
@@ -162,7 +183,8 @@ pub fn building(app: &App) -> (Vec<Room>, usize) {
             desks: desks.collect(),
         }
     });
-    rooms(held.collect())
+    let held = held.collect();
+    (held, projects)
 }
 
 /// A line drawn across a wide terminal, as long as a card holds.
@@ -198,6 +220,11 @@ pub fn screen(app: &App, session: u64, most: usize) -> (Kind, Vec<HistoryRow>) {
     (pane.kind, (from..rows.len()).map(row).collect())
 }
 
+/// Whether the page is the flat one: chosen, or because the 3D view cannot be drawn.
+pub fn is_flat(app: &App) -> bool {
+    app.settings.workshop.view == Mode::Flat || app.workshop.no_card
+}
+
 /// Leaving the page also leaves the walk.
 pub(super) fn left(app: &mut App) {
     app.workshop = WorkshopState::default();
@@ -212,6 +239,13 @@ pub(super) fn settle(app: &mut App) {
         }
         return;
     }
+    // The flat page has no walk, no card with a terminal and nobody called in.
+    if is_flat(app) {
+        release(app);
+        app.workshop.near = None;
+        return;
+    }
+    app.workshop.seat = None;
     if app.workshop.review.is_some() {
         return keep(app);
     }
@@ -306,6 +340,8 @@ pub(super) fn pressed(app: &mut App, pane: usize) {
 
 pub(super) fn update(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
     match message {
+        WorkshopMsg::View(view) => change_settings(app, |s| s.workshop.view = view),
+        WorkshopMsg::Seat(who) => app.workshop.seat = Some(who),
         WorkshopMsg::Decor(decor) => change_settings(app, |s| s.workshop.decor = decor),
         WorkshopMsg::Scenery(scenery) => change_settings(app, |s| s.workshop.scenery = scenery),
         WorkshopMsg::Light(light) => change_settings(app, |s| s.workshop.light = light),
@@ -316,6 +352,10 @@ pub(super) fn update(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
 
 fn walk(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
     match message {
+        WorkshopMsg::Stage(StageMsg::NoCard) => {
+            app.workshop.no_card = true;
+            return Task::none();
+        }
         WorkshopMsg::Stage(StageMsg::Call) => {
             call(app);
             return Task::none();
@@ -351,8 +391,14 @@ fn walk(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
             return Task::batch([shown, super::update(app, Msg::Focus(index))]);
         }
         WorkshopMsg::Stage(
-            StageMsg::Call | StageMsg::Gathered | StageMsg::Turn(_) | StageMsg::Type,
+            StageMsg::Call
+            | StageMsg::Gathered
+            | StageMsg::Turn(_)
+            | StageMsg::Type
+            | StageMsg::NoCard,
         )
+        | WorkshopMsg::View(_)
+        | WorkshopMsg::Seat(_)
         | WorkshopMsg::Decor(_)
         | WorkshopMsg::Scenery(_)
         | WorkshopMsg::Light(_) => {}
@@ -496,6 +542,38 @@ mod tests {
         app.panes.clear();
         settle(&mut app);
         assert!(app.workshop.review.is_none() && app.workshop.picked.is_none());
+    }
+
+    #[test]
+    fn the_flat_page_keeps_no_walk_and_no_terminal_of_the_3d_one() {
+        let mut app = App::new(None, String::new(), crate::settings::Settings::default());
+        app.panes = vec![pane(1)];
+        app.layout = Layout::Workshop;
+        let picked = WorkshopMsg::Stage(StageMsg::Pick(Some(Who::lead(1))));
+        let _ = update(&mut app, WorkshopMsg::Walk(true));
+        let _ = update(&mut app, picked);
+
+        let _ = crate::app::update(&mut app, Msg::Workshop(WorkshopMsg::View(Mode::Flat)));
+        assert!(!app.workshop.walking && app.workshop.picked.is_none() && !types(&app));
+        let _ = crate::app::update(&mut app, Msg::Workshop(WorkshopMsg::Seat(Who::lead(1))));
+        press(&mut app, Named::Enter, Modifiers::default(), false);
+        assert_eq!(typed(&mut app), []);
+    }
+
+    #[test]
+    fn the_flat_page_holds_everybody_while_the_building_has_its_desks() {
+        let mut app = App::new(None, String::new(), crate::settings::Settings::default());
+        app.panes = (1..=20).map(pane).collect();
+        let ids = |rooms: &[Room]| -> Vec<u64> {
+            let desks = rooms.iter().flat_map(|room| &room.desks);
+            desks.map(|worker| worker.id).collect()
+        };
+
+        let (all, projects) = everyone(&app);
+        assert_eq!((all.len(), projects.len()), (1, 1));
+        assert_eq!(ids(&all), (1..=20).collect::<Vec<_>>());
+        let (seated, left) = building(&app);
+        assert_eq!((ids(&seated).len(), left), (16, 4));
     }
 
     #[test]

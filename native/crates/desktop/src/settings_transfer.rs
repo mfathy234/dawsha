@@ -49,6 +49,7 @@ pub(crate) const KEYS: &[&str] = &[
     "companion",
     "newsShow",
     "newsWhere",
+    "workshopView",
     "workshopLook",
     "workshopScenery",
     "workshopLight",

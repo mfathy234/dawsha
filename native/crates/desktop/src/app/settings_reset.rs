@@ -49,7 +49,7 @@ const APPEARANCE: &[Part] = &[
     part!("Reduce motion": more.reduce_motion),
     part!("Companion": companion),
     part!("Tell me when something finishes": news.show, news.place),
-    part!("Workshop look, scenery and light": workshop),
+    part!("Workshop view, look, scenery and light": workshop),
     Part {
         name: "Pages in the bar",
         same: |a, _| a.pages.is_as_first_run(),

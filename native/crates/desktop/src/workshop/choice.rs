@@ -1,4 +1,36 @@
-//! What the person chose for the workshop: how the building looks, what stands round it and the hour.
+//! What the person chose for the workshop: 3D or flat, how the building looks, what stands round it and the hour.
+
+/// Whether the page shows the building or a flat page of the same rooms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Mode {
+    #[default]
+    Solid,
+    Flat,
+}
+
+impl Mode {
+    pub const ALL: [Self; 2] = [Self::Solid, Self::Flat];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Solid => "3d",
+            Self::Flat => "flat",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Solid => "3D",
+            Self::Flat => "Flat",
+        }
+    }
+
+    /// Anything unreadable is the 3D view.
+    pub fn from_id(id: Option<&str>) -> Self {
+        let known = |one: &Self| Some(one.id()) == id;
+        Self::ALL.into_iter().find(known).unwrap_or_default()
+    }
+}
 
 /// How the building is made and furnished.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -152,9 +184,10 @@ impl Light {
     }
 }
 
-/// The three choices together, as the settings keep them.
+/// The choices together, as the settings keep them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Choices {
+    pub view: Mode,
     pub decor: Decor,
     pub scenery: Scenery,
     pub light: Light,

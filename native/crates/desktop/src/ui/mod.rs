@@ -32,6 +32,7 @@ pub mod context_area;
 pub mod dash;
 mod dash_anchor;
 mod dash_data;
+pub mod desk;
 pub mod diagram_kit;
 pub mod dialog;
 pub mod diff;
