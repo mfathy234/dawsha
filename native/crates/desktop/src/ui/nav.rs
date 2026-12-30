@@ -117,11 +117,25 @@ pub fn nav<'a, M: Clone + 'a>(
     if let Some(after) = after {
         strip = strip.push(after);
     }
-    let pill = super::slide::Mark::Pill {
-        // Soft, so the solid accent is left to the page's main button.
-        fill: look.accent_soft,
-        edge: look.outline.unwrap_or(Color::TRANSPARENT),
-        radius: look.corners(R_PILL),
+    use super::paper::Stuff;
+    let pill = match look.stuff {
+        Some(Stuff::Slate) => super::slide::Mark::Line {
+            color: look.accent_ink,
+        },
+        stuff => super::slide::Mark::Pill {
+            // Soft, so the solid accent is left to the page's main button.
+            fill: look.accent_soft,
+            edge: match stuff {
+                Some(Stuff::Paper) => look.edge().0,
+                _ => Color::TRANSPARENT,
+            },
+            // A note stuck on Cork board's bar has corners.
+            radius: if stuff == Some(Stuff::Cork) {
+                2.0.into()
+            } else {
+                look.corners(R_PILL)
+            },
+        },
     };
     let strip = super::slide::slide(strip, chosen, pill);
     container(strip)

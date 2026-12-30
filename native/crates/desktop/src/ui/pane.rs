@@ -47,31 +47,42 @@ pub struct Edge {
 }
 
 impl Edge {
-    /// Notebook's sheets all have a pen line; the one being worked in has the pen's own colour.
+    /// The line round a pane on a theme that looks like a thing. On Chalkboard it is chalked over the pane.
     fn penned(self, look: &Look, round: f32) -> Border {
+        use super::paper::Stuff;
         let sheet = look.outlined(round);
-        let color = match self.ring {
-            Ring::Focused => look.accent_ink,
-            Ring::Waits => look.needs_ink,
-            Ring::None | Ring::Rest => sheet.color,
+        let color = self.pen(look);
+        let width = match look.stuff {
+            Some(Stuff::Slate) => 0.0,
+            Some(Stuff::Cork) if color == sheet.color => 0.0,
+            Some(Stuff::Cork) => 1.5,
+            _ => sheet.width,
         };
+        let part = |joined: bool, radius: f32| if joined { 0.0 } else { radius };
         Border {
             color,
+            width,
             radius: Radius {
-                top_left: if self.joined.0 {
-                    0.0
-                } else {
-                    sheet.radius.top_left
-                },
-                top_right: if self.joined.1 {
-                    0.0
-                } else {
-                    sheet.radius.top_right
-                },
+                top_left: part(self.joined.0, sheet.radius.top_left),
+                top_right: part(self.joined.1, sheet.radius.top_right),
                 ..sheet.radius
             },
-            ..sheet
         }
+    }
+
+    fn pen(self, look: &Look) -> Color {
+        match self.ring {
+            Ring::Focused => look.accent_ink,
+            Ring::Waits => look.needs_ink,
+            Ring::None | Ring::Rest => look.edge().0,
+        }
+    }
+
+    fn face(self, look: &Look, round: f32) -> Radius {
+        if look.paper() {
+            return self.penned(look, round).radius;
+        }
+        self.radius(round)
     }
 
     fn radius(self, round: f32) -> Radius {
@@ -209,7 +220,7 @@ pub fn quiet_frame<'a, M: 'a>(
         ring => ring,
     };
     let edge = Edge { ring, ..edge };
-    container(content)
+    let framed = container(content)
         .width(Length::Fixed(size.0))
         .height(Length::Fixed(size.1))
         .clip(true)
@@ -217,9 +228,11 @@ pub fn quiet_frame<'a, M: 'a>(
             background: Some(Background::Color(fill)),
             text_color: Some(look.p.term_fg),
             border: edge.border(&look, R_QUIET),
+            shadow: look.pinned(),
             ..container::Style::default()
         })
-        .into()
+        .into();
+    super::paper::chalked(&look, framed, edge.pen(&look), R_QUIET)
 }
 
 /// The terminal's ground inside a quiet pane.
@@ -429,9 +442,10 @@ pub fn pane_frame<'a, M: 'a>(
             background: Some(Background::Color(fill)),
             text_color: Some(look.p.term_fg),
             border: Border {
-                radius: edge.radius(R_CARD),
+                radius: edge.face(&look, R_CARD),
                 ..Border::default()
             },
+            shadow: look.pinned(),
             ..container::Style::default()
         });
     // The outline lies over the body, which would otherwise paint it out.
@@ -442,5 +456,6 @@ pub fn pane_frame<'a, M: 'a>(
             border: edge.border(&look, R_CARD),
             ..container::Style::default()
         });
-    iced::widget::stack![face, ring].into()
+    let framed = iced::widget::stack![face, ring].into();
+    super::paper::chalked(&look, framed, edge.pen(&look), R_CARD)
 }

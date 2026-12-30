@@ -4,7 +4,7 @@ use super::checks::project_of;
 use super::{folder_of, held_back, say, sidebar, TurnMsg};
 use crate::app::prefs::change_settings;
 use crate::app::{position, App, Msg};
-use crate::tried::{self, Tried};
+use crate::tried::{self, Copied, Tried};
 use dawsha_cli::Reply;
 use dawsha_core::ids::SessionId;
 use iced::keyboard::{self, key::Named, Key};
@@ -16,6 +16,9 @@ const ASK: &str = "Open the app and try what you changed in this session. Take a
 pub(in crate::app) const OFF: &str = "Pictures are off for this project. The person can turn them on in the Checks tab of In this chat.";
 /// What a session is told when it starts in a project with pictures on.
 const TOLD: &str = "The person turned on pictures of the work for this project. After you change something a person can see, open the app with the browser tools you have, try each thing you changed, take a picture of the result and add it with checks_show. When you can, take a picture before the change too. Say so when something did not work. A picture of a design and not of the running app goes in with mockup set to true. If you cannot open the app, tell the person instead of guessing. Stop only programs you started yourself, by their process id, never by name or port.";
+
+/// How long the button of a copied picture says so.
+const COPIED: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// What happens on the card and in its dialog.
 #[derive(Debug, Clone)]
@@ -30,6 +33,11 @@ pub enum TriedMsg {
     /// The one before or after the open one.
     Step(isize),
     Note(String),
+    /// Copy one picture; answered with why it failed.
+    Copy(Copied),
+    CopyDone(Copied, Result<(), String>),
+    /// The button of a copied picture says "Copy" again.
+    CopyRest(Copied),
     Right,
     /// Ask before removing one picture, or all of the session's.
     RemoveAsk(SessionId, Option<String>),
@@ -115,18 +123,59 @@ fn opened(app: &mut App) -> Option<&mut Tried> {
     app.turns.tries.get_mut(session, &title)
 }
 
-/// Left and Right move through the open pictures. A field being typed in keeps its arrows: they never get here.
+/// Left and Right move through the open pictures and Ctrl+C copies the open one. A field being typed in keeps its arrows: they never get here.
 pub fn key(app: &App, event: &keyboard::Event) -> Option<Msg> {
     app.turns.tries.opened()?;
-    let keyboard::Event::KeyPressed { key, .. } = event else {
+    let keyboard::Event::KeyPressed {
+        key,
+        physical_key,
+        modifiers,
+        ..
+    } = event
+    else {
         return None;
     };
+    if modifiers.command() && key.to_latin(*physical_key) == Some('c') {
+        let (session, title) = app.turns.tries.open.clone()?;
+        let which = Copied {
+            session,
+            title,
+            before: false,
+        };
+        return Some(Msg::Turn(TurnMsg::Tried(TriedMsg::Copy(which))));
+    }
     let by = match key {
         Key::Named(Named::ArrowLeft) => -1,
         Key::Named(Named::ArrowRight) => 1,
         _ => return None,
     };
     Some(Msg::Turn(TurnMsg::Tried(TriedMsg::Step(by))))
+}
+
+fn sent(message: TriedMsg) -> Msg {
+    Msg::Turn(TurnMsg::Tried(message))
+}
+
+/// Copies the picture as it is kept here, so it works after the agent's file has gone.
+fn copy(app: &App, which: Copied) -> Task<Msg> {
+    let shot = app
+        .turns
+        .tries
+        .get(which.session, &which.title)
+        .and_then(|tried| {
+            if which.before {
+                tried.before.as_ref()
+            } else {
+                Some(&tried.after)
+            }
+        });
+    let Some(bytes) = shot.and_then(tried::Shot::encoded) else {
+        return Task::none();
+    };
+    crate::work::perform(
+        async move { crate::chat_image_action::copy_to_clipboard(&bytes) },
+        move |result| sent(TriedMsg::CopyDone(which, result)),
+    )
 }
 
 pub(super) fn update(app: &mut App, message: TriedMsg) -> Task<Msg> {
@@ -153,6 +202,19 @@ pub(super) fn update(app: &mut App, message: TriedMsg) -> Task<Msg> {
         TriedMsg::Note(text) => {
             if let Some(tried) = opened(app) {
                 tried.draft = text;
+            }
+        }
+        TriedMsg::Copy(which) => return copy(app, which),
+        TriedMsg::CopyDone(which, Ok(())) => {
+            app.turns.tries.copied = Some(which.clone());
+            return Task::perform(tokio::time::sleep(COPIED), move |()| {
+                sent(TriedMsg::CopyRest(which))
+            });
+        }
+        TriedMsg::CopyDone(_, Err(why)) => app.status = why,
+        TriedMsg::CopyRest(which) => {
+            if app.turns.tries.copied.as_ref() == Some(&which) {
+                app.turns.tries.copied = None;
             }
         }
         TriedMsg::Right => app.turns.tries.mark_right(),

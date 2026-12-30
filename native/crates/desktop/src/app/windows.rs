@@ -267,7 +267,11 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             if app.main_minimized {
                 return Task::none();
             }
-            app.window = Size::new((size.width - app.paper.0).max(1.0), size.height);
+            let around = app.paper.0;
+            app.window = Size::new(
+                (size.width - around.left - around.right).max(1.0),
+                (size.height - around.top - around.bottom).max(1.0),
+            );
             resize_all(app);
             super::title_bar::resized(app, id)
         }
@@ -550,19 +554,21 @@ fn set_mini_checked(open: bool) {
 #[cfg(not(windows))]
 fn set_mini_checked(_open: bool) {}
 
-/// Gives the page the room beside Notebook's coil, and measures the terminals again when that or their rows changed.
+/// Gives the page the room inside Notebook's coil or a board's frame, and measures the terminals again when that or their rows changed.
 pub(super) fn bind(app: &mut App) {
     crate::ui::paper::lay(&app.settings);
-    let paper = (crate::ui::paper::binding(), crate::ui::paper::measure());
+    let paper = (crate::ui::paper::insets(), crate::ui::paper::measure());
     if app.paper == paper {
         return;
     }
-    app.window.width += app.paper.0 - paper.0;
+    let (old, new) = (app.paper.0, paper.0);
+    app.window.width += old.left + old.right - new.left - new.right;
+    app.window.height += old.top + old.bottom - new.top - new.bottom;
     app.paper = paper;
     resize_all(app);
 }
 
-/// A place in the window as a place on the page beside the coil.
+/// A place in the window as a place on the page inside it.
 pub(super) fn on_page(app: &App, at: Point) -> Point {
-    Point::new(at.x - app.paper.0, at.y)
+    Point::new(at.x - app.paper.0.left, at.y - app.paper.0.top)
 }

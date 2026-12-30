@@ -229,11 +229,18 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     } else {
         "Layers let the light through. Off gives plain, solid layers."
     };
-    let notebook = Member::of(app.settings.theme) == Member::Notebook;
-    let mut items = if notebook {
-        notebook_items(app, look)
-    } else {
-        vec![toggle(
+    let stuff = Member::of(app.settings.theme).stuff();
+    let mut items = match stuff {
+        Some(ui::paper::Stuff::Paper) => notebook_items(app, look),
+        Some(_) => vec![toggle(
+            look,
+            "Frame",
+            Some("The board's frame around the window.".into()),
+            prefs.frame,
+            Some(send(SettingsMsg::Lantern(Change::Frame(!prefs.frame)))),
+        )
+        .icon(icons::DIM)],
+        None => vec![toggle(
             look,
             "Glass",
             Some(glass_hint.into()),
@@ -241,7 +248,7 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             (!ui::focus::high_contrast())
                 .then(|| send(SettingsMsg::Lantern(Change::Glass(!prefs.glass)))),
         )
-        .icon(icons::DIM)]
+        .icon(icons::DIM)],
     };
     items.extend([
         tint_item(
@@ -285,7 +292,7 @@ fn notebook_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             own.spiral,
             Some(send(SettingsMsg::Lantern(Change::Spiral(!own.spiral)))),
         )
-        .icon(icons::SWAP),
+        .icon(icons::BOOK),
         line(
             look,
             "Terminal paper",

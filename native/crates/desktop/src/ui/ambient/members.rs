@@ -84,7 +84,21 @@ pub(super) fn lamps(key: Key) -> Vec<Lamp> {
                 Lamp::falling((0.08, -0.02), (0.58, 0.85), key.main, of(0.23, 0.48)),
             ]
         }
-        Member::Lantern | Member::Aurora | Member::Eclipse | Member::Notebook => Vec::new(),
+        Member::Lantern
+        | Member::Aurora
+        | Member::Eclipse
+        | Member::Notebook
+        | Member::Corkboard => Vec::new(),
+        // Where the board was wiped, a little chalk stays.
+        Member::Chalkboard if key.light => Vec::new(),
+        Member::Chalkboard => [
+            ((0.30, 0.70), (0.60, 0.40)),
+            ((0.78, 0.25), (0.40, 0.50)),
+            ((0.55, 0.95), (0.30, 0.20)),
+        ]
+        .into_iter()
+        .map(|(at, radii)| Lamp::falling(at, radii, [255; 3], 0.06))
+        .collect(),
     }
 }
 
@@ -226,6 +240,8 @@ pub(super) fn sheet(key: Key) -> Option<Sheet> {
         | Member::Eclipse
         | Member::Reef
         | Member::Crystal
-        | Member::Notebook => None,
+        | Member::Notebook
+        | Member::Chalkboard
+        | Member::Corkboard => None,
     }
 }

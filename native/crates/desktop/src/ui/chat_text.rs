@@ -121,7 +121,8 @@ fn block<M: Clone + 'static>(ctx: &Ctx<'_, M>, item: &Block) -> Element<'static,
         Block::Paragraph(inline) => paragraph(ctx, inline, ctx.scale, false),
         Block::Heading { level, inline } => {
             if super::paper::on() {
-                let size = [23.0, 21.0, 19.0][usize::from(*level).clamp(1, 3) - 1];
+                let share = super::typo::Role::Name.metrics().0 / 20.0;
+                let size = [23.0, 21.0, 19.0][usize::from(*level).clamp(1, 3) - 1] * share;
                 return paragraph(ctx, inline, Scale { size, line: 28.0 }, true);
             }
             let size = match level {

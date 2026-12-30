@@ -117,7 +117,10 @@ fn parts<'a, M: 'a>(look: &Look, width: f32) -> Element<'a, M> {
 
 fn picture<'a, M: 'a>(theme: Palette) -> Element<'a, M> {
     let look = Look::new(theme);
-    let fitted = responsive(move |size| parts(&look, size.width));
+    let fitted = responsive(move |size| {
+        // In the picture's own handwriting, or in print, whatever the window is written in.
+        super::paper::written_as(look.stuff, || parts(&look, size.width))
+    });
     let base = look.p.bg;
     let picture: Element<'a, M> = if look.lit() {
         let scene = Scene {

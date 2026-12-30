@@ -687,10 +687,10 @@ pub struct App {
     /// Whether a pane Git status worker is running.
     pub pane_git_loading: std::collections::HashSet<String>,
     pub focused: usize,
-    /// The room the page has: the window without the coil Notebook binds it with.
+    /// The room the page has: the window without Notebook's coil or a board's frame.
     pub window: Size,
-    /// What the page was last measured for: the coil's width, and how terminals are written.
-    pub(crate) paper: (f32, (bool, bool, bool)),
+    /// What the page was last measured for: the room the coil or frame takes, and how terminals are written.
+    pub(crate) paper: (iced::Padding, (bool, bool)),
     /// The project or worktree chosen in Files, held while the same session stays focused.
     pub files_choice: Option<(Option<SessionId>, String)>,
     /// Last cursor position, used for window-level drag gestures.

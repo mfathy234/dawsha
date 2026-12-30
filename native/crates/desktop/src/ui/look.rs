@@ -122,6 +122,8 @@ pub struct Look {
     pub glass: Option<Glass>,
     /// Notebook's pen line; see [`Look::edge`].
     pub outline: Option<Color>,
+    /// What a theme that looks like a thing is made of.
+    pub stuff: Option<super::paper::Stuff>,
 }
 
 impl Look {
@@ -202,6 +204,7 @@ impl Look {
             second_key: p.needs,
             glass: None,
             outline: None,
+            stuff: None,
         };
         let look = match p.lantern {
             Some(lantern) => look.lanterned(lantern),
@@ -218,12 +221,14 @@ impl Look {
     fn lanterned(self, l: Lantern) -> Self {
         let p = self.p;
         // Notebook marks things as a highlighter does, so its tints are stronger.
-        let (marked, lit) = match (l.outline, self.light) {
-            (Some(_), false) => (38.0, 48.0),
+        let stuff = l.member.stuff();
+        let (marked, lit) = match (stuff, self.light) {
+            (Some(super::paper::Stuff::Paper), false) => (38.0, 48.0),
             _ => (18.0, 26.0),
         };
         let look = Self {
             outline: l.outline,
+            stuff,
             glass: l.glass,
             key: l.key,
             second_key: l.second_key,
@@ -253,6 +258,25 @@ impl Look {
             on_danger_fill: if self.light { WHITE } else { p.well },
             shadow: if self.light { rgb(40, 60, 50) } else { BLACK },
             ..look
+        }
+        .marked()
+    }
+
+    /// On Cork board what is chosen is marked in yellow, like the notes.
+    fn marked(self) -> Self {
+        if self.stuff != Some(super::paper::Stuff::Cork) {
+            return self;
+        }
+        let (mark, lit) = if self.light {
+            (rgb(255, 240, 168), rgb(255, 230, 130))
+        } else {
+            (rgb(87, 73, 28), rgb(104, 88, 36))
+        };
+        Self {
+            tab_fill: mark,
+            accent_soft: mark,
+            accent_soft_hover: lit,
+            ..self
         }
     }
 

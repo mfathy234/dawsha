@@ -130,6 +130,8 @@ pub struct Prefs {
     pub sisters: [Pick; SISTERS],
     /// How Notebook's page is bound and what its terminals are written on.
     pub notebook: Notebook,
+    /// The frame round Chalkboard and Cork board.
+    pub frame: bool,
 }
 
 /// What a terminal is written on while Notebook is the theme.
@@ -190,6 +192,7 @@ impl Default for Prefs {
             glass: true,
             sisters: [Pick::default(); SISTERS],
             notebook: Notebook::default(),
+            frame: true,
         }
     }
 }
@@ -238,6 +241,7 @@ pub enum Change {
     OwnSecond,
     Glass(bool),
     Spiral(bool),
+    Frame(bool),
     Writing(Writing),
 }
 
@@ -246,6 +250,7 @@ pub fn changed(prefs: Prefs, member: Member, change: Change) -> Prefs {
     let notebook = prefs.notebook;
     match change {
         Change::Glass(glass) => return Prefs { glass, ..prefs },
+        Change::Frame(frame) => return Prefs { frame, ..prefs },
         Change::Spiral(spiral) => {
             let notebook = Notebook { spiral, ..notebook };
             return Prefs { notebook, ..prefs };
@@ -331,6 +336,7 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> Prefs {
         glass,
         sisters,
         notebook,
+        frame: saved.and_then(|v| v.get("frame")).and_then(Value::as_bool) != Some(false),
     }
 }
 
@@ -338,6 +344,9 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> Prefs {
 pub(crate) fn write(prefs: Prefs, obj: &mut Map<String, Value>) {
     let mut lantern =
         json!({ "main": prefs.main.id(), "second": prefs.second.id(), "glass": prefs.glass });
+    if let (false, Some(saved)) = (prefs.frame, lantern.as_object_mut()) {
+        saved.insert("frame".into(), false.into());
+    }
     for member in Member::ALL {
         let Some(at) = member.sister() else {
             continue;
@@ -400,7 +409,7 @@ pub struct Lantern {
     pub member: Member,
     /// The light's two colours.
     pub glow: [Color; 2],
-    /// Notebook's pen line round its sheets and buttons.
+    /// The line round sheets and buttons on Notebook, Chalkboard and Cork board.
     pub outline: Option<Color>,
 }
 
@@ -416,7 +425,7 @@ pub fn lit(settings: &Settings) -> bool {
 
 /// Whether `member` draws its layers over its ground. Notebook always does: its bars are the page itself.
 pub fn layered(member: Member, prefs: Prefs) -> bool {
-    (prefs.glass || member == Member::Notebook) && !crate::ui::focus::high_contrast()
+    (prefs.glass || member.stuff().is_some()) && !crate::ui::focus::high_contrast()
 }
 
 /// The palette the window draws with on a Lantern theme.
@@ -555,11 +564,19 @@ pub fn palette(theme: Theme, prefs: Prefs, glass: bool) -> Palette {
             glass: layers,
             member,
             glow: member.glow(prefs, light),
-            outline: (member == Member::Notebook).then(|| match (prefs.pick(member).main, light) {
-                (None, false) => hex(0x4f7896),
-                (None, true) => hex(0x3b3f66),
-                (Some(_), _) => over(base, main.ink, 0.6),
-            }),
+            outline: member
+                .stuff()
+                .map(|_| match (prefs.pick(member).main, light) {
+                    _ if member == Member::Chalkboard => {
+                        hex(if light { 0x2a3138 } else { 0xdfe0d3 })
+                    }
+                    _ if member == Member::Corkboard => {
+                        hex(if light { 0xd8cfbd } else { 0x5b5146 })
+                    }
+                    (None, false) => hex(0x4f7896),
+                    (None, true) => hex(0x3b3f66),
+                    (Some(_), _) => over(base, main.ink, 0.6),
+                }),
         }),
     }
 }

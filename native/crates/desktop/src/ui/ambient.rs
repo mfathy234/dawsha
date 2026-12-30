@@ -269,14 +269,14 @@ pub fn ground<'a, M: 'a>(
     // The same two layers on every theme, so that choosing Lantern never rebuilds the page over them.
     let under = if look.lit() {
         Element::new(Ambient {
-            rules: look.paper().then_some((look.light, Some(page))),
+            thing: thing(look, Some(page)),
             ..Ambient::of(look, scene, 0.0)
         })
     } else {
         Element::new(Ambient {
             picture: None,
             radius: 0.0,
-            rules: None,
+            thing: None,
         })
     };
     let page = stack![under, content.into()]
@@ -293,13 +293,21 @@ pub fn light<'a, M: 'a>(look: &Look, scene: Scene, radius: f32) -> Element<'a, M
     Element::new(Ambient::of(look, scene, radius))
 }
 
+fn thing(look: &Look, page: Option<super::paper::Page>) -> Option<super::paper::Ground> {
+    look.stuff.map(|stuff| super::paper::Ground {
+        stuff,
+        light: look.light,
+        page,
+    })
+}
+
 impl Ambient {
     fn of(look: &Look, scene: Scene, radius: f32) -> Ambient {
         let key = Key::of(look, scene);
         Ambient {
             picture: Some((key, picture_of(key))),
             radius,
-            rules: look.paper().then_some((look.light, None)),
+            thing: thing(look, None),
         }
     }
 }
@@ -308,8 +316,8 @@ struct Ambient {
     radius: f32,
     /// The picture to show; nothing on a theme without the light.
     picture: Option<(Key, Handle)>,
-    /// Notebook's rules over it: whether the page is light, and where they are in the window; else a small page's.
-    rules: Option<(bool, Option<super::paper::Page>)>,
+    /// What lies over it on a theme that looks like a thing.
+    thing: Option<super::paper::Ground>,
 }
 
 #[derive(Default)]
@@ -432,10 +440,8 @@ impl<M> Widget<M, Theme, Renderer> for Ambient {
             }
             _ => paint(shown, 1.0),
         }
-        match self.rules {
-            Some((light, Some(page))) => super::paper::rule_page(renderer, bounds, light, page),
-            Some((light, None)) => super::paper::rule_card(renderer, bounds, light),
-            None => {}
+        if let Some(thing) = self.thing {
+            thing.draw(renderer, bounds);
         }
     }
 }

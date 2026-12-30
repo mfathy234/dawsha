@@ -31,7 +31,7 @@ pub fn card_style(look: &Look) -> container::Style {
 /// Under a card: a soft shadow. A flat Lantern card has none.
 fn card_shadow(look: &Look) -> Shadow {
     match look.glass {
-        _ if look.paper() => Shadow::default(),
+        _ if look.paper() => look.pinned(),
         // A shadow is drawn at half its strength, so these are twice the drawn ones.
         Some(_) if look.light => shadow(alpha(look.shadow, 20.0), 8.0, 24.0),
         Some(_) => shadow(alpha(look.shadow, 56.0), 8.0, 24.0),

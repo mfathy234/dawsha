@@ -73,7 +73,11 @@ pub(super) fn base(theme: Theme) -> Palette {
         | Theme::Crystal
         | Theme::CrystalLight
         | Theme::Notebook
-        | Theme::NotebookLight => {
+        | Theme::NotebookLight
+        | Theme::Chalkboard
+        | Theme::ChalkboardLight
+        | Theme::Corkboard
+        | Theme::CorkboardLight => {
             return super::lantern::palette(theme, super::lantern::Prefs::default(), false)
         }
         Theme::GridDark => (

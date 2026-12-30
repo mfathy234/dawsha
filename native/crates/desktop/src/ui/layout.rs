@@ -597,6 +597,7 @@ pub fn side_panel<'a, M: 'a>(
     foot: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
     let (surface, edge) = (look.panel_fill(), look.ringed(R_CARD));
+    let shadow = look.pinned();
     let mut col = column![
         container(head)
             .height(Length::Fixed(TOP_BAR))
@@ -631,8 +632,10 @@ pub fn side_panel<'a, M: 'a>(
         .style(move |_| container::Style {
             background: Some(Background::Color(surface)),
             border: edge,
+            shadow,
             ..container::Style::default()
         });
+    let card = super::paper::chalked(look, card.into(), look.edge().0, R_CARD);
     container(card)
         .width(Length::Fixed(SIDE_PANEL))
         .height(Length::Fill)

@@ -668,7 +668,8 @@ pub(crate) fn beside_pip(app: &App, stage: iced::Rectangle) -> iced::Rectangle {
     }
     // The cards are placed on the page, the native page in the window.
     let beside = |mut card: iced::Rectangle| {
-        card.x += crate::ui::paper::binding();
+        card.x += crate::ui::paper::insets().left;
+        card.y += crate::ui::paper::insets().top;
         card
     };
     [pip_over::intro_room(app), pip_note::room(app)]
@@ -832,7 +833,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let look = crate::ui::Look::new(p);
     let sheet = sidebar::ruled(app);
     let page = crate::ui::ambient::ground(&look, scene, sheet, content.push(body));
-    let mut layers = stack![free_places(app), page, going];
+    let pins = board_pins(app, &look, sheet);
+    let mut layers = stack![free_places(app), page, pins, going];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
     // The connection form and a low chat's cards reach into Pip's corner, and so does what the hand holds in the walk.
     let walks = app.layout == Layout::Workshop && app.workshop.walking;
@@ -858,7 +860,71 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         .fold(layers, iced::widget::Stack::push);
     let dragging = app.panel.accounts.drag_source.is_some();
     let page = crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel));
-    row![crate::ui::paper::coil(&look, sheet), page].into()
+    let page = row![crate::ui::paper::coil(&look, sheet), page];
+    crate::ui::paper::mount(&look, title_grip(app), page)
+}
+
+/// The top of a board's frame: a place to move the window by.
+fn title_grip(app: &App) -> Element<'_, Msg> {
+    let place = iced::widget::mouse_area(
+        iced::widget::Space::new()
+            .width(Length::Fill)
+            .height(Length::Fill),
+    );
+    if !app.title_bar.merged {
+        return place.into();
+    }
+    place
+        .on_press(Msg::Title(TitleMsg::Press))
+        .on_right_press(Msg::Title(TitleMsg::Menu))
+        .into()
+}
+
+/// Cork board's pins over the open terminals, the projects and the docked panel. The red string runs from the session
+/// the person works in to the panel that shows it.
+fn board_pins<'a>(
+    app: &App,
+    look: &crate::ui::Look,
+    sheet: crate::ui::paper::Page,
+) -> Element<'a, Msg> {
+    use crate::ui::paper::Pin;
+    if look.stuff != Some(crate::ui::paper::Stuff::Cork) {
+        return iced::widget::Space::new().into();
+    }
+    let single = sheet.tabs > 0.0;
+    let origin = (sheet.side + GAP, app.top_height() + GAP);
+    let spots: Vec<(usize, iced::Point)> = if sheet.sheet {
+        Vec::new()
+    } else {
+        app.visible()
+            .into_iter()
+            .map(|(i, rect)| {
+                let y = if single { 0.0 } else { rect.y };
+                (
+                    i,
+                    iced::Point::new(origin.0 + rect.x + rect.w / 2.0, origin.1 + y),
+                )
+            })
+            .collect()
+    };
+    let panel = (sheet.panel > 0.0)
+        .then(|| iced::Point::new(app.window.width - sheet.panel / 2.0, origin.1));
+    let from = spots
+        .iter()
+        .find(|(i, _)| *i == app.focused)
+        .map(|(_, at)| *at);
+    let list = (sheet.side > 0.0).then(|| Pin {
+        at: iced::Point::new(sheet.side / 2.0, sheet.top + 7.0),
+        blue: true,
+    });
+    let red = |at| Pin { at, blue: false };
+    let pins = spots
+        .iter()
+        .map(|(_, at)| red(*at))
+        .chain(panel.map(red))
+        .chain(list)
+        .collect();
+    crate::ui::paper::pins(pins, from.zip(panel))
 }
 
 /// The status notice on its way out.

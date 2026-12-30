@@ -7,6 +7,8 @@
 pub struct Buttons {
     pub width: u16,
     pub height: u16,
+    /// How far in from the window's top and end they stand.
+    pub inset: u16,
 }
 
 /// Merges the title bar of `hwnd` into the window, or gives Windows' own back with `None`. Returns whether the window
@@ -73,8 +75,9 @@ fn zone((x, y): (i32, i32), shape: Shape, buttons: Buttons) -> Zone {
     }
     let real = |logical: u16| (f64::from(logical) * f64::from(shape.dpi) / 96.0).round() as i32;
     let (width, height) = (real(buttons.width), real(buttons.height));
-    let from_end = shape.width - x;
-    if y < height && from_end > width && from_end <= 2 * width {
+    let inset = real(buttons.inset);
+    let (from_end, y) = (shape.width - x - inset, y - inset);
+    if (0..height).contains(&y) && from_end > width && from_end <= 2 * width {
         Zone::Maximize
     } else {
         Zone::Client
@@ -117,7 +120,9 @@ mod windows_frame {
     pub fn apply(hwnd: isize, buttons: Option<Buttons>) -> bool {
         let hwnd = HWND(std::ptr::with_exposed_provenance_mut(hwnd.cast_unsigned()));
         // The buttons travel as the subclass's own number, so there is nothing to share or free. 0 is Windows' bar.
-        let data = buttons.map_or(0, |b| usize::from(b.width) << 16 | usize::from(b.height));
+        let data = buttons.map_or(0, |b| {
+            usize::from(b.inset) << 32 | usize::from(b.width) << 16 | usize::from(b.height)
+        });
         // SAFETY: Windows refuses a handle that is no window of this thread; a second call only replaces the number.
         // The procedure is a plain function that lives as long as the program.
         unsafe {
@@ -140,6 +145,7 @@ mod windows_frame {
         (data != 0).then_some(Buttons {
             width: (data >> 16) as u16,
             height: data as u16,
+            inset: (data >> 32) as u16,
         })
     }
 
@@ -376,6 +382,7 @@ mod windows_frame {
         const BUTTONS: Buttons = Buttons {
             width: 46,
             height: 47,
+            inset: 0,
         };
 
         /// Answers a new scale as the toolkit does: it keeps the inside's size and adds a whole frame round it.
@@ -573,6 +580,7 @@ mod tests {
     const BUTTONS: Buttons = Buttons {
         width: 46,
         height: 40,
+        inset: 0,
     };
 
     fn at(x: i32, y: i32, dpi: u32, maximized: bool) -> Zone {
@@ -595,6 +603,25 @@ mod tests {
             assert_eq!(at(1000 - 93, 20, dpi, false), Zone::Client, "{dpi}");
             assert_eq!(at(1000 - 60, 40, dpi, false), Zone::Client, "under it");
         }
+    }
+
+    #[test]
+    fn buttons_inside_a_frame_are_found_where_they_stand() {
+        let shape = Shape {
+            width: 1000,
+            edge: 8,
+            dpi: 96,
+            maximized: false,
+        };
+        let framed = Buttons {
+            inset: 12,
+            ..BUTTONS
+        };
+        let zone = |x, y| zone((x, y), shape, framed);
+        assert_eq!(zone(1000 - 12 - 47, 14), Zone::Maximize);
+        assert_eq!(zone(1000 - 12 - 46, 14), Zone::Client);
+        assert_eq!(zone(1000 - 12 - 47, 10), Zone::Client);
+        assert_eq!(zone(1000 - 12 - 47, 51), Zone::Maximize);
     }
 
     #[test]

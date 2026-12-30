@@ -1,7 +1,8 @@
-//! Notebook's paper: the rules and margin line of the page, the coil down its edge, the pen line round its sheets and
-//! the lined terminal. What is on is set once for each picture of the window, so text roles can ask without a look.
+//! The themes that look like a thing on a desk or a wall. Here are Notebook's rules, coil and lined terminal, and the
+//! line round the sheets and buttons of all of them; Chalkboard and Cork board are in `boards`. What is on is set once for each picture of the window, so text roles can ask without a look.
 
 use super::look::Look;
+use super::tokens::{R_CONTROL, R_PILL};
 use crate::settings::Settings;
 use crate::theme::lantern::{Member, Writing};
 use iced::advanced::renderer::{Quad, Renderer as _};
@@ -9,8 +10,34 @@ use iced::border::Radius;
 use iced::mouse;
 use iced::widget::canvas::{self, Cache, Frame, LineCap, Path, Stroke};
 use iced::widget::{Canvas, Space};
-use iced::{Border, Color, Element, Length, Point, Rectangle, Renderer, Theme};
+use iced::{Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, Theme};
 use std::cell::Cell;
+
+mod boards;
+pub use boards::{chalked, hatched, mount, note, pins, struck, Pin};
+use boards::{cork_page, sunk};
+
+/// What the window is made of on a theme that looks like a thing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stuff {
+    /// Notebook.
+    Paper,
+    /// Chalkboard, and the white board of its light side.
+    Slate,
+    /// Cork board.
+    Cork,
+}
+
+impl Member {
+    pub const fn stuff(self) -> Option<Stuff> {
+        match self {
+            Member::Notebook => Some(Stuff::Paper),
+            Member::Chalkboard => Some(Stuff::Slate),
+            Member::Corkboard => Some(Stuff::Cork),
+            _ => None,
+        }
+    }
+}
 
 /// From one rule of the page to the next.
 pub const RULE: f32 = 32.0;
@@ -25,39 +52,67 @@ const ROW: f32 = 1.85;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct Sheet {
-    on: bool,
-    spiral: bool,
+    stuff: Option<Stuff>,
+    /// The coil or the frame.
+    bound: bool,
     writing: Option<Writing>,
 }
 
 thread_local! {
     static SHEET: Cell<Sheet> = const {
-        Cell::new(Sheet { on: false, spiral: false, writing: None })
+        Cell::new(Sheet { stuff: None, bound: false, writing: None })
     };
 }
 
 /// Says what the window is drawn on. Asked before every change and every picture of it.
 pub fn lay(settings: &Settings) {
-    let on = settings.theme.is_lantern() && Member::of(settings.theme) == Member::Notebook;
+    let stuff = Some(settings.theme)
+        .filter(|theme| theme.is_lantern())
+        .and_then(|theme| Member::of(theme).stuff());
     let own = settings.lantern.notebook;
     SHEET.set(Sheet {
-        on,
-        spiral: on && own.spiral,
-        writing: on.then_some(own.writing),
+        stuff,
+        bound: match stuff {
+            None => false,
+            Some(Stuff::Paper) => own.spiral,
+            Some(Stuff::Slate | Stuff::Cork) => settings.lantern.frame,
+        },
+        writing: (stuff == Some(Stuff::Paper)).then_some(own.writing),
     });
 }
 
-/// Whether the window is drawn on paper.
-pub fn on() -> bool {
-    SHEET.get().on
+/// Runs `draw` as if the window were made of `stuff`, for a small picture of another theme.
+pub(super) fn written_as<T>(stuff: Option<Stuff>, draw: impl FnOnce() -> T) -> T {
+    let window = SHEET.replace(Sheet {
+        stuff,
+        ..Sheet::default()
+    });
+    let drawn = draw();
+    SHEET.set(window);
+    drawn
 }
 
-/// The room the coil takes, or nothing.
-pub fn binding() -> f32 {
-    if SHEET.get().spiral {
-        BINDING
-    } else {
-        0.0
+/// What the window is made of, on a theme that looks like a thing.
+pub fn stuff() -> Option<Stuff> {
+    SHEET.get().stuff
+}
+
+/// Whether titles are handwritten.
+pub fn on() -> bool {
+    stuff().is_some()
+}
+
+fn ruled() -> bool {
+    stuff() == Some(Stuff::Paper)
+}
+
+/// The room the coil or the frame takes at each side of the window.
+pub fn insets() -> Padding {
+    let sheet = SHEET.get();
+    match sheet.stuff {
+        Some(Stuff::Paper) if sheet.bound => Padding::ZERO.left(BINDING),
+        Some(Stuff::Slate | Stuff::Cork) if sheet.bound => Padding::from(boards::FRAME),
+        _ => Padding::ZERO,
     }
 }
 
@@ -80,23 +135,22 @@ pub fn terminal_advance() -> Option<f32> {
 }
 
 /// Everything that sets how many cells a terminal has; when it changes, terminals are measured again.
-pub fn measure() -> (bool, bool, bool) {
-    let sheet = SHEET.get();
-    (sheet.spiral, lined(), handwritten())
+pub fn measure() -> (bool, bool) {
+    (lined(), handwritten())
 }
 
 /// The height a row of the sidebar's list takes on ruled lines, where it would take `own` with its `gap`.
 pub fn list_row(own: f32, gap: f32) -> f32 {
-    if on() {
+    if ruled() {
         ((own + gap) / RULE).round().max(1.0) * RULE - gap
     } else {
         own
     }
 }
 
-/// `paper` on Notebook, `other` elsewhere.
+/// `paper` on Notebook's ruled lines, `other` elsewhere.
 pub fn or<T>(paper: T, other: T) -> T {
-    if on() {
+    if ruled() {
         paper
     } else {
         other
@@ -113,11 +167,12 @@ struct Inks {
     shine: Color,
 }
 
+fn of(hex: u32) -> Color {
+    let [_, r, g, b] = hex.to_be_bytes();
+    Color::from_rgb8(r, g, b)
+}
+
 fn inks(light: bool) -> Inks {
-    let of = |hex: u32| {
-        let [_, r, g, b] = hex.to_be_bytes();
-        Color::from_rgb8(r, g, b)
-    };
     let [rule, margin, hole, coil, shine] = if light {
         [0xc9cfe2, 0xaeb6d2, 0xc3c8da, 0x23252f, 0x8f94a8]
     } else {
@@ -133,20 +188,30 @@ fn inks(light: bool) -> Inks {
 }
 
 impl Look {
-    /// Whether this look is Notebook's.
+    /// Whether sheets and buttons have a line drawn round them.
     pub fn paper(&self) -> bool {
-        self.outline.is_some()
+        self.stuff.is_some()
     }
 
     /// The colour and width of the line round a card, a pane or a button.
     pub fn edge(&self) -> (Color, f32) {
-        self.outline.map_or((self.line, 1.0), |pen| (pen, PEN))
+        let width = match self.stuff {
+            Some(Stuff::Paper) => PEN,
+            Some(Stuff::Slate) => 1.6,
+            Some(Stuff::Cork) | None => 1.0,
+        };
+        (self.outline.unwrap_or(self.line), width)
     }
 
     /// `radius` on all four corners; on Notebook each a little different, as a hand draws them.
     pub fn corners(&self, radius: f32) -> Radius {
-        if !self.paper() {
-            return radius.into();
+        match self.stuff {
+            Some(Stuff::Paper) => {}
+            // A sheet has cut corners, a button on it round ones.
+            Some(Stuff::Cork) if (R_CONTROL + 1.0..100.0).contains(&radius) => {
+                return boards::SHEET.into();
+            }
+            _ => return radius.into(),
         }
         let [a, b, c, d] = if radius > 100.0 {
             [12.0, 10.0, 13.0, 10.0]
@@ -173,13 +238,74 @@ impl Look {
 
     /// The quiet ring of a panel, which is the pen line on Notebook.
     pub fn ringed(&self, radius: f32) -> Border {
-        if self.paper() {
-            return self.outlined(radius);
+        match self.stuff {
+            Some(Stuff::Paper) => return self.outlined(radius),
+            // The chalk line is drawn over it, and a pinned sheet has only its shadow.
+            Some(Stuff::Slate | Stuff::Cork) => {
+                return Border {
+                    radius: self.corners(radius),
+                    ..Border::default()
+                };
+            }
+            None => {}
         }
         Border {
             color: self.ring,
             width: 1.0,
             radius: radius.into(),
+        }
+    }
+
+    /// What lies under a pane or a panel: a pinned sheet's shadow on Cork board.
+    pub fn pinned(&self) -> iced::Shadow {
+        if self.stuff == Some(Stuff::Cork) {
+            boards::sheet_shadow(self.light)
+        } else {
+            iced::Shadow::default()
+        }
+    }
+
+    /// The ink of a section's title.
+    pub fn title_ink(&self) -> Color {
+        match self.stuff {
+            // Pink chalk is kept for titles.
+            Some(Stuff::Slate) if !self.light => of(0xffc3d4),
+            Some(Stuff::Slate | Stuff::Cork) => self.needs_ink,
+            _ => self.accent_ink,
+        }
+    }
+
+    /// The edge of the chosen row in a side menu.
+    pub fn chosen(&self) -> Border {
+        match self.stuff {
+            Some(Stuff::Paper) => self.outlined(R_PILL),
+            // A note stuck on Cork board has corners.
+            Some(Stuff::Cork) => Border {
+                radius: 2.0.into(),
+                ..Border::default()
+            },
+            _ => Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+        }
+    }
+
+    /// The chosen row of a side menu: on Chalkboard `row` is hatched with chalk instead of filled.
+    pub(super) fn marked_row<'a, M: 'a>(&self, row: Element<'a, M>, height: f32) -> Element<'a, M> {
+        if self.stuff == Some(Stuff::Slate) {
+            hatched(self, row, height)
+        } else {
+            row
+        }
+    }
+
+    /// What fills that row.
+    pub(super) fn marked_fill(&self, fill: Color) -> Color {
+        if self.stuff == Some(Stuff::Slate) {
+            Color::TRANSPARENT
+        } else {
+            fill
         }
     }
 
@@ -197,7 +323,7 @@ impl Look {
 
     /// The colour of bars, rings and ticks: the pen on Notebook, whose fill is a darker ink.
     pub fn bar_ink(&self) -> Color {
-        if self.paper() {
+        if matches!(self.stuff, Some(Stuff::Paper | Stuff::Cork)) {
             self.accent_ink
         } else {
             self.p.accent
@@ -214,7 +340,41 @@ pub struct Page {
     pub side: f32,
     /// Where the first row of the sidebar's list ends, and how far the list is scrolled.
     pub first: f32,
+    /// Where that list starts, and how much room is under it.
+    pub list: (f32, f32),
     pub scrolled: f32,
+    /// Whether the page's words stand on the page itself, and not on terminals of their own.
+    pub sheet: bool,
+    /// How high the row of tabs over a single terminal is, and how much room the docked panel takes at the right.
+    pub tabs: f32,
+    pub panel: f32,
+}
+
+/// What lies behind a window: what it is made of, whether it is light, and the page on it; none for a small picture.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Ground {
+    pub stuff: Stuff,
+    pub light: bool,
+    pub page: Option<Page>,
+}
+
+impl Ground {
+    /// In a layer of its own: a picture lies over everything else of its layer.
+    pub fn draw(self, renderer: &mut Renderer, bounds: Rectangle) {
+        renderer.with_layer(bounds, |renderer| self.paint(renderer, bounds));
+    }
+
+    fn paint(self, renderer: &mut Renderer, bounds: Rectangle) {
+        match (self.stuff, self.page) {
+            (Stuff::Paper, Some(page)) => rule_page(renderer, bounds, self.light, page),
+            (Stuff::Paper, None) => rule_card(renderer, bounds, self.light),
+            (Stuff::Cork, page) => cork_page(renderer, bounds, self.light, page),
+            (Stuff::Slate, _) => {}
+        }
+        if self.page.is_some() && self.stuff != Stuff::Paper {
+            sunk(renderer, bounds);
+        }
+    }
 }
 
 fn stroke(renderer: &mut Renderer, bounds: Rectangle, color: Color) {
@@ -237,7 +397,7 @@ fn rules(top: f32, bottom: f32, at: f32) -> impl Iterator<Item = f32> {
 }
 
 /// Rules `bounds`. The part under the sidebar moves with the sidebar's list.
-pub(super) fn rule_page(renderer: &mut Renderer, bounds: Rectangle, light: bool, page: Page) {
+fn rule_page(renderer: &mut Renderer, bounds: Rectangle, light: bool, page: Page) {
     let inks = inks(light);
     let (top, bottom) = (bounds.y + page.top, bounds.y + bounds.height);
     let line = |x: f32, y: f32, width: f32| Rectangle {
@@ -247,11 +407,14 @@ pub(super) fn rule_page(renderer: &mut Renderer, bounds: Rectangle, light: bool,
         height: 1.0,
     };
     let at = bounds.y + page.first;
-    for y in rules(top, bottom, at - page.scrolled) {
+    // Words elsewhere do not stand on the rules, so those are only where the list's rows do and between terminals.
+    let (from, to) = (bounds.y + page.list.0, bottom - page.list.1);
+    for y in rules(from, to, at - page.scrolled) {
         stroke(renderer, line(bounds.x, y, page.side), inks.rule);
     }
     let right = bounds.x + page.side;
-    for y in rules(top, bottom, at) {
+    let between = rules(top, bottom, at).filter(|_| !page.sheet);
+    for y in between {
         stroke(
             renderer,
             line(right, y, bounds.width - page.side),
@@ -261,16 +424,16 @@ pub(super) fn rule_page(renderer: &mut Renderer, bounds: Rectangle, light: bool,
     if page.side > 0.0 {
         let margin = Rectangle {
             x: bounds.x + MARGIN,
-            y: top,
+            y: from,
             width: 1.0,
-            height: (bottom - top).max(0.0),
+            height: (to - from).max(0.0),
         };
         stroke(renderer, margin, inks.margin);
     }
 }
 
 /// A small ruled page, for the picture of the theme in Settings.
-pub(super) fn rule_card(renderer: &mut Renderer, bounds: Rectangle, light: bool) {
+fn rule_card(renderer: &mut Renderer, bounds: Rectangle, light: bool) {
     let inks = inks(light);
     let mut y = bounds.y + 20.0;
     while y < bounds.y + bounds.height - 8.0 {
@@ -287,7 +450,7 @@ pub(super) fn rule_card(renderer: &mut Renderer, bounds: Rectangle, light: bool)
 
 /// The colour of the rules under a terminal's rows, when it has them.
 pub fn terminal_rule(look: &Look) -> Option<Color> {
-    (look.paper() && lined()).then(|| inks(look.light).rule)
+    (look.stuff == Some(Stuff::Paper) && lined()).then(|| inks(look.light).rule)
 }
 
 /// Rules under the rows of a terminal, `row` high, from `from` down to the end of `within`.
@@ -324,12 +487,12 @@ struct Coil {
 #[derive(Default)]
 struct Drawn {
     cache: Cache,
-    of: Cell<Option<([u8; 4], u32)>>,
+    of: Cell<Option<([u8; 4], [u32; 4])>>,
 }
 
 /// The coil down the window's left edge, or an empty place that keeps the page beside it the same one.
 pub fn coil<'a, M: 'a>(look: &Look, page: Page) -> Element<'a, M> {
-    if !look.paper() || binding() <= 0.0 {
+    if look.stuff != Some(Stuff::Paper) || insets().left <= 0.0 {
         return Space::new().into();
     }
     Canvas::new(Coil {
@@ -345,7 +508,8 @@ pub fn coil<'a, M: 'a>(look: &Look, page: Page) -> Element<'a, M> {
 impl Coil {
     fn paint(&self, frame: &mut Frame, height: f32) {
         frame.fill_rectangle(Point::ORIGIN, frame.size(), self.base);
-        for y in rules(self.page.top, height, self.page.first) {
+        let (from, under) = self.page.list;
+        for y in rules(from, height - under, self.page.first - self.page.scrolled) {
             frame.fill_rectangle(
                 Point::new(0.0, y),
                 iced::Size::new(BINDING, 1.0),
@@ -389,7 +553,9 @@ impl<M> canvas::Program<M> for Coil {
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let of = Some((self.base.into_rgba8(), self.page.first.to_bits()));
+        let page = self.page;
+        let places = [page.first, page.scrolled, page.list.0, page.list.1];
+        let of = Some((self.base.into_rgba8(), places.map(f32::to_bits)));
         if state.of.replace(of) != of {
             state.cache.clear();
         }
@@ -412,20 +578,27 @@ mod tests {
             ..Settings::default()
         };
         lay(&settings);
-        assert_eq!(binding(), BINDING);
+        assert_eq!(insets().left, BINDING);
         assert_eq!(terminal_row(13.0), 24.0);
         assert_eq!(list_row(52.0, 2.0), 62.0);
         assert_eq!(list_row(32.0, 2.0), 30.0);
         settings.lantern.notebook.spiral = false;
         settings.lantern.notebook.writing = Writing::Plain;
         lay(&settings);
-        assert_eq!((binding(), terminal_row(13.0)), (0.0, 17.0));
+        assert_eq!((insets().left, terminal_row(13.0)), (0.0, 17.0));
         settings.theme = Name::Crystal;
         settings.lantern.notebook = Default::default();
         lay(&settings);
         assert!(!on());
-        assert_eq!((binding(), terminal_row(13.0)), (0.0, 17.0));
+        assert_eq!((insets().left, terminal_row(13.0)), (0.0, 17.0));
         assert_eq!(list_row(52.0, 2.0), 52.0);
+        settings.theme = Name::Corkboard;
+        lay(&settings);
+        assert!(on() && insets() == Padding::from(boards::FRAME));
+        assert_eq!((terminal_row(13.0), list_row(52.0, 2.0)), (17.0, 52.0));
+        settings.lantern.frame = false;
+        lay(&settings);
+        assert_eq!(insets(), Padding::ZERO);
     }
 
     #[test]

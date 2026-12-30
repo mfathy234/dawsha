@@ -21,6 +21,8 @@ pub enum Member {
     Fold,
     Crystal,
     Notebook,
+    Chalkboard,
+    Corkboard,
 }
 
 /// How many sisters Lantern has.
@@ -44,7 +46,7 @@ struct Own {
 
 impl Member {
     /// Every member, in the order Settings shows them.
-    pub const ALL: [Member; 12] = [
+    pub const ALL: [Member; 14] = [
         Member::Lantern,
         Member::Harbor,
         Member::Hearth,
@@ -57,6 +59,8 @@ impl Member {
         Member::Fold,
         Member::Crystal,
         Member::Notebook,
+        Member::Chalkboard,
+        Member::Corkboard,
     ];
 
     /// The member `theme` belongs to; Lantern for a theme outside the family.
@@ -73,6 +77,8 @@ impl Member {
             Theme::Fold | Theme::FoldLight => Member::Fold,
             Theme::Crystal | Theme::CrystalLight => Member::Crystal,
             Theme::Notebook | Theme::NotebookLight => Member::Notebook,
+            Theme::Chalkboard | Theme::ChalkboardLight => Member::Chalkboard,
+            Theme::Corkboard | Theme::CorkboardLight => Member::Corkboard,
             _ => Member::Lantern,
         }
     }
@@ -104,6 +110,10 @@ impl Member {
             (Member::Crystal, true) => Theme::CrystalLight,
             (Member::Notebook, false) => Theme::Notebook,
             (Member::Notebook, true) => Theme::NotebookLight,
+            (Member::Chalkboard, false) => Theme::Chalkboard,
+            (Member::Chalkboard, true) => Theme::ChalkboardLight,
+            (Member::Corkboard, false) => Theme::Corkboard,
+            (Member::Corkboard, true) => Theme::CorkboardLight,
         }
     }
 
@@ -121,6 +131,8 @@ impl Member {
             Member::Fold => "Fold",
             Member::Crystal => "Crystal",
             Member::Notebook => "Notebook",
+            Member::Chalkboard => "Chalkboard",
+            Member::Corkboard => "Cork board",
         }
     }
 
@@ -139,6 +151,8 @@ impl Member {
             Member::Fold => "A crease of amethyst in dark graphite",
             Member::Crystal => "Clear panes of glass over soft colour",
             Member::Notebook => "Lined paper, a blue pen and handwritten titles",
+            Member::Chalkboard => "Chalk on slate; a white board and markers by day",
+            Member::Corkboard => "Sheets pinned to cork, and tasks on sticky notes",
         }
     }
 
@@ -157,6 +171,8 @@ impl Member {
             Member::Fold => "fold",
             Member::Crystal => "crystal",
             Member::Notebook => "notebook",
+            Member::Chalkboard => "chalkboard",
+            Member::Corkboard => "corkboard",
         }
     }
 
@@ -175,6 +191,8 @@ impl Member {
             Member::Fold => Some(8),
             Member::Crystal => Some(9),
             Member::Notebook => Some(10),
+            Member::Chalkboard => Some(11),
+            Member::Corkboard => Some(12),
         }
     }
 
@@ -204,6 +222,10 @@ impl Member {
             (Member::Crystal, true) => &late::CRYSTAL_LIGHT,
             (Member::Notebook, false) => &late::NOTEBOOK_DARK,
             (Member::Notebook, true) => &late::NOTEBOOK_LIGHT,
+            (Member::Chalkboard, false) => &late::CHALKBOARD_DARK,
+            (Member::Chalkboard, true) => &late::CHALKBOARD_LIGHT,
+            (Member::Corkboard, false) => &late::CORKBOARD_DARK,
+            (Member::Corkboard, true) => &late::CORKBOARD_LIGHT,
         }
     }
 
@@ -264,6 +286,18 @@ impl Member {
             (Member::Notebook, true) => {
                 (0x2430c0, 0x2f3bd0, 0xffffff, 0x8f3d00, [0x2f3bd0, 0xf59a3a])
             }
+            (Member::Chalkboard, false) => {
+                (0xffe48f, 0xf4f2e8, 0x22302b, 0xffb59c, [0xf4f2e8, 0xffb59c])
+            }
+            (Member::Chalkboard, true) => {
+                (0x0a53af, 0x0a53af, 0xffffff, 0xb3261a, [0x0a53af, 0xb3261a])
+            }
+            (Member::Corkboard, false) => {
+                (0x8cc7ff, 0x1f6fb8, 0xffffff, 0xffb59a, [0x1f6fb8, 0xffb59a])
+            }
+            (Member::Corkboard, true) => {
+                (0x14508f, 0x1b5fa6, 0xffffff, 0x8a2d0a, [0x1b5fa6, 0xe8763c])
+            }
         };
         Some(Own {
             ink,
@@ -292,7 +326,7 @@ impl Member {
             on_fill: main.on_fill,
             // Ink this dark would only grey the light page, so its highlighter has a colour of its own.
             key: match self {
-                Member::Notebook => hex(own.glow[1]),
+                Member::Notebook | Member::Corkboard => hex(own.glow[1]),
                 _ => hex(own.second),
             },
         };

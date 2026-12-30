@@ -151,7 +151,11 @@ fn head<'a>(look: &Look, label: &'static str, ink: Ink, count: Option<String>) -
 
 /// The heading over the projects is a title where titles are handwritten.
 fn head_role() -> Role {
-    ui::paper::or(Role::SectionTitle, Role::Secondary)
+    if ui::paper::on() {
+        Role::SectionTitle
+    } else {
+        Role::Secondary
+    }
 }
 
 fn projects_head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
@@ -164,9 +168,15 @@ fn projects_head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         matches!(app.sidebar.menu, Some(Menu::Sort(_))),
         Some(open(Menu::Sort(y))),
     );
+    // Written by hand it is a title, in the ink titles have.
+    let head_ink = if ui::paper::on() {
+        Ink::Text
+    } else {
+        Ink::Text3
+    };
     container(
         row![
-            container(ui::line(look, head_role(), Ink::Text3, "Projects")).width(Length::Fill),
+            container(ui::line(look, head_role(), head_ink, "Projects")).width(Length::Fill),
             sort
         ]
         .align_y(Alignment::Center),

@@ -95,6 +95,9 @@ pub fn row_shell<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let selected = spec.selected;
+    // On Chalkboard the row is hatched with chalk behind its words.
+    let hatched = selected && look.stuff == Some(super::paper::Stuff::Slate);
+    let height = spec.height;
     let foot = spec.foot;
     let face = super::press::press(
         container(content)
@@ -114,6 +117,7 @@ pub fn row_shell<'a, M: Clone + 'a>(
     .on_press(spec.on_press)
     .style(move |_, status| {
         let (bg, edge) = match status {
+            _ if hatched => (Color::TRANSPARENT, Color::TRANSPARENT),
             _ if selected => (look.tab_fill, Color::TRANSPARENT),
             iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => {
                 (look.hover, Color::TRANSPARENT)
@@ -131,8 +135,13 @@ pub fn row_shell<'a, M: Clone + 'a>(
             ..iced::widget::button::Style::default()
         }
     });
+    let face: Element<'a, M> = if hatched {
+        super::paper::hatched(&look, face.into(), height)
+    } else {
+        face.into()
+    };
     let body: Element<'a, M> = match actions {
-        None => face.into(),
+        None => face,
         Some(actions) => {
             let tray = container(actions).style(move |_| filled(look.p.raised, R_PILL));
             stack![
@@ -327,7 +336,7 @@ pub fn nav_row_ending<'a, M: Clone + 'a>(
     let ink = if current { Ink::Text } else { Ink::Text2 };
     let mut content = row![
         container(lead).center_x(Length::Fixed(20.0)),
-        container(line(&look, Role::Body, ink, label.into()))
+        container(line(&look, Role::Nav, ink, label.into()))
             .width(Length::Fill)
             .clip(true),
     ]
@@ -372,8 +381,13 @@ pub fn nav_current<'a, M: Clone + 'a>(
     label: &'static str,
     on_press: M,
 ) -> Element<'a, M> {
-    let paint = (look.accent_soft, look.accent_soft_hover, look.accent_ink);
-    pill((icon, label), NAV_ROW, paint, on_press)
+    let paint = (
+        look.marked_fill(look.accent_soft),
+        look.marked_fill(look.accent_soft_hover),
+        look.accent_ink,
+    );
+    let shape = (NAV_ROW, Role::Nav, look.chosen());
+    look.marked_row(pill((icon, label), shape, paint, on_press), NAV_ROW)
 }
 
 /// The height of the frame's New session button.
@@ -383,16 +397,24 @@ pub const NEW_PILL: f32 = 36.0;
 pub fn new_pill<'a, M: Clone + 'a>(look: &Look, on_press: M) -> Element<'a, M> {
     let hover = super::look::mix(Color::WHITE, look.p.accent, 10.0);
     let paint = (look.p.accent, hover, look.p.on_accent);
-    pill((icons::PLUS, "New session"), NEW_PILL, paint, on_press)
+    let shape = (NEW_PILL, Role::Body, rounded(R_PILL));
+    pill((icons::PLUS, "New session"), shape, paint, on_press)
+}
+
+fn rounded(radius: f32) -> Border {
+    Border {
+        radius: radius.into(),
+        ..Border::default()
+    }
 }
 
 fn pill<'a, M: Clone + 'a>(
     (icon, label): (icons::Icon, &'static str),
-    height: f32,
+    (height, role, border): (f32, Role, Border),
     (rest, hover, ink): (Color, Color, Color),
     on_press: M,
 ) -> Element<'a, M> {
-    let (size, _, font) = super::Role::Body.metrics();
+    let (size, _, font) = role.metrics();
     let content = row![
         container(super::icon_sized(icon, ICON_MD, ink)).center_x(Length::Fixed(20.0)),
         iced::widget::text(label).size(size).font(font).color(ink),
@@ -416,10 +438,7 @@ fn pill<'a, M: Clone + 'a>(
         iced::widget::button::Style {
             background: Some(Background::Color(bg)),
             text_color: ink,
-            border: Border {
-                radius: R_PILL.into(),
-                ..Border::default()
-            },
+            border,
             ..iced::widget::button::Style::default()
         }
     })

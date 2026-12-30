@@ -17,6 +17,8 @@ pub const FILES: &[&[u8]] = &[
     include_bytes!("../../assets/fonts/dawsha-arabic-500.ttf"),
     include_bytes!("../../assets/fonts/dawsha-arabic-600.ttf"),
     include_bytes!("../../assets/fonts/patrick-hand-400.ttf"),
+    include_bytes!("../../assets/fonts/gochi-hand-400.ttf"),
+    include_bytes!("../../assets/fonts/permanent-marker-400.ttf"),
     include_bytes!("../../assets/fonts/dawsha-hand-mono-400.ttf"),
     include_bytes!("../../assets/fonts/dawsha-hand-mono-700.ttf"),
 ];
@@ -135,9 +137,14 @@ pub fn mono() -> Font {
     named(choice().code.unwrap_or("JetBrains Mono"))
 }
 
-/// Notebook's handwritten titles; the face has one weight.
+/// The handwritten titles of Notebook, Chalkboard and Cork board; each face has one weight.
 pub fn hand() -> Font {
-    named("Patrick Hand")
+    use super::paper::Stuff;
+    match super::paper::stuff() {
+        Some(Stuff::Slate) => named("Gochi Hand"),
+        Some(Stuff::Cork) => named("Permanent Marker"),
+        _ => named("Patrick Hand"),
+    }
 }
 
 /// How wide a cell of the handwritten terminal face is, against its size.

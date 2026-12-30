@@ -31,7 +31,9 @@ pub enum Role {
     Name,
     /// 13/20 regular: default text.
     Body,
-    /// 13/20 medium: buttons, nav, tabs and field labels.
+    /// 13/20 regular: the name of a page in a side menu; handwritten and larger on Notebook and the boards.
+    Nav,
+    /// 13/20 medium: buttons, tabs and field labels.
     Label,
     /// 12/16 regular: second lines, help text and footers.
     Secondary,
@@ -54,17 +56,22 @@ impl Role {
 
     /// Size and line height of a title written by hand on Notebook. The face is small for its size.
     fn handwritten(self) -> Option<(f32, f32)> {
-        if !super::paper::on() {
-            return None;
-        }
-        Some(match self {
+        use super::paper::Stuff;
+        let share = match super::paper::stuff()? {
+            Stuff::Paper => 1.0,
+            Stuff::Slate => 1.12,
+            Stuff::Cork => 0.86,
+        };
+        let (size, line): (f32, f32) = match self {
             Role::Hero => (38.0, 40.0),
             Role::Display => (32.0, 32.0),
             Role::PageTitle => (26.0, 28.0),
             Role::DialogTitle => (21.0, 24.0),
             Role::SectionTitle | Role::Name => (20.0, 20.0),
+            Role::Nav => (18.0, 20.0),
             _ => return None,
-        })
+        };
+        Some(((size * share).round(), line))
     }
 
     /// [`Role::metrics`] for `content`: Arabic keeps the printed size, as the handwriting has no Arabic letters.
@@ -85,7 +92,7 @@ impl Role {
             Role::DialogTitle => (16.0, 24.0, fonts::ui_semi()),
             Role::SectionTitle => (14.0, 20.0, fonts::ui_semi()),
             Role::CardTitle | Role::Name => (13.0, 20.0, fonts::ui_semi()),
-            Role::Body => (13.0, 20.0, fonts::ui()),
+            Role::Body | Role::Nav => (13.0, 20.0, fonts::ui()),
             Role::Label => (13.0, 20.0, fonts::ui_medium()),
             Role::Secondary => (12.0, 16.0, fonts::ui()),
             Role::Caption => (11.0, 14.0, fonts::ui_medium()),
@@ -113,16 +120,16 @@ pub fn t<'a>(look: &Look, role: Role, content: impl IntoFragment<'a>) -> Text<'a
 pub fn tc<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a>) -> Text<'a> {
     let content = content.into_fragment();
     let (size, line, font) = role.metrics_of(&content);
-    // A section's title is written with the pen's own ink.
-    let ink = match (role, ink) {
-        (Role::SectionTitle, Ink::Text) if look.paper() => Ink::Accent,
-        _ => ink,
+    // A section's title is written with the pen's own ink, or the chalk kept for titles.
+    let color = match (role, ink) {
+        (Role::SectionTitle, Ink::Text) if look.paper() => look.title_ink(),
+        _ => look.ink(ink),
     };
     text(content)
         .size(size)
         .line_height(LineHeight::Absolute(Pixels(line)))
         .font(font)
-        .color(look.ink(ink))
+        .color(color)
 }
 
 /// The font `content` is drawn in: the Arabic face when it holds Arabic, otherwise `font`.

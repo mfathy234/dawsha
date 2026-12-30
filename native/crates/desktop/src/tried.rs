@@ -31,6 +31,16 @@ pub struct Shot {
     pub ratio: f32,
 }
 
+impl Shot {
+    /// The larger picture as a file's bytes.
+    pub fn encoded(&self) -> Option<bytes::Bytes> {
+        match &self.full {
+            Handle::Bytes(_, bytes) => Some(bytes.clone()),
+            _ => None,
+        }
+    }
+}
+
 /// One thing the agent tried.
 #[derive(Debug, Clone)]
 pub struct Tried {
@@ -84,8 +94,18 @@ pub struct Tries {
     pub compare: Option<CompareView>,
     /// What the person is being asked about removing: one title, or all of the session's.
     pub removing: Option<(SessionId, Option<String>)>,
+    /// The picture last copied, while its button says so.
+    pub copied: Option<Copied>,
     /// The marks drawn on pictures.
     pub marking: Marking,
+}
+
+/// Which picture of which tried thing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copied {
+    pub session: SessionId,
+    pub title: String,
+    pub before: bool,
 }
 
 /// The compare dialog of one check.

@@ -24,6 +24,8 @@ pub enum Mark {
         edge: Color,
         radius: iced::border::Radius,
     },
+    /// A thick line of chalk under the chosen item.
+    Line { color: Color },
     /// A rounded fill behind the chosen tab, `inset` in from its top and bottom.
     Tab { fill: Color, inset: f32 },
     /// A list's lit row, `inset` in from its sides.
@@ -289,6 +291,19 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Slide<'a, M> {
                         color: edge,
                         width: if edge.a > 0.0 { 1.0 } else { 0.0 },
                         radius,
+                    },
+                ),
+                Mark::Line { color } => (
+                    Rectangle {
+                        x: r.x + 8.0,
+                        y: r.y + r.height - 4.0,
+                        width: (r.width - 16.0).max(0.0),
+                        height: 3.0,
+                    },
+                    color,
+                    Border {
+                        radius: 1.5.into(),
+                        ..Border::default()
                     },
                 ),
                 Mark::Tab { fill, inset } => (
