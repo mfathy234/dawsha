@@ -82,8 +82,17 @@ pub struct Label {
     /// How far it went up to make room.
     lift: f32,
     /// Print on something in the room: how high it is, and the part of the picture it stays in. `at` is then its
-    /// upper left corner.
+    /// upper left corner, or its upper right one where the words end there.
     print: Option<(f32, Rectangle)>,
+    ends: bool,
+}
+
+impl Label {
+    /// The same print, ending at its place and not starting there: for words read from right to left.
+    pub fn ending(mut self, ends: bool) -> Self {
+        self.ends = ends;
+        self
+    }
 }
 
 impl Label {
@@ -146,6 +155,7 @@ fn label(words: &str, role: Role, ink: Color, plate: Color, at: Point) -> Label 
         key: (0, 0),
         lift: 0.0,
         print: None,
+        ends: false,
     }
 }
 
@@ -435,19 +445,20 @@ fn plate(renderer: &mut Renderer, bounds: Rectangle, color: Color) {
 
 fn write(renderer: &mut Renderer, words: &str, role: Role, ink: Color, at: Point, clip: Rectangle) {
     let (size, line, _) = role.metrics();
-    sized(renderer, words, (role, size, line), ink, at, clip);
+    let face = ((role, size, line), Alignment::Left);
+    sized(renderer, words, face, ink, at, clip);
 }
 
 /// The same in the font of `role`, as large as asked.
 fn sized(
     renderer: &mut Renderer,
     words: &str,
-    (role, size, line): (Role, f32, f32),
+    ((role, size, line), side): ((Role, f32, f32), Alignment),
     ink: Color,
     at: Point,
     clip: Rectangle,
 ) {
-    let (_, _, font) = role.metrics();
+    let font = crate::ui::typo::font_for(words, role.metrics().2);
     renderer.fill_text(
         Text {
             content: words.to_string(),
@@ -455,7 +466,7 @@ fn sized(
             size: Pixels(size),
             line_height: LineHeight::Absolute(Pixels(line)),
             font,
-            align_x: Alignment::Left,
+            align_x: side,
             align_y: Vertical::Top,
             shaping: Shaping::Advanced,
             wrapping: Wrapping::None,
@@ -475,7 +486,19 @@ fn prints(renderer: &mut Renderer, labels: &[Label], clip: Rectangle) {
                 .and_then(|(size, within)| Some((size, clip.intersection(&within)?)));
             if let Some((size, within)) = part {
                 let face = (label.role, size, size * 1.2);
-                sized(renderer, &label.words, face, label.ink, label.at, within);
+                let side = if label.ends {
+                    Alignment::Right
+                } else {
+                    Alignment::Left
+                };
+                sized(
+                    renderer,
+                    &label.words,
+                    (face, side),
+                    label.ink,
+                    label.at,
+                    within,
+                );
             }
         }
     });

@@ -11,7 +11,6 @@ use super::facts::{Room, Who, Worker};
 use super::gpu::{Frame, LAMPS, ROUND, SCENE};
 use super::looks::Style;
 use super::math::{flat, looking, mul, unit, V3};
-use super::office;
 use super::people::{self, Doing, Pose};
 use super::persons::{self, Flesh};
 use super::planners::Planners;
@@ -59,6 +58,8 @@ pub struct Moment<'a> {
     pub planners: &'a Planners,
     /// How high the picture is, in pixels: it says from how far the cards can be read.
     pub high: f32,
+    /// The page on the board of the person's office.
+    pub slate: &'a super::slate::Slate,
 }
 
 struct Out {
@@ -109,7 +110,8 @@ impl Moment<'_> {
                 self.desk(&mut out, sight, room, desk);
             }
         }
-        office::board(&mut out.solid, self.rooms);
+        let read = super::slate::reads(&sight.lens, self.high);
+        super::slate::draw(&mut out.solid, self.slate, read);
         super::planning_draw::draw(self, sight, &mut out.solid, &mut out.flesh);
         self.cat.draw(&mut out.solid, self.time, self.style.bed());
         self.corridor(&mut out);

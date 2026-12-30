@@ -15,6 +15,7 @@ use super::math::V3;
 use super::office::BELL;
 use super::planners::{Does, Figure, Planners};
 use super::planning;
+use super::slate;
 use super::staff::{Guest, Staff};
 use super::stage::View;
 use super::weapon::Weapon;
@@ -48,6 +49,8 @@ pub enum Near {
     Bell,
     /// The board of a planning room: before it the mouse is the person's, for the panel beside the picture.
     Board,
+    /// The board in the person's own office, which turns to its next page.
+    Slate,
 }
 
 pub struct World {
@@ -253,11 +256,14 @@ impl World {
             .filter_map(|spot| self.before(planning::middle(spot.x, spot.z), READS))
             .map(|far| (far + BEHIND, Near::Board))
             .min_by(|a, b| a.0.total_cmp(&b.0));
+        let slate = self.before(slate::MIDDLE, slate::NEAR);
+        let slate = slate.map(|far| (far + BEHIND, Near::Slate));
         worker
             .into_iter()
             .chain(cat)
             .chain(bell)
             .chain(board)
+            .chain(slate)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, near)| near)
     }
@@ -269,6 +275,9 @@ impl World {
                 labels::hint(lens, "Pet Mar3y", at)
             }
             Near::Bell => labels::hint(lens, "Call everyone", [BELL.0, 24.0, BELL.1]),
+            Near::Slate => {
+                labels::hint(lens, "Next page", [slate::MIDDLE.0, 12.0, slate::MIDDLE.1])
+            }
             Near::Board => {
                 let boards = self.plan.spots.iter().filter(|spot| spot.board.is_some());
                 let (x, z) = boards
@@ -313,11 +322,13 @@ impl World {
             let reach = edge.map_or(least, |edge| middle.distance(edge).max(least));
             Some(middle.distance(at) / reach)
         };
-        workers
+        let on = workers
             .chain([cat, bell])
             .filter_map(|(who, place, least)| Some((far(place, least)?, who)))
             .filter(|(far, _)| *far < 1.0)
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, who)| who)
+            .map(|(_, who)| who);
+        // The board of the office is behind everybody: it counts where nobody else is under the click.
+        on.or_else(|| slate::holds(lens, at).then_some(Near::Slate))
     }
 }

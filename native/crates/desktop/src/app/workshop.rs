@@ -41,6 +41,8 @@ pub struct WorkshopState {
     /// goes up with each press.
     pub stand: Option<(u64, bool)>,
     pub stands: u32,
+    /// The page the person turned the board of their office to; None shows the first that has something.
+    pub page: Option<crate::workshop::slate::Page>,
 }
 
 /// The bar over the terminal of a card.
@@ -370,6 +372,11 @@ fn walk(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
             call(app);
             return Task::none();
         }
+        WorkshopMsg::Stage(StageMsg::Page) => {
+            let shown = super::workshop_slate::slate(app, &building(app).0).page;
+            app.workshop.page = Some(shown.next());
+            return Task::none();
+        }
         WorkshopMsg::Stage(said) if app.workshop.review.is_some() => {
             review(app, said);
             return Task::none();
@@ -413,6 +420,7 @@ fn walk(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
             | StageMsg::Gathered
             | StageMsg::Turn(_)
             | StageMsg::Type
+            | StageMsg::Page
             | StageMsg::NoCard,
         )
         | WorkshopMsg::View(_)

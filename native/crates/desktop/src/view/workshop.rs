@@ -173,6 +173,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let empty = rooms.is_empty() && plans.is_empty();
     let stands = app.workshop.stands;
     let view = View {
+        slate: crate::app::workshop_slate::slate(app, &rooms),
         rooms,
         day: app.settings.workshop.light.is_day(look.light),
         decor: app.settings.workshop.decor,

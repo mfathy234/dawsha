@@ -215,6 +215,7 @@ mod work;
 pub mod workshop;
 pub mod workshop_helper;
 pub mod workshop_plan;
+pub mod workshop_slate;
 mod worktree_flow;
 
 use std::sync::Arc;

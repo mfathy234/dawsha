@@ -34,6 +34,7 @@ mod planning_draw;
 pub mod review;
 mod scenery;
 pub mod sign;
+pub mod slate;
 mod staff;
 #[cfg(test)]
 mod staff_tests;
