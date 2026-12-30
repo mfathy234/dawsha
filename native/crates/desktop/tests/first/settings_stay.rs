@@ -158,6 +158,9 @@ fn a_change_in_settings_leaves_the_page_where_it_was() {
                     ));
                 }
             }
+            // Near the top: at the very end of a short page the end itself moves with the frame.
+            page.look(&[wheel(-5000.0)], Point::new(700.0, 400.0));
+            page.look(&[wheel(10.0)], Point::new(700.0, 400.0));
             for framed in [true, false, true] {
                 let (_, before) = page.look(&[], Point::ORIGIN);
                 let before = before.scrolled;

@@ -19,7 +19,7 @@ use dawsha_orchestrator::{Run, TaskState};
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
 use iced::widget::{column, container, row, space, Column, Row};
-use iced::{Color, Element, Length, Padding};
+use iced::{Element, Length, Padding};
 
 /// The panel beside the rooms, and the least width the rooms keep next to it.
 const PANEL: f32 = 360.0;
@@ -43,16 +43,6 @@ fn word(worker: &Worker) -> (String, Ink) {
         _ => Ink::Text3,
     };
     (words.to_lowercase(), ink)
-}
-
-fn screen_color(look: &Look, worker: &Worker) -> Color {
-    match worker.state {
-        _ if worker.limited => look.p.text3,
-        State::Needs => look.p.needs,
-        State::Working => look.p.working,
-        State::Done => look.p.done,
-        State::Idle | State::Exited => look.p.text3,
-    }
 }
 
 /// Who has nothing to do is away in the tea corner.
@@ -97,7 +87,7 @@ fn seat<'a>(app: &App, look: &Look, worker: &Worker, chosen: bool, wide: f32) ->
     });
     let desk = desk(
         look,
-        screen_color(look, worker),
+        ui::desk::glow(look, worker),
         sitter,
         worker.helpers.len(),
     );

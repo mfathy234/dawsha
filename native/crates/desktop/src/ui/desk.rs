@@ -4,6 +4,8 @@ use super::blocks::swatch;
 use super::look::Look;
 use super::plate::plate;
 use super::tokens::{R_CONTROL, R_PILL, SP1, SP2};
+use crate::frame::model::State;
+use crate::workshop::Worker;
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row};
 use iced::{Color, Element, Length};
@@ -20,6 +22,17 @@ const DOTS: usize = 3;
 pub struct Sitter<'a, M> {
     pub mark: Element<'a, M>,
     pub needs: bool,
+}
+
+/// The colour of a worker's screen, by how it stands.
+pub fn glow(look: &Look, worker: &Worker) -> Color {
+    match worker.state {
+        _ if worker.limited => look.p.text3,
+        State::Needs => look.p.needs,
+        State::Working => look.p.working,
+        State::Done => look.p.done,
+        State::Idle | State::Exited => look.p.text3,
+    }
 }
 
 pub fn desk<'a, M: 'a>(

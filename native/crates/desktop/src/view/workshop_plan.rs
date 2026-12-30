@@ -21,7 +21,7 @@ fn send(message: OrchUiMsg) -> Msg {
     Msg::OrchUi(message)
 }
 
-fn button<'a>(look: &Look, kind: Kind, words: impl Into<String>, on: Msg) -> Element<'a, Msg> {
+fn press<'a>(look: &Look, kind: Kind, words: impl Into<String>, on: Msg) -> Element<'a, Msg> {
     ui::btn(look, kind, words)
         .size(ui::Size::Md)
         .on_press(on)
@@ -60,7 +60,7 @@ fn tasks(count: usize) -> &'static str {
 
 fn open<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
     let open = send(OrchUiMsg::Open(run.id.clone()));
-    button(look, Kind::Ghost, "Open the run", open)
+    press(look, Kind::Ghost, "Open the run", open)
 }
 
 /// The question that waits for the person, with its answers. Only the person's press answers it.
@@ -91,16 +91,11 @@ fn asked<'a>(app: &App, look: &Look, run: &Run, question: &Question) -> Element<
         };
         let short = words::cut(option, NAME_SHOWN);
         let on = answer(option, questions::yes_no(option));
-        buttons.push(button(look, kind, short, on));
+        buttons.push(press(look, kind, short, on));
     }
     if question.options.is_empty() {
-        buttons.push(button(
-            look,
-            Kind::Primary,
-            "Yes",
-            answer("Yes", Some(true)),
-        ));
-        buttons.push(button(look, Kind::Default, "No", answer("No", Some(false))));
+        buttons.push(press(look, Kind::Primary, "Yes", answer("Yes", Some(true))));
+        buttons.push(press(look, Kind::Default, "No", answer("No", Some(false))));
     }
     buttons.push(open(look, run));
     let remember = ui::check(
@@ -137,7 +132,7 @@ fn state<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
                 ),
                 vec![
                     agree,
-                    button(look, Kind::Default, "Change the plan", change),
+                    press(look, Kind::Default, "Change the plan", change),
                 ],
             )
         }
@@ -159,7 +154,7 @@ fn state<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
                 "Paused",
                 format!("{done} of {all} done. Nothing new starts while the run is paused."),
                 vec![
-                    button(look, Kind::Primary, "Resume", resume),
+                    press(look, Kind::Primary, "Resume", resume),
                     open(look, run),
                 ],
             )
@@ -172,7 +167,7 @@ fn state<'a>(look: &Look, run: &Run) -> Element<'a, Msg> {
                     "{done} of {all} {} passed their checks. Nothing is merged until you say so.",
                     tasks(all)
                 ),
-                vec![button(look, Kind::Primary, "Review the changes", review)],
+                vec![press(look, Kind::Primary, "Review the changes", review)],
             )
         }
         RunState::Stopped => (
