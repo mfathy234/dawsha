@@ -17,9 +17,13 @@ const FAINT: Color = Color::from_rgb8(0x5f, 0x73, 0x6b);
 /// The colour of "Needs you", dark enough for the pale paper.
 const NEEDS: Color = Color::from_rgb8(0xa8, 0x4a, 0x12);
 /// How far to each side and how high somebody reaches who may stand before a card: a person, and a little figure.
-pub const BODY: ((f32, f32), (f32, f32)) = ((4.6, 26.0), (3.6, 18.0));
+pub const BODY: ((f32, f32), (f32, f32)) = ((4.6, 23.6), (3.6, 18.0));
 /// How far the paper of a card stands out from the board.
 const OUT: f32 = 0.3;
+/// How far the heading of a column starts from its line, as its cards do, and how high its letters begin and end:
+/// clear of the first card, also seen from the side.
+const EDGE: f32 = (planning::COLUMN - CARD.0) / 2.0;
+const HEADING: (f32, f32) = (34.9, 33.2);
 /// The smallest part of the picture a card may take and still be printed on, across and down.
 const LEAST: (f32, f32) = (8.0, 3.0);
 
@@ -161,13 +165,13 @@ pub fn prints(lens: &Lens<'_>, world: &World, view: &View) -> Vec<Label> {
         let left = spot.x + planning::LEFT + planning::COLUMN * column.at();
         let right = left + planning::COLUMN;
         let top = spot.z + planning::FACE + OUT;
-        let Some(start) = seen(lens, [left + 1.0, 33.2, top]) else {
+        let Some(start) = seen(lens, [left + EDGE, HEADING.0, top]) else {
             continue;
         };
-        let Some(end) = seen(lens, [right - 1.0, 33.2, top]) else {
+        let Some(end) = seen(lens, [right - EDGE, HEADING.0, top]) else {
             continue;
         };
-        let Some(lower) = seen(lens, [left + 1.0, 31.5, top]) else {
+        let Some(lower) = seen(lens, [left + EDGE, HEADING.1, top]) else {
             continue;
         };
         let width = end.x - start.x;

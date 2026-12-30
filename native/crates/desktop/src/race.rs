@@ -621,7 +621,10 @@ fn same_folder(left: &str, right: &str) -> bool {
     std::path::absolute(left)
         .ok()
         .zip(std::path::absolute(right).ok())
-        .is_some_and(|(left, right)| left.eq_ignore_ascii_case(&right))
+        .is_some_and(|(left, right)| {
+            left.to_string_lossy()
+                .eq_ignore_ascii_case(&right.to_string_lossy())
+        })
 }
 
 /// Marks a chosen result without merging or changing any worktree.

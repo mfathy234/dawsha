@@ -4,7 +4,6 @@ use crate::agent_program::{find, AgentProgram};
 use crate::missions_ui::locator::Search;
 use crate::pane::Kind;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 /// The information needed to open a copy of an existing conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,7 +204,7 @@ fn new_copy_id() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let seed = NEXT.fetch_add(1, Ordering::Relaxed);
-    let make = |state: std::collections::hash_map::RandomState, salt| {
+    let make = |state: std::collections::hash_map::RandomState, salt: u8| {
         let mut hasher = state.build_hasher();
         std::time::SystemTime::now().hash(&mut hasher);
         std::process::id().hash(&mut hasher);

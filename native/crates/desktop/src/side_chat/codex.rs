@@ -1,6 +1,6 @@
 //! Turns every MCP server off for a Codex side chat, and finds the session such a copy wrote.
 
-use super::{load_markers, save_markers, CopyMarker};
+use super::{load_markers, save_markers, valid_session_id, CopyMarker};
 use crate::agent_program::{find, AgentProgram};
 use crate::missions_ui::locator::Search;
 use crate::pane::Kind;
@@ -165,7 +165,7 @@ fn check_codex_mcp(
         .map(String::as_str)
         .chain(base)
         .map(str::to_string)
-        .chain(disable)
+        .chain(disable.iter().cloned())
         .chain(list.map(str::to_string))
         .collect::<Vec<_>>();
     let remaining = CODEX_CHECK_LIMIT.saturating_sub(started.elapsed());
