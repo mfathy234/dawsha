@@ -75,17 +75,23 @@ pub fn park(
     entries.push(item.clone());
     entries.sort_by(|a, b| b.parked_at.cmp(&a.parked_at).then_with(|| b.id.cmp(&a.id)));
     write(folder, conversation, &entries)?;
-    Ok(item)
+    Ok(for_caller(item))
 }
 
 /// Lists drafts newest first. Damaged and newer files are moved aside before returning an error.
 pub fn list(folder: &Path, conversation: &str) -> Result<Vec<ParkedMessage>, String> {
-    read(folder, conversation)
+    Ok(read(folder, conversation)?
+        .into_iter()
+        .map(for_caller)
+        .collect())
 }
 
 /// Reads the newest draft without removing it.
 pub fn bring_newest(folder: &Path, conversation: &str) -> Result<Option<ParkedMessage>, String> {
-    Ok(read(folder, conversation)?.into_iter().next())
+    Ok(read(folder, conversation)?
+        .into_iter()
+        .next()
+        .map(for_caller))
 }
 
 /// Reads one named draft without removing it.
@@ -93,6 +99,7 @@ pub fn bring_one(folder: &Path, conversation: &str, id: &str) -> Result<ParkedMe
     read(folder, conversation)?
         .into_iter()
         .find(|item| item.id == id)
+        .map(for_caller)
         .ok_or_else(|| "That parked message is no longer there.".to_owned())
 }
 
@@ -112,6 +119,19 @@ fn name(path: &Path) -> String {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned()
+}
+
+fn for_caller(mut item: ParkedMessage) -> ParkedMessage {
+    let mut available = Vec::new();
+    for attachment in item.attachments.drain(..) {
+        if attachment.exists() {
+            available.push(attachment);
+        } else {
+            item.missing_attachments.push(name(&attachment));
+        }
+    }
+    item.attachments = available;
+    item
 }
 
 fn read(folder: &Path, conversation: &str) -> Result<Vec<ParkedMessage>, String> {
@@ -155,17 +175,6 @@ fn read(folder: &Path, conversation: &str) -> Result<Vec<ParkedMessage>, String>
     {
         return aside(&path, "damaged")
             .and(Err("Invalid attachment paths were kept aside.".into()));
-    }
-    for item in &mut entries {
-        let mut available = Vec::new();
-        for attachment in item.attachments.drain(..) {
-            if attachment.exists() {
-                available.push(attachment);
-            } else {
-                item.missing_attachments.push(name(&attachment));
-            }
-        }
-        item.attachments = available;
     }
     entries.sort_by(|a, b| b.parked_at.cmp(&a.parked_at).then_with(|| b.id.cmp(&a.id)));
     Ok(entries)
@@ -271,6 +280,31 @@ mod tests {
             list(&folder, "codex:thread-1").expect("still parked").len(),
             1
         );
+        std::fs::remove_dir_all(folder).expect("remove test folder");
+    }
+
+    #[test]
+    fn later_writes_keep_paths_for_temporarily_missing_files() {
+        let folder = folder();
+        std::fs::create_dir_all(&folder).expect("folder");
+        let attachment = folder.join("drive-file.txt");
+        park(
+            &folder,
+            "codex:drive",
+            "first",
+            std::slice::from_ref(&attachment),
+            1,
+        )
+        .expect("park first");
+        assert_eq!(
+            list(&folder, "codex:drive").expect("list")[0].missing_attachments,
+            vec!["drive-file.txt"]
+        );
+        park(&folder, "codex:drive", "second", &[], 2).expect("park second");
+        std::fs::write(&attachment, "back").expect("restore attachment");
+        let first = bring_one(&folder, "codex:drive", "0-1").expect("first message");
+        assert_eq!(first.attachments, vec![attachment]);
+        assert!(first.missing_attachments.is_empty());
         std::fs::remove_dir_all(folder).expect("remove test folder");
     }
 

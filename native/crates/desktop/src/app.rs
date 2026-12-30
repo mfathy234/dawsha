@@ -4714,9 +4714,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             );
         }
         Msg::SnapCaptured(session, chat, result) => match result {
-            Ok(path) if chat && app.chat.active_session() == Some(session) => {
-                return self::chat::attach_path(app, path);
-            }
+            Ok(path) if chat => self::chat::snap_captured(app, session, path),
             Ok(path) if !chat => paste::image_saved(app, session, Ok(Some(path))),
             Ok(_) => {
                 app.status = "The active message box changed before the picture was ready.".into()

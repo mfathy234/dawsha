@@ -8,6 +8,92 @@ pub struct WindowPicture {
 }
 
 #[cfg(windows)]
+struct ScreenDc(windows::Win32::Graphics::Gdi::HDC);
+
+#[cfg(windows)]
+impl Drop for ScreenDc {
+    fn drop(&mut self) {
+        let _ = unsafe { windows::Win32::Graphics::Gdi::ReleaseDC(None, self.0) };
+    }
+}
+
+#[cfg(windows)]
+struct MemoryDc(windows::Win32::Graphics::Gdi::HDC);
+
+#[cfg(windows)]
+impl Drop for MemoryDc {
+    fn drop(&mut self) {
+        let _ = unsafe { windows::Win32::Graphics::Gdi::DeleteDC(self.0) };
+    }
+}
+
+#[cfg(windows)]
+struct Dib(windows::Win32::Graphics::Gdi::HBITMAP);
+
+#[cfg(windows)]
+impl Drop for Dib {
+    fn drop(&mut self) {
+        let _ = unsafe { windows::Win32::Graphics::Gdi::DeleteObject(self.0.into()) };
+    }
+}
+
+#[cfg(windows)]
+struct Selection {
+    dc: windows::Win32::Graphics::Gdi::HDC,
+    previous: windows::Win32::Graphics::Gdi::HGDIOBJ,
+}
+
+#[cfg(windows)]
+struct ProcessHandle(windows::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Drop for ProcessHandle {
+    fn drop(&mut self) {
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Selection {
+    fn drop(&mut self) {
+        let _ = unsafe { windows::Win32::Graphics::Gdi::SelectObject(self.dc, self.previous) };
+    }
+}
+
+/// Cuts a contained rectangle from a top-down BGRA buffer.
+pub fn crop_pixels(
+    pixels: &[u8],
+    source_width: u32,
+    source_height: u32,
+    left: u32,
+    top: u32,
+    width: u32,
+    height: u32,
+) -> Option<Vec<u8>> {
+    let source_width = usize::try_from(source_width).ok()?;
+    let source_height = usize::try_from(source_height).ok()?;
+    let left = usize::try_from(left).ok()?;
+    let top = usize::try_from(top).ok()?;
+    let width = usize::try_from(width).ok()?;
+    let height = usize::try_from(height).ok()?;
+    let stride = source_width.checked_mul(4)?;
+    if pixels.len() != stride.checked_mul(source_height)?
+        || width == 0
+        || height == 0
+        || left.checked_add(width)? > source_width
+        || top.checked_add(height)? > source_height
+    {
+        return None;
+    }
+    let mut cropped = Vec::with_capacity(width.checked_mul(height)?.checked_mul(4)?);
+    for row in top..top + height {
+        let start = row.checked_mul(stride)?.checked_add(left.checked_mul(4)?)?;
+        cropped.extend_from_slice(&pixels[start..start + width * 4]);
+    }
+    Some(cropped)
+}
+
+#[cfg(windows)]
 pub struct Hotkey {
     thread_id: u32,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -81,9 +167,7 @@ fn hotkey_thread(
     }
     let mut queued = MSG::default();
     // SAFETY: this creates the thread message queue before the owner can post WM_QUIT.
-    unsafe {
-        PeekMessageW(&mut queued, None, 0, 0, PM_NOREMOVE);
-    }
+    let _ = unsafe { PeekMessageW(&mut queued, None, 0, 0, PM_NOREMOVE) };
     if ready.send(Ok(thread_id)).is_err() {
         // SAFETY: this thread owns hotkey id 1.
         let _ = unsafe { UnregisterHotKey(None, 1) };
@@ -117,29 +201,11 @@ impl Hotkey {
 /// Captures the foreground application window after privacy and ownership checks.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-pub fn foreground_picture() -> Result<WindowPicture, String> {
-    use std::ffi::c_void;
-    use windows::Win32::Foundation::{CloseHandle, RECT};
-    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
-    use windows::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, SelectObject,
-        BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP,
-    };
-    use windows::Win32::Storage::Xps::PrintWindow;
+fn owned_by_dawsha(window: windows::Win32::Foundation::HWND) -> Result<bool, String> {
     use windows::Win32::System::Threading::{
         GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, GetForegroundWindow, GetShellWindow, GetWindowDisplayAffinity,
-        GetWindowThreadProcessId, IsIconic, PW_RENDERFULLCONTENT,
-    };
-
-    // SAFETY: these calls return a foreground HWND and current process id without reading window text.
-    let window = unsafe { GetForegroundWindow() };
-    if window.0.is_null() {
-        return Err("There is no window to capture.".into());
-    }
     let mut pid = 0;
     // SAFETY: Windows writes the process id to this local value.
     unsafe {
@@ -151,52 +217,77 @@ pub fn foreground_picture() -> Result<WindowPicture, String> {
     }
     // SAFETY: these system-owned handles identify the desktop and taskbar windows.
     let shell = unsafe { GetShellWindow() };
-    let taskbar =
-        unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), None).unwrap_or_default() };
-    let desktop = unsafe { FindWindowW(windows::core::w!("Progman"), None).unwrap_or_default() };
-    let worker = unsafe { FindWindowW(windows::core::w!("WorkerW"), None).unwrap_or_default() };
-    if window == shell || window == taskbar || window == desktop || window == worker {
+    let mut class = [0u16; 256];
+    let class_len = unsafe { GetClassNameW(window, &mut class) };
+    let class = String::from_utf16_lossy(&class[..usize::try_from(class_len).unwrap_or(0)]);
+    if window == shell
+        || [
+            "Progman",
+            "WorkerW",
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+        ]
+        .iter()
+        .any(|name| class.eq_ignore_ascii_case(name))
+    {
         return Err("Choose an app window.".into());
     }
     if unsafe { IsIconic(window) }.as_bool() {
         return Err("The window is minimised.".into());
     }
-    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-        .map_err(|_| "Windows could not check the window owner.".to_owned())?;
+    let process = ProcessHandle(
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .map_err(|_| "Windows could not check the window owner.".to_owned())?,
+    );
     let mut exe = vec![0u16; 32768];
     let mut length = exe.len() as u32;
     // SAFETY: the process handle is owned by windows-rs; the buffer and size are live and bounded.
     let query = unsafe {
         QueryFullProcessImageNameW(
-            process,
+            process.0,
             PROCESS_NAME_WIN32,
             windows::core::PWSTR(exe.as_mut_ptr()),
             &mut length,
         )
     };
     if query.is_err() {
-        // SAFETY: OpenProcess returned this owned process handle.
-        unsafe {
-            CloseHandle(process).ok();
-        }
         return Err("Windows could not check the window owner.".into());
     }
     let target = String::from_utf16_lossy(&exe[..length as usize]);
-    // SAFETY: OpenProcess returned this owned process handle.
-    unsafe {
-        CloseHandle(process).ok();
-    }
     let current_program = std::env::current_exe()
         .map_err(|_| "Windows could not check the window owner.".to_owned())?;
     let current_name = current_program
         .file_name()
         .ok_or("Windows could not check the window owner.")?
         .to_string_lossy();
-    let same_program = target
-        .rsplit(['\\', '/'])
-        .next()
-        .is_some_and(|file| file.eq_ignore_ascii_case(&current_name));
-    if same_program {
+    let same_program = target.rsplit(['\\', '/']).next().is_some_and(|file| {
+        file.to_ascii_lowercase().starts_with("dawsha") || file.eq_ignore_ascii_case(&current_name)
+    });
+    Ok(same_program)
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn foreground_picture() -> Result<WindowPicture, String> {
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, GetDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER,
+        BI_RGB, DIB_RGB_COLORS, HBITMAP,
+    };
+    use windows::Win32::Storage::Xps::PrintWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindowDisplayAffinity,
+        GetWindowRect, IsIconic, PW_RENDERFULLCONTENT,
+    };
+
+    // SAFETY: Windows returns the foreground handle without reading window text.
+    let window = unsafe { GetForegroundWindow() };
+    if window.0.is_null() {
+        return Err("There is no window to capture.".into());
+    }
+    if owned_by_dawsha(window)? {
         return Err("Choose a window outside Dawsha.".into());
     }
     let mut affinity = 0u32;
@@ -217,26 +308,40 @@ pub fn foreground_picture() -> Result<WindowPicture, String> {
         )
     }
     .map_err(|_| "Windows could not read the window size.".to_owned())?;
-    let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
-    if width <= 0 || height <= 0 {
+    let mut outer = RECT::default();
+    unsafe { GetWindowRect(window, &mut outer) }
+        .map_err(|_| "Windows could not read the window size.".to_owned())?;
+    let frame_width = rect.right - rect.left;
+    let frame_height = rect.bottom - rect.top;
+    let outer_width = outer.right - outer.left;
+    let outer_height = outer.bottom - outer.top;
+    if frame_width <= 0 || frame_height <= 0 || outer_width <= 0 || outer_height <= 0 {
         return Err("The window has no size to capture.".into());
     }
     let width =
-        u32::try_from(width).map_err(|_| "The window is too large to capture.".to_owned())?;
-    let height =
-        u32::try_from(height).map_err(|_| "The window is too large to capture.".to_owned())?;
+        u32::try_from(outer_width).map_err(|_| "The window is too large to capture.".to_owned())?;
+    let height = u32::try_from(outer_height)
+        .map_err(|_| "The window is too large to capture.".to_owned())?;
+    let frame_width =
+        u32::try_from(frame_width).map_err(|_| "The window is too large to capture.".to_owned())?;
+    let frame_height = u32::try_from(frame_height)
+        .map_err(|_| "The window is too large to capture.".to_owned())?;
+    let crop_left = u32::try_from(rect.left - outer.left)
+        .map_err(|_| "The window has no size to capture.".to_owned())?;
+    let crop_top = u32::try_from(rect.top - outer.top)
+        .map_err(|_| "The window has no size to capture.".to_owned())?;
     let bytes = usize::try_from(width)
         .ok()
         .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
         .and_then(|n| n.checked_mul(4))
         .filter(|n| *n <= 256 * 1024 * 1024)
         .ok_or_else(|| "The window is too large to capture.".to_owned())?;
-    // SAFETY: GetDC is paired with ReleaseDC and the memory DC and bitmap are freed below on every path.
-    let screen = unsafe { GetDC(None) };
-    if screen.0.is_null() {
+    // SAFETY: each owned device context and bitmap is released by its Drop implementation.
+    let screen = ScreenDc(unsafe { GetDC(None) });
+    if (screen.0).0.is_null() {
         return Err("Windows could not prepare the picture.".into());
     }
-    let memory = unsafe { CreateCompatibleDC(Some(screen)) };
+    let memory = MemoryDc(unsafe { CreateCompatibleDC(Some(screen.0)) });
     let mut bits: *mut c_void = std::ptr::null_mut();
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -251,24 +356,41 @@ pub fn foreground_picture() -> Result<WindowPicture, String> {
         ..Default::default()
     };
     let bitmap_result =
-        unsafe { CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0) };
+        unsafe { CreateDIBSection(Some(screen.0), &info, DIB_RGB_COLORS, &mut bits, None, 0) };
     let result = (|| {
-        if memory.0.is_null() {
+        if (memory.0).0.is_null() {
             return Err("Windows could not prepare the picture.".to_owned());
         }
         let bitmap: HBITMAP = *bitmap_result
             .as_ref()
             .map_err(|_| "Windows could not prepare the picture.".to_owned())?;
+        let bitmap = Dib(bitmap);
         if bits.is_null() {
             return Err("Windows could not prepare the picture.".into());
         }
-        let previous = unsafe { SelectObject(memory, bitmap.into()) };
+        let previous = unsafe { SelectObject(memory.0, bitmap.0.into()) };
+        let _selection = Selection {
+            dc: memory.0,
+            previous,
+        };
         // SAFETY: both handles are live, and PrintWindow writes only into our bounded DIB.
-        let printed = unsafe { PrintWindow(window, memory, PW_RENDERFULLCONTENT.into()) }.as_bool();
+        let printed =
+            unsafe { PrintWindow(window, memory.0, PW_RENDERFULLCONTENT.into()) }.as_bool();
         let result = if !printed {
             Err("Windows could not capture that window.".into())
         } else {
-            let mut rgba = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), bytes) }.to_vec();
+            let source = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), bytes) };
+            let Some(mut rgba) = crop_pixels(
+                source,
+                width,
+                height,
+                crop_left,
+                crop_top,
+                frame_width,
+                frame_height,
+            ) else {
+                return Err("Windows returned a window picture with no frame.".into());
+            };
             if rgba
                 .chunks_exact(4)
                 .all(|pixel| pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0)
@@ -280,34 +402,35 @@ pub fn foreground_picture() -> Result<WindowPicture, String> {
                     pixel[3] = 255;
                 }
                 Ok(WindowPicture {
-                    width,
-                    height,
+                    width: frame_width,
+                    height: frame_height,
                     rgba,
                 })
             }
         };
-        unsafe {
-            SelectObject(memory, previous);
-        }
         result
     })();
-    if let Ok(bitmap) = bitmap_result {
-        unsafe {
-            DeleteObject(bitmap.into());
-        }
-    }
-    if !memory.0.is_null() {
-        unsafe {
-            DeleteDC(memory);
-        }
-    }
-    unsafe {
-        windows::Win32::Graphics::Gdi::ReleaseDC(None, screen);
-    }
     result
 }
 
 #[cfg(not(windows))]
 pub fn foreground_picture() -> Result<WindowPicture, String> {
     Err("Window pictures are only available on Windows.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::crop_pixels;
+
+    #[test]
+    fn crops_the_requested_frame_from_the_outer_window() {
+        let pixels: Vec<u8> = (0..4 * 3 * 2).map(|byte| byte as u8).collect();
+        assert_eq!(
+            crop_pixels(&pixels, 3, 2, 1, 0, 2, 2),
+            Some(vec![
+                4, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21, 22, 23
+            ])
+        );
+        assert_eq!(crop_pixels(&pixels, 3, 2, 2, 1, 2, 1), None);
+    }
 }

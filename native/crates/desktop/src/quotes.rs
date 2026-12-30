@@ -64,11 +64,15 @@ pub fn message(quotes: &[QuoteDraft]) -> Result<String, &'static str> {
     }
     let mut lines = Vec::new();
     for item in quotes {
-        let quote = clean(item.quote.trim());
-        let comment = clean(item.comment.trim());
+        let quote = item.quote.trim();
+        let comment = split_lines(item.comment.trim())
+            .collect::<Vec<_>>()
+            .join("\n");
         if quote.trim().is_empty() {
             return Err("Choose some reply text to quote.");
         }
+        let quote_lines = split_lines(quote).collect::<Vec<_>>();
+        let quote = quote_lines.join("\n");
         if quote.chars().count() > PART_MAX_CHARS || comment.chars().count() > PART_MAX_CHARS {
             return Err("That quote or comment is too long.");
         }
@@ -76,10 +80,14 @@ pub fn message(quotes: &[QuoteDraft]) -> Result<String, &'static str> {
             lines.push(String::new());
         }
         lines.push("Quoted reply:".to_owned());
-        lines.extend(split_lines(&quote).map(|line| format!("> {line}")));
+        lines.extend(quote_lines.iter().map(|line| format!("> {line}")));
         if !comment.trim().is_empty() {
             lines.push(String::new());
-            lines.push(format!("Comment: {}", comment.trim()));
+            let mut comment_lines = comment.lines();
+            if let Some(first) = comment_lines.next() {
+                lines.push(format!("Comment: {first}"));
+                lines.extend(comment_lines.map(str::to_owned));
+            }
         }
     }
     let body = lines.join("\n");
@@ -142,6 +150,19 @@ mod tests {
             5
         ])
         .is_err());
+    }
+
+    #[test]
+    fn keeps_comment_line_breaks_after_cleaning() {
+        let result = message(&[QuoteDraft {
+            quote: "first\nsecond".into(),
+            comment: "one\u{0007}\ntwo".into(),
+        }])
+        .expect("message");
+        assert_eq!(
+            result,
+            "Quoted reply:\n> first\n> second\n\nComment: one\ntwo"
+        );
     }
 
     #[test]
