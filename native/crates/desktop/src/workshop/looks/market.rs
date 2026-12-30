@@ -26,14 +26,17 @@ fn window(m: &mut Mason, x: f32, wall: &Wall) {
         ([x - 3.0, 12.4, -0.2, 32.0, 1.0, 4.6], 0xc9_ced3),
     ]);
     let stripe = mix(wall.room, 0xff_ffff, 0.1);
-    m.at([x - 3.0, 36.6, 0.6], [0.0, 0.5, 0.0], |m| {
+    let awning = |m: &mut Mason| {
         for i in steps(8) {
             m.b(
                 [i * 4.0, 0.0, 0.0, 4.0, 0.7, 10.0],
                 pick([stripe, CREAM], i),
             );
         }
-    });
+    };
+    if !wall.board {
+        m.at([x - 3.0, 36.6, 0.6], [0.0, 0.5, 0.0], awning);
+    }
     if wall.open {
         return;
     }

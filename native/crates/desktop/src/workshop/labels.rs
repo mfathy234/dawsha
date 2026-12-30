@@ -1,6 +1,6 @@
 //! The words over the picture: room signs, names, what a worker says, and the keys of the walk.
 
-use super::building::{Plan, DEPTH};
+use super::building::{Plan, Spot, DEPTH};
 use super::camera::Sight;
 use super::crew::{Crew, Man};
 use super::facts::{Room, Who, Worker};
@@ -38,11 +38,6 @@ const LIFTS: usize = 3;
 const APART: f32 = 3.0;
 /// From inside, words farther than this are left out.
 const FAR: f32 = 150.0;
-/// How near the person has to stand to a planning board to read its cards.
-const READS: f32 = 74.0;
-const CLOSE: f32 = 46.0;
-/// A card that waits for the person.
-const ASKS: Color = Color::from_rgb8(0xff, 0xc9, 0xc2);
 /// What the card of who stands near takes at the right, with its margins.
 const CARD: f32 = 552.0;
 /// The plate of the person's own office.
@@ -86,6 +81,9 @@ pub struct Label {
     key: (u64, u8),
     /// How far it went up to make room.
     lift: f32,
+    /// Print on something in the room: how high it is, and the part of the picture it stays in. `at` is then its
+    /// upper left corner.
+    print: Option<(f32, Rectangle)>,
 }
 
 impl Label {
@@ -147,6 +145,7 @@ fn label(words: &str, role: Role, ink: Color, plate: Color, at: Point) -> Label 
         share: None,
         key: (0, 0),
         lift: 0.0,
+        print: None,
     }
 }
 
@@ -242,47 +241,15 @@ fn before_the_desk(lens: &Lens<'_>, rooms: &[Room], crew: &Crew, turn: u64) -> O
     })
 }
 
-/// What one card of a planning board says, and where its middle is.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CardWords {
-    pub words: String,
-    /// The line under the title, told to whoever stands close.
-    pub note: String,
-    pub at: V3,
-    pub asks: bool,
-    pub key: u64,
-}
-
-/// The titles of the cards, over them, for whoever stands inside and near enough to read.
-pub fn cards(lens: &Lens<'_>, cards: &[CardWords]) -> Vec<Label> {
-    let Some((x, z)) = lens.inside else {
-        return Vec::new();
-    };
-    let far = |card: &CardWords| (x - card.at[0]).hypot(z - card.at[2]);
-    let mut plates = Vec::new();
-    for card in cards.iter().filter(|card| far(card) < READS) {
-        let Some(at) = lens.place(card.at) else {
-            continue;
-        };
-        let color = if card.asks { ASKS } else { PAPER };
-        let mut title = label(&card.words, Role::Label, INK, color, at);
-        // The title over the middle of the card, and from close by the line under it.
-        let close = far(card) < CLOSE && !card.note.is_empty();
-        title.at.y += if close {
-            0.0
-        } else {
-            title.size().height / 2.0
-        };
-        title.key = (card.key, 5);
-        if close {
-            let under = Point::new(at.x, at.y + title.size().height);
-            let mut note = label(&card.note, Role::Secondary, Color::WHITE, DARK, under);
-            note.key = (card.key, 6);
-            plates.push(note);
-        }
-        plates.push(title);
+/// Words printed on something in the room: plain, without a plate, as high as `size` and never outside `within`.
+pub fn printed(words: String, at: Point, size: f32, within: Rectangle, ink: Color) -> Label {
+    Label {
+        words,
+        at,
+        ink,
+        print: Some((size, within)),
+        ..label("", Role::Label, ink, Color::TRANSPARENT, at)
     }
-    plates
 }
 
 /// The words of this moment, those of the workers over the signs.
@@ -293,7 +260,15 @@ pub fn labels(
     crew: &Crew,
 ) -> Vec<Label> {
     let mut labels = Vec::new();
-    for (which, spot) in plan.spots.iter().enumerate() {
+    // Whoever stands in a planning room needs no sign of it over its board.
+    let own = lens.inside.and_then(|(x, z)| plan.board_at(x, z));
+    let signed = |spot: &&Spot| spot.board.is_none() || spot.board != own;
+    for (which, spot) in plan
+        .spots
+        .iter()
+        .enumerate()
+        .filter(|(_, spot)| signed(spot))
+    {
         // Under the ceiling for whoever is inside, over the wall for whoever looks from outside.
         let high = match lens.inside {
             Some(_) => 35.0,
@@ -459,7 +434,20 @@ fn plate(renderer: &mut Renderer, bounds: Rectangle, color: Color) {
 }
 
 fn write(renderer: &mut Renderer, words: &str, role: Role, ink: Color, at: Point, clip: Rectangle) {
-    let (size, line, font) = role.metrics();
+    let (size, line, _) = role.metrics();
+    sized(renderer, words, (role, size, line), ink, at, clip);
+}
+
+/// The same in the font of `role`, as large as asked.
+fn sized(
+    renderer: &mut Renderer,
+    words: &str,
+    (role, size, line): (Role, f32, f32),
+    ink: Color,
+    at: Point,
+    clip: Rectangle,
+) {
+    let (_, _, font) = role.metrics();
     renderer.fill_text(
         Text {
             content: words.to_string(),
@@ -478,9 +466,27 @@ fn write(renderer: &mut Renderer, words: &str, role: Role, ink: Color, at: Point
     );
 }
 
+/// What is printed in the room, under every plate: each piece only where it belongs.
+fn prints(renderer: &mut Renderer, labels: &[Label], clip: Rectangle) {
+    renderer.with_layer(clip, |renderer| {
+        for label in labels {
+            let part = label
+                .print
+                .and_then(|(size, within)| Some((size, clip.intersection(&within)?)));
+            if let Some((size, within)) = part {
+                let face = (label.role, size, size * 1.2);
+                sized(renderer, &label.words, face, label.ink, label.at, within);
+            }
+        }
+    });
+}
+
 pub fn draw(renderer: &mut Renderer, labels: &[Label], clip: Rectangle) {
+    if labels.iter().any(|label| label.print.is_some()) {
+        prints(renderer, labels, clip);
+    }
     // Each has a layer of its own, or the words of one would show through the plate of the next.
-    for label in labels {
+    for label in labels.iter().filter(|label| label.print.is_none()) {
         let bounds = label.bounds();
         if clip.intersection(&bounds).is_none() {
             continue;

@@ -98,6 +98,9 @@ pub(super) fn head<'a>(app: &App, look: &Look, rooms: &[Room], left: usize) -> E
             actions = actions.push(back);
         } else if !rooms.is_empty() {
             actions = actions.push(walk).push(call);
+        } else if !crate::app::workshop_plan::boards(app).0.is_empty() {
+            // A run with no session open still has a room to walk into.
+            actions = actions.push(walk);
         }
     }
     // A PC that cannot draw the 3D view has nothing to switch to.
@@ -163,11 +166,11 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let (rooms, left) = building(app);
     let head = head(app, &look, &rooms, left);
     let choices = choice_row(app, &look);
-    let empty = rooms.is_empty();
     let shown = shown(app, &look, &rooms);
     let picked = app.workshop.picked.filter(|who| is_in(&rooms, *who));
     let (plans, more) = crate::app::workshop_plan::boards(app);
     let panel = super::workshop_plan::panel(app, &look, &plans, more);
+    let empty = rooms.is_empty() && plans.is_empty();
     let stands = app.workshop.stands;
     let view = View {
         rooms,

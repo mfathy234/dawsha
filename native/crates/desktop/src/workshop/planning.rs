@@ -16,7 +16,7 @@ const LEFT: f32 = 30.0;
 const WIDE: f32 = 120.0;
 const LOW: f32 = 8.7;
 const HIGH: f32 = 27.7;
-pub const FACE: f32 = 4.2;
+pub const FACE: f32 = 6.4;
 const COLUMN: f32 = WIDE / 4.0;
 /// A card: how wide and high, the top of the first one, and from one to the next.
 pub const CARD: (f32, f32) = (26.0, 4.2);
@@ -24,9 +24,20 @@ const FIRST: f32 = 31.4;
 const PITCH: f32 = 4.7;
 const ROWS: f32 = 21.6;
 /// How far before the wall somebody stands who takes a card.
-const BEFORE: f32 = 12.5;
-/// The middle of the table, and half of its width and depth.
-const TABLE: (f32, f32) = (52.0, 40.0);
+const BEFORE: f32 = 14.7;
+/// What is left free beside the board for whoever stands to see all of it: straight before it, and from the side,
+/// where looking down brings its upper corners nearer to the edge.
+const BESIDE: (f32, f32) = (5.0, 9.0);
+/// How high the title on a card is and the line under it, and how far their tops are under the top of the card.
+pub const TITLE: (f32, f32) = (1.7, 0.35);
+pub const NOTE: (f32, f32) = (1.15, 2.45);
+/// Where the words start on a card, from its left edge, and what stays free at its right.
+pub const WORDS: (f32, f32) = (3.2, 0.8);
+/// The smallest title that can be read, in pixels.
+const SMALLEST: f32 = 7.0;
+/// The middle of the table, and half of its width and depth. It stands at the right, where whoever looks at the
+/// board from the front of the room sees it and who is at it beside the last column, not before the cards.
+const TABLE: (f32, f32) = (134.0, 36.0);
 const HALF: (f32, f32) = (12.0, 7.0);
 /// How high the table is for people and for the little figures.
 const TOPS: (f32, f32) = (14.7, 5.3);
@@ -173,9 +184,10 @@ fn table(m: &mut Mason, style: &dyn Style, x: f32, z: f32) {
     m.b([x - 0.8, top, z + 3.6, 1.6, 2.0, 1.6], 0xef_e6d6);
 }
 
-/// Where the lead of a run stands, and where it looks: across the board into the room.
+/// Where the lead of a run stands, and where it looks: before the line between the first two columns, into the
+/// room.
 pub fn lead(x: f32, z: f32) -> (f32, f32, f32) {
-    (x + 22.0, z + 15.0, 0.55)
+    (x + LEFT + COLUMN + 1.0, z + 17.0, 0.3)
 }
 
 /// A place at the table, and where whoever stands there looks: across it.
@@ -226,7 +238,7 @@ pub fn from_door(x: f32, z: f32, at: usize, tall: bool) -> Vec<(f32, f32)> {
     if at >= 2 {
         return vec![inside, (sx, sz)];
     }
-    let round = x + TABLE.0 + 17.0;
+    let round = x + TABLE.0 - 17.0;
     vec![inside, (round, z + 50.0), (round, sz), (sx, sz)]
 }
 
@@ -240,13 +252,68 @@ pub fn slot(x: f32, z: f32, column: Column, row: usize, count: usize) -> ([f32; 
     ([middle, top - high / 2.0, z + FACE], high)
 }
 
-/// Where the person stands to see the room, or the board from close by: the place, where they look and how far up.
-pub fn stand(x: f32, z: f32, close: bool) -> ((f32, f32), f32, f32) {
-    if close {
-        ((x + LEFT + WIDE / 2.0, z + 50.0), PI, 0.02)
+/// A place to stand and see the whole board from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stand {
+    pub at: (f32, f32),
+    pub heading: f32,
+    pub tilt: f32,
+    /// How much has to be seen to each side at one step away, for the board to be in the picture from end to end.
+    pub wide: f32,
+}
+
+/// Where the person stands to see the room, near its front and a little to one side, or straight before the board.
+/// Both look at the middle of the board as it is seen from there, and see it from end to end.
+pub fn stand(x: f32, z: f32, close: bool) -> Stand {
+    let middle = x + LEFT + WIDE / 2.0;
+    let (at, tilt, beside) = if close {
+        ((middle, z + 53.0), 0.02, BESIDE.0)
     } else {
-        ((x + 150.0, z + 52.0), -2.3, -0.04)
+        ((middle + 12.0, z + 55.5), -0.12, BESIDE.1)
+    };
+    // How far each end of the board lies to the left of straight ahead.
+    let turned = |end: f32| (at.0 - end).atan2(at.1 - z - FACE);
+    let left = turned(x + LEFT - beside);
+    let right = turned(x + LEFT + WIDE + beside);
+    Stand {
+        at,
+        heading: PI + (left + right) / 2.0,
+        tilt,
+        wide: ((left - right) / 2.0).tan(),
     }
+}
+
+/// The ends of the board, low and high, for whoever asks whether all of it is seen.
+#[cfg(test)]
+pub fn corners(x: f32, z: f32) -> [[f32; 3]; 4] {
+    let (left, right) = (x + LEFT, x + LEFT + WIDE);
+    [
+        [left, LOW, z + FACE],
+        [left, LOW + HIGH, z + FACE],
+        [right, LOW, z + FACE],
+        [right, LOW + HIGH, z + FACE],
+    ]
+}
+
+/// How far from a card its words can be read, in a picture `high` pixels high whose lens sees `lens` up and down at
+/// one step away.
+fn reads(high: f32, lens: f32) -> f32 {
+    TITLE.0 * high / (2.0 * lens.max(0.1) * SMALLEST)
+}
+
+/// Whether the words of the card that hangs at `card` can be read from `eye`. Then they are printed on it; from
+/// farther away it shows strokes.
+pub fn legible(eye: (f32, f32), card: [f32; 3], high: f32, lens: f32) -> bool {
+    (card[0] - eye.0).hypot(card[2] - eye.1) < reads(high, lens)
+}
+
+/// The table, from corner to corner, for whoever asks what it hides.
+pub fn table_box(x: f32, z: f32, tall: bool) -> ([f32; 3], [f32; 3]) {
+    let (tx, tz) = (x + TABLE.0, z + TABLE.1);
+    (
+        [tx - HALF.0, 0.0, tz - HALF.1],
+        [tx + HALF.0, table_top(tall), tz + HALF.1],
+    )
 }
 
 /// The middle of the board on the floor, for whoever asks whether the person stands before it.

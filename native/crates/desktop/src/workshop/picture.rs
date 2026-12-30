@@ -57,6 +57,8 @@ pub struct Moment<'a> {
     /// The runs that have a planning room, and who is in those rooms.
     pub plans: &'a [Board],
     pub planners: &'a Planners,
+    /// How high the picture is, in pixels: it says from how far the cards can be read.
+    pub high: f32,
 }
 
 struct Out {
@@ -108,7 +110,7 @@ impl Moment<'_> {
             }
         }
         office::board(&mut out.solid, self.rooms);
-        super::planning_draw::draw(self, &mut out.solid, &mut out.flesh);
+        super::planning_draw::draw(self, sight, &mut out.solid, &mut out.flesh);
         self.cat.draw(&mut out.solid, self.time, self.style.bed());
         self.corridor(&mut out);
         self.lights(&mut out, sight);
@@ -116,7 +118,9 @@ impl Moment<'_> {
         if within {
             self.darts.draw(&mut out.solid, self.calm);
         }
-        if within && self.crew.review.is_none() {
+        // In a planning room the hands are empty: a toy would hide the board.
+        let plans = self.plan.board_at(self.camera.x, self.camera.z).is_some();
+        if within && self.crew.review.is_none() && !plans {
             self.weapon
                 .draw(&mut out.solid, sight, self.camera, self.calm);
         }

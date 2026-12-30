@@ -54,8 +54,10 @@ fn window(m: &mut Mason, wx: f32, wall: &Wall) {
         ([wx - 1.2, 12.8, -0.4, 1.2, 22.4, 1.6], TURQ),
         ([wx + 21.0, 12.8, -0.4, 1.2, 22.4, 1.6], TURQ),
     ]);
-    m.at([wx, 14.0, 1.2], [-1.95, 0.0, 0.0], shutter);
-    m.at([wx + 21.0, 14.0, 1.2], [-1.19, 0.0, 0.0], shutter);
+    if !wall.board {
+        m.at([wx, 14.0, 1.2], [-1.95, 0.0, 0.0], shutter);
+        m.at([wx + 21.0, 14.0, 1.2], [-1.19, 0.0, 0.0], shutter);
+    }
     if wall.open {
         return;
     }
@@ -479,7 +481,7 @@ impl Style for Beach {
 
     fn in_the_way(&self, spot: &Spot, solid: &mut Vec<[f32; 4]>) {
         let (x, z) = (spot.x, spot.z);
-        if spot.upper {
+        if spot.upper && spot.board.is_none() {
             solid.push([x + 78.0, z, x + 82.0, z + 10.0]);
             solid.push([x + 103.0, z, x + 107.0, z + 10.0]);
         }

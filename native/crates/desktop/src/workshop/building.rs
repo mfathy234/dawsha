@@ -144,6 +144,18 @@ impl Plan {
             })
     }
 
+    /// The room a place is in. The corridor and the office are no room.
+    pub fn spot_at(&self, x: f32, z: f32) -> Option<&Spot> {
+        let upper = z < 61.0;
+        let mut row = self.spots.iter().filter(|spot| spot.upper == upper);
+        row.find(|spot| (upper || z > LOWER - 1.0) && x >= spot.x - 2.0 && x < spot.x + ROOM - 2.0)
+    }
+
+    /// The planning room a place is in, if it is in one.
+    pub fn board_at(&self, x: f32, z: f32) -> Option<usize> {
+        self.spot_at(x, z).and_then(|spot| spot.board)
+    }
+
     /// Where a desk stands: its middle and the wall behind it.
     pub fn desk(&self, room: usize, desk: usize) -> Option<(f32, f32)> {
         let spot = self.spots.iter().find(|spot| spot.room == Some(room))?;
@@ -231,6 +243,7 @@ pub fn shell(plan: &Plan, rooms: &[Room], made: &Made<'_>) -> Shell {
             room: color(spot),
             open: made.open(),
             day: made.day,
+            board: spot.board.is_some(),
         };
         let sign = spot
             .room
