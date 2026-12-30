@@ -21,6 +21,11 @@ impl Cursor {
         self.offset
     }
 
+    /// Whether a log of this size and time was read to its end.
+    pub(super) fn is_at(&self, (size, modified): (u64, std::time::SystemTime)) -> bool {
+        self.offset == size && self.modified == modified
+    }
+
     /// Whether the log had not been written for `quiet` when it was last read.
     pub(super) fn rested(&self, quiet: std::time::Duration) -> bool {
         self.modified.elapsed().is_ok_and(|since| since >= quiet)

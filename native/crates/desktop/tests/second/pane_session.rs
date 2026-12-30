@@ -4,8 +4,8 @@
 use dawsha_core::ids::SessionId;
 use dawsha_desktop::pane::Kind;
 use dawsha_desktop::pane_session::{
-    match_claude, match_rollouts, resolve, with_holders, with_owners, ClaudeFile, Homes, Rollout,
-    Term,
+    match_claude, match_rollouts, read_agy_rollouts, read_codex_rollouts, resolve, with_holders,
+    with_owners, ClaudeFile, Homes, Rollout, RolloutCache, Term,
 };
 use dawsha_winsafe::process_tree::ProcessEntry;
 use std::fs;
@@ -324,6 +324,30 @@ fn antigravity_conversations_match_by_workspace_and_skip_headless_runs() {
     );
     assert_eq!(found, vec![(SessionId(50), "conv-user".to_string())]);
     let _ = fs::remove_dir_all(&home);
+}
+
+/// Looking at one agent's logs must not forget the other's, or every log is opened again on every scan.
+#[test]
+fn a_log_is_opened_once_and_an_unfinished_one_until_its_first_line_is_there() {
+    let codex = scratch("once-codex");
+    let agy = scratch("once-agy");
+    fs::write(agy.join("history.jsonl"), "").expect("write history");
+    let day = codex.join("sessions").join("2026").join("12").join("20");
+    fs::create_dir_all(&day).expect("make day");
+    let log = day.join(format!("rollout-2026-12-20T10-00-00-{CODEX_ID_A}.jsonl"));
+    fs::write(&log, "{\"type\":\"session_meta\",\"payl").expect("write half a line");
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut cache = RolloutCache::new();
+    assert!(read_codex_rollouts(&codex, now, &mut cache).is_empty());
+    let line = format!(
+        "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{CODEX_ID_A}\",\"cwd\":\"C:/w\",\"timestamp\":\"2026-12-20T10:00:00.000Z\"}}}}\n"
+    );
+    fs::write(&log, line).expect("finish the line");
+    assert_eq!(read_codex_rollouts(&codex, now, &mut cache).len(), 1);
+    assert!(read_agy_rollouts(&agy, now, &mut cache).is_empty());
+    assert!(cache.get(&log).is_some_and(Result::is_ok), "still known");
+    let _ = fs::remove_dir_all(&codex);
+    let _ = fs::remove_dir_all(&agy);
 }
 
 #[test]

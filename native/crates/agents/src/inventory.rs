@@ -2,7 +2,7 @@
 
 pub use crate::artifacts::is_artifact_url;
 pub use crate::file_touches::merge_git_changes;
-pub use crate::merge::merge_helper;
+pub use crate::merge::{merge_helper, merge_helpers};
 pub use crate::pulls::merge_pull_state;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
