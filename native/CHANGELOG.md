@@ -6,6 +6,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Added
 
+- **Notebook,** a new theme in dark and light: lined paper, a blue pen, handwritten titles and a spiral down the left edge. In Settings the spiral can be turned off, and the terminal can be plain, lined, or lined and handwritten.
 - **Huddles in the Workshop:** an agent with helpers stands round a table with them while they work, and sits down at its desk again when they are done.
 - **Notes in the Workshop:** when an agent adds a note or a task, it writes a sticky note that flies up and hangs under its shelf.
 - **A helper's card** in the Workshop reads like a terminal: what it says, each command or file, and the start of the result.

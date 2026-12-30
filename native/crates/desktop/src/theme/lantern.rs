@@ -128,6 +128,58 @@ pub struct Prefs {
     pub glass: bool,
     /// The sisters' colours, at the places of [`Member::sister`].
     pub sisters: [Pick; SISTERS],
+    /// How Notebook's page is bound and what its terminals are written on.
+    pub notebook: Notebook,
+}
+
+/// What a terminal is written on while Notebook is the theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Writing {
+    /// As on every other theme.
+    Plain,
+    /// A rule under every row, with the room between rows that needs.
+    #[default]
+    Lined,
+    /// Lined, in a handwritten fixed-width face.
+    Hand,
+}
+
+impl Writing {
+    pub const ALL: [Writing; 3] = [Writing::Plain, Writing::Lined, Writing::Hand];
+
+    /// The identifier saved in settings.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Writing::Plain => "plain",
+            Writing::Lined => "lined",
+            Writing::Hand => "hand",
+        }
+    }
+
+    /// The name Settings shows.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Writing::Plain => "Plain",
+            Writing::Lined => "Lined paper",
+            Writing::Hand => "Lined, handwritten",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Notebook {
+    /// The coil down the window's left edge.
+    pub spiral: bool,
+    pub writing: Writing,
+}
+
+impl Default for Notebook {
+    fn default() -> Self {
+        Notebook {
+            spiral: true,
+            writing: Writing::Lined,
+        }
+    }
 }
 
 impl Default for Prefs {
@@ -137,6 +189,7 @@ impl Default for Prefs {
             second: Tint::Orange,
             glass: true,
             sisters: [Pick::default(); SISTERS],
+            notebook: Notebook::default(),
         }
     }
 }
@@ -184,12 +237,27 @@ pub enum Change {
     OwnMain,
     OwnSecond,
     Glass(bool),
+    Spiral(bool),
+    Writing(Writing),
 }
 
 /// `prefs` after `change` to the colours of `member`; a colour the other row holds is refused.
 pub fn changed(prefs: Prefs, member: Member, change: Change) -> Prefs {
-    if let Change::Glass(glass) = change {
-        return Prefs { glass, ..prefs };
+    let notebook = prefs.notebook;
+    match change {
+        Change::Glass(glass) => return Prefs { glass, ..prefs },
+        Change::Spiral(spiral) => {
+            let notebook = Notebook { spiral, ..notebook };
+            return Prefs { notebook, ..prefs };
+        }
+        Change::Writing(writing) => {
+            let notebook = Notebook {
+                writing,
+                ..notebook
+            };
+            return Prefs { notebook, ..prefs };
+        }
+        _ => {}
     }
     let Some(at) = member.sister() else {
         return match change {
@@ -248,11 +316,21 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> Prefs {
         let second = tint(from, "second").filter(|second| Some(*second) != main);
         sisters[at] = Pick { main, second };
     }
+    let own = saved.and_then(|v| v.get(Member::Notebook.key()));
+    let writing = own.and_then(|v| v.get("terminal")).and_then(Value::as_str);
+    let notebook = Notebook {
+        spiral: own.and_then(|v| v.get("spiral")).and_then(Value::as_bool) != Some(false),
+        writing: Writing::ALL
+            .into_iter()
+            .find(|kind| Some(kind.id()) == writing)
+            .unwrap_or_default(),
+    };
     Prefs {
         main,
         second,
         glass,
         sisters,
+        notebook,
     }
 }
 
@@ -270,6 +348,10 @@ pub(crate) fn write(prefs: Prefs, obj: &mut Map<String, Value>) {
             if let Some(tint) = tint {
                 colours.insert(key.into(), tint.id().into());
             }
+        }
+        if member == Member::Notebook && prefs.notebook != Notebook::default() {
+            colours.insert("spiral".into(), prefs.notebook.spiral.into());
+            colours.insert("terminal".into(), prefs.notebook.writing.id().into());
         }
         if !colours.is_empty() {
             lantern[member.key()] = Value::Object(colours);
@@ -318,6 +400,8 @@ pub struct Lantern {
     pub member: Member,
     /// The light's two colours.
     pub glow: [Color; 2],
+    /// Notebook's pen line round its sheets and buttons.
+    pub outline: Option<Color>,
 }
 
 /// Whether `theme` belongs to the Lantern family.
@@ -327,7 +411,12 @@ pub const fn is_lantern(theme: Theme) -> bool {
 
 /// Whether the ambient light and the glass layers are drawn: a theme of the family, the switch on, no high contrast.
 pub fn lit(settings: &Settings) -> bool {
-    is_lantern(settings.theme) && settings.lantern.glass && !crate::ui::focus::high_contrast()
+    is_lantern(settings.theme) && layered(Member::of(settings.theme), settings.lantern)
+}
+
+/// Whether `member` draws its layers over its ground. Notebook always does: its bars are the page itself.
+pub fn layered(member: Member, prefs: Prefs) -> bool {
+    (prefs.glass || member == Member::Notebook) && !crate::ui::focus::high_contrast()
 }
 
 /// The palette the window draws with on a Lantern theme.
@@ -466,6 +555,11 @@ pub fn palette(theme: Theme, prefs: Prefs, glass: bool) -> Palette {
             glass: layers,
             member,
             glow: member.glow(prefs, light),
+            outline: (member == Member::Notebook).then(|| match (prefs.pick(member).main, light) {
+                (None, false) => hex(0x4f7896),
+                (None, true) => hex(0x3b3f66),
+                (Some(_), _) => over(base, main.ink, 0.6),
+            }),
         }),
     }
 }

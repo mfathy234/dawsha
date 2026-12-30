@@ -259,6 +259,7 @@ pub(crate) fn mini_screen(pane: &Pane) -> String {
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
 pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
+    crate::ui::paper::lay(&app.settings);
     let p = crate::theme::palette_of(&app.settings);
     crate::ui::focus::set_ring(crate::ui::Look::new(p).focus);
     let shown = if Some(window) == app.mini_window {
@@ -665,9 +666,15 @@ pub(crate) fn beside_pip(app: &App, stage: iced::Rectangle) -> iced::Rectangle {
     if !pip_talks(app) {
         return stage;
     }
+    // The cards are placed on the page, the native page in the window.
+    let beside = |mut card: iced::Rectangle| {
+        card.x += crate::ui::paper::binding();
+        card
+    };
     [pip_over::intro_room(app), pip_note::room(app)]
         .into_iter()
         .flatten()
+        .map(beside)
         .fold(stage, clear_of)
 }
 
@@ -822,7 +829,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         column![top_bar(app, p)]
     };
     let scene = background::scene(app);
-    let page = crate::ui::ambient::ground(&crate::ui::Look::new(p), scene, content.push(body));
+    let look = crate::ui::Look::new(p);
+    let sheet = sidebar::ruled(app);
+    let page = crate::ui::ambient::ground(&look, scene, sheet, content.push(body));
     let mut layers = stack![free_places(app), page, going];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
     // The connection form and a low chat's cards reach into Pip's corner, and so does what the hand holds in the walk.
@@ -848,7 +857,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         .chain(std::iter::once(window_buttons(app, p)))
         .fold(layers, iced::widget::Stack::push);
     let dragging = app.panel.accounts.drag_source.is_some();
-    crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))
+    let page = crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel));
+    row![crate::ui::paper::coil(&look, sheet), page].into()
 }
 
 /// The status notice on its way out.

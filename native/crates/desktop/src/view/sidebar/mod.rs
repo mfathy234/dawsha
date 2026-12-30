@@ -365,6 +365,25 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
     ui::frame::column_surface(&look, ui::tokens::SIDEBAR, content)
 }
 
+/// Where Notebook's rules go, so that the list's rows stand on them.
+pub(super) fn ruled(app: &App) -> ui::paper::Page {
+    let folded = app.show_settings || app.sidebar_folded();
+    ui::paper::Page {
+        top: if app.settings.appearance.framed() {
+            0.0
+        } else {
+            ui::tokens::TOP_BAR
+        },
+        side: if app.show_settings {
+            0.0
+        } else {
+            app.sidebar_width()
+        },
+        first: list_top(app) + HEAD,
+        scrolled: if folded { 0.0 } else { app.sidebar.scroll },
+    }
+}
+
 fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let filter = &app.sidebar.filter;
     let mut head = row![ui::frame::find_field(

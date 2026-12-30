@@ -246,8 +246,10 @@ pub fn input_style(
     let p = look.p;
     let (edge, width) = match status {
         _ if invalid => (p.err, 2.0),
+        text_input::Status::Focused { .. } if look.paper() => (look.accent_ink, 1.5),
         text_input::Status::Focused { .. } => (look.field_focus, 1.0),
         text_input::Status::Hovered => (alpha(p.text, 28.0), 1.0),
+        _ if look.paper() => look.edge(),
         _ => (look.field_ring, 1.0),
     };
     let disabled = status == text_input::Status::Disabled;
@@ -260,7 +262,7 @@ pub fn input_style(
         border: Border {
             color: edge,
             width,
-            radius: if search { R_PILL } else { R_TILE }.into(),
+            radius: look.corners(if search { R_PILL } else { R_TILE }),
         },
         icon: p.text3,
         placeholder: p.text3,
@@ -328,17 +330,22 @@ pub fn check_maybe<'a, M: 'a>(
                     | checkbox::Status::Disabled { is_checked: true }
             );
             checkbox::Style {
-                background: Background::Color(if checked {
+                // On Notebook a tick is a stroke of the pen in an open box.
+                background: Background::Color(if checked && !look.paper() {
                     look.p.accent
                 } else {
                     look.p.surface
                 }),
-                icon_color: look.p.on_accent,
+                icon_color: if look.paper() {
+                    look.accent_ink
+                } else {
+                    look.p.on_accent
+                },
                 border: Border {
-                    color: if checked {
-                        look.p.accent
-                    } else {
-                        look.line_strong
+                    color: match look.outline {
+                        Some(pen) => pen,
+                        None if checked => look.p.accent,
+                        None => look.line_strong,
                     },
                     width: 1.0,
                     radius: R_MICRO.into(),

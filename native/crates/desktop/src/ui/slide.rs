@@ -22,7 +22,7 @@ pub enum Mark {
     Pill {
         fill: Color,
         edge: Color,
-        radius: f32,
+        radius: iced::border::Radius,
     },
     /// A rounded fill behind the chosen tab, `inset` in from its top and bottom.
     Tab { fill: Color, inset: f32 },
@@ -288,7 +288,7 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Slide<'a, M> {
                     Border {
                         color: edge,
                         width: if edge.a > 0.0 { 1.0 } else { 0.0 },
-                        radius: radius.into(),
+                        radius,
                     },
                 ),
                 Mark::Tab { fill, inset } => (

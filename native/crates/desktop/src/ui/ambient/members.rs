@@ -84,7 +84,7 @@ pub(super) fn lamps(key: Key) -> Vec<Lamp> {
                 Lamp::falling((0.08, -0.02), (0.58, 0.85), key.main, of(0.23, 0.48)),
             ]
         }
-        Member::Lantern | Member::Aurora | Member::Eclipse => Vec::new(),
+        Member::Lantern | Member::Aurora | Member::Eclipse | Member::Notebook => Vec::new(),
     }
 }
 
@@ -225,6 +225,7 @@ pub(super) fn sheet(key: Key) -> Option<Sheet> {
         | Member::Blossom
         | Member::Eclipse
         | Member::Reef
-        | Member::Crystal => None,
+        | Member::Crystal
+        | Member::Notebook => None,
     }
 }

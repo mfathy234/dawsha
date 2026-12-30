@@ -58,6 +58,10 @@ pub const GAP: f32 = 2.0;
 impl Row {
     /// The row's height, without the gap.
     pub fn height(&self) -> f32 {
+        crate::ui::paper::list_row(self.printed(), GAP)
+    }
+
+    fn printed(&self) -> f32 {
         match self {
             Row::NeedsHead(_) | Row::PinnedHead(_) | Row::Head => 34.0,
             Row::Waiting(_) | Row::Pinned(_) | Row::Session { .. } => 52.0,

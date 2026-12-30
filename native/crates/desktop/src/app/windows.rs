@@ -9,7 +9,7 @@ use crate::settings::{MiniBounds, Settings};
 use dawsha_core::ids::SessionId;
 use dawsha_system::{close_action, CloseAction, CloseBehavior};
 use iced::window;
-use iced::{Point, Task};
+use iced::{Point, Size, Task};
 use std::time::Duration;
 
 /// How long the Mini window rests before its place is written.
@@ -267,7 +267,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             if app.main_minimized {
                 return Task::none();
             }
-            app.window = size;
+            app.window = Size::new((size.width - app.paper.0).max(1.0), size.height);
             resize_all(app);
             super::title_bar::resized(app, id)
         }
@@ -549,3 +549,20 @@ fn set_mini_checked(open: bool) {
 
 #[cfg(not(windows))]
 fn set_mini_checked(_open: bool) {}
+
+/// Gives the page the room beside Notebook's coil, and measures the terminals again when that or their rows changed.
+pub(super) fn bind(app: &mut App) {
+    crate::ui::paper::lay(&app.settings);
+    let paper = (crate::ui::paper::binding(), crate::ui::paper::measure());
+    if app.paper == paper {
+        return;
+    }
+    app.window.width += app.paper.0 - paper.0;
+    app.paper = paper;
+    resize_all(app);
+}
+
+/// A place in the window as a place on the page beside the coil.
+pub(super) fn on_page(app: &App, at: Point) -> Point {
+    Point::new(at.x - app.paper.0, at.y)
+}

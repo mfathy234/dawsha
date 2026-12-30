@@ -263,15 +263,20 @@ fn picture_of(key: Key) -> Handle {
 pub fn ground<'a, M: 'a>(
     look: &Look,
     scene: Scene,
+    page: super::paper::Page,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
     // The same two layers on every theme, so that choosing Lantern never rebuilds the page over them.
     let under = if look.lit() {
-        light(look, scene, 0.0)
+        Element::new(Ambient {
+            rules: look.paper().then_some((look.light, Some(page))),
+            ..Ambient::of(look, scene, 0.0)
+        })
     } else {
         Element::new(Ambient {
             picture: None,
             radius: 0.0,
+            rules: None,
         })
     };
     let page = stack![under, content.into()]
@@ -285,17 +290,26 @@ pub fn ground<'a, M: 'a>(
 
 /// The light of `scene` alone, filling its area, its corners rounded by `radius`.
 pub fn light<'a, M: 'a>(look: &Look, scene: Scene, radius: f32) -> Element<'a, M> {
-    let key = Key::of(look, scene);
-    Element::new(Ambient {
-        picture: Some((key, picture_of(key))),
-        radius,
-    })
+    Element::new(Ambient::of(look, scene, radius))
+}
+
+impl Ambient {
+    fn of(look: &Look, scene: Scene, radius: f32) -> Ambient {
+        let key = Key::of(look, scene);
+        Ambient {
+            picture: Some((key, picture_of(key))),
+            radius,
+            rules: look.paper().then_some((look.light, None)),
+        }
+    }
 }
 
 struct Ambient {
     radius: f32,
     /// The picture to show; nothing on a theme without the light.
     picture: Option<(Key, Handle)>,
+    /// Notebook's rules over it: whether the page is light, and where they are in the window; else a small page's.
+    rules: Option<(bool, Option<super::paper::Page>)>,
 }
 
 #[derive(Default)]
@@ -417,6 +431,11 @@ impl<M> Widget<M, Theme, Renderer> for Ambient {
                 paint(shown, fade.interpolate(0.0, 1.0, Instant::now()));
             }
             _ => paint(shown, 1.0),
+        }
+        match self.rules {
+            Some((light, Some(page))) => super::paper::rule_page(renderer, bounds, light, page),
+            Some((light, None)) => super::paper::rule_card(renderer, bounds, light),
+            None => {}
         }
     }
 }

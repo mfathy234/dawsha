@@ -24,6 +24,15 @@ pub struct NavEntry<M> {
     pub count: usize,
 }
 
+/// The role of a page's name; the open page's is handwritten on Notebook.
+pub fn word(current: bool) -> Role {
+    if current && super::paper::on() {
+        Role::Name
+    } else {
+        Role::Label
+    }
+}
+
 /// The most room a page's number takes, with the gap before it.
 pub const COUNT_ROOM: f32 = 30.0;
 
@@ -57,7 +66,7 @@ pub fn nav<'a, M: Clone + 'a>(
             (!current && entry.count > 0).then(|| page_count(&look, Tone::Neutral, entry.count));
         let counted = count.is_some();
         let lead: Element<'a, M> = if words {
-            plain(Role::Label, entry.label).into()
+            plain(word(current), entry.label).into()
         } else {
             super::icon_sized(entry.icon, ICON_MD, ink)
         };
@@ -111,8 +120,8 @@ pub fn nav<'a, M: Clone + 'a>(
     let pill = super::slide::Mark::Pill {
         // Soft, so the solid accent is left to the page's main button.
         fill: look.accent_soft,
-        edge: Color::TRANSPARENT,
-        radius: R_PILL,
+        edge: look.outline.unwrap_or(Color::TRANSPARENT),
+        radius: look.corners(R_PILL),
     };
     let strip = super::slide::slide(strip, chosen, pill);
     container(strip)

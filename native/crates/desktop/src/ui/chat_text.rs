@@ -120,6 +120,10 @@ fn block<M: Clone + 'static>(ctx: &Ctx<'_, M>, item: &Block) -> Element<'static,
     match item {
         Block::Paragraph(inline) => paragraph(ctx, inline, ctx.scale, false),
         Block::Heading { level, inline } => {
+            if super::paper::on() {
+                let size = [23.0, 21.0, 19.0][usize::from(*level).clamp(1, 3) - 1];
+                return paragraph(ctx, inline, Scale { size, line: 28.0 }, true);
+            }
             let size = match level {
                 1 => 17.0,
                 2 => 15.5,
@@ -266,8 +270,19 @@ fn paragraph<M: Clone + 'static>(
     if heading {
         font = fonts::ui_medium();
     }
+    let penned = heading && super::paper::on() && !rtl(inline);
+    if penned {
+        font = fonts::hand();
+    }
     let mut out = Vec::new();
     gather(ctx, inline, scale, font, &mut out);
+    if penned {
+        let pen = ctx.look.accent_ink;
+        out = out
+            .into_iter()
+            .map(|s| s.color(pen).underline(true))
+            .collect();
+    }
     if rtl(inline) {
         // The fill behind code lands on the wrong words of a right-to-left line.
         for code in out.iter_mut().filter(|s| s.font == Some(fonts::mono())) {

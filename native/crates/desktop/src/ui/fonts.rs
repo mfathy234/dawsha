@@ -16,6 +16,9 @@ pub const FILES: &[&[u8]] = &[
     include_bytes!("../../assets/fonts/dawsha-arabic-400.ttf"),
     include_bytes!("../../assets/fonts/dawsha-arabic-500.ttf"),
     include_bytes!("../../assets/fonts/dawsha-arabic-600.ttf"),
+    include_bytes!("../../assets/fonts/patrick-hand-400.ttf"),
+    include_bytes!("../../assets/fonts/dawsha-hand-mono-400.ttf"),
+    include_bytes!("../../assets/fonts/dawsha-hand-mono-700.ttf"),
 ];
 
 /// The optional family names selected in Settings.
@@ -132,8 +135,19 @@ pub fn mono() -> Font {
     named(choice().code.unwrap_or("JetBrains Mono"))
 }
 
-/// Terminal grid font: the selected family, else Dawsha 1's own.
+/// Notebook's handwritten titles; the face has one weight.
+pub fn hand() -> Font {
+    named("Patrick Hand")
+}
+
+/// How wide a cell of the handwritten terminal face is, against its size.
+pub const HAND_ADVANCE: f32 = 0.62;
+
+/// Terminal grid font: Notebook's handwriting where it was asked for, the selected family, else Dawsha 1's own.
 pub fn terminal() -> Font {
+    if super::paper::handwritten() {
+        return named("Dawsha Hand Mono");
+    }
     named(
         choice()
             .code

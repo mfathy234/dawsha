@@ -194,3 +194,41 @@ pub(super) const CRYSTAL_LIGHT: Ground = Ground {
         light_terminal(0xf5f7fc, 0x1a2036, 0x353c54, 0x4a516a),
     )
 };
+
+/// Paper: panes are solid sheets, and the bars and the sidebar are the bare page with its rules.
+pub(super) const NOTEBOOK_DARK: Ground = Ground {
+    chrome: (0x14151d, 0.0, 0x14151d),
+    card: (0x191b25, 1.0, 0x191b25),
+    hair: 0.09,
+    hi: 0.0,
+    working: 0xf0c469,
+    working_key: 0xf0c469,
+    good: 0x7edba6,
+    ..night(
+        0x14151d,
+        0x191b25,
+        0x222533,
+        [0xeef0fb, 0xc3c7dc, 0xa0a5bf],
+        [0x272b3d, 0x101119, 0x14151d],
+        0xff9e9e,
+        dark_terminal(0x101119, 0xeef0fb, 0x272b3d, 0xa0a5bf, 0xf8f9ff),
+    )
+};
+
+pub(super) const NOTEBOOK_LIGHT: Ground = Ground {
+    chrome: (0xf6f7fb, 0.0, 0xf6f7fb),
+    card: (0xfdfdff, 1.0, 0xfdfdff),
+    well: 0xf3f4fa,
+    hair: 0.10,
+    hi: 0.0,
+    good: 0x1d6b3c,
+    ..day(
+        0xf6f7fb,
+        0xfdfdff,
+        0xffffff,
+        [0x17182b, 0x43465f, 0x5b5f7a],
+        [0xc9cfe2, 0xf6f7fb],
+        0xa01c2a,
+        light_terminal(0xfbfbfe, 0x17182b, 0x43465f, 0x5b5f7a),
+    )
+};

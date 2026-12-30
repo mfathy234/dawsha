@@ -27,6 +27,8 @@ pub enum Role {
     SectionTitle,
     /// 13/20 semibold: card heads and list-row titles.
     CardTitle,
+    /// 13/20 semibold: the name of a pane, a project or a card; handwritten and larger on Notebook.
+    Name,
     /// 13/20 regular: default text.
     Body,
     /// 13/20 medium: buttons, nav, tabs and field labels.
@@ -44,6 +46,37 @@ pub enum Role {
 impl Role {
     /// Size, line height and font of this role.
     pub fn metrics(self) -> (f32, f32, Font) {
+        match self.handwritten() {
+            Some((size, line)) => (size, line, fonts::hand()),
+            None => self.printed(),
+        }
+    }
+
+    /// Size and line height of a title written by hand on Notebook. The face is small for its size.
+    fn handwritten(self) -> Option<(f32, f32)> {
+        if !super::paper::on() {
+            return None;
+        }
+        Some(match self {
+            Role::Hero => (38.0, 40.0),
+            Role::Display => (32.0, 32.0),
+            Role::PageTitle => (26.0, 28.0),
+            Role::DialogTitle => (21.0, 24.0),
+            Role::SectionTitle | Role::Name => (20.0, 20.0),
+            _ => return None,
+        })
+    }
+
+    /// [`Role::metrics`] for `content`: Arabic keeps the printed size, as the handwriting has no Arabic letters.
+    fn metrics_of(self, content: &str) -> (f32, f32, Font) {
+        let (size, line, font) = self.metrics();
+        if self.handwritten().is_some() && content.chars().any(is_arabic) {
+            return (self.printed().0, line, fonts::arabic());
+        }
+        (size, line, font_for(content, font))
+    }
+
+    fn printed(self) -> (f32, f32, Font) {
         match self {
             Role::MetricXl => (40.0, 40.0, fonts::ui_semi()),
             Role::Hero => (32.0, 40.0, fonts::ui_semi()),
@@ -51,7 +84,7 @@ impl Role {
             Role::PageTitle => (20.0, 28.0, fonts::ui_semi()),
             Role::DialogTitle => (16.0, 24.0, fonts::ui_semi()),
             Role::SectionTitle => (14.0, 20.0, fonts::ui_semi()),
-            Role::CardTitle => (13.0, 20.0, fonts::ui_semi()),
+            Role::CardTitle | Role::Name => (13.0, 20.0, fonts::ui_semi()),
             Role::Body => (13.0, 20.0, fonts::ui()),
             Role::Label => (13.0, 20.0, fonts::ui_medium()),
             Role::Secondary => (12.0, 16.0, fonts::ui()),
@@ -78,9 +111,13 @@ pub fn t<'a>(look: &Look, role: Role, content: impl IntoFragment<'a>) -> Text<'a
 
 /// Text in `role` and `ink`.
 pub fn tc<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a>) -> Text<'a> {
-    let (size, line, font) = role.metrics();
     let content = content.into_fragment();
-    let font = font_for(&content, font);
+    let (size, line, font) = role.metrics_of(&content);
+    // A section's title is written with the pen's own ink.
+    let ink = match (role, ink) {
+        (Role::SectionTitle, Ink::Text) if look.paper() => Ink::Accent,
+        _ => ink,
+    };
     text(content)
         .size(size)
         .line_height(LineHeight::Absolute(Pixels(line)))
@@ -180,8 +217,8 @@ thread_local! {
 
 /// The width of `content` on one line in `role`, measured with the font it is drawn in.
 pub fn text_width(content: &str, role: Role, font: Option<Font>) -> f32 {
-    let (size, line, role_font) = role.metrics();
-    let font = font.unwrap_or_else(|| font_for(content, role_font));
+    let (size, line, own) = role.metrics_of(content);
+    let font = font.unwrap_or(own);
     let face = (size.to_bits(), line.to_bits(), font);
     let held = MEASURED.with_borrow(|held| held.widths.get(&face)?.get(content).copied());
     if let Some(width) = held {
@@ -235,10 +272,9 @@ pub fn fit_width(content: &str, width: f32, role: Role, font: Option<Font>) -> S
 /// One line in `color` that takes the width it is given and ends in an ellipsis when the words are longer.
 pub fn fitted<'a, M: 'a>(look: &Look, role: Role, color: Color, content: String) -> Element<'a, M> {
     let look = *look;
-    let (_, height, font) = role.metrics();
+    let height = role.metrics().1;
     iced::widget::responsive(move |size| {
-        let font = font_for(&content, font);
-        let shown = fit_width(&content, size.width, role, Some(font));
+        let shown = fit_width(&content, size.width, role, None);
         line(&look, role, Ink::Text, shown).color(color).into()
     })
     .width(Length::Fill)

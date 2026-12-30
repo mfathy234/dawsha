@@ -438,7 +438,7 @@ pub fn column_surface<'a, M: 'a>(
             .width(Length::Fixed(width - 1.0))
             .height(Length::Fill)
             .style(move |_| filled(chrome, 0.0)),
-        super::card::seam_v(look),
+        super::card::seam_v(&look.bare()),
     ]
     .into()
 }

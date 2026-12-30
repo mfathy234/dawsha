@@ -93,11 +93,13 @@ struct Soft {
     shown: Shown,
     track: Color,
     fill: Color,
+    /// Notebook's pen line: the bar is an outline, hatched as far as it is full.
+    pen: Option<Color>,
 }
 
 fn level_color(look: &Look, level: Level) -> Color {
     match level {
-        Level::Normal => look.p.accent,
+        Level::Normal => look.bar_ink(),
         Level::High => look.second_fill,
         Level::Full => look.p.err,
     }
@@ -119,6 +121,7 @@ pub fn bar<'a, M: 'a>(
             look.fill_neutral
         },
         fill: level_color(look, level),
+        pen: look.outline.filter(|_| !on_anchor),
     };
     Canvas::new(soft)
         .width(Length::Fill)
@@ -139,6 +142,14 @@ impl<M> canvas::Program<M> for Soft {
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
+        if let (Some(pen), Shown::Empty | Shown::Part(_)) = (self.pen, self.shown) {
+            let part = match self.shown {
+                Shown::Part(v) => v,
+                _ => 0.0,
+            };
+            hatch(&mut frame, bounds.size(), part, (pen, self.fill));
+            return vec![frame.into_geometry()];
+        }
         match self.shown {
             Shown::Unknown => {
                 let line = Path::line(Point::new(1.0, h / 2.0), Point::new(w - 1.0, h / 2.0));
@@ -174,6 +185,7 @@ struct Thin {
     value: f32,
     track: Color,
     fill: Color,
+    pen: Option<Color>,
 }
 
 #[derive(Default)]
@@ -198,10 +210,11 @@ pub fn thin<'a, M: 'a>(look: &Look, value: f32) -> Element<'a, M> {
     Canvas::new(Thin {
         value: value.clamp(0.0, 1.0),
         track: look.fill_neutral,
-        fill: look.p.accent,
+        fill: look.bar_ink(),
+        pen: look.outline,
     })
     .width(Length::Fill)
-    .height(Length::Fixed(THIN))
+    .height(Length::Fixed(if look.paper() { THIN + 2.0 } else { THIN }))
     .into()
 }
 
@@ -243,6 +256,11 @@ impl<M> canvas::Program<M> for Thin {
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
+        if let Some(pen) = self.pen {
+            let value = state.at(self.value);
+            hatch(&mut frame, bounds.size(), value, (pen, self.fill));
+            return vec![frame.into_geometry()];
+        }
         frame.fill(&round(bounds.width, bounds.height), self.track);
         let part = bounds.width * state.at(self.value);
         if part > 0.0 {
@@ -251,6 +269,42 @@ impl<M> canvas::Program<M> for Thin {
         }
         vec![frame.into_geometry()]
     }
+}
+
+/// A bar drawn with the pen: an outline, and slanted strokes over the first `part` (0 to 1) of it.
+fn hatch(frame: &mut Frame, size: Size, part: f32, (pen, ink): (Color, Color)) {
+    /// From one stroke to the next, a stroke's width, and how far its top leans.
+    const STEP: f32 = 5.0;
+    const WIDE: f32 = 2.0;
+    let (w, h) = (size.width, size.height);
+    let inside = pill(0.0, w, h);
+    let (end, lean) = (w * part, h * 0.47);
+    let mut x = 0.0;
+    while x < end {
+        let to = (x + WIDE).min(end);
+        let shape = vec![
+            Point::new(x + lean, 0.0),
+            Point::new(to + lean, 0.0),
+            Point::new(to, h),
+            Point::new(x, h),
+        ];
+        let cut = within(shape, &inside);
+        if let Some((first, others)) = cut.split_first() {
+            let path = Path::new(|p| {
+                p.move_to(*first);
+                others.iter().for_each(|point| p.line_to(*point));
+                p.close();
+            });
+            frame.fill(&path, ink);
+        }
+        x += STEP;
+    }
+    let edge = Path::rounded_rectangle(
+        Point::new(0.5, 0.5),
+        Size::new((w - 1.0).max(0.0), (h - 1.0).max(0.0)),
+        ((h - 1.0) / 2.0).max(0.0).into(),
+    );
+    frame.stroke(&edge, Stroke::default().with_color(pen).with_width(1.0));
 }
 
 /// The corners of a bar with round ends, `w` wide from `x0`, going clockwise on the screen.

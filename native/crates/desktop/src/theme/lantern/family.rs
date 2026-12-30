@@ -20,6 +20,7 @@ pub enum Member {
     Glacier,
     Fold,
     Crystal,
+    Notebook,
 }
 
 /// How many sisters Lantern has.
@@ -43,7 +44,7 @@ struct Own {
 
 impl Member {
     /// Every member, in the order Settings shows them.
-    pub const ALL: [Member; 11] = [
+    pub const ALL: [Member; 12] = [
         Member::Lantern,
         Member::Harbor,
         Member::Hearth,
@@ -55,6 +56,7 @@ impl Member {
         Member::Glacier,
         Member::Fold,
         Member::Crystal,
+        Member::Notebook,
     ];
 
     /// The member `theme` belongs to; Lantern for a theme outside the family.
@@ -70,6 +72,7 @@ impl Member {
             Theme::Glacier | Theme::GlacierLight => Member::Glacier,
             Theme::Fold | Theme::FoldLight => Member::Fold,
             Theme::Crystal | Theme::CrystalLight => Member::Crystal,
+            Theme::Notebook | Theme::NotebookLight => Member::Notebook,
             _ => Member::Lantern,
         }
     }
@@ -99,6 +102,8 @@ impl Member {
             (Member::Fold, true) => Theme::FoldLight,
             (Member::Crystal, false) => Theme::Crystal,
             (Member::Crystal, true) => Theme::CrystalLight,
+            (Member::Notebook, false) => Theme::Notebook,
+            (Member::Notebook, true) => Theme::NotebookLight,
         }
     }
 
@@ -115,6 +120,7 @@ impl Member {
             Member::Glacier => "Glacier",
             Member::Fold => "Fold",
             Member::Crystal => "Crystal",
+            Member::Notebook => "Notebook",
         }
     }
 
@@ -132,6 +138,7 @@ impl Member {
             Member::Glacier => "Pale light down one crevasse, on blue slate",
             Member::Fold => "A crease of amethyst in dark graphite",
             Member::Crystal => "Clear panes of glass over soft colour",
+            Member::Notebook => "Lined paper, a blue pen and handwritten titles",
         }
     }
 
@@ -149,6 +156,7 @@ impl Member {
             Member::Glacier => "glacier",
             Member::Fold => "fold",
             Member::Crystal => "crystal",
+            Member::Notebook => "notebook",
         }
     }
 
@@ -166,6 +174,7 @@ impl Member {
             Member::Glacier => Some(7),
             Member::Fold => Some(8),
             Member::Crystal => Some(9),
+            Member::Notebook => Some(10),
         }
     }
 
@@ -193,6 +202,8 @@ impl Member {
             (Member::Fold, true) => &late::FOLD_LIGHT,
             (Member::Crystal, false) => &late::CRYSTAL_DARK,
             (Member::Crystal, true) => &late::CRYSTAL_LIGHT,
+            (Member::Notebook, false) => &late::NOTEBOOK_DARK,
+            (Member::Notebook, true) => &late::NOTEBOOK_LIGHT,
         }
     }
 
@@ -247,6 +258,12 @@ impl Member {
             (Member::Crystal, true) => {
                 (0x173f8f, 0x2a5cc4, 0xffffff, 0x8a1f52, [0x5a94ff, 0xff8fbe])
             }
+            (Member::Notebook, false) => {
+                (0x6cc4ff, 0x1571b8, 0xffffff, 0xffbd7a, [0x1571b8, 0xffbd7a])
+            }
+            (Member::Notebook, true) => {
+                (0x2430c0, 0x2f3bd0, 0xffffff, 0x8f3d00, [0x2f3bd0, 0xf59a3a])
+            }
         };
         Some(Own {
             ink,
@@ -273,7 +290,11 @@ impl Member {
             ink: hex(own.second),
             fill: hex(own.second),
             on_fill: main.on_fill,
-            key: hex(own.second),
+            // Ink this dark would only grey the light page, so its highlighter has a colour of its own.
+            key: match self {
+                Member::Notebook => hex(own.glow[1]),
+                _ => hex(own.second),
+            },
         };
         (main, second)
     }

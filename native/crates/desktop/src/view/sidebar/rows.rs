@@ -149,6 +149,11 @@ fn head<'a>(look: &Look, label: &'static str, ink: Ink, count: Option<String>) -
         .into()
 }
 
+/// The heading over the projects is a title where titles are handwritten.
+fn head_role() -> Role {
+    ui::paper::or(Role::SectionTitle, Role::Secondary)
+}
+
 fn projects_head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let y = super::list_top(app) + 90.0 - app.sidebar.scroll;
     let sort = ui::icon_btn(
@@ -161,7 +166,7 @@ fn projects_head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     );
     container(
         row![
-            container(ui::line(look, Role::Secondary, Ink::Text3, "Projects")).width(Length::Fill),
+            container(ui::line(look, head_role(), Ink::Text3, "Projects")).width(Length::Fill),
             sort
         ]
         .align_y(Alignment::Center),
@@ -205,7 +210,7 @@ fn project<'a>(
     );
     let tile = ui::frame::project_tile(look, &super::face_of(app, project), quiet);
     let ink = if quiet { Ink::Text2 } else { Ink::Text };
-    let role = if quiet { Role::Body } else { Role::CardTitle };
+    let role = if quiet { Role::Body } else { Role::Name };
     let mut face = row![tile, cut_line(look, role, ink, project.name.clone())]
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center);

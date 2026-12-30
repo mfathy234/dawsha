@@ -687,7 +687,10 @@ pub struct App {
     /// Whether a pane Git status worker is running.
     pub pane_git_loading: std::collections::HashSet<String>,
     pub focused: usize,
+    /// The room the page has: the window without the coil Notebook binds it with.
     pub window: Size,
+    /// What the page was last measured for: the coil's width, and how terminals are written.
+    pub(crate) paper: (f32, (bool, bool, bool)),
     /// The project or worktree chosen in Files, held while the same session stays focused.
     pub files_choice: Option<(Option<SessionId>, String)>,
     /// Last cursor position, used for window-level drag gestures.
@@ -2358,6 +2361,7 @@ impl App {
             pane_git_loading: std::collections::HashSet::new(),
             focused: 0,
             window: Size::new(1280.0, 800.0),
+            paper: Default::default(),
             files_choice: None,
             cursor_position: iced::Point::ORIGIN,
             term: Default::default(),
@@ -2658,19 +2662,19 @@ impl App {
     }
 
     fn cell_sized(&self, size: f32) -> (f32, f32) {
-        let width_em = self
-            .settings
-            .code_font
-            .as_deref()
-            .and_then(|selected| {
+        let chosen = || {
+            self.settings.code_font.as_deref().and_then(|selected| {
                 self.font_families
                     .as_deref()?
                     .iter()
                     .find(|family| family.name.eq_ignore_ascii_case(selected))?
                     .advance_em
             })
+        };
+        let width_em = crate::ui::paper::terminal_advance()
+            .or_else(chosen)
             .unwrap_or(0.6);
-        (size * width_em, (size * 1.3).round())
+        (size * width_em, crate::ui::paper::terminal_row(size))
     }
 
     /// The width the sessions and the Side panel share.
@@ -3120,7 +3124,9 @@ fn cause_of(msg: &Msg) -> Cause {
 /// Applies one message and marks the windows it changed.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let cause = cause_of(&msg);
+    crate::ui::paper::lay(&app.settings);
     let task = apply_message(app, msg);
+    windows::bind(app);
     tools::cleanup::keep_current(app);
     crate::redraw::settle(app, cause, std::time::Instant::now());
     task
@@ -3132,7 +3138,7 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
         app.stirred = std::time::Instant::now();
     }
     if let Some(pointer) = crate::wake::pointer() {
-        app.cursor_position = pointer;
+        app.cursor_position = windows::on_page(app, pointer);
     }
     let (routed, msg, moved) = chat_panes::route(app, msg);
     let said = notes_history::said(app);
@@ -3231,6 +3237,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             return crate::cli::sessions_read(app, reply, resume, found);
         }
         Msg::CursorMoved(position) => {
+            let position = windows::on_page(app, position);
             sessions::resize_to(app, position.x);
             app.cursor_position = position;
             if let Some((start_y, start_height)) = app.files.bottom_panel_drag_start {

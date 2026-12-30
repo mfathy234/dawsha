@@ -98,7 +98,7 @@ pub fn view_switch<'a, M: Clone + 'a>(look: &Look, views: Vec<View<M>>) -> Eleme
     let pill = super::slide::Mark::Pill {
         fill: look.p.accent,
         edge: Color::TRANSPARENT,
-        radius: R_PILL,
+        radius: look.corners(R_PILL),
     };
     super::slide::slide(strip, chosen, pill).into()
 }
@@ -166,7 +166,7 @@ pub fn top_bar<'a, M: 'a>(
                 background: Some(Background::Color(chrome)),
                 ..container::Style::default()
             }),
-        super::card::seam(look),
+        super::card::seam(&look.bare()),
     ]
     .into()
 }
@@ -596,7 +596,7 @@ pub fn side_panel<'a, M: 'a>(
     body: Element<'a, M>,
     foot: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let (surface, ring) = (look.panel_fill(), look.ring);
+    let (surface, edge) = (look.panel_fill(), look.ringed(R_CARD));
     let mut col = column![
         container(head)
             .height(Length::Fixed(TOP_BAR))
@@ -630,11 +630,7 @@ pub fn side_panel<'a, M: 'a>(
         .padding(1)
         .style(move |_| container::Style {
             background: Some(Background::Color(surface)),
-            border: Border {
-                color: ring,
-                width: 1.0,
-                radius: R_CARD.into(),
-            },
+            border: edge,
             ..container::Style::default()
         });
     container(card)

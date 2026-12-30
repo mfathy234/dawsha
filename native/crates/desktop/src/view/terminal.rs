@@ -86,7 +86,8 @@ pub(super) fn terminal_snapshot<'a>(
         files: links,
     } = links;
     let size = zoom.unwrap_or(app.settings.font_size);
-    let cell_h = (size * 1.3).round();
+    let cell_h = crate::ui::paper::terminal_row(size);
+    let rule = crate::ui::paper::terminal_rule(&crate::ui::Look::new(p));
     let dark = !app.settings.theme.is_light();
     let cursor = with_cursor.then_some(snapshot.cursor);
     let ligatures = app.settings.terminal_text.ligatures;
@@ -265,7 +266,7 @@ pub(super) fn terminal_snapshot<'a>(
             .line_height(iced::Pixels(cell_h));
         mark(rich.into(), matched)
     };
-    keyed_rows(cell_h, shown.map(|(r, raw)| (key(raw), row(r, raw))))
+    keyed_rows(cell_h, rule, shown.map(|(r, raw)| (key(raw), row(r, raw))))
 }
 
 /// One logical line of the history, made of the screen rows it wrapped over.
@@ -436,7 +437,13 @@ pub(super) fn cell_span<'a>(
         s = s.link(link).underline(cell.link_underlined);
     }
     if cell.cursor {
-        return s.background(p.accent).color(p.on_accent);
+        // Notebook's pen is lighter than its fill, and the cursor is the pen.
+        let (fill, ink) = if p.lantern.is_some_and(|l| l.outline.is_some()) {
+            (p.terminal.cursor, p.terminal.cursor_accent)
+        } else {
+            (p.accent, p.on_accent)
+        };
+        return s.background(fill).color(ink);
     }
     if let Some(current) = cell.found {
         return s

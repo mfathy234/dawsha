@@ -54,7 +54,6 @@ fn cards<'a>(app: &App, look: &Look, inner: f32) -> Element<'a, Msg> {
     let width = (inner - ui::tokens::SP4 * (count as f32 - 1.0)) / count as f32;
     let light = shows_light(app);
     let prefs = app.settings.lantern;
-    let glass = prefs.glass && !ui::focus::high_contrast();
     let mut grid = Column::new().spacing(ui::tokens::SP4);
     for members in Member::ALL.chunks(count) {
         let mut line = Row::new().spacing(ui::tokens::SP4);
@@ -62,7 +61,7 @@ fn cards<'a>(app: &App, look: &Look, inner: f32) -> Element<'a, Msg> {
             let theme = member.theme(light);
             line = line.push(ui::family_card::family_card(
                 look,
-                lantern::palette(theme, prefs, glass),
+                lantern::palette(theme, prefs, lantern::layered(member, prefs)),
                 (member.name(), member.tagline()),
                 app.settings.theme == theme,
                 width,

@@ -47,6 +47,33 @@ pub struct Edge {
 }
 
 impl Edge {
+    /// Notebook's sheets all have a pen line; the one being worked in has the pen's own colour.
+    fn penned(self, look: &Look, round: f32) -> Border {
+        let sheet = look.outlined(round);
+        let color = match self.ring {
+            Ring::Focused => look.accent_ink,
+            Ring::Waits => look.needs_ink,
+            Ring::None | Ring::Rest => sheet.color,
+        };
+        Border {
+            color,
+            radius: Radius {
+                top_left: if self.joined.0 {
+                    0.0
+                } else {
+                    sheet.radius.top_left
+                },
+                top_right: if self.joined.1 {
+                    0.0
+                } else {
+                    sheet.radius.top_right
+                },
+                ..sheet.radius
+            },
+            ..sheet
+        }
+    }
+
     fn radius(self, round: f32) -> Radius {
         Radius {
             top_left: if self.joined.0 { 0.0 } else { round },
@@ -56,6 +83,9 @@ impl Edge {
     }
 
     fn border(self, look: &Look, round: f32) -> Border {
+        if look.paper() {
+            return self.penned(look, round);
+        }
         let color = match self.ring {
             Ring::None if super::focus::high_contrast() => look.ring,
             Ring::None => Color::TRANSPARENT,
@@ -106,7 +136,7 @@ pub fn pane_title<'a>(
     title: impl Into<String>,
 ) -> iced::widget::Text<'a> {
     let ink = if focused { Ink::Text } else { Ink::Text2 };
-    line(look, Role::CardTitle, ink, title.into())
+    line(look, Role::Name, ink, title.into())
 }
 
 /// A pane header, on the pane's own ground: `lead` items (mark, title, chips), flexible space, then `trailing` buttons.
@@ -194,7 +224,12 @@ pub fn quiet_frame<'a, M: 'a>(
 
 /// The terminal's ground inside a quiet pane.
 pub fn quiet_body<'a, M: 'a>(look: &Look, body: Element<'a, M>, dim: Option<u8>) -> Element<'a, M> {
-    let ground = look.p.terminal.background;
+    // On Notebook the rows are ruled on the sheet itself.
+    let ground = if look.paper() {
+        look.p.surface
+    } else {
+        look.p.terminal.background
+    };
     let ground = dim.map_or(ground, |dim| alpha(ground, f32::from(dim)));
     let face = container(body)
         .width(Length::Fill)

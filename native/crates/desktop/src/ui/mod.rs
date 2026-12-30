@@ -97,6 +97,7 @@ pub mod page_menu;
 pub mod palette;
 pub mod pane;
 pub mod pane_split;
+pub mod paper;
 mod pending;
 pub mod picker;
 pub mod pieces;
