@@ -184,7 +184,7 @@ fn details<'a>(look: &Look, tried: &Tried) -> Element<'a, Msg> {
     }
     // Shown once the agent has tried it again.
     if !tried.told && !tried.asked.is_empty() {
-        details = details.push(ui::line(look, Role::Label, Ink::Text, "You asked for"));
+        details = details.push(ui::line(look, Role::Head, Ink::Text, "You asked for"));
         for comment in &tried.asked {
             let words = format!("{}. {}", comment.number, comment.text);
             details = details.push(ui::tc(look, Role::Body, Ink::Text2, words));
@@ -200,7 +200,7 @@ fn details<'a>(look: &Look, tried: &Tried) -> Element<'a, Msg> {
             .align_y(Alignment::Center)
             .into()
         });
-        let head = ui::line(look, Role::Label, Ink::Text, "What the agent did");
+        let head = ui::line(look, Role::Head, Ink::Text, "What the agent did");
         details = details.push(head);
         details = details.push(Column::with_children(steps).spacing(ui::tokens::SP1));
     }

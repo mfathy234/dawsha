@@ -57,14 +57,9 @@ pub(super) fn board_header(
 ) -> Element<'static, Msg> {
     let look = Look::new(p);
     let now = Local::now();
-    let mut words = row![ui::line(
-        &look,
-        Role::Label,
-        Ink::Text,
-        greeting(now.hour())
-    )]
-    .spacing(ui::tokens::SP4)
-    .align_y(Vertical::Center);
+    let mut words = row![ui::line(&look, Role::Head, Ink::Text, greeting(now.hour()))]
+        .spacing(ui::tokens::SP4)
+        .align_y(Vertical::Center);
     if width >= 440.0 {
         words = words.push(ui::line(
             &look,

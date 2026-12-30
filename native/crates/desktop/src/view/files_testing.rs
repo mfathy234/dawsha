@@ -225,7 +225,7 @@ pub(super) fn testing_view(
         None => format!("{count} {plural}"),
     };
     let mut head = row![
-        container(ui::tc(&look, Role::Label, Ink::Text, "Tests")).width(Length::Fill),
+        container(ui::tc(&look, Role::Head, Ink::Text, "Tests")).width(Length::Fill),
         icon(
             ui::icons::PLAY,
             "Run all tests",

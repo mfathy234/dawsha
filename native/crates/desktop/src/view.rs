@@ -833,6 +833,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let scene = background::scene(app);
     let look = crate::ui::Look::new(p);
     let sheet = sidebar::ruled(app);
+    // A page that scrolls ends with its sheet, not on the cork under it.
+    let body = body.padding(Padding::ZERO.bottom(crate::ui::paper::under(&look, sheet)));
     let page = crate::ui::ambient::ground(&look, scene, sheet, content.push(body));
     let pins = board_pins(app, &look, sheet);
     let mut layers = stack![free_places(app), page, pins, going];

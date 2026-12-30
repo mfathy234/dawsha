@@ -336,8 +336,11 @@ pub fn nav_row_ending<'a, M: Clone + 'a>(
     let ink = if current { Ink::Text } else { Ink::Text2 };
     let mut content = row![
         container(lead).center_x(Length::Fixed(20.0)),
+        // As high as the row: a handwritten "g" reaches further down than its line.
         container(line(&look, Role::Nav, ink, label.into()))
             .width(Length::Fill)
+            .height(Length::Fixed(NAV_ROW))
+            .align_y(Vertical::Center)
             .clip(true),
     ]
     .spacing(SP2)

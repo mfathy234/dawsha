@@ -27,7 +27,7 @@ fn call_row<'a>(cells: [Element<'a, Msg>; 4]) -> Element<'a, Msg> {
 pub(super) fn calls<'a>(look: &Look, panel: &'a Panel) -> Element<'a, Msg> {
     let cell = |words: &'static str| ui::line(look, Role::Caption, Ink::Text3, words).into();
     let mut list = column![
-        ui::line(look, Role::Label, Ink::Text, "Calls"),
+        ui::line(look, Role::Head, Ink::Text, "Calls"),
         call_row([
             cell("Time"),
             cell("Request"),

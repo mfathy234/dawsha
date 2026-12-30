@@ -31,6 +31,8 @@ pub enum Role {
     Name,
     /// 13/20 regular: default text.
     Body,
+    /// 13/20 medium: the name of a part of a page; handwritten and larger on Notebook and the boards.
+    Head,
     /// 13/20 regular: the name of a page in a side menu; handwritten and larger on Notebook and the boards.
     Nav,
     /// 13/20 medium: buttons, tabs and field labels.
@@ -68,7 +70,7 @@ impl Role {
             Role::PageTitle => (26.0, 28.0),
             Role::DialogTitle => (21.0, 24.0),
             Role::SectionTitle | Role::Name => (20.0, 20.0),
-            Role::Nav => (18.0, 20.0),
+            Role::CardTitle | Role::Head | Role::Nav => (18.0, 20.0),
             _ => return None,
         };
         Some(((size * share).round(), line))
@@ -93,7 +95,7 @@ impl Role {
             Role::SectionTitle => (14.0, 20.0, fonts::ui_semi()),
             Role::CardTitle | Role::Name => (13.0, 20.0, fonts::ui_semi()),
             Role::Body | Role::Nav => (13.0, 20.0, fonts::ui()),
-            Role::Label => (13.0, 20.0, fonts::ui_medium()),
+            Role::Label | Role::Head => (13.0, 20.0, fonts::ui_medium()),
             Role::Secondary => (12.0, 16.0, fonts::ui()),
             Role::Caption => (11.0, 14.0, fonts::ui_medium()),
             Role::Mono => (13.0, 20.0, fonts::mono()),

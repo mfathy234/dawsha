@@ -212,6 +212,20 @@ fn of_worker(
     labels
 }
 
+/// How far the tasks of the one on the step are, right over the head.
+fn before_the_desk(lens: &Lens<'_>, rooms: &[Room], crew: &Crew, turn: u64) -> Option<Label> {
+    let mut all = rooms.iter().flat_map(|room| &room.desks);
+    let worker = all.find(|worker| worker.id == turn)?;
+    let man = crew.men.get(&turn)?;
+    let ((words, share), at) =
+        tasks(worker).zip(lens.place([man.walk.x, man.up() + 19.0, man.walk.z]))?;
+    Some(Label {
+        share: Some(share),
+        key: (turn, 2),
+        ..label(&words, Role::Label, Color::WHITE, DARK, at)
+    })
+}
+
 /// The words of this moment, those of the workers over the signs.
 pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<Label> {
     let mut labels = Vec::new();
@@ -237,11 +251,14 @@ pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<
             ..label("Your office", Role::CardTitle, INK, OWN, at)
         });
     }
-    // The one who steps up has the word.
+    // The one who steps up has the word; the card beside them has the name.
     let turn = crew.review.as_ref().and_then(Review::now);
     let turn = turn.filter(|_| lens.inside.is_some());
+    if let Some(turn) = turn {
+        labels.extend(before_the_desk(lens, rooms, crew, turn));
+    }
     let told = rooms.iter().flat_map(|room| &room.desks);
-    for worker in told.filter(|worker| turn.is_none_or(|id| id == worker.id)) {
+    for worker in told.filter(|_| turn.is_none()) {
         if let Some(man) = crew.men.get(&worker.id) {
             let cry = crew.cry(Who::lead(worker.id));
             labels.extend(of_worker(lens, plan, worker, man, cry));
@@ -284,7 +301,7 @@ impl Lifts {
     }
 }
 
-/// What matters more keeps its place; what would cover it goes up a little, or is left out when that does not help.
+/// What matters more keeps its place; what would cover it moves a little, or is left out when that does not help.
 /// The first is drawn first.
 fn apart(mut labels: Vec<Label>) -> Vec<Label> {
     labels.sort_by_key(|label| match label.plate {
@@ -298,27 +315,47 @@ fn apart(mut labels: Vec<Label>) -> Vec<Label> {
     let mut placed: Vec<Label> = Vec::with_capacity(labels.len());
     for mut label in labels {
         let own = label.at.y;
-        for tried in 0..=LIFTS {
-            let mine = label.bounds();
-            let met = placed.iter().map(Label::bounds);
-            let top = met
-                .filter(|other| other.intersects(&mine))
-                .map(|other| other.y)
-                .reduce(f32::min);
-            // A name is never left out: it is what one presses.
-            let stays = tried == LIFTS && label.who.is_some();
-            match top.filter(|_| !stays) {
-                Some(top) => label.at.y = top - APART,
-                None => {
-                    label.lift = own - label.at.y;
-                    placed.push(label);
-                    break;
-                }
-            }
+        let up = free(&label, &placed, true);
+        // A name is never left out: it is what one presses. It goes down where that is nearer.
+        let place = if label.who.is_some() {
+            let far = |y: &f32| (y - own).abs();
+            let down = free(&label, &placed, false);
+            let nearest = up.into_iter().chain(down);
+            Some(
+                nearest
+                    .min_by(|a, b| far(a).total_cmp(&far(b)))
+                    .unwrap_or(own),
+            )
+        } else {
+            up
+        };
+        if let Some(y) = place {
+            label.at.y = y;
+            label.lift = own - y;
+            placed.push(label);
         }
     }
     placed.reverse();
     placed
+}
+
+/// The nearest height above or below its own where a plate covers none of those `placed`, if it is not too far.
+fn free(label: &Label, placed: &[Label], up: bool) -> Option<f32> {
+    let mut mine = label.bounds();
+    for _ in 0..=LIFTS {
+        let met = placed.iter().map(Label::bounds);
+        let met = met.filter(|other| other.intersects(&mine));
+        mine.y = match if up {
+            met.map(|other| other.y).reduce(f32::min)
+        } else {
+            met.map(|other| other.y + other.height).reduce(f32::max)
+        } {
+            Some(top) if up => top - APART - mine.height,
+            Some(bottom) => bottom + APART,
+            None => return Some(mine.y + mine.height),
+        };
+    }
+    None
 }
 
 /// "E  Look at Checkout bug", over whoever stands before the person.

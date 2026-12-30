@@ -121,7 +121,9 @@ fn home(plan: &Plan, open: bool) -> View {
 
 /// How far the eyes stand from what they look at, outside.
 fn away(plan: &Plan, aspect: f32, zoom: f32) -> f32 {
-    let wide = (plan.whole() / WIDE * 1.717 / aspect).max(0.82);
+    // The nearest corner stands out more, the shorter the building is.
+    let whole = plan.whole() * 0.92 + 80.0;
+    let wide = (whole / WIDE * 1.717 / aspect).max(0.82);
     690.0 * wide / zoom
 }
 

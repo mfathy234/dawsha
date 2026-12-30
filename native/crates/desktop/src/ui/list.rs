@@ -201,7 +201,8 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
             }
             Lead::Element(element) => content = content.push(element),
         }
-        let role = if r.strong {
+        // Words in a face of their own keep the printed size.
+        let role = if r.strong && r.font.is_none() {
             Role::CardTitle
         } else {
             Role::Label

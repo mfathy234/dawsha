@@ -64,7 +64,7 @@ pub(super) fn drawer_over(app: &App) -> bool {
 pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let state = &app.http;
     let head = row![
-        ui::line(look, Role::Label, Ink::Text, "Collections"),
+        ui::line(look, Role::Head, Ink::Text, "Collections"),
         Space::new().width(Length::Fill),
         ui::icon_btn(
             look,

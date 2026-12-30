@@ -181,7 +181,7 @@ fn task_row<'a>(app: &App, look: &Look, run: &Run, at: usize, now: i64) -> Eleme
 
 fn rules<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
     let head = row![
-        ui::tc(look, Role::Label, Ink::Text, "Project rules").width(Length::Fill),
+        ui::tc(look, Role::Head, Ink::Text, "Project rules").width(Length::Fill),
         ui::btn(look, Kind::Ghost, "Add a rule")
             .size(ui::Size::Sm)
             .icon(icons::PLUS)

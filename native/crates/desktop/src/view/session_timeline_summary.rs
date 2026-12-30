@@ -248,7 +248,7 @@ pub(super) fn insights<'a>(app: &'a App, look: &Look, folder: &str) -> Option<El
             false,
             Some(send(TimelineMsg::Insights)),
         ),
-        ui::line(look, Role::Label, Ink::Text, "Insights"),
+        ui::line(look, Role::Head, Ink::Text, "Insights"),
     ]
     .spacing(ui::tokens::SP1)
     .align_y(Alignment::Center);

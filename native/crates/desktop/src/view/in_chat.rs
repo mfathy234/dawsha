@@ -193,7 +193,7 @@ fn card(
     let folded = state.ui.folded.contains(&kind);
     let mut head = row![
         ui::inventory::section_mark(look, icon, ink, false),
-        container(ui::line(look, Role::Label, Ink::Text, title)).width(Length::Fill),
+        container(ui::line(look, Role::Head, Ink::Text, title)).width(Length::Fill),
     ]
     .spacing(ui::tokens::SP2)
     .align_y(Alignment::Center);

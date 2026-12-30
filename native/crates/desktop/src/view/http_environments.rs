@@ -79,7 +79,7 @@ pub(super) fn environment_side<'a>(app: &'a App, look: &Look) -> Element<'a, Msg
         list = list.push(node(Some(id), name, note));
     }
     let head = row![
-        ui::line(look, Role::Label, Ink::Text, "Environments"),
+        ui::line(look, Role::Head, Ink::Text, "Environments"),
         Space::new().width(Length::Fill),
         ui::icon_btn(
             look,

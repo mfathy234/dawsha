@@ -207,6 +207,15 @@ fn sheets(bounds: Rectangle, page: Page) -> [Option<Rectangle>; 4] {
     ]
 }
 
+/// How much of the board is seen under a page whose words stand on one sheet.
+pub fn under(look: &Look, page: Page) -> f32 {
+    if page.sheet && look.stuff == Some(super::Stuff::Cork) {
+        8.0
+    } else {
+        0.0
+    }
+}
+
 /// The shadow under a pinned sheet.
 pub(super) fn sheet_shadow(light: bool) -> Shadow {
     Shadow {

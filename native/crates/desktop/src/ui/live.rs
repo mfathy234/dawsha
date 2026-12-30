@@ -359,7 +359,7 @@ impl<M> canvas::Program<M> for Count {
             content: shown,
             position: Point::ORIGIN,
             color: self.color,
-            size: Pixels(Role::CardTitle.metrics().0),
+            size: Pixels(Role::Label.metrics().0),
             line_height: iced::widget::text::LineHeight::Absolute(Pixels(NUMBER_LINE)),
             font: self.font,
             shaping: iced::widget::text::Shaping::Advanced,

@@ -14,7 +14,7 @@ use iced::{Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, 
 use std::cell::Cell;
 
 mod boards;
-pub use boards::{chalked, hatched, mount, note, pins, struck, Pin};
+pub use boards::{chalked, hatched, mount, note, pins, struck, under, Pin};
 use boards::{lay_cork, pin_sheets, sunk};
 
 /// What the window is made of on a theme that looks like a thing.

@@ -396,6 +396,15 @@ fn everybody_called_lines_up_and_goes_home_again() {
     go(&mut crew, 9.0);
     assert_eq!((home(&crew), office(&crew)), (before.clone(), 0));
 
+    // With less motion everybody is there at once, and back at once.
+    crew.review = Some(called.clone());
+    crew.follow(&rooms, &plan, true, now);
+    assert!(crew.gathered());
+    assert_eq!(office(&crew), 7);
+    crew.review = None;
+    crew.follow(&rooms, &plan, true, now);
+    assert_eq!((home(&crew), office(&crew)), (before.clone(), 0));
+
     // Sent back while they are still on the way.
     crew.review = Some(called);
     crew.follow(&rooms, &plan, false, now);
