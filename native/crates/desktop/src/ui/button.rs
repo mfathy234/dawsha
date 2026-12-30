@@ -859,7 +859,7 @@ pub fn split_with_icon<'a, M: Clone + 'a>(
         .align_y(Vertical::Center);
     let label = label.into();
     if !label.is_empty() {
-        main = main.push(line(&look, Role::Label, Ink::Text, label).color(ink));
+        main = main.push(line(&look, Role::Action, Ink::Text, label).color(ink));
     }
     if let Some(hint) = hint {
         main = main.push(key_hint(&look, hint, ink));
@@ -917,7 +917,7 @@ pub fn split_with_icon<'a, M: Clone + 'a>(
     )
     .height(Length::Fixed(height))
     .style(move |_| container::Style {
-        background: Some(Background::Color(rest)),
+        background: (!look.sharp()).then_some(Background::Color(rest)),
         ..container::Style::default()
     });
     // One pill behind both halves, so a seam between them shows the button's colour, never the bar.
@@ -925,7 +925,7 @@ pub fn split_with_icon<'a, M: Clone + 'a>(
         .style(move |_| container::Style {
             background: Some(Background::Color(rest)),
             border: Border {
-                radius: R_PILL.into(),
+                radius: look.block(R_PILL),
                 ..Border::default()
             },
             ..container::Style::default()

@@ -53,7 +53,16 @@ pub fn washed<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
 ) -> container::Container<'a, M> {
     let (fill, line) = (look.card_fill(), look.line);
+    let sharp = look.sharp().then(|| look.card_edge(R_CARD));
     container(content).width(Length::Fill).style(move |_| {
+        // Print and pixels have no soft colour behind words.
+        if let Some(border) = sharp {
+            return container::Style {
+                background: Some(Background::Color(fill)),
+                border,
+                ..container::Style::default()
+            };
+        }
         let gradient = Linear::new(Degrees(120.0))
             .add_stop(0.0, wash)
             .add_stop(0.6, fill);

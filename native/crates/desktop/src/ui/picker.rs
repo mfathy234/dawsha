@@ -109,13 +109,13 @@ fn sized<'a, M: Clone + 'a>(
     .menu_style(move |_| menu::Style {
         text_color: look.p.text,
         background: Background::Color(look.p.pop),
-        border: Border {
-            color: look.line_strong,
-            width: 1.0,
-            radius: R_CONTROL.into(),
+        border: super::card::floating_edge(&look, R_CONTROL),
+        selected_text_color: if look.sharp() {
+            look.p.on_accent
+        } else {
+            look.p.text
         },
-        selected_text_color: look.p.text,
-        selected_background: Background::Color(look.accent_soft),
+        selected_background: Background::Color(look.chosen_colors().0),
         shadow: iced::Shadow::default(),
     });
     // Dawsha 1's chevron, drawn over the list: the press goes through it.
@@ -191,22 +191,26 @@ pub fn select_field<'a, M: Clone + 'a>(
             pick_list::Status::Active => look.p.well,
             _ => super::look::mix(look.p.text, look.p.well, 7.0),
         }),
-        border: Border {
-            color: look.field_ring,
-            width: 1.0,
-            radius: R_CONTROL.into(),
+        border: if look.sharp() {
+            look.outlined(R_CONTROL)
+        } else {
+            Border {
+                color: look.field_ring,
+                width: 1.0,
+                radius: R_CONTROL.into(),
+            }
         },
     })
     .menu_style(move |_| menu::Style {
         text_color: look.p.text,
         background: Background::Color(look.p.pop),
-        border: Border {
-            color: look.line_strong,
-            width: 1.0,
-            radius: R_CONTROL.into(),
+        border: super::card::floating_edge(&look, R_CONTROL),
+        selected_text_color: if look.sharp() {
+            look.p.on_accent
+        } else {
+            look.p.text
         },
-        selected_text_color: look.p.text,
-        selected_background: Background::Color(look.accent_soft),
+        selected_background: Background::Color(look.chosen_colors().0),
         shadow: iced::Shadow::default(),
     });
     let chevron = container(super::icon_sized(

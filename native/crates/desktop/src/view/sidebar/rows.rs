@@ -91,6 +91,7 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
                     ui::line(look, Role::Secondary, Ink::Text3, count.to_string()),
                 ]
                 .spacing(6)
+                .align_y(Alignment::Center)
             )
             .padding(Padding::from([4.0, ui::tokens::SP3]))
         ]

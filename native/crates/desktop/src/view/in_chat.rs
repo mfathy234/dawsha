@@ -228,7 +228,11 @@ fn card(
         look,
         head,
         tall,
-        if look.news() { 0.0 } else { HEAD_LEFT },
+        if look.news() {
+            ui::tokens::SP3
+        } else {
+            HEAD_LEFT
+        },
         Msg::InChat(InChatMsg::Fold(kind)),
     );
     let head = iced::widget::hover(head, card_tools(look, kind, tools_right));

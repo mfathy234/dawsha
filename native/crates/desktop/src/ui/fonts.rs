@@ -181,11 +181,10 @@ fn headline(role: super::typo::Role) -> Option<(f32, f32, Font)> {
     let (size, line) = match role {
         Role::MetricXl => (42.0, 40.0),
         Role::Hero => (36.0, 40.0),
-        Role::Display => (32.0, 32.0),
+        Role::Display => (32.0, 40.0),
         Role::PageTitle => (26.0, 28.0),
         Role::DialogTitle => (21.0, 24.0),
         Role::Head | Role::SectionTitle => (20.0, 20.0),
-        Role::Name => (18.0, 20.0),
         _ => return None,
     };
     Some((size, line, named(HEADLINE)))
@@ -199,13 +198,13 @@ fn news(role: super::typo::Role) -> Option<(f32, f32, Font)> {
     };
     let caps = named("Dawsha News Caps");
     Some(match role {
-        Role::Body => (15.0, 20.0, named(NEWS)),
+        Role::Body | Role::Nav => (15.0, 20.0, named(NEWS)),
         Role::Label => (15.0, 20.0, weighed(Weight::Medium)),
-        Role::CardTitle => (16.0, 20.0, weighed(Weight::Semibold)),
+        Role::CardTitle | Role::Name => (16.0, 20.0, weighed(Weight::Semibold)),
         Role::Secondary => (14.0, 16.0, named(NEWS)),
         Role::Caption => (12.0, 14.0, weighed(Weight::Medium)),
-        Role::Action | Role::Nav => (15.0, 20.0, caps),
-        Role::Tab => (13.0, 14.0, caps),
+        Role::Action => (15.0, 20.0, caps),
+        Role::Tab => (12.0, 14.0, caps),
         _ => return None,
     })
 }

@@ -128,15 +128,19 @@ pub fn hero_bubble<'a, M: Clone + 'a>(
                 _ => look.p.pop,
             })),
             text_color: look.p.text,
-            border: Border {
-                color: look.line,
-                width: 1.0,
-                radius: Radius {
-                    top_left: SP4,
-                    top_right: SP4,
-                    bottom_left: SP4,
-                    bottom_right: R_MICRO,
-                },
+            border: if look.sharp() {
+                look.outlined(SP4)
+            } else {
+                Border {
+                    color: look.line,
+                    width: 1.0,
+                    radius: Radius {
+                        top_left: SP4,
+                        top_right: SP4,
+                        bottom_left: SP4,
+                        bottom_right: R_MICRO,
+                    },
+                }
             },
             ..button::Style::default()
         })

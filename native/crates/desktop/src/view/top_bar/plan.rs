@@ -100,7 +100,8 @@ fn tools_width(app: &App, plan: &Plan) -> f32 {
 
 fn new_width(plan: &Plan) -> f32 {
     if plan.long_new {
-        NEW_LONG
+        // The capitals of Front page are wider.
+        NEW_LONG + (ui::text_width("New session", Role::Action, None) - 84.0).max(0.0)
     } else {
         NEW_SHORT
     }
@@ -108,7 +109,12 @@ fn new_width(plan: &Plan) -> f32 {
 
 fn view_button_width(word: bool) -> f32 {
     if word {
-        ui::text_width("View", Role::Head, None) + 2.0 * SP3 + 20.0
+        let role = if ui::paper::sharp() {
+            Role::Action
+        } else {
+            Role::Head
+        };
+        ui::text_width("View", role, None) + 2.0 * SP3 + 20.0
     } else {
         H_MD
     }

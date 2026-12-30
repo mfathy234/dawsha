@@ -239,8 +239,16 @@ fn panel_strip<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let opened = look.open_colors((look.tab_fill, look.p.text));
     let chosen = items.iter().position(|item| item.selected);
+    // Words of a wide face take their share of the room.
+    let shares: Vec<u16> = items
+        .iter()
+        .map(|item| match look.sharp() && words {
+            true => super::typo::text_width(item.label, Role::Tab, None) as u16 + 10,
+            false => 1,
+        })
+        .collect();
     let mut strip = row![].width(Length::Fill);
-    for item in items {
+    for (item, share) in items.into_iter().zip(shares) {
         let selected = item.selected;
         let ink = if selected { opened.1 } else { look.p.text2 };
         let mut top = row![super::icon_sized(item.icon, ICON_MD, ink)]
@@ -267,7 +275,7 @@ fn panel_strip<'a, M: Clone + 'a>(
         let face = container(face).center(Length::Fill);
         let tab: Element<'a, M> = super::press::press(face)
             .inset()
-            .width(Length::FillPortion(1))
+            .width(Length::FillPortion(share))
             .height(Length::Fixed(PANEL_TAB))
             .padding(0)
             .on_press(item.on_press)
@@ -298,7 +306,7 @@ fn panel_strip<'a, M: Clone + 'a>(
             tab
         } else {
             container(super::tip_on(&look, tab, item.label))
-                .width(Length::FillPortion(1))
+                .width(Length::FillPortion(share))
                 .into()
         });
     }

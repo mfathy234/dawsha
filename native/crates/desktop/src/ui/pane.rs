@@ -292,7 +292,7 @@ pub fn branch_link<'a, M: Clone + 'a>(
     let look = *look;
     let content = row![
         super::icon_sized(super::icons::BRANCH, ICON_SM, look.p.text3),
-        super::typo::plain(Role::Secondary, words.into()),
+        slanted_words(words.into()),
     ]
     .spacing(SP1)
     .align_y(iced::Alignment::Center);
@@ -320,6 +320,16 @@ pub fn branch_link<'a, M: Clone + 'a>(
         }
     })
     .into()
+}
+
+/// Quiet words of a pane's header, slanted on Front page.
+fn slanted_words<'a>(words: String) -> iced::widget::Text<'a> {
+    let font = super::fonts::slanted().filter(|_| words.is_ascii());
+    let words = super::typo::plain(Role::Secondary, words);
+    match font {
+        Some(font) => words.font(font),
+        None => words,
+    }
 }
 
 /// The width of [`branch_link`] around `words`.

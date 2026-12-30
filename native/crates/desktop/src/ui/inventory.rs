@@ -152,8 +152,8 @@ fn block<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let own = look.tile_colors(at).filter(|_| !stat.empty);
     let (fill, ink) = own.unwrap_or((Color::TRANSPARENT, look.p.text3));
-    let (size, line, font) = Role::Display.metrics();
-    let number = super::live::count_up_sized((size, line), font, ink, stat.value, stat.animate);
+    let (size, _, font) = Role::Display.metrics();
+    let number = super::live::count_up_sized((size, 32.0), font, ink, stat.value, stat.animate);
     let mut content = column![
         row![number, super::icon_sized(stat.icon, ICON_MD, ink)].spacing(SP1),
         super::typo::fitted(look, Role::Action, ink, stat.label.to_string()),

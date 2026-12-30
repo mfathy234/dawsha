@@ -51,7 +51,7 @@ fn own_card_style(look: &Look) -> container::Style {
 }
 
 /// The line round a menu or a dialog.
-fn floating_edge(look: &Look, radius: f32) -> Border {
+pub(super) fn floating_edge(look: &Look, radius: f32) -> Border {
     if look.paper() {
         return look.outlined(radius);
     }

@@ -411,11 +411,11 @@ impl<M> canvas::Program<M> for Dots {
 
 /// Pixel's small arrow before what is chosen.
 pub fn arrow<'a, M: 'a>(color: Color) -> Element<'a, M> {
-    Canvas::new(Arrow(color)).width(ARROW).height(10.0).into()
+    Canvas::new(Arrow(color)).width(ARROW).height(12.0).into()
 }
 
 /// How wide it is.
-pub const ARROW: f32 = 6.0;
+pub const ARROW: f32 = 9.0;
 
 struct Arrow(Color);
 
@@ -433,8 +433,9 @@ impl<M> canvas::Program<M> for Arrow {
         let mut frame = Frame::new(renderer, bounds.size());
         for at in 0_u8..3 {
             let step = f32::from(at) * 2.0;
-            let size = Size::new(2.0, 10.0 - 2.0 * step);
-            frame.fill_rectangle(Point::new(step, step), size, self.0);
+            let size = Size::new(3.0, 12.0 - 2.0 * step);
+            let left = f32::from(at) * 3.0;
+            frame.fill_rectangle(Point::new(left, step), size, self.0);
         }
         vec![frame.into_geometry()]
     }

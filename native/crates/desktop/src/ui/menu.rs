@@ -60,6 +60,14 @@ pub fn menu_danger<'a, M: Clone + 'a>(
     .into()
 }
 
+/// The keys of a row, printed on every theme.
+fn key_words<'a>(look: &Look, hint: String) -> iced::widget::Text<'a> {
+    if look.sharp() {
+        return line(look, Role::MonoSm, Ink::Text3, hint);
+    }
+    line(look, Role::Caption, Ink::Text3, hint).font(super::fonts::mono())
+}
+
 fn option<'a, M: Clone + 'a>(
     look: &Look,
     lead: Lead<'a, M>,
@@ -84,8 +92,7 @@ fn option<'a, M: Clone + 'a>(
             .clip(true),
     );
     if let Some(hint) = hint {
-        content =
-            content.push(line(&look, Role::Caption, Ink::Text3, hint).font(super::fonts::mono()));
+        content = content.push(key_words(&look, hint));
     }
     if checked {
         content = content.push(super::icon_ink(
@@ -421,8 +428,7 @@ pub fn menu_action<'a, M: Clone + 'a>(
             .clip(true),
     );
     if let Some(hint) = action.hint {
-        content =
-            content.push(line(&look, Role::Caption, Ink::Text3, hint).font(super::fonts::mono()));
+        content = content.push(key_words(&look, hint));
     }
     if action.checked {
         content = content.push(super::icon_sized(
