@@ -62,6 +62,7 @@ pub(crate) const KEYS: &[&str] = &[
     "agentStatus",
     "keybindings",
     "paletteShortcut",
+    "snapWindowKey",
     "showRecap",
     "keepAwake",
     "liveActivityMotion",

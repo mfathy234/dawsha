@@ -1,40 +1,60 @@
 //! Half-written messages saved only when a person parks them.
 
-use dawsha_core::ids::SessionId;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 const FILE_VERSION: u64 = 1;
-/// The newest drafts kept for one session.
+/// The newest drafts kept for one conversation.
 pub const MAX_PARKED: usize = 20;
 
-/// A message the person explicitly parked, with its attached paths.
+/// A message the person explicitly parked, with files that are still available.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParkedMessage {
     pub id: String,
     pub text: String,
     pub attachments: Vec<PathBuf>,
+    pub missing_attachments: Vec<String>,
     pub parked_at: u64,
 }
 
-/// Saves a draft after an explicit park action and keeps the newest twenty.
+fn safe_key(key: &str) -> bool {
+    key.len() <= 256
+        && matches!(key.split_once(':'), Some((agent, id))
+            if matches!(agent, "claude" | "codex" | "agy")
+                && !id.is_empty()
+                && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
+}
+
+fn file(folder: &Path, key: &str) -> Result<PathBuf, String> {
+    if !safe_key(key) {
+        return Err("That conversation key is not valid.".into());
+    }
+    Ok(folder.join(format!("parked-{}.json", key.replace(':', "-"))))
+}
+
+/// Saves a draft after an explicit park action and keeps up to twenty.
 pub fn park(
     folder: &Path,
-    session: SessionId,
+    conversation: &str,
     text: &str,
     attachments: &[PathBuf],
     parked_at: u64,
 ) -> Result<ParkedMessage, String> {
-    let mut entries = read(folder, session)?;
+    if text.trim().is_empty() && attachments.is_empty() {
+        return Err("Add a message or a file before parking it.".into());
+    }
+    let mut entries = read(folder, conversation)?;
+    if entries.len() >= MAX_PARKED {
+        return Err(
+            "There are already twenty parked messages. Remove one before adding another.".into(),
+        );
+    }
     for path in attachments {
         if !dawsha_core::local_path::is_local(path) {
-            return Err(format!(
-                "That attachment path is not local: {}",
-                path.display()
-            ));
+            return Err(format!("That attachment path is not local: {}", name(path)));
         }
     }
-    let base = format!("{}-{parked_at}", session.0);
+    let base = format!("{}-{parked_at}", entries.len());
     let id = (1..)
         .map(|suffix| {
             if suffix == 1 {
@@ -49,78 +69,69 @@ pub fn park(
         id,
         text: text.to_owned(),
         attachments: attachments.to_vec(),
+        missing_attachments: Vec::new(),
         parked_at,
     };
     entries.push(item.clone());
     entries.sort_by(|a, b| b.parked_at.cmp(&a.parked_at).then_with(|| b.id.cmp(&a.id)));
-    entries.truncate(MAX_PARKED);
-    write(folder, session, &entries)?;
+    write(folder, conversation, &entries)?;
     Ok(item)
 }
 
 /// Lists drafts newest first. Damaged and newer files are moved aside before returning an error.
-pub fn list(folder: &Path, session: SessionId) -> Result<Vec<ParkedMessage>, String> {
-    read(folder, session)
+pub fn list(folder: &Path, conversation: &str) -> Result<Vec<ParkedMessage>, String> {
+    read(folder, conversation)
 }
 
-/// Takes the newest draft and reports any attachment that has since gone away by name.
-pub fn bring_newest(folder: &Path, session: SessionId) -> Result<Option<ParkedMessage>, String> {
-    let Some(item) = read(folder, session)?.into_iter().next() else {
-        return Ok(None);
-    };
-    check_attachments(&item)?;
-    remove(folder, session, &item.id)?;
-    Ok(Some(item))
+/// Reads the newest draft without removing it.
+pub fn bring_newest(folder: &Path, conversation: &str) -> Result<Option<ParkedMessage>, String> {
+    Ok(read(folder, conversation)?.into_iter().next())
 }
 
-/// Takes one named draft and reports any attachment that has since gone away by name.
-pub fn bring_one(folder: &Path, session: SessionId, id: &str) -> Result<ParkedMessage, String> {
-    let entries = read(folder, session)?;
-    let item = entries
-        .iter()
+/// Reads one named draft without removing it.
+pub fn bring_one(folder: &Path, conversation: &str, id: &str) -> Result<ParkedMessage, String> {
+    read(folder, conversation)?
+        .into_iter()
         .find(|item| item.id == id)
-        .cloned()
-        .ok_or_else(|| format!("Parked message {id} is no longer there."))?;
-    check_attachments(&item)?;
-    remove(folder, session, id)?;
-    Ok(item)
+        .ok_or_else(|| "That parked message is no longer there.".to_owned())
 }
 
-/// Removes one named draft.
-pub fn remove(folder: &Path, session: SessionId, id: &str) -> Result<(), String> {
-    let mut entries = read(folder, session)?;
+/// Removes one named draft after it has been placed in the message box.
+pub fn remove(folder: &Path, conversation: &str, id: &str) -> Result<(), String> {
+    let mut entries = read(folder, conversation)?;
     let before = entries.len();
     entries.retain(|item| item.id != id);
     if entries.len() == before {
-        return Err(format!("Parked message {id} is no longer there."));
+        return Err("That parked message is no longer there.".into());
     }
-    write(folder, session, &entries)
+    write(folder, conversation, &entries)
 }
 
-fn check_attachments(item: &ParkedMessage) -> Result<(), String> {
-    if let Some(path) = item.attachments.iter().find(|path| !path.exists()) {
-        return Err(format!("Attachment is no longer there: {}", path.display()));
-    }
-    Ok(())
+fn name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
-fn file(folder: &Path, session: SessionId) -> PathBuf {
-    folder.join(format!("parked-{}.json", session.0))
-}
-
-fn read(folder: &Path, session: SessionId) -> Result<Vec<ParkedMessage>, String> {
-    let path = file(folder, session);
+fn read(folder: &Path, conversation: &str) -> Result<Vec<ParkedMessage>, String> {
+    let path = file(folder, conversation)?;
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(format!("Could not read {}: {error}", path.display())),
+        Err(_) => {
+            return Err(format!(
+                "Could not read parked messages from {}.",
+                name(&path)
+            ))
+        }
     };
-    let parsed = serde_json::from_slice::<Value>(&bytes);
-    let Ok(value) = parsed else {
-        return aside(&path, "damaged").and(Err(format!(
-            "Damaged parked messages were kept aside: {}",
-            path.display()
-        )));
+    let value = match serde_json::from_slice::<Value>(&bytes) {
+        Ok(value) => value,
+        Err(_) => {
+            return aside(&path, "damaged")
+                .and(Err("Damaged parked messages were kept aside.".into()))
+        }
     };
     let version = value.get("version").and_then(Value::as_u64);
     if version != Some(FILE_VERSION) {
@@ -129,35 +140,34 @@ fn read(folder: &Path, session: SessionId) -> Result<Vec<ParkedMessage>, String>
         } else {
             "damaged"
         };
-        return aside(&path, reason).and(Err(format!(
-            "Parked messages were kept aside: {}",
-            path.display()
-        )));
+        return aside(&path, reason).and(Err("Parked messages were kept aside.".into()));
     }
     let Some(rows) = value.get("messages").and_then(Value::as_array) else {
-        return aside(&path, "damaged").and(Err(format!(
-            "Damaged parked messages were kept aside: {}",
-            path.display()
-        )));
+        return aside(&path, "damaged").and(Err("Damaged parked messages were kept aside.".into()));
     };
     let Some(mut entries) = rows.iter().map(parse).collect::<Option<Vec<_>>>() else {
-        return aside(&path, "damaged").and(Err(format!(
-            "Damaged parked messages were kept aside: {}",
-            path.display()
-        )));
+        return aside(&path, "damaged").and(Err("Damaged parked messages were kept aside.".into()));
     };
     if entries
         .iter()
         .flat_map(|item| &item.attachments)
         .any(|path| !dawsha_core::local_path::is_local(path))
     {
-        return aside(&path, "damaged").and(Err(format!(
-            "Invalid attachment paths were kept aside: {}",
-            path.display()
-        )));
+        return aside(&path, "damaged")
+            .and(Err("Invalid attachment paths were kept aside.".into()));
+    }
+    for item in &mut entries {
+        let mut available = Vec::new();
+        for attachment in item.attachments.drain(..) {
+            if attachment.exists() {
+                available.push(attachment);
+            } else {
+                item.missing_attachments.push(name(&attachment));
+            }
+        }
+        item.attachments = available;
     }
     entries.sort_by(|a, b| b.parked_at.cmp(&a.parked_at).then_with(|| b.id.cmp(&a.id)));
-    entries.truncate(MAX_PARKED);
     Ok(entries)
 }
 
@@ -171,33 +181,32 @@ fn parse(value: &Value) -> Option<ParkedMessage> {
             .iter()
             .map(|path| path.as_str().map(PathBuf::from))
             .collect::<Option<Vec<_>>>()?,
+        missing_attachments: Vec::new(),
         parked_at: value.get("parkedAt")?.as_u64()?,
     })
 }
 
-fn write(folder: &Path, session: SessionId, entries: &[ParkedMessage]) -> Result<(), String> {
+fn write(folder: &Path, conversation: &str, entries: &[ParkedMessage]) -> Result<(), String> {
     std::fs::create_dir_all(folder)
-        .map_err(|error| format!("Could not create parked folder: {error}"))?;
-    let messages: Vec<Value> = entries
-        .iter()
-        .map(|item| json!({
-            "id": item.id,
-            "text": item.text,
-            "attachments": item.attachments.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>(),
-            "parkedAt": item.parked_at,
-        }))
-        .collect();
+        .map_err(|_| "Could not create the parked messages folder.".to_owned())?;
+    let messages: Vec<Value> = entries.iter().map(|item| json!({
+        "id": item.id,
+        "text": item.text,
+        "attachments": item.attachments.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>(),
+        "parkedAt": item.parked_at,
+    })).collect();
     let bytes = serde_json::to_vec(&json!({ "version": FILE_VERSION, "messages": messages }))
-        .map_err(|error| format!("Could not encode parked messages: {error}"))?;
-    dawsha_store::write_atomic(&file(folder, session), &bytes)
-        .map_err(|error| format!("Could not save parked messages: {error}"))
+        .map_err(|_| "Could not encode parked messages.".to_owned())?;
+    let path = file(folder, conversation)?;
+    dawsha_store::write_atomic(&path, &bytes)
+        .map_err(|_| format!("Could not save {}.", name(&path)))
 }
 
 fn aside(path: &Path, reason: &str) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or_else(|| "Parked file has no folder.".to_owned())?;
-    let stem = path.file_name().unwrap_or_default().to_string_lossy();
+    let stem = name(path);
     for index in 0..1000 {
         let suffix = if index == 0 {
             String::new()
@@ -207,13 +216,10 @@ fn aside(path: &Path, reason: &str) -> Result<(), String> {
         let target = parent.join(format!("{stem}.{reason}{suffix}.kept-aside"));
         if !target.exists() {
             return std::fs::rename(path, &target)
-                .map_err(|error| format!("Could not keep {} aside: {error}", path.display()));
+                .map_err(|_| format!("Could not keep {stem} aside."));
         }
     }
-    Err(format!(
-        "Could not find a name to keep {} aside.",
-        path.display()
-    ))
+    Err(format!("Could not find a name to keep {stem} aside."))
 }
 
 #[cfg(test)]
@@ -222,23 +228,88 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT: AtomicU64 = AtomicU64::new(1);
-
     fn folder() -> PathBuf {
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        std::env::temp_dir().join(format!("dawsha-parked-test-{}-{id}", std::process::id()))
+        std::env::temp_dir().join(format!(
+            "dawsha-parked-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
     }
 
     #[test]
-    fn keeps_only_twenty_newest_and_reports_a_missing_named_item() {
+    fn survives_reopening_the_same_folder() {
         let folder = folder();
-        let session = SessionId(7);
-        for at in 0..=MAX_PARKED as u64 {
-            park(&folder, session, &format!("draft {at}"), &[], at).expect("park");
+        park(&folder, "claude:conversation_7", "draft", &[], 1).expect("park");
+        assert_eq!(
+            list(&folder, "claude:conversation_7").expect("reopen")[0].text,
+            "draft"
+        );
+        std::fs::remove_dir_all(folder).expect("remove test folder");
+    }
+
+    #[test]
+    fn missing_attachments_do_not_hide_message_or_present_files() {
+        let folder = folder();
+        let present = folder.join("here.txt");
+        std::fs::create_dir_all(&folder).expect("folder");
+        std::fs::write(&present, "file").expect("write file");
+        let gone = folder.join("gone.txt");
+        park(
+            &folder,
+            "codex:thread-1",
+            "text",
+            &[present.clone(), gone],
+            2,
+        )
+        .expect("park");
+        let item = bring_newest(&folder, "codex:thread-1")
+            .expect("read")
+            .expect("item");
+        assert_eq!(item.attachments, vec![present]);
+        assert_eq!(item.missing_attachments, vec!["gone.txt"]);
+        assert_eq!(
+            list(&folder, "codex:thread-1").expect("still parked").len(),
+            1
+        );
+        std::fs::remove_dir_all(folder).expect("remove test folder");
+    }
+
+    #[test]
+    fn full_list_refuses_to_drop_a_message() {
+        let folder = folder();
+        for at in 0..MAX_PARKED as u64 {
+            park(&folder, "claude:full", "draft", &[], at).expect("park");
         }
-        let items = list(&folder, session).expect("list");
-        assert_eq!(items.len(), MAX_PARKED);
-        assert_eq!(items[0].text, format!("draft {}", MAX_PARKED));
-        assert!(bring_one(&folder, session, "missing").is_err());
+        assert!(park(&folder, "claude:full", "last", &[], 99).is_err());
+        assert_eq!(
+            list(&folder, "claude:full").expect("list").len(),
+            MAX_PARKED
+        );
+        std::fs::remove_dir_all(folder).expect("remove test folder");
+    }
+
+    #[test]
+    fn refuses_an_empty_message_without_files() {
+        let folder = folder();
+        assert!(park(&folder, "codex:empty", " \n ", &[], 1).is_err());
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn damaged_file_is_kept_aside() {
+        let folder = folder();
+        std::fs::create_dir_all(&folder).expect("folder");
+        let path = file(&folder, "agy:session-1").expect("valid key");
+        std::fs::write(&path, b"not json").expect("write damaged file");
+        assert!(list(&folder, "agy:session-1").is_err());
+        assert!(!path.exists());
+        assert!(std::fs::read_dir(&folder)
+            .expect("read folder")
+            .any(|entry| entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .contains("kept-aside")));
         std::fs::remove_dir_all(folder).expect("remove test folder");
     }
 }

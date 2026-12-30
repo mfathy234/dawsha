@@ -15,6 +15,8 @@ pub struct FinishedFacts<'a> {
     pub queued: bool,
     pub keep_here: bool,
     pub quiet_for: Duration,
+    /// Time since the provider marked the pull request complete, when known.
+    pub pull_over_for: Option<Duration>,
 }
 
 /// Whether a session has a finished pull request and has stayed quiet for an hour.
@@ -22,8 +24,14 @@ pub fn belongs(facts: FinishedFacts<'_>) -> bool {
     let Some(pull) = facts.pull_request else {
         return false;
     };
-    let ended = matches!(pull.phase.as_str(), "merged" | "closed");
+    let ended = matches!(
+        pull.phase.as_str(),
+        "merged" | "closed" | "completed" | "abandoned"
+    );
     ended
+        && facts
+            .pull_over_for
+            .is_none_or(|elapsed| elapsed >= QUIET_FOR)
         && facts.idle
         && !facts.waiting_for_person
         && !facts.queued
@@ -63,6 +71,7 @@ mod tests {
             queued: false,
             keep_here: false,
             quiet_for: QUIET_FOR,
+            pull_over_for: Some(QUIET_FOR),
         };
         assert!(belongs(facts));
         assert!(!belongs(FinishedFacts {
@@ -73,5 +82,17 @@ mod tests {
             quiet_for: Duration::ZERO,
             ..facts
         }));
+        assert!(!belongs(FinishedFacts {
+            pull_over_for: Some(Duration::ZERO),
+            ..facts
+        }));
+        for phase in ["completed", "abandoned"] {
+            let mut azure = pull.clone();
+            azure.phase = phase.into();
+            assert!(belongs(FinishedFacts {
+                pull_request: Some(&azure),
+                ..facts
+            }));
+        }
     }
 }
