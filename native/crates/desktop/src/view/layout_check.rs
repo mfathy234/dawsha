@@ -95,6 +95,8 @@ pub(super) fn problems(mut element: Element<'_, Msg>, width: f32, height: f32) -
             && text.chars().count() > 1
             // The font picker shows this name in its own, narrower face.
             && text != "Dawsha Arabic"
+            // The pictures of the handwritten themes show this in their own, narrower pen.
+            && text != "Asks to run a command"
             // Key caps use the narrower code font.
             && bounds.width + 1.0
                 < ui::text_width(text, Role::Caption, None)
