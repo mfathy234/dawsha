@@ -14,7 +14,8 @@ use iced::{Color, Point, Rectangle, Size};
 
 const INK: Color = Color::from_rgb8(0x16, 0x30, 0x2c);
 const FAINT: Color = Color::from_rgb8(0x5f, 0x73, 0x6b);
-const NEEDS: Color = Color::from_rgb8(0xf5, 0x9a, 0x55);
+/// The colour of "Needs you", dark enough for the pale paper.
+const NEEDS: Color = Color::from_rgb8(0xa8, 0x4a, 0x12);
 /// How far to each side and how high somebody reaches who may stand before a card: a person, and a little figure.
 pub const BODY: ((f32, f32), (f32, f32)) = ((4.6, 26.0), (3.6, 18.0));
 /// How far the paper of a card stands out from the board.
