@@ -18,7 +18,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 const EVERY: Duration = Duration::from_millis(900);
-const TAIL_BYTES: u64 = 256 * 1024;
+/// A log also keeps what was sent to the model, so a few calls can take hundreds of kilobytes.
+const TAIL_BYTES: u64 = 2 * 1024 * 1024;
 const ROWS: usize = 60;
 const ARGUMENT: usize = 72;
 const LINE: usize = 400;
