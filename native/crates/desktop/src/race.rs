@@ -63,6 +63,26 @@ pub struct RaceLaunchRequest {
     pub task: String,
 }
 
+/// Changed files and line totals for one worktree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiffStats {
+    pub files: Vec<String>,
+    pub lines_added: u64,
+    pub lines_removed: u64,
+    pub more: bool,
+}
+
+struct EntryStart<'a> {
+    repo: &'a str,
+    slot: &'a AgentSlot,
+    short: &'a str,
+    commit: &'a str,
+    index: usize,
+    prefix: &'a str,
+    planned_folder: &'a str,
+    branch: String,
+}
+
 /// Builds one launch request without starting a program or sending the task.
 pub fn launch_request(record: &RaceRecord, index: usize) -> Result<RaceLaunchRequest, String> {
     let Some(entry) = record.entries.get(index) else {
@@ -243,16 +263,16 @@ pub fn create_saved_race(
     };
     save_record(&record)?;
     for (index, (slot, (short, folder, branch))) in slots.iter().zip(planned).enumerate() {
-        record.entries[index] = start_entry(
+        record.entries[index] = start_entry(EntryStart {
             repo,
             slot,
-            &short,
-            &start_commit,
+            short: &short,
+            commit: &start_commit,
             index,
-            &prefix,
-            &folder,
+            prefix: &prefix,
+            planned_folder: &folder,
             branch,
-        );
+        });
         save_record(&record)?;
     }
     Ok(record)
@@ -272,26 +292,17 @@ fn plan_entries(root: &str, prefix: &str, slots: &[AgentSlot]) -> Vec<(String, S
         .collect()
 }
 
-fn start_entry(
-    repo: &str,
-    slot: &AgentSlot,
-    short: &str,
-    commit: &str,
-    index: usize,
-    prefix: &str,
-    planned_folder: &str,
-    branch: String,
-) -> RaceEntry {
-    let start = SessionStart {
-        commit: commit.to_string(),
-        branch_label: format!("item-{}-{prefix}", index + 1),
+fn start_entry(start: EntryStart<'_>) -> RaceEntry {
+    let session_start = SessionStart {
+        commit: start.commit.to_string(),
+        branch_label: format!("item-{}-{}", start.index + 1, start.prefix),
     };
-    match create_worktree(repo, short, Some(&start)) {
-        Ok(tree) => entry(slot, tree),
+    match create_worktree(start.repo, start.short, Some(&session_start)) {
+        Ok(tree) => entry(start.slot, tree),
         Err(reason) => {
-            let mut failed = failed(slot, branch, &reason);
-            if Path::new(planned_folder).exists() {
-                failed.folder = planned_folder.to_string();
+            let mut failed = failed(start.slot, start.branch, &reason);
+            if Path::new(start.planned_folder).exists() {
+                failed.folder = start.planned_folder.to_string();
             }
             failed
         }
@@ -359,10 +370,7 @@ fn entry(slot: &AgentSlot, tree: SessionWorktree) -> RaceEntry {
 }
 
 /// Reads changed files and line counts against the common starting commit.
-pub fn diff_stats(
-    entry: &RaceEntry,
-    start_commit: &str,
-) -> Result<(Vec<String>, u64, u64), String> {
+pub fn diff_stats(entry: &RaceEntry, start_commit: &str) -> Result<DiffStats, String> {
     if !valid_commit(start_commit) {
         return Err("The shared starting commit is not valid.".into());
     }
@@ -390,9 +398,14 @@ pub fn diff_stats(
     }
     let mut changed: Vec<String> = nul_paths(&files.stdout);
     let (added, removed) = parse_numstat(&stats.stdout)?;
-    let (untracked_files, untracked_added) = untracked_stats(folder)?;
-    changed.extend(untracked_files);
-    Ok((changed, added.saturating_add(untracked_added), removed))
+    let untracked = untracked_stats(folder)?;
+    changed.extend(untracked.files);
+    Ok(DiffStats {
+        files: changed,
+        lines_added: added.saturating_add(untracked.lines_added),
+        lines_removed: removed,
+        more: untracked.more,
+    })
 }
 
 fn nul_paths(bytes: &[u8]) -> Vec<String> {
@@ -416,10 +429,8 @@ fn parse_numstat(bytes: &[u8]) -> Result<(u64, u64), String> {
         let minus = numstat_count(columns.next())?;
         added = added.saturating_add(plus);
         removed = removed.saturating_add(minus);
-        if columns.next() == Some("") {
-            if parts.next().is_none() || parts.next().is_none() {
-                return Err("Git returned incomplete rename data.".into());
-            }
+        if columns.next() == Some("") && (parts.next().is_none() || parts.next().is_none()) {
+            return Err("Git returned incomplete rename data.".into());
         }
     }
     Ok((added, removed))
@@ -435,7 +446,13 @@ fn numstat_count(value: Option<&str>) -> Result<u64, String> {
     }
 }
 
-fn untracked_stats(folder: &Path) -> Result<(Vec<String>, u64), String> {
+struct UntrackedStats {
+    files: Vec<String>,
+    lines_added: u64,
+    more: bool,
+}
+
+fn untracked_stats(folder: &Path) -> Result<UntrackedStats, String> {
     let untracked = run_git(
         folder,
         &["ls-files", "--others", "--exclude-standard", "-z"],
@@ -485,10 +502,11 @@ fn untracked_stats(folder: &Path) -> Result<(Vec<String>, u64), String> {
         added += lines;
         changed.push(relative);
     }
-    if more {
-        changed.push("more".into());
-    }
-    Ok((changed, added))
+    Ok(UntrackedStats {
+        files: changed,
+        lines_added: added,
+        more,
+    })
 }
 
 fn read_untracked(path: &Path) -> Result<Option<Vec<u8>>, String> {
@@ -611,13 +629,10 @@ pub fn keep_one(record: &mut RaceRecord, index: usize) -> Result<(), String> {
     let Some(_) = record.entries.get(index) else {
         return Err("That result is not in this race.".into());
     };
-    if record
-        .entries
-        .iter()
-        .enumerate()
-        .any(|(at, other)| at != index && other.kept)
-    {
-        return Err("Unkeep the saved result before keeping another one.".into());
+    for (at, other) in record.entries.iter_mut().enumerate() {
+        if at != index {
+            other.kept = false;
+        }
     }
     let entry = &mut record.entries[index];
     entry.kept = true;
@@ -709,9 +724,8 @@ mod tests {
             entries: vec![failed, good],
         };
         keep_one(&mut record, 0).expect("keep first result");
-        assert!(keep_one(&mut record, 1).is_err());
-        unkeep(&mut record, 0).expect("unkeep first result");
         keep_one(&mut record, 1).expect("keep second result");
+        assert!(!record.entries[0].kept && record.entries[1].kept);
     }
 
     #[test]

@@ -3,6 +3,13 @@
 use crate::agent_program::{find, AgentProgram};
 use crate::missions_ui::locator::Search;
 use crate::pane::Kind;
+use serde_json::Value;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+const CODEX_CHECK_LIMIT: Duration = Duration::from_secs(10);
 
 /// The information needed to open a copy of an existing conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,6 +180,20 @@ pub fn command_at(
     })
 }
 
+/// Checks Codex first, then builds a copy command; a failed check leaves no launch command.
+pub async fn checked_command_at(
+    request: &SideChatRequest,
+    configured: Option<&str>,
+    search: Search,
+    home: PathBuf,
+    markers_file: &Path,
+) -> Result<SideChatCommand, String> {
+    if request.kind == Kind::Codex {
+        check_codex_mcp_for(configured, search.clone(), home).await?;
+    }
+    command_at(request, configured, &search, markers_file)
+}
+
 fn command_args(
     kind: Kind,
     session_id: &str,
@@ -194,6 +215,10 @@ fn command_args(
             "--strict-mcp-config".into(),
         ],
         Kind::Codex => vec![
+            "--disable".into(),
+            "plugins".into(),
+            "--disable".into(),
+            "apps".into(),
             "fork".into(),
             session_id.into(),
             "--sandbox".into(),
@@ -216,6 +241,283 @@ fn command_args(
         }
     }
     Ok((args, copy_id))
+}
+
+/// Builds Codex config arguments that disable every enabled MCP server in list output.
+pub fn codex_mcp_disable_args(output: &str) -> Result<Vec<String>, String> {
+    let servers = parse_mcp_list(output)?;
+    let mut args = Vec::new();
+    for server in servers {
+        let name = server
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Codex returned an MCP server without a name.".to_string())?;
+        let enabled = server
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| format!("Codex returned an invalid enabled value for {name}."))?;
+        if enabled {
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            {
+                return Err(format!(
+                    "Codex MCP server name {name:?} cannot be disabled safely."
+                ));
+            }
+            args.push("-c".into());
+            args.push(format!("mcp_servers.{name}.enabled=false"));
+        }
+    }
+    Ok(args)
+}
+
+/// Confirms Codex reports every MCP server disabled.
+pub fn codex_mcp_all_disabled(output: &str) -> Result<(), String> {
+    for server in parse_mcp_list(output)? {
+        let name = server
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("unnamed server");
+        if server.get("enabled").and_then(Value::as_bool) != Some(false) {
+            return Err(format!("Codex MCP server {name} is still enabled."));
+        }
+    }
+    Ok(())
+}
+
+fn parse_mcp_list(output: &str) -> Result<Vec<Value>, String> {
+    let servers: Value = serde_json::from_str(output)
+        .map_err(|_| "Codex returned an unreadable MCP server list.".to_string())?;
+    servers
+        .as_array()
+        .cloned()
+        .ok_or_else(|| "Codex returned an invalid MCP server list.".into())
+}
+
+/// Runs the two MCP checks away from the UI thread, before a Codex copy starts.
+pub async fn check_codex_mcp_background(
+    program: AgentProgram,
+    home: PathBuf,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || check_codex_mcp(&program, &home))
+        .await
+        .map_err(|_| "The Codex MCP check did not finish.".to_string())?
+}
+
+/// Finds Codex and checks its MCP servers off the UI thread before starting a copy.
+pub async fn check_codex_mcp_for(
+    configured: Option<&str>,
+    search: Search,
+    home: PathBuf,
+) -> Result<(), String> {
+    let args = [
+        "--disable",
+        "plugins",
+        "--disable",
+        "apps",
+        "mcp",
+        "list",
+        "--json",
+    ]
+    .map(str::to_string);
+    let program = find(Kind::Codex, configured, &args, &search)?;
+    check_codex_mcp_background(program, home).await
+}
+
+fn check_codex_mcp(program: &AgentProgram, home: &Path) -> Result<(), String> {
+    if !dawsha_core::local_path::is_local(home)
+        || !dawsha_core::local_path::stays_local(home)
+        || !home.is_dir()
+    {
+        return Err("The Codex home folder is not a local folder that is still there.".into());
+    }
+    let base = ["--disable", "plugins", "--disable", "apps"];
+    let list = ["mcp", "list", "--json"];
+    let first_args = program
+        .before
+        .iter()
+        .map(String::as_str)
+        .chain(base)
+        .chain(list)
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    let first = run_codex_list(&program.program, &first_args, home)?;
+    let disable = codex_mcp_disable_args(&first)?;
+    let second_args = program
+        .before
+        .iter()
+        .map(String::as_str)
+        .chain(base)
+        .map(str::to_string)
+        .chain(disable)
+        .chain(list.map(str::to_string))
+        .collect::<Vec<_>>();
+    let second = run_codex_list(&program.program, &second_args, home)?;
+    codex_mcp_all_disabled(&second)
+}
+
+fn run_codex_list(program: &str, args: &[String], home: &Path) -> Result<String, String> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|_| "Codex could not check its MCP servers.".to_string())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Codex output was unavailable.".to_string())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "Codex output was unavailable.".to_string())?;
+    let out_reader = std::thread::spawn(move || read_process_output(stdout));
+    let err_reader = std::thread::spawn(move || read_process_output(stderr));
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < CODEX_CHECK_LIMIT => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Ok(None) => {
+                child.kill().map_err(|_| {
+                    "Codex MCP checks exceeded the 10 second limit and could not be stopped."
+                        .to_string()
+                })?;
+                child
+                    .wait()
+                    .map_err(|_| "Codex MCP checks ended without a result.".to_string())?;
+                return Err("Codex MCP checks took longer than 10 seconds.".into());
+            }
+            Err(_) => return Err("Codex MCP checks could not finish.".into()),
+        }
+    };
+    let output = out_reader
+        .join()
+        .map_err(|_| "Codex output could not be read.".to_string())?
+        .map_err(|_| "Codex output could not be read.".to_string())?;
+    err_reader
+        .join()
+        .map_err(|_| "Codex error output could not be read.".to_string())?
+        .map_err(|_| "Codex error output could not be read.".to_string())?;
+    if !status.success() {
+        return Err("Codex could not list its MCP servers.".into());
+    }
+    String::from_utf8(output).map_err(|_| "Codex returned an unreadable MCP server list.".into())
+}
+
+fn read_process_output(mut reader: impl Read) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Finds the newest Codex fork from a source that began after this copy was launched.
+pub fn codex_copy_id(
+    home: &Path,
+    source_id: &str,
+    folder: &str,
+    launched: SystemTime,
+) -> Option<String> {
+    if !dawsha_core::local_path::is_local(home)
+        || !dawsha_core::local_path::stays_local(home)
+        || !valid_session_id(source_id)
+    {
+        return None;
+    }
+    let launched_ms = i64::try_from(
+        launched
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .ok()?
+            .as_millis(),
+    )
+    .ok()?;
+    let mut found = Vec::new();
+    collect_rollouts(&home.join("sessions"), 4, &mut found);
+    found
+        .into_iter()
+        .filter_map(|path| {
+            if !dawsha_core::local_path::is_local(&path)
+                || !dawsha_core::local_path::stays_local(&path)
+            {
+                return None;
+            }
+            let first = std::fs::read_to_string(path)
+                .ok()?
+                .lines()
+                .next()?
+                .to_string();
+            let meta = dawsha_agents::codex::parse_meta(&first)?;
+            let raw: Value = serde_json::from_str(&first).ok()?;
+            let timestamp = raw.get("payload")?.get("timestamp")?.as_str()?;
+            let begun = chrono::DateTime::parse_from_rfc3339(timestamp)
+                .ok()?
+                .timestamp_millis();
+            (meta.forked_from_id.as_deref() == Some(source_id)
+                && dawsha_agents::codex::same_folder(&meta.cwd, folder)
+                && begun > launched_ms)
+                .then_some((begun, meta.session_id))
+        })
+        .max_by_key(|(begun, _)| *begun)
+        .map(|(_, id)| id)
+}
+
+/// Saves the Codex fork started at `launched` once its session file appears.
+pub fn save_codex_copy(
+    home: &Path,
+    source_id: &str,
+    folder: &str,
+    launched: SystemTime,
+    markers_file: &Path,
+) -> Result<Option<String>, String> {
+    let Some(copy_session_id) = codex_copy_id(home, source_id, folder, launched) else {
+        return Ok(None);
+    };
+    let mut markers = load_markers(markers_file)?;
+    if !markers
+        .iter()
+        .any(|marker| marker.copy_session_id == copy_session_id)
+    {
+        markers.push(CopyMarker {
+            source_session_id: source_id.to_string(),
+            copy_session_id: copy_session_id.clone(),
+        });
+        save_markers(markers_file, &markers)?;
+    }
+    Ok(Some(copy_session_id))
+}
+
+fn collect_rollouts(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    if depth == 0 || !folder.is_dir() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !dawsha_core::local_path::is_local(&path) || !dawsha_core::local_path::stays_local(&path)
+        {
+            continue;
+        }
+        if path.is_dir() && !path.is_symlink() {
+            collect_rollouts(&path, depth - 1, found);
+        } else if path.is_file()
+            && path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| dawsha_agents::codex::rollout_id(name).is_some())
+        {
+            found.push(path);
+        }
+    }
 }
 
 fn new_copy_id() -> String {
@@ -335,6 +637,10 @@ mod tests {
         assert_eq!(
             codex.args,
             [
+                "--disable",
+                "plugins",
+                "--disable",
+                "apps",
                 "fork",
                 "12345678-1234-1234-1234-123456789abc",
                 "--sandbox",
@@ -360,5 +666,61 @@ mod tests {
         assert!(command(&request, Some("codex.exe"), &search()).is_err());
         assert!(!valid_session_id("../bad"));
         assert_eq!(add_to_session_text("  answer  "), "answer");
+    }
+
+    #[test]
+    fn codex_mcp_args_disable_only_safe_enabled_names() {
+        let output =
+            r#"[{"name":"local_mcp","enabled":true},{"name":"off-server","enabled":false}]"#;
+        assert_eq!(
+            codex_mcp_disable_args(output).expect("safe MCP config"),
+            ["-c", "mcp_servers.local_mcp.enabled=false"]
+        );
+        assert!(codex_mcp_disable_args(r#"[{"name":"odd.name","enabled":true}]"#).is_err());
+        assert!(codex_mcp_all_disabled(r#"[{"name":"local_mcp","enabled":true}]"#).is_err());
+        assert!(codex_mcp_all_disabled(r#"[{"name":"local_mcp","enabled":false}]"#).is_ok());
+    }
+
+    #[test]
+    fn codex_copy_discovery_ignores_a_persons_earlier_fork() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!(
+            "dawsha-side-copy-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let sessions = root.join("sessions").join("2026").join("12").join("31");
+        fs::create_dir_all(&sessions).expect("made-up sessions folder");
+        let source = "12345678-1234-1234-1234-123456789abc";
+        let own = "22345678-1234-1234-1234-123456789abc";
+        let person = "32345678-1234-1234-1234-123456789abc";
+        let write_rollout = |id: &str, timestamp: &str| {
+            let path = sessions.join(format!("rollout-2026-12-31-{id}.jsonl"));
+            fs::write(
+                path,
+                serde_json::json!({
+                    "type": "session_meta",
+                    "payload": {
+                        "id": id,
+                        "cwd": "C:\\made-up\\work",
+                        "timestamp": timestamp,
+                        "forked_from_id": source
+                    }
+                })
+                .to_string(),
+            )
+            .expect("made-up rollout");
+        };
+        write_rollout(person, "2026-12-31T11:59:00Z");
+        write_rollout(own, "2026-12-31T12:01:00Z");
+        let launched = SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_718_400);
+        assert_eq!(
+            codex_copy_id(&root, source, "C:/made-up/work", launched).as_deref(),
+            Some(own)
+        );
+        let _ = fs::remove_dir_all(root);
     }
 }
