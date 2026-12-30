@@ -99,6 +99,7 @@ fn building_hash(view: &View) -> u64 {
 fn guest(one: &Figure) -> Guest {
     let (act, reach) = match one.does {
         _ if one.walks => (Act::Walk, 0.0),
+        Does::Points => (Act::Talk, 0.0),
         Does::Stands => (Act::Stand, 0.0),
         Does::Types => (Act::Bench, 0.0),
         Does::Talks => (Act::Talk, 0.0),

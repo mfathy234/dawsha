@@ -5,7 +5,7 @@
 use super::building::Spot;
 use super::labels::{printed, Label, Lens};
 use super::math::{project, V3};
-use super::planning::{self, Board, Card, CARD, NOTE, TITLE, WORDS};
+use super::planning::{self, Board, Card, Column, CARD, NOTE, TITLE, WORDS};
 use super::planning_draw::TOO_NEAR;
 use super::stage::View;
 use super::world::World;
@@ -14,6 +14,7 @@ use iced::{Color, Point, Rectangle, Size};
 
 const INK: Color = Color::from_rgb8(0x16, 0x30, 0x2c);
 const FAINT: Color = Color::from_rgb8(0x5f, 0x73, 0x6b);
+const NEEDS: Color = Color::from_rgb8(0xf5, 0x9a, 0x55);
 /// How far to each side and how high somebody reaches who may stand before a card: a person, and a little figure.
 pub const BODY: ((f32, f32), (f32, f32)) = ((4.6, 26.0), (3.6, 18.0));
 /// How far the paper of a card stands out from the board.
@@ -126,8 +127,8 @@ fn lines(
         let within = Rectangle::new(at, Size::new(room, tall));
         let within = covers.iter().try_fold(within, spare)?;
         let role = Role::Label;
-        let words = fit_width(words, room * role.metrics().0 / px, role, None);
-        Some(printed(words, at, px, within, ink))
+        let words = fit_width(words, within.width * role.metrics().0 / px, role, None);
+        Some(printed(words, Point::new(within.x, at.y), px, within, ink))
     };
     // A card that is pressed flat between many others has room for its title only.
     let whole = high + 0.01 >= CARD.1;
@@ -138,7 +139,8 @@ fn lines(
         ((high - size * 1.2) / 2.0).max(0.0)
     };
     let title = line(&card.title, (size, under), INK);
-    let note = (whole && !card.note.is_empty()).then(|| line(&card.note, NOTE, FAINT));
+    let note_ink = if card.asks { NEEDS } else { FAINT };
+    let note = (whole && !card.note.is_empty()).then(|| line(&card.note, NOTE, note_ink));
     title.into_iter().chain(note.flatten()).collect()
 }
 
@@ -154,6 +156,45 @@ pub fn prints(lens: &Lens<'_>, world: &World, view: &View) -> Vec<Label> {
     let covers = covers(lens, world, board, spot);
     let (high, glass) = (lens.bounds.height, lens.sight.glass[2]);
     let mut all = Vec::new();
+    for column in Column::ALL {
+        let left = spot.x + planning::LEFT + planning::COLUMN * column.at();
+        let right = left + planning::COLUMN;
+        let top = spot.z + planning::FACE + OUT;
+        let Some(start) = seen(lens, [left + 1.0, 33.2, top]) else {
+            continue;
+        };
+        let Some(end) = seen(lens, [right - 1.0, 33.2, top]) else {
+            continue;
+        };
+        let Some(lower) = seen(lens, [left + 1.0, 31.5, top]) else {
+            continue;
+        };
+        let width = end.x - start.x;
+        let size = (lower.y - start.y).abs().max(1.0);
+        let within = Rectangle::new(start, Size::new(width.max(0.0), size * 1.25));
+        let count = board
+            .cards
+            .iter()
+            .filter(|card| card.column == column)
+            .count();
+        let words = format!("{} {count}", column.name());
+        let within = covers.iter().try_fold(within, spare);
+        if let Some(within) = within {
+            let words = fit_width(
+                &words,
+                within.width * Role::CardTitle.metrics().0 / size,
+                Role::CardTitle,
+                None,
+            );
+            all.push(printed(
+                words,
+                Point::new(within.x, start.y),
+                size,
+                within,
+                INK,
+            ));
+        }
+    }
     for card in &board.cards {
         let hangs = world.planners.hangs(board, card);
         let read = hangs.filter(|(at, _)| planning::legible(eye, *at, high, glass));

@@ -25,6 +25,7 @@ const SMALL: Trip = Trip {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Does {
     Stands,
+    Points,
     /// At the small computer on the table.
     Types,
     Talks,
@@ -392,11 +393,7 @@ impl Planners {
             z,
             looks,
             walks: false,
-            does: if board.talks {
-                Does::Talks
-            } else {
-                Does::Stands
-            },
+            does: Does::Points,
         };
         let crew = group.crew.iter();
         let crew = crew.filter_map(|one| group.figure(board, one));

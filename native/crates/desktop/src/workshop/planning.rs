@@ -3,7 +3,6 @@
 
 use super::building::{AISLE, CORRIDOR};
 use super::looks::{Mason, Style};
-use super::sign::Sign;
 use crate::pane::Kind;
 use std::f32::consts::PI;
 
@@ -12,12 +11,12 @@ pub const BOARDS: usize = 3;
 pub const CARDS: usize = 32;
 /// The board, from the left back corner of its room: where it starts, how wide it is, how high it hangs and how high
 /// it is, and how far its face stands from the wall.
-const LEFT: f32 = 30.0;
+pub(super) const LEFT: f32 = 30.0;
 const WIDE: f32 = 120.0;
 const LOW: f32 = 8.7;
 const HIGH: f32 = 27.7;
 pub const FACE: f32 = 6.4;
-const COLUMN: f32 = WIDE / 4.0;
+pub(super) const COLUMN: f32 = WIDE / 4.0;
 /// A card: how wide and high, the top of the first one, and from one to the next.
 pub const CARD: (f32, f32) = (26.0, 4.2);
 const FIRST: f32 = 31.4;
@@ -27,7 +26,7 @@ const ROWS: f32 = 21.6;
 const BEFORE: f32 = 14.7;
 /// What is left free beside the board for whoever stands to see all of it: straight before it, and from the side,
 /// where looking down brings its upper corners nearer to the edge.
-const BESIDE: (f32, f32) = (5.0, 9.0);
+const BESIDE: (f32, f32) = (17.0, 9.0);
 /// How high the title on a card is and the line under it, and how far their tops are under the top of the card.
 pub const TITLE: (f32, f32) = (1.7, 0.35);
 pub const NOTE: (f32, f32) = (1.15, 2.45);
@@ -67,7 +66,7 @@ impl Column {
         }
     }
 
-    fn at(self) -> f32 {
+    pub(super) fn at(self) -> f32 {
         match self {
             Self::Waiting => 0.0,
             Self::Working => 1.0,
@@ -146,7 +145,6 @@ pub fn furnish(m: &mut Mason, style: &dyn Style, x: f32, z: f32) {
         m.b([left + leg - 1.6, 0.0, z + FACE - 2.4, 4.6, 0.6, 5.0], trim);
     }
     m.b([left + 40.0, LOW - 0.6, z + FACE, 40.0, 0.6, 1.8], trim);
-    m.b([left + 1.5, 32.4, z + FACE, WIDE - 3.0, 0.25, 0.1], LINE);
     for column in Column::ALL {
         let from = left + COLUMN * column.at();
         if column != Column::Waiting {
@@ -155,8 +153,6 @@ pub fn furnish(m: &mut Mason, style: &dyn Style, x: f32, z: f32) {
                 LINE,
             );
         }
-        let middle = [from + COLUMN / 2.0, 33.2, z + FACE];
-        Sign::name(m, column.name(), middle, 0.36, INK);
     }
     table(m, style, x + TABLE.0, z + TABLE.1);
 }
@@ -184,10 +180,9 @@ fn table(m: &mut Mason, style: &dyn Style, x: f32, z: f32) {
     m.b([x - 0.8, top, z + 3.6, 1.6, 2.0, 1.6], 0xef_e6d6);
 }
 
-/// Where the lead of a run stands, and where it looks: before the line between the first two columns, into the
-/// room.
+/// Where the lead stands beside the left end of the board, turned toward it.
 pub fn lead(x: f32, z: f32) -> (f32, f32, f32) {
-    (x + LEFT + COLUMN + 1.0, z + 17.0, 0.3)
+    (x + LEFT - 6.5, z + 12.0, 0.55)
 }
 
 /// A place at the table, and where whoever stands there looks: across it.
@@ -203,7 +198,11 @@ pub fn seat(x: f32, z: f32, at: usize, tall: bool) -> (f32, f32, f32) {
 
 /// Where somebody stands before a column of the board.
 pub fn before(x: f32, z: f32, column: Column) -> (f32, f32) {
-    (x + LEFT + COLUMN * (column.at() + 0.5), z + BEFORE)
+    let side = match column {
+        Column::Waiting | Column::Checking => 9.0,
+        Column::Working | Column::Done => -9.0,
+    };
+    (x + LEFT + COLUMN * (column.at() + 0.5) + side, z + BEFORE)
 }
 
 /// The way from a place at the table to one before the board, round the table for those who stand behind it.

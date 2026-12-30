@@ -11,7 +11,7 @@ use super::planning::{legible, table_top, Card, Column, CARD, INK};
 use crate::pane::Kind;
 
 /// A card that waits for the person, and its frame.
-const ASKS: (u32, u32) = (0xff_e3df, 0xc9_3a2b);
+const ASKS: u32 = 0xff_e3df;
 const DONE: u32 = 0xdf_f3e7;
 const WAITS: u32 = 0xff_f6d8;
 const PLAIN: u32 = 0xff_ffff;
@@ -23,7 +23,7 @@ const THICK: f32 = 0.25;
 
 fn paper(card: &Card) -> u32 {
     match card.column {
-        _ if card.asks => ASKS.0,
+        _ if card.asks => ASKS,
         Column::Done => DONE,
         Column::Waiting => WAITS,
         Column::Working | Column::Checking => PLAIN,
@@ -45,16 +45,6 @@ fn hung(out: &mut Blocks, card: &Card, ([x, y, z], high): ([f32; 3], f32), read:
     let at = Place::HERE.moved(x, y - high / 2.0, z);
     let half = CARD.0 / 2.0;
     out.solid(&at, [-half, 0.0, 0.0, CARD.0, high, THICK], paper(card));
-    if card.asks {
-        for edge in [
-            [-half, 0.0, THICK, CARD.0, 0.3, 0.08],
-            [-half, high - 0.3, THICK, CARD.0, 0.3, 0.08],
-            [-half, 0.0, THICK, 0.3, high, 0.08],
-            [half - 0.3, 0.0, THICK, 0.3, high, 0.08],
-        ] {
-            out.solid(&at, edge, ASKS.1);
-        }
-    }
     let top = (high - 1.9).max(0.3);
     out.solid(
         &at,
@@ -101,6 +91,7 @@ fn person(moment: &Moment, solid: &mut Blocks, flesh: &mut Flesh, one: &Figure) 
     let own = (one.who.helper.unwrap_or(one.who.session) % 17) as f32;
     let pose = Pose {
         doing: match one.does {
+            Does::Points => Doing::Points,
             Does::Types => Doing::Types,
             Does::Talks => Doing::Talks,
             Does::Asks | Does::Reaches(_) => Doing::Asks,

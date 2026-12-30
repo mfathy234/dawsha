@@ -8,6 +8,7 @@ use crate::pane::Kind;
 pub enum Doing {
     #[default]
     Stands,
+    Points,
     Types,
     /// In a huddle: leans in, and now and then says something with its hands.
     Talks,
@@ -239,6 +240,9 @@ fn arms(out: &mut Blocks, at: &Place, limbs: &Limbs, pose: &Pose, step: f32) {
             z = 2.4;
             let down = (pose.time * 17.0 + side * 1.3).sin() > 0.0;
             y += if down { 0.8 } else { -0.3 };
+        } else if pose.doing == Doing::Points && right {
+            z = 4.8;
+            y -= 0.6;
         } else if pose.doing == Doing::Talks {
             z = 1.8;
             if speaks(pose.time) {

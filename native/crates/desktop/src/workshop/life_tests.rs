@@ -260,3 +260,68 @@ fn both_standing_places_show_the_board_from_end_to_end_in_a_wide_and_a_narrow_pi
         }
     }
 }
+
+#[test]
+fn the_lead_stays_in_view_beside_the_board_and_covers_no_card() {
+    let plan = Plan::with_boards(1, 1, style(Decor::Office));
+    let spot = plan.spots.iter().find(|spot| spot.board == Some(0));
+    let spot = spot.expect("the run has a room");
+    let (lead_x, lead_z, _) = planning::lead(spot.x, spot.z);
+    let pictures = [(1070.0, 640.0), (690.0, 430.0), (600.0, 500.0)];
+    for (wide, high) in pictures {
+        for close in [false, true] {
+            let place = planning::stand(spot.x, spot.z, close);
+            let mut camera = Camera::new(&plan);
+            camera.inside = 1.0;
+            camera.stand(place.at, (place.heading, place.tilt), place.wide);
+            let sight = camera.sight(&plan, wide / high, true);
+            let bounds = |points: &[[f32; 3]]| {
+                let points: Vec<_> = points
+                    .iter()
+                    .map(|point| project(&sight.lens, *point).expect("in front of the eyes"))
+                    .collect();
+                (
+                    points
+                        .iter()
+                        .map(|point| point.0)
+                        .fold(f32::INFINITY, f32::min),
+                    points
+                        .iter()
+                        .map(|point| point.0)
+                        .fold(f32::NEG_INFINITY, f32::max),
+                    points
+                        .iter()
+                        .map(|point| point.1)
+                        .fold(f32::INFINITY, f32::min),
+                    points
+                        .iter()
+                        .map(|point| point.1)
+                        .fold(f32::NEG_INFINITY, f32::max),
+                )
+            };
+            let person = [
+                [lead_x - 5.5, 0.0, lead_z - 3.0],
+                [lead_x - 5.5, 27.0, lead_z - 3.0],
+                [lead_x + 5.5, 0.0, lead_z + 3.0],
+                [lead_x + 5.5, 27.0, lead_z + 3.0],
+            ];
+            let (left, right, top, bottom) = bounds(&person);
+            assert!(
+                (0.02..0.98).contains(&left)
+                    && (0.02..0.98).contains(&right)
+                    && (0.02..0.98).contains(&top)
+                    && (0.02..0.98).contains(&bottom),
+                "{wide} by {high}, close {close}: lead {left} {right} {top} {bottom}"
+            );
+            let card_left = [
+                [spot.x + planning::LEFT + 2.0, 8.7, spot.z + planning::FACE],
+                [spot.x + planning::LEFT + 2.0, 27.7, spot.z + planning::FACE],
+            ];
+            let (card_left, _, _, _) = bounds(&card_left);
+            assert!(
+                right < card_left,
+                "{wide} by {high}, close {close}: lead covers a card"
+            );
+        }
+    }
+}
