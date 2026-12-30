@@ -4,7 +4,7 @@
 use super::sessions::SessionsMsg;
 use super::{change_settings, sidebar, App, Layout, Msg};
 use crate::frame::model::{monogram, project_color, sort_projects, State};
-use crate::frame::project::Project;
+use crate::frame::project::{Project, Sort};
 use crate::pane::{Kind, Pane};
 use crate::ui::project_icon::Content;
 use crate::view::workshop_review::{ABOUT, FOOT};
@@ -149,12 +149,26 @@ fn sign_of(app: &App, project: &Project) -> Arc<Sign> {
 
 /// The rooms with their workers, and how many sessions found no desk. Terminals without an agent have none.
 pub fn building(app: &App) -> (Vec<Room>, usize) {
+    let (held, _) = held(app, app.settings.sidebar.sort);
+    rooms(held)
+}
+
+/// The rooms of the flat page: one for each project with somebody in it, with all of them, and its project. They keep
+/// their places, so an order by last use is left aside.
+pub fn everyone(app: &App) -> (Vec<Room>, Vec<Project>) {
+    let sort = match app.settings.sidebar.sort {
+        Sort::Recent => Sort::Manual,
+        sort => sort,
+    };
+    let (held, projects) = held(app, sort);
+    let both = held.into_iter().zip(projects);
+    both.filter(|(room, _)| !room.desks.is_empty()).unzip()
+}
+
+/// Every project as a room with all who work for it, and the projects in the same order.
+fn held(app: &App, sort: Sort) -> (Vec<Room>, Vec<Project>) {
     let sessions = sidebar::sessions(app);
-    let projects = sort_projects(
-        &sidebar::projects(app),
-        app.settings.sidebar.sort,
-        &sessions,
-    );
+    let projects = sort_projects(&sidebar::projects(app), sort, &sessions);
     let held = projects.iter().map(|project| {
         let mine = sessions.iter().filter(|s| s.project == project.id);
         let desks = mine.filter_map(|session| {
@@ -169,7 +183,8 @@ pub fn building(app: &App) -> (Vec<Room>, usize) {
             desks: desks.collect(),
         }
     });
-    rooms(held.collect())
+    let held = held.collect();
+    (held, projects)
 }
 
 /// A line drawn across a wide terminal, as long as a card holds.
@@ -543,6 +558,22 @@ mod tests {
         let _ = crate::app::update(&mut app, Msg::Workshop(WorkshopMsg::Seat(Who::lead(1))));
         press(&mut app, Named::Enter, Modifiers::default(), false);
         assert_eq!(typed(&mut app), []);
+    }
+
+    #[test]
+    fn the_flat_page_holds_everybody_while_the_building_has_its_desks() {
+        let mut app = App::new(None, String::new(), crate::settings::Settings::default());
+        app.panes = (1..=20).map(pane).collect();
+        let ids = |rooms: &[Room]| -> Vec<u64> {
+            let desks = rooms.iter().flat_map(|room| &room.desks);
+            desks.map(|worker| worker.id).collect()
+        };
+
+        let (all, projects) = everyone(&app);
+        assert_eq!((all.len(), projects.len()), (1, 1));
+        assert_eq!(ids(&all), (1..=20).collect::<Vec<_>>());
+        let (seated, left) = building(&app);
+        assert_eq!((ids(&seated).len(), left), (16, 4));
     }
 
     #[test]

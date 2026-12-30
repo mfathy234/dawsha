@@ -3,9 +3,10 @@
 
 use super::home_marks::agent_mark;
 use super::workshop_peek::{doing, printed};
-use crate::app::workshop::{building, screen, WorkshopMsg};
+use crate::app::workshop::{everyone, screen, WorkshopMsg};
 use crate::app::{App, Msg};
 use crate::frame::model::State;
+use crate::frame::project::Project;
 use crate::theme::Palette;
 use crate::ui::chip::Tone;
 use crate::ui::desk::{desk, Sitter};
@@ -119,15 +120,10 @@ fn seat<'a>(app: &App, look: &Look, worker: &Worker, chosen: bool, wide: f32) ->
 }
 
 /// The heading of a project's room: its icon and name.
-fn sign<'a>(app: &App, look: &Look, room: &Room, wide: f32) -> Element<'a, Msg> {
-    let projects = crate::app::sidebar::projects(app);
-    let face = projects
-        .iter()
-        .find(|project| project.name == room.name)
-        .map(|project| super::face_of(app, project));
+fn sign<'a>(app: &App, look: &Look, room: &Room, project: &Project, wide: f32) -> Element<'a, Msg> {
+    let face = super::face_of(app, project);
     let name = ui::fit_width(&room.name, wide - 40.0, Role::CardTitle, None);
-    row![]
-        .push(face.map(|face| ui::project_face(look, &face, 20.0, 1.0)))
+    row![ui::project_face(look, &face, 20.0, 1.0)]
         .push(ui::line(look, Role::CardTitle, Ink::Text, name))
         .spacing(SP2)
         .align_y(Vertical::Center)
@@ -138,15 +134,14 @@ fn sign<'a>(app: &App, look: &Look, room: &Room, wide: f32) -> Element<'a, Msg> 
 fn room_card<'a>(
     app: &App,
     look: &Look,
-    rooms: &[&Room],
+    (room, project): (&Room, &Project),
     shown: Option<Who>,
     wide: f32,
 ) -> Element<'a, Msg> {
     let inner = wide - SP4 * 2.0;
     let each = (inner - SP2) / SEATS as f32;
-    let desks: Vec<&Worker> = rooms.iter().flat_map(|room| &room.desks).collect();
-    let mut card = column![].push(rooms.first().map(|room| sign(app, look, room, inner)));
-    for pair in desks.chunks(SEATS) {
+    let mut card = column![sign(app, look, room, project, inner)];
+    for pair in room.desks.chunks(SEATS) {
         let mut line = Row::new().spacing(SP2);
         for worker in pair {
             let chosen = shown.is_some_and(|who| who.session == worker.id);
@@ -227,29 +222,16 @@ fn run_card<'a>(look: &Look, run: &Run, wide: f32) -> Element<'a, Msg> {
 fn grid<'a>(
     app: &App,
     look: &Look,
-    rooms: &[Room],
+    (rooms, projects): (&[Room], &[Project]),
     shown: Option<Who>,
     wide: f32,
 ) -> Element<'a, Msg> {
     let across = if wide >= TWO { 2 } else { 1 };
     let each = (wide - SP3 * (across - 1) as f32) / across as f32;
-    // A project with more sessions than a room holds has one card here.
-    let mut projects: Vec<Vec<&Room>> = Vec::new();
-    for room in rooms {
-        match projects.last_mut() {
-            Some(held)
-                if held
-                    .iter()
-                    .any(|one| one.name == room.name && one.sign == room.sign) =>
-            {
-                held.push(room)
-            }
-            _ => projects.push(vec![room]),
-        }
-    }
-    let mut cards: Vec<Element<'a, Msg>> = projects
+    let mut cards: Vec<Element<'a, Msg>> = rooms
         .iter()
-        .map(|held| room_card(app, look, held, shown, each))
+        .zip(projects)
+        .map(|room| room_card(app, look, room, shown, each))
         .collect();
     let runs = app.orch_runs().iter().filter(|run| run.is_open());
     cards.extend(runs.map(|run| run_card(look, run, each)));
@@ -417,8 +399,9 @@ fn panel<'a>(app: &App, look: &Look, rooms: &[Room], shown: Who) -> Option<Eleme
 
 pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let (rooms, left) = building(app);
-    let head = super::workshop::head(app, &look, &rooms, left);
+    let (rooms, projects) = everyone(app);
+    let held = (rooms.as_slice(), projects.as_slice());
+    let head = super::workshop::head(app, &look, &rooms, 0);
     let note = app.workshop.no_card.then(|| {
         let words = "This PC cannot draw the 3D view, so this is the flat one.";
         let words = ui::tc(&look, Role::Secondary, Ink::Text2, words).wrapping(Wrapping::Word);
@@ -435,11 +418,11 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
             .spacing(SP3);
         ui::scroll(&look, page)
     } else if wide >= PANEL + SP3 + BESIDE {
-        let grid = grid(app, &look, &rooms, shown, wide - PANEL - SP3);
+        let grid = grid(app, &look, held, shown, wide - PANEL - SP3);
         let side = container(ui::scroll(&look, column![].push(beside))).width(PANEL);
         row![ui::scroll(&look, grid), side].spacing(SP3).into()
     } else {
-        let grid = grid(app, &look, &rooms, shown, wide);
+        let grid = grid(app, &look, held, shown, wide);
         ui::scroll(&look, column![].push(beside).push(grid).spacing(SP3))
     };
     column![head]
