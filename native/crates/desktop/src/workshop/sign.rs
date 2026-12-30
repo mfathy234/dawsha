@@ -184,12 +184,12 @@ impl Sign {
 
     /// Over the door in the wall between the corridor and a lower room, to be read from both sides. `middle` is the
     /// middle of the door.
-    pub fn over_the_door(&self, m: &mut Mason, (middle, z): (f32, f32), day: bool) {
+    pub fn over_the_door(&self, m: &mut Mason, (middle, z): (f32, f32), frame: u32, day: bool) {
         let (left, up) = (middle - DOOR / 2.0, 24.6);
-        m.b([middle - 13.0, 38.2, z - 0.8, 26.0, 1.2, 1.6], FRAME);
+        m.b([middle - 13.0, 38.2, z - 0.8, 26.0, 1.2, 1.6], frame);
         m.b(
             [left - 0.7, up - 0.7, z - 0.5, DOOR + 1.4, 14.4, 1.0],
-            FRAME,
+            frame,
         );
         self.lay(m, [left, up, z + 0.5], DOOR, day);
         m.at(

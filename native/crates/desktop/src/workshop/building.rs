@@ -265,7 +265,7 @@ fn room(
     } else {
         style.glass_wall(m, wall);
         if let Some((sign, _)) = sign {
-            sign.over_the_door(m, (x + 90.0, z - 1.0), wall.day);
+            sign.over_the_door(m, (x + 90.0, z - 1.0), style.trim(), wall.day);
         }
     }
     if spot.room.is_some() {

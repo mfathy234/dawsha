@@ -100,6 +100,14 @@ pub trait Style: Sync {
     fn ground(&self) -> f32 {
         -9.0
     }
+    /// The rail and the frame of the sign over a door.
+    fn trim(&self) -> u32 {
+        0x2b_2622
+    }
+    /// The name plate on the person's own desk.
+    fn plate(&self) -> u32 {
+        0x5b_3d2b
+    }
     /// How high Mar3y lies on his cushion.
     fn bed(&self) -> f32 {
         3.3

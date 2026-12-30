@@ -6,13 +6,14 @@ use super::{Front, Roof, Style, Wall, DEPTH, LOWER, ROOM};
 use crate::workshop::blocks::{mix, Blocks, Place};
 use crate::workshop::math::V3;
 use crate::workshop::sign::Sign;
+use crate::workshop::Scenery;
 
 const WHITE: u32 = 0xe4_e9e6;
 const PALE: u32 = 0xf2_f4f1;
 const SEAM: u32 = 0xcf_d6d2;
 const SKIRT: u32 = 0xa9_bab3;
-const CARPET: [u32; 2] = [0x0b_6a50, 0x0a_6149];
-const TEAL: u32 = 0x0a_7a6e;
+const CARPET: [u32; 2] = [0x0a_503d, 0x0a_4c3a];
+const TEAL: u32 = 0x0b_6059;
 const DEEP: u32 = 0x08_5a54;
 const CASE: u32 = 0xe6_e4da;
 const DARK: u32 = 0x1b_2422;
@@ -83,10 +84,10 @@ impl Style for Office {
         [(0xf4_faf6, 0.92), (0xd3_e6dc, 0.86), (0xff_ffff, 0.22)]
     }
     fn lamp(&self) -> u32 {
-        0xd8_fff0
+        0x9c_b9ad
     }
     fn glow(&self) -> u32 {
-        0x9f_ffd8
+        0x5c_957f
     }
     fn wall(&self, color: u32) -> u32 {
         mix(WHITE, color, 0.05)
@@ -114,6 +115,19 @@ impl Style for Office {
             door: 0xd3_dad6,
             knob: TEAL,
         }
+    }
+    /// A slab of pale stone with a dark foot, where other looks lie on earth.
+    fn base(&self, m: &mut Mason, wide: f32, _round: Scenery) {
+        m.all(&[
+            ([-3.0, -4.0, -3.0, wide + 6.0, 4.0, DEPTH + 6.0], SEAM),
+            ([-3.0, -9.0, -3.0, wide + 6.0, 5.0, DEPTH + 6.0], 0x33_403c),
+        ]);
+    }
+    fn trim(&self) -> u32 {
+        STEEL
+    }
+    fn plate(&self) -> u32 {
+        DARK
     }
     fn floor(&self, m: &mut Mason, x: f32, z: f32, wide: f32) {
         for row in steps(3) {
@@ -228,6 +242,9 @@ impl Style for Office {
             ([x - 4.0, 10.4, z + 15.4, 8.0, 0.8, 5.0], CASE),
             ([x - 5.2, 11.2, z + 14.6, 10.4, 7.6, 6.6], CASE),
             ([x - 4.4, 12.0, z + 14.4, 8.8, 6.0, 0.3], DARK),
+            ([x - 3.6, 12.2, z + 21.2, 7.2, 5.2, 1.4], 0xd6_d4ca),
+            ([x - 2.8, 16.2, z + 22.4, 5.6, 0.4, 0.3], STEEL),
+            ([x - 2.8, 15.2, z + 22.4, 5.6, 0.4, 0.3], STEEL),
             ([x - 5.0, 10.4, z + 10.7, 10.0, 0.5, 2.8], CASE),
             ([x - 4.6, 10.9, z + 11.0, 9.2, 0.15, 2.2], PALE),
             ([x - 18.0, 10.4, z + 13.0, 6.4, 0.9, 7.6], DARK),
