@@ -108,6 +108,11 @@ fn agents(rooms: &[Room]) -> Vec<Row> {
     .collect()
 }
 
+/// The board with the agents of these rooms and nothing else, for a day that is played back.
+pub fn of_agents(rooms: &[Room]) -> Slate {
+    Slate::of(Page::Agents, agents(rooms))
+}
+
 /// The page the board shows now, with its rows.
 pub fn slate(app: &App, rooms: &[Room]) -> Slate {
     let folder = super::notebook::facts_folder(app);
