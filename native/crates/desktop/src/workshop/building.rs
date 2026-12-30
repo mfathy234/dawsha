@@ -218,7 +218,7 @@ pub fn shell(plan: &Plan, rooms: &[Room], made: &Made<'_>) -> Shell {
         let sign = spot
             .room
             .and_then(|at| rooms.get(at))
-            .map(|room| &*room.sign);
+            .map(|room| (&*room.sign, room.name.as_str()));
         room(&mut mason, style, spot, &wall, sign, f32::from(at));
         if spot.room.is_none() {
             style.lounge_lights(spot.x, spot.z, &mut lights);
@@ -248,7 +248,7 @@ fn room(
     style: &dyn Style,
     spot: &Spot,
     wall: &Wall,
-    sign: Option<&Sign>,
+    sign: Option<(&Sign, &str)>,
     seed: f32,
 ) {
     let (x, z) = (spot.x, spot.z);
@@ -257,14 +257,14 @@ fn room(
     if spot.upper {
         style.back(m, wall);
         match sign {
-            Some(sign) => sign.on_the_wall(m, (x + 146.0, style.sign_depth()), wall.day),
+            Some((sign, name)) => style.sign(m, sign, name, x, wall.day),
             None => style.art(m, x + 148.0),
         }
         style.low(m, x - 2.0, 79.0);
         style.low(m, x + 103.0, 75.0);
     } else {
         style.glass_wall(m, wall);
-        if let Some(sign) = sign {
+        if let Some((sign, _)) = sign {
             sign.over_the_door(m, (x + 90.0, z - 1.0), wall.day);
         }
     }

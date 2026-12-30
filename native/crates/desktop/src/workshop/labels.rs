@@ -110,6 +110,8 @@ pub struct Lens<'a> {
     pub bounds: Rectangle,
     /// Where the person stands, inside.
     pub inside: Option<(f32, f32)>,
+    /// How much taller than the little figures those are who work here: 0 where they are the little figures.
+    pub tall: f32,
 }
 
 impl Lens<'_> {
@@ -164,7 +166,7 @@ fn of_worker(
 ) -> Vec<Label> {
     let mut labels = Vec::new();
     let desk = plan.desk(man.room, man.desk).filter(|_| man.seated);
-    let high = if man.called() { man.up() } else { 0.0 } + 27.0;
+    let high = if man.called() { man.up() } else { 0.0 } + 27.0 + lens.tall * 0.3;
     let near = lens
         .inside
         .map(|(x, z)| (x - man.walk.x).hypot(z - man.walk.z));
@@ -179,7 +181,7 @@ fn of_worker(
         }
         // Before the table and who stands round it.
         None if man.huddles() => lens.place([man.walk.x, 0.0, man.walk.z + 33.0]),
-        None => lens.place([man.walk.x, 17.0, man.walk.z]),
+        None => lens.place([man.walk.x, 17.0 + lens.tall, man.walk.z]),
     };
     labels.extend(place.map(|at| {
         let mut name = label(&worker.name, Role::Secondary, Color::WHITE, DARK, at);
@@ -226,7 +228,7 @@ fn before_the_desk(lens: &Lens<'_>, rooms: &[Room], crew: &Crew, turn: u64) -> O
     let worker = all.find(|worker| worker.id == turn)?;
     let man = crew.men.get(&turn)?;
     let ((words, share), at) =
-        tasks(worker).zip(lens.place([man.walk.x, man.up() + 19.0, man.walk.z]))?;
+        tasks(worker).zip(lens.place([man.walk.x, man.up() + 19.0 + lens.tall, man.walk.z]))?;
     Some(Label {
         share: Some(share),
         key: (turn, 2),
@@ -274,7 +276,7 @@ pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<
     }
     for (who, [x, _, z]) in crew.everybody(rooms, plan) {
         let cry = crew.cry(who).filter(|_| who.helper.is_some());
-        let place = cry.and_then(|words| Some((words, lens.place([x, 17.0, z])?)));
+        let place = cry.and_then(|words| Some((words, lens.place([x, 17.0 + lens.tall, z])?)));
         labels.extend(place.map(|(words, at)| Label {
             key: (who.helper.unwrap_or(who.session), 4),
             ..label(words, Role::Label, INK, PAPER, at)
