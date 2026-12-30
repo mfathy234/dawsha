@@ -10,6 +10,8 @@ pub enum Decor {
     Beach,
     Tree,
     Library,
+    /// The only look with people in it.
+    Office,
 }
 
 /// What stands round the building.
@@ -35,13 +37,14 @@ pub enum Light {
 }
 
 impl Decor {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Today,
         Self::Market,
         Self::Station,
         Self::Beach,
         Self::Tree,
         Self::Library,
+        Self::Office,
     ];
 
     pub fn id(self) -> &'static str {
@@ -52,6 +55,7 @@ impl Decor {
             Self::Beach => "beach",
             Self::Tree => "tree",
             Self::Library => "library",
+            Self::Office => "office",
         }
     }
 
@@ -63,6 +67,7 @@ impl Decor {
             Self::Beach => "Beach hut",
             Self::Tree => "Tree house",
             Self::Library => "Old library",
+            Self::Office => "White office",
         }
     }
 

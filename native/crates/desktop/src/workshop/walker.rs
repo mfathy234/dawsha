@@ -71,6 +71,15 @@ impl Walker {
         (self.path, self.wait) = (path, wait);
     }
 
+    /// The part of `dt` that passes for somebody who takes `share` of the time and never goes faster than `most`.
+    /// Waiting takes as long as ever.
+    pub fn slowed(&self, dt: f32, share: f32, most: f32) -> f32 {
+        if self.waits() {
+            return dt;
+        }
+        dt * share.min(most / self.pace.max(1.0))
+    }
+
     /// Goes on for `dt`, and looks to `front` once it is there.
     pub fn step(&mut self, dt: f32, front: f32) {
         if self.waits() {

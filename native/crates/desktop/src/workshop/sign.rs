@@ -11,6 +11,8 @@ const LETTER_DOTS: usize = 15;
 /// How wide and high a sign on the wall is, and one over a door.
 const WALL: f32 = 16.0;
 const DOOR: f32 = 13.0;
+/// The most letters of a name that fit on a wall.
+const NAME: usize = 13;
 const FRAME: u32 = 0x2b_2622;
 const WHITE: u32 = 0xff_ffff;
 
@@ -144,6 +146,40 @@ impl Sign {
             FRAME,
         );
         self.lay(m, [x, 15.0, deep], WALL, day);
+    }
+
+    /// Hung large and without a frame, the lower left corner at `corner`.
+    pub fn large(&self, m: &mut Mason, corner: [f32; 3], size: f32, day: bool) {
+        self.lay(m, corner, size, day);
+    }
+
+    /// A name in blocks, its middle at `middle` and each dot `dot` wide. Nothing when it cannot be written in these
+    /// letters or is too long for the wall.
+    pub fn name(m: &mut Mason, words: &str, [middle, y, z]: [f32; 3], dot: f32, color: u32) {
+        let words = words.trim();
+        let count = words.chars().count();
+        let plain = words.chars().all(|c| c == ' ' || letter(c).is_some());
+        if count == 0 || count > NAME || !plain {
+            return;
+        }
+        let left = middle - (count * 6 - 1) as f32 * dot / 2.0;
+        for (at, rows) in words.chars().map(letter).enumerate() {
+            let Some(rows) = rows else {
+                continue;
+            };
+            for (down, row) in rows.iter().enumerate() {
+                let up = y + (6 - down) as f32 * dot;
+                let bits: [bool; 5] = std::array::from_fn(|i| (*row >> (4 - i)) & 1 == 1);
+                let mut from = 0;
+                for run in bits.chunk_by(|a, b| a == b) {
+                    if run[0] {
+                        let x = left + (at * 6 + from) as f32 * dot;
+                        m.b([x, up, z, run.len() as f32 * dot, dot, 0.3], color);
+                    }
+                    from += run.len();
+                }
+            }
+        }
     }
 
     /// Over the door in the wall between the corridor and a lower room, to be read from both sides. `middle` is the

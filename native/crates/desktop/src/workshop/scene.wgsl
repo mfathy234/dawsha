@@ -147,9 +147,8 @@ fn shade_vertex(@builtin(vertex_index) vertex: u32, block: Block) -> @builtin(po
     return scene.sun_lens * vec4f(stand(block, shaped(block, corner(vertex))), 1.0);
 }
 
-fn sunlit(point: Point) -> f32 {
+fn sunlit(lies: vec3f) -> f32 {
     // The land round the building is wider than the shade's picture: out there the sun reaches everything.
-    let lies = point.in_sun;
     if scene.fog.w > 0.5 && (min(lies.x, lies.y) < 0.0 || max(lies.x, lies.y) > 1.0 || lies.z > 1.0) {
         return 1.0;
     }
@@ -157,8 +156,8 @@ fn sunlit(point: Point) -> f32 {
     var sum = 0.0;
     for (var x = -1; x <= 1; x++) {
         for (var y = -1; y <= 1; y++) {
-            let at = point.in_sun.xy + vec2f(f32(x), f32(y)) * step;
-            sum += textureSampleCompareLevel(shade, shade_sampler, at, point.in_sun.z - 0.0012);
+            let at = lies.xy + vec2f(f32(x), f32(y)) * step;
+            sum += textureSampleCompareLevel(shade, shade_sampler, at, lies.z - 0.0012);
         }
     }
     return sum / 9.0;
@@ -306,7 +305,7 @@ fn block_color(point: Point) -> @location(0) vec4f {
     var light = mix(scene.ground.rgb, scene.sky.rgb, normal.y * 0.5 + 0.5);
     let facing = max(dot(normal, scene.sun_from.xyz), 0.0);
     if facing > 0.0 {
-        light += scene.sun.rgb * facing * sunlit(point);
+        light += scene.sun.rgb * facing * sunlit(point.in_sun);
     }
     for (var i = 0u; i < u32(scene.sun_from.w); i++) {
         let lamp = scene.lamps[i * 2u];
@@ -325,4 +324,55 @@ fn clear_color(point: Point) -> @location(0) vec4f {
         return vec4f(point.color.rgb * near * near * (point.color.w - 1.0), 0.0);
     }
     return vec4f(point.color.rgb * point.color.w, point.color.w);
+}
+
+// A point of somebody: where it is, which way its skin or cloth looks, and its colour.
+struct Skin {
+    @location(0) place: vec3f,
+    @location(1) normal: vec3f,
+    @location(2) paint: vec3f,
+}
+
+struct Body {
+    @builtin(position) position: vec4f,
+    @location(0) world: vec3f,
+    @location(1) normal: vec3f,
+    @location(2) paint: vec3f,
+    @location(3) in_sun: vec3f,
+}
+
+@vertex
+fn person_vertex(skin: Skin) -> Body {
+    var body: Body;
+    body.position = scene.lens * vec4f(skin.place, 1.0);
+    body.world = skin.place;
+    body.normal = skin.normal;
+    body.paint = skin.paint;
+    let sun = scene.sun_lens * vec4f(skin.place, 1.0);
+    body.in_sun = vec3f(sun.x * 0.5 + 0.5, 0.5 - sun.y * 0.5, sun.z);
+    return body;
+}
+
+@vertex
+fn person_shade_vertex(skin: Skin) -> @builtin(position) vec4f {
+    return scene.sun_lens * vec4f(skin.place, 1.0);
+}
+
+// People are lit as the blocks are, with colours that run softly from point to point.
+@fragment
+fn person_color(body: Body) -> @location(0) vec4f {
+    let normal = normalize(body.normal);
+    var light = mix(scene.ground.rgb, scene.sky.rgb, normal.y * 0.5 + 0.5);
+    let facing = max(dot(normal, scene.sun_from.xyz), 0.0);
+    if facing > 0.0 {
+        light += scene.sun.rgb * facing * sunlit(body.in_sun);
+    }
+    for (var i = 0u; i < u32(scene.sun_from.w); i++) {
+        let lamp = scene.lamps[i * 2u];
+        let to = lamp.xyz - body.world;
+        let far = length(to);
+        let left = clamp(1.0 - far / lamp.w, 0.0, 1.0);
+        light += scene.lamps[i * 2u + 1u].rgb * pow(left, 1.7) * max(dot(normal, to / far), 0.0);
+    }
+    return vec4f(faded(film(body.paint * light), body.world, 1.0), 1.0);
 }

@@ -69,6 +69,8 @@ pub struct View {
     pub resets: u32,
 }
 
+/// How much taller a person is than one of the little figures, in the looks with people.
+const TALLER: f32 = 14.0;
 /// How far from the edge of the picture the kept pointer stops.
 const FENCE: f32 = 8.0;
 
@@ -141,6 +143,7 @@ impl State {
             sight,
             bounds,
             inside: (world.camera.inside > 0.5).then_some((world.camera.x, world.camera.z)),
+            tall: if world.crew.tall { TALLER } else { 0.0 },
         }
     }
 
@@ -265,6 +268,7 @@ impl State {
             world.crew.take_hit(who);
         }
         world.crew.recover(dt);
+        world.cast(view, dt);
         let before = (view.walking && !called)
             .then(|| world.near(view))
             .flatten();
@@ -295,7 +299,8 @@ impl State {
             || before != near;
         // One more picture after the last star, or it would stay.
         let ended = std::mem::replace(&mut self.played, played) && !played;
-        let lively = !view.still && (busy || world.crew.moves() || world.cat.moves());
+        let lively =
+            !view.still && (busy || world.crew.moves() || world.cat.moves() || world.staff.moves());
         let same = self
             .drawn
             .as_ref()
@@ -326,6 +331,7 @@ impl State {
             still: &world.still,
             still_stamp: world.hash,
             crew: &world.crew,
+            staff: &world.staff,
             cat: &world.cat,
             camera: &world.camera,
             weapon: &world.weapon,

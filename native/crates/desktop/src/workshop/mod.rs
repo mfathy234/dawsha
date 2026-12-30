@@ -11,7 +11,9 @@ mod crew;
 mod darts;
 mod drag;
 pub mod facts;
+mod figure;
 mod gpu;
+mod gpu_figures;
 mod labels;
 mod looks;
 #[cfg(test)]
@@ -19,10 +21,14 @@ mod looks_tests;
 mod math;
 mod office;
 mod people;
+mod persons;
 mod picture;
 pub mod review;
 mod scenery;
 pub mod sign;
+mod staff;
+#[cfg(test)]
+mod staff_tests;
 pub mod stage;
 #[cfg(test)]
 mod tests;

@@ -28,6 +28,10 @@ const LEAVES: f32 = 0.14;
 const HELPER: (f32, f32) = (0.3, 0.14);
 /// How high somebody sits at a desk.
 const STOOL: f32 = 9.2;
+/// People walk as people do: at this share of the pace of the little figures, and never faster than a run.
+const PEOPLE: (f32, f32) = (0.45, 44.0);
+/// How high the middle of a person is, standing and seated: where a dart or a click finds them.
+const CHEST: (f32, f32) = (14.5, 12.5);
 /// How long a worker stays at the table after its last helper: the next one often comes at once.
 const LINGERS: Duration = Duration::from_secs(5);
 /// How long somebody with nothing to do stays at the desk before going for tea: as long as the confetti flies.
@@ -223,6 +227,8 @@ pub struct Crew {
     aides: HashMap<Who, Aide>,
     /// Who is called into the office, and whose turn it is.
     pub review: Option<Review>,
+    /// Whether they are people, as tall as the person who walks in.
+    pub tall: bool,
     opened: bool,
 }
 
@@ -244,6 +250,14 @@ pub struct Stand {
 }
 
 impl Crew {
+    /// Nobody yet. `tall` when they are people.
+    pub fn of(tall: bool) -> Self {
+        Self {
+            tall,
+            ..Self::default()
+        }
+    }
+
     /// The place at the cart it keeps, or the first free one. None when it stays at the desk.
     fn tea(&self, worker: &Worker, now: Instant) -> Option<usize> {
         let rests = worker.rests() && !worker.limited && !worker.kept;
@@ -441,14 +455,23 @@ impl Crew {
     }
 
     pub fn step(&mut self, dt: f32) {
+        let tall = self.tall;
+        let pace = |walk: &Walker| {
+            if tall {
+                walk.slowed(dt, PEOPLE.0, PEOPLE.1)
+            } else {
+                dt
+            }
+        };
         for man in self.men.values_mut() {
-            let front = man.front();
-            man.walk.step(dt, front);
+            let (front, passed) = (man.front(), pace(&man.walk));
+            man.walk.step(passed, front);
             man.count(dt);
             man.seated = man.sits();
         }
         for aide in self.aides.values_mut() {
-            aide.walk.step(dt, -FRAC_PI_2);
+            let passed = pace(&aide.walk);
+            aide.walk.step(passed, -FRAC_PI_2);
         }
     }
 
@@ -490,14 +513,19 @@ impl Crew {
         for (room, held) in rooms.iter().enumerate() {
             for (desk, worker) in held.desks.iter().enumerate() {
                 if let Some(man) = self.men.get(&worker.id) {
-                    let up = man.up() + 7.0;
+                    let up = match (self.tall, man.seated) {
+                        (true, true) => CHEST.1,
+                        (true, false) => man.up() + CHEST.0,
+                        (false, _) => man.up() + 7.0,
+                    };
                     all.push((Who::lead(worker.id), [man.walk.x, up, man.walk.z]));
                 }
                 let Some(desk) = plan.desk(room, desk) else {
                     continue;
                 };
                 let helpers = self.helpers(worker, desk).into_iter();
-                all.extend(helpers.map(|(who, at)| (who, [at.x, 5.0, at.z])));
+                let up = if self.tall { CHEST.0 } else { 5.0 };
+                all.extend(helpers.map(|(who, at)| (who, [at.x, up, at.z])));
             }
         }
         all
