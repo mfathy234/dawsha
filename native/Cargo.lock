@@ -3816,6 +3816,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "window_clipboard",
+ "windows-sys 0.61.2",
  "winit",
 ]
 

@@ -31,6 +31,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Fixed
 
+- **The mouse** can no longer leave the window while you look around in the Workshop, however fast you move it.
 - A long folder path no longer runs out of the **Start in a new worktree** window.
 - **In this chat** keeps the tab you left it on for each session, also after a restart. Before, a tab picked in one session was open in all of them.
 - **Settings** keeps its place: when a theme brings or takes away settings above the one you press, when you change the window's frame, and when a session starts to need you.

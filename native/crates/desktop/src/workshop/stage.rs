@@ -69,6 +69,9 @@ pub struct View {
     pub resets: u32,
 }
 
+/// How far from the edge of the picture the kept pointer stops.
+const FENCE: f32 = 8.0;
+
 #[derive(Default)]
 struct State {
     world: Option<World>,
@@ -195,7 +198,17 @@ impl State {
         let walks = view.walking && view.keys && view.review.is_none();
         let middle = bounds.center();
         if walks && view.picked.is_none() && !self.free && !self.away {
-            iced_winit::keep_pointer(Some((middle.x, middle.y)));
+            // A little inside the picture, so that no click ends on what is beside it.
+            let inside = bounds.shrink(FENCE);
+            iced_winit::keep_pointer(Some(iced_winit::Keep {
+                at: (middle.x, middle.y),
+                inside: (
+                    inside.x,
+                    inside.y,
+                    inside.x + inside.width,
+                    inside.y + inside.height,
+                ),
+            }));
             self.kept
                 .get_or_insert_with(|| Drag::new(middle, mouse::Button::Left));
             self.drag = None;
