@@ -4,7 +4,8 @@ use super::checks::project_of;
 use super::{folder_of, held_back, say, sidebar, TurnMsg};
 use crate::app::prefs::change_settings;
 use crate::app::{position, App, Msg};
-use crate::tried::{self, Copied, Tried};
+use crate::tried::{self, Copied, Full, Tried};
+use crate::ui::zoomed::Lens;
 use dawsha_cli::Reply;
 use dawsha_core::ids::SessionId;
 use iced::keyboard::{self, key::Named, Key};
@@ -20,6 +21,9 @@ const TOLD: &str = "The person turned on pictures of the work for this project. 
 /// How long the button of a copied picture says so.
 const COPIED: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// How much closer one press of a zoom button or key goes.
+pub const CLOSER: f32 = 1.4;
+
 /// What happens on the card and in its dialog.
 #[derive(Debug, Clone)]
 pub enum TriedMsg {
@@ -32,6 +36,9 @@ pub enum TriedMsg {
     Open(Option<(SessionId, String)>),
     /// The one before or after the open one.
     Step(isize),
+    /// The open one fills the window, from before the change or after it; None leaves that.
+    Full(Option<bool>),
+    Lens(Lens),
     Note(String),
     /// Copy one picture; answered with why it failed.
     Copy(Copied),
@@ -140,9 +147,14 @@ pub fn key(app: &App, event: &keyboard::Event) -> Option<Msg> {
         let which = Copied {
             session,
             title,
-            before: false,
+            before: app.turns.tries.full.is_some_and(|full| full.before),
         };
         return Some(Msg::Turn(TurnMsg::Tried(TriedMsg::Copy(which))));
+    }
+    if modifiers.is_empty() || *modifiers == keyboard::Modifiers::SHIFT {
+        if let Some(message) = full_key(app.turns.tries.full, key.as_ref()) {
+            return Some(sent(message));
+        }
     }
     let by = match key {
         Key::Named(Named::ArrowLeft) => -1,
@@ -150,6 +162,21 @@ pub fn key(app: &App, event: &keyboard::Event) -> Option<Msg> {
         _ => return None,
     };
     Some(Msg::Turn(TurnMsg::Tried(TriedMsg::Step(by))))
+}
+
+/// F fills the window with the open picture, and + - 0 zoom it there.
+fn full_key(full: Option<Full>, key: Key<&str>) -> Option<TriedMsg> {
+    let Key::Character(key) = key else {
+        return None;
+    };
+    let lens = full.map(|full| full.lens);
+    match key {
+        "f" | "F" => Some(TriedMsg::Full(full.is_none().then_some(false))),
+        "+" | "=" => Some(TriedMsg::Lens(lens?.closer(CLOSER))),
+        "-" | "_" => Some(TriedMsg::Lens(lens?.closer(1.0 / CLOSER))),
+        "0" => lens.map(|_| TriedMsg::Lens(Lens::default())),
+        _ => None,
+    }
 }
 
 fn sent(message: TriedMsg) -> Msg {
@@ -197,7 +224,18 @@ pub(super) fn update(app: &mut App, message: TriedMsg) -> Task<Msg> {
                 return task;
             }
         }
-        TriedMsg::Open(which) => app.turns.tries.open = which,
+        TriedMsg::Open(which) => (app.turns.tries.open, app.turns.tries.full) = (which, None),
+        TriedMsg::Full(side) => {
+            let tries = &mut app.turns.tries;
+            // Before and after are compared at the same place.
+            let lens = tries.full.map_or_else(Lens::default, |full| full.lens);
+            tries.full = side.map(|before| Full { before, lens });
+        }
+        TriedMsg::Lens(lens) => {
+            if let Some(full) = &mut app.turns.tries.full {
+                full.lens = lens;
+            }
+        }
         TriedMsg::Step(by) => app.turns.tries.step(by),
         TriedMsg::Note(text) => {
             if let Some(tried) = opened(app) {

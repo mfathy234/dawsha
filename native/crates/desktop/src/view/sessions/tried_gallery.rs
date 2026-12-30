@@ -86,14 +86,26 @@ fn large<'a>(
     label: &'static str,
     shot: &Shot,
     tall: f32,
-    copy: Element<'a, Msg>,
+    (before, copy): (bool, Element<'a, Msg>),
 ) -> Element<'a, Msg> {
     let picture = image(shot.full.clone())
         .width(Length::Fill)
         .height(Length::Fixed(tall))
         .content_fit(ContentFit::ScaleDown);
+    let full = || send(TriedMsg::Full(Some(before)));
+    let picture = iced::widget::mouse_area(picture)
+        .interaction(iced::mouse::Interaction::ZoomIn)
+        .on_press(full());
+    let fill = ui::icon_btn(
+        look,
+        icons::MAXIMIZE,
+        "Full screen (F)",
+        IconSize::Sm,
+        false,
+        Some(full()),
+    );
     column![
-        row![ui::line(look, Role::Label, Ink::Text, label), copy]
+        row![ui::line(look, Role::Label, Ink::Text, label), copy, fill]
             .spacing(ui::tokens::SP1)
             .align_y(Alignment::Center),
         ui::card::slab(look, picture).padding(ui::tokens::SP2),
@@ -122,11 +134,14 @@ fn pictures<'a>(
         };
         copy_button(app, look, which)
     };
-    let after = large(look, "After", &tried.after, tall, copy(false));
+    let after = large(look, "After", &tried.after, tall, (false, copy(false)));
     let pair: Element<'a, Msg> = match &tried.before {
-        Some(before) => row![large(look, "Before", before, tall, copy(true)), after]
-            .spacing(ui::tokens::SP4)
-            .into(),
+        Some(before) => row![
+            large(look, "Before", before, tall, (true, copy(true))),
+            after
+        ]
+        .spacing(ui::tokens::SP4)
+        .into(),
         None => after,
     };
     if count < 2 {

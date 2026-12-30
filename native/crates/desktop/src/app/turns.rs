@@ -55,7 +55,7 @@ pub use mockup::{MockupMsg, Picked};
 pub(in crate::app) use rewind::restore_mark;
 pub use rewind::{Preview, RewindMsg, Row};
 pub(super) use tried::{key as tried_key, on as tried_on, OFF as TRIED_OFF};
-pub use tried::{place, TriedMsg};
+pub use tried::{place, TriedMsg, CLOSER};
 pub(super) use tried::{show as show_tried, told as tried_told};
 pub(super) use try_again::tick as name_tried;
 pub use try_again::TryMade;

@@ -173,6 +173,7 @@ pub mod watch;
 pub mod well;
 pub mod wipe;
 pub mod wizard;
+pub mod zoomed;
 
 pub use account_pill::account_pill;
 pub use backdrop::{backdrop, preview as picture_preview};
