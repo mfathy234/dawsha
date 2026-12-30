@@ -84,9 +84,13 @@ pub(super) fn branch_picker(app: &App, p: Palette) -> Option<Element<'static, Ms
     if let Some(message) = first.clone() {
         search = search.on_submit(message);
     }
+    // On one line, and cut at its start: a long path would run out of the dialog.
+    let room = ui::tokens::DIALOG - 2.0 * ui::tokens::SP6;
+    let folder = picker.folder.replace('\\', "/");
+    let folder = ui::shorten_folder(&folder, room, Role::Secondary).replace('/', "\\");
     let card = column![
         ui::tc(&look, Role::DialogTitle, Ink::Text, TITLE),
-        ui::tc(&look, Role::Secondary, Ink::Text3, picker.folder.clone()),
+        ui::line(&look, Role::Secondary, Ink::Text3, folder),
         search,
         rows_body(&rows, &picker.query, &look, app.window.height - CHROME),
         row![
