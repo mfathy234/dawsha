@@ -2,16 +2,32 @@
 
 use super::building::{Plan, CORRIDOR, LOWER, SEAT};
 use super::facts::{Room, Who, Worker};
-use super::math::{turn, V3};
+use super::math::V3;
+use super::office::DOOR;
 use super::people::{Doing, Pose};
+use super::review::{self, Review};
+use super::walker::{Trip, Walker};
 use crate::frame::model::State;
 use std::collections::HashMap;
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 use std::time::{Duration, Instant};
 
-/// How long a walk takes, whatever the way, and the slowest and fastest a worker goes for it.
-const TRIP: f32 = 1.5;
-const PACE: (f32, f32) = (46.0, 200.0);
+/// A walk about the rooms, and one to the person's office or back.
+const TRIP: Trip = Trip {
+    time: 1.5,
+    pace: (46.0, 200.0),
+};
+const CALLED: Trip = Trip {
+    time: 3.1,
+    pace: (78.0, 330.0),
+};
+/// How long after each other they set off when all are called, and when all go back.
+const COMES: f32 = 0.16;
+const LEAVES: f32 = 0.14;
+/// How much later their helpers do, and one helper after the other.
+const HELPER: (f32, f32) = (0.3, 0.14);
+/// How high somebody sits at a desk.
+const STOOL: f32 = 9.2;
 /// How long a worker stays at the table after its last helper: the next one often comes at once.
 const LINGERS: Duration = Duration::from_secs(5);
 /// How long somebody rests at the desk before going for tea.
@@ -55,6 +71,16 @@ enum Stay {
     Tea(usize),
     /// With its helpers, round their table.
     Table,
+    /// In the person's office: which place of how many.
+    Office(usize, usize),
+    /// On the step there: it is its turn.
+    Step,
+}
+
+impl Stay {
+    fn called(self) -> bool {
+        matches!(self, Self::Office(..) | Self::Step)
+    }
 }
 
 /// One worker of the building.
@@ -62,12 +88,12 @@ enum Stay {
 pub struct Man {
     pub room: usize,
     pub desk: usize,
-    pub x: f32,
-    pub z: f32,
-    pub heading: f32,
-    path: Vec<(f32, f32)>,
-    pace: f32,
+    pub walk: Walker,
     stay: Stay,
+    /// Its place at the tea cart, kept while it is in the office.
+    tea: Option<usize>,
+    /// Whether it carries its laptop: it goes on with its work in the office and on the way back.
+    pub carries: bool,
     /// When it last had a helper.
     helped: Option<Instant>,
     /// Since when it has nothing to do; None while it has.
@@ -85,7 +111,21 @@ pub struct Man {
 
 impl Man {
     pub fn walks(&self) -> bool {
-        !self.path.is_empty()
+        self.walk.walks()
+    }
+
+    /// Whether it is in the person's office, or on the way there.
+    pub fn called(&self) -> bool {
+        self.stay.called()
+    }
+
+    /// How high its feet are.
+    pub fn up(&self) -> f32 {
+        if self.seated {
+            STOOL
+        } else {
+            review::floor(self.walk.x, self.walk.z)
+        }
     }
 
     /// Its own rhythm, so no two move alike.
@@ -94,23 +134,14 @@ impl Man {
     }
 
     fn sits(&self) -> bool {
-        self.stay == Stay::Desk && self.path.is_empty()
+        if self.walk.waits() {
+            return self.seated;
+        }
+        self.stay == Stay::Desk && !self.walks()
     }
 
     pub fn huddles(&self) -> bool {
-        self.stay == Stay::Table && self.path.is_empty()
-    }
-
-    /// Sets off along `path`, faster when it is far.
-    fn go(&mut self, path: Vec<(f32, f32)>) {
-        let mut from = (self.x, self.z);
-        let mut long = 0.0;
-        for to in &path {
-            long += (to.0 - from.0).hypot(to.1 - from.1);
-            from = *to;
-        }
-        self.pace = (long / TRIP).clamp(PACE.0, PACE.1);
-        self.path = path;
+        self.stay == Stay::Table && !self.walks()
     }
 
     /// Where it looks when it stands: those with a cup half to each other.
@@ -118,38 +149,19 @@ impl Man {
         match self.stay {
             Stay::Tea(at) if at % 2 == 0 => 0.75,
             Stay::Tea(_) => -0.75,
+            Stay::Office(..) | Stay::Step => -FRAC_PI_2,
             _ => 0.0,
         }
-    }
-
-    fn step(&mut self, dt: f32) {
-        let mut left = self.pace * dt;
-        while let Some((x, z)) = self.path.first().copied() {
-            let (dx, dz) = (x - self.x, z - self.z);
-            let far = dx.hypot(dz);
-            if far > left {
-                self.x += dx / far * left;
-                self.z += dz / far * left;
-                self.heading = turn(self.heading, dx.atan2(dz), (dt * 14.0).min(1.0));
-                return;
-            }
-            (self.x, self.z) = (x, z);
-            left -= far;
-            self.path.remove(0);
-        }
-        self.heading = turn(self.heading, self.front(), (dt * 9.0).min(1.0));
     }
 
     fn new(worker: &Worker, (room, desk): (usize, usize), stay: Stay, at: (f32, f32)) -> Self {
         let mut man = Self {
             room,
             desk,
-            x: at.0,
-            z: at.1,
-            heading: 0.0,
-            path: Vec::new(),
-            pace: PACE.0,
+            walk: Walker::at(at, 0.0),
             stay,
+            tea: None,
+            carries: false,
             helped: None,
             idle: None,
             seated: stay == Stay::Desk,
@@ -160,7 +172,7 @@ impl Man {
             notes: worker.notes,
             note: None,
         };
-        man.heading = man.front();
+        man.walk.heading = man.front();
         man
     }
 
@@ -181,6 +193,16 @@ impl Man {
         let rests = worker.state == State::Idle && !worker.kept;
         self.idle = rests.then(|| self.idle.unwrap_or(now));
         (self.state, self.done, self.notes) = (worker.state, worker.done, worker.notes);
+        self.carries = if self.called() {
+            self.carries || (worker.state == State::Working && !worker.limited)
+        } else {
+            self.carries && self.walks() && !still
+        };
+        self.tea = match self.stay {
+            Stay::Tea(at) => Some(at),
+            Stay::Office(..) | Stay::Step => self.tea,
+            Stay::Desk | Stay::Table => None,
+        };
     }
 
     fn count(&mut self, dt: f32) {
@@ -197,7 +219,28 @@ pub struct Crew {
     pub men: HashMap<u64, Man>,
     /// Seconds since the last hit of each that got one, and how many it got.
     hits: HashMap<Who, (f32, usize)>,
+    /// The helpers that left their table for the office, until they are back at it.
+    aides: HashMap<Who, Aide>,
+    /// Who is called into the office, and whose turn it is.
+    pub review: Option<Review>,
     opened: bool,
+}
+
+/// A helper on the way to the office, in it or on the way back.
+#[derive(Debug)]
+struct Aide {
+    walk: Walker,
+    /// Its place in the office; None on the way back.
+    goal: Option<(f32, f32)>,
+}
+
+/// Where a helper is, where it looks, and whether its legs move.
+#[derive(Debug, Clone, Copy)]
+pub struct Stand {
+    pub x: f32,
+    pub z: f32,
+    pub looks: f32,
+    pub walks: bool,
 }
 
 impl Crew {
@@ -211,15 +254,12 @@ impl Crew {
             // Nobody saw it work since the page opened.
             None => !self.opened,
         };
-        let held = man.and_then(|man| match man.stay {
-            Stay::Tea(at) => Some(at),
-            _ => None,
-        });
+        let held = man.and_then(|man| man.tea);
         if !rests || !(long || held.is_some()) {
             return None;
         }
         let taken = |at: &usize| {
-            let there = |(id, man): (&u64, &Man)| *id != worker.id && man.stay == Stay::Tea(*at);
+            let there = |(id, man): (&u64, &Man)| *id != worker.id && man.tea == Some(*at);
             self.men.iter().any(there)
         };
         held.or_else(|| (0..AT_TEA).find(|at| !taken(at)))
@@ -234,6 +274,139 @@ impl Crew {
         !worker.limited && (just || !worker.helpers.is_empty())
     }
 
+    /// Its place in the office, if it is called there.
+    fn call(&self, worker: u64) -> Option<Stay> {
+        let review = self.review.as_ref()?;
+        let at = review.order.iter().position(|id| *id == worker)?;
+        if review.turn == Some(at) {
+            Some(Stay::Step)
+        } else {
+            Some(Stay::Office(at, review.order.len()))
+        }
+    }
+
+    /// Whether everybody who was called stands in their place.
+    pub fn gathered(&self) -> bool {
+        self.review.is_some()
+            && !self.men.values().any(|man| man.called() && man.walks())
+            && !self.aides.values().any(|aide| aide.walk.walks())
+    }
+
+    /// Sends the helpers of a worker after it to the office, and back to their table.
+    fn escort(&mut self, worker: &Worker, way: [(f32, f32); 3], still: bool) {
+        let place = self.review.as_ref().and_then(|review| {
+            let at = review.order.iter().position(|id| *id == worker.id)?;
+            Some((at, review::place(at, review.order.len())))
+        });
+        let desk = (way[2].0, way[2].1 - SEAT);
+        for (i, (helper, (x, z, looks))) in
+            worker.helpers.iter().zip(round(worker, desk)).enumerate()
+        {
+            let who = Who {
+                session: worker.id,
+                helper: Some(helper.key),
+            };
+            let goal = place.map(|(_, lead)| review::behind(lead, i));
+            if goal.is_none() && !self.aides.contains_key(&who) {
+                continue;
+            }
+            let aide = self.aides.entry(who).or_insert_with(|| Aide {
+                walk: Walker::at((x, z), looks),
+                goal: None,
+            });
+            if aide.goal != goal {
+                let turn = place.map_or(0, |(at, _)| at);
+                let wait = COMES * turn as f32 + HELPER.0 + HELPER.1 * i as f32;
+                let path = match goal {
+                    Some(end) => to_office(Some(way), aide.walk.place(), end),
+                    None => route(Some(way), aide.walk.place(), Stay::Table, (x, z), way),
+                };
+                aide.walk.go(path, CALLED, wait);
+                aide.goal = goal;
+            }
+            if still {
+                aide.walk.put(goal.unwrap_or((x, z)));
+                aide.walk.heading = -FRAC_PI_2;
+            }
+        }
+    }
+
+    /// Where the helpers of a worker are: round the table before its desk, or wherever they went with it.
+    pub fn helpers(&self, worker: &Worker, desk: (f32, f32)) -> Vec<(Who, Stand)> {
+        let stands = round(worker, desk).zip(&worker.helpers);
+        let stand = |((x, z, looks), helper): ((f32, f32, f32), &super::Helper)| {
+            let who = Who {
+                session: worker.id,
+                helper: Some(helper.key),
+            };
+            let away = self.aides.get(&who).map(|aide| Stand {
+                x: aide.walk.x,
+                z: aide.walk.z,
+                looks: aide.walk.heading,
+                walks: aide.walk.strides(),
+            });
+            let here = Stand {
+                x,
+                z,
+                looks,
+                walks: false,
+            };
+            (who, away.unwrap_or(here))
+        };
+        stands.map(stand).collect()
+    }
+
+    /// Puts one worker where it belongs, or on the way there.
+    fn lead(
+        &mut self,
+        worker: &Worker,
+        (room, desk): (usize, usize),
+        (plan, way): (&Plan, [(f32, f32); 3]),
+        still: bool,
+        now: Instant,
+    ) {
+        let tea = self.tea(worker, now);
+        let stay = match self.call(worker.id) {
+            Some(stay) => stay,
+            None if self.huddles(worker, now) => Stay::Table,
+            None => tea.map_or(Stay::Desk, Stay::Tea),
+        };
+        let end = place(plan, way, stay);
+        // Whoever is here when the page opens is in place; a later one comes in by the door.
+        let late = self.opened && !still && !self.men.contains_key(&worker.id);
+        let new = || Man::new(worker, (room, desk), stay, end);
+        let man = self.men.entry(worker.id).or_insert_with(new);
+        let out = plan.way_in(man.room, man.desk);
+        let moved = (man.room, man.desk) != (room, desk);
+        if late {
+            man.walk.put((plan.width - 6.0, CORRIDOR));
+            let path = route(out, man.walk.place(), stay, end, way);
+            man.walk.go(path, TRIP, 0.0);
+        } else if moved && !(man.called() || stay.called()) {
+            // The list was sorted anew: nobody wanders about for that.
+            man.walk.put(end);
+        } else if man.stay != stay {
+            let path = route(out, man.walk.place(), stay, end, way);
+            let (trip, wait) = match (man.stay, stay) {
+                (from, Stay::Office(at, _)) if !from.called() => (CALLED, COMES * at as f32),
+                (Stay::Office(at, _), to) if !to.called() => (CALLED, LEAVES * at as f32),
+                (Stay::Step, to) if !to.called() => (CALLED, 0.0),
+                _ => (TRIP, 0.0),
+            };
+            man.walk.go(path, trip, wait);
+        } else if !man.walks() {
+            // The building may have grown around it.
+            man.walk.put(end);
+        }
+        (man.room, man.desk, man.stay) = (room, desk, stay);
+        if still {
+            man.walk.put(end);
+            man.walk.heading = man.front();
+        }
+        man.notice(worker, still, now);
+        man.seated = man.sits();
+    }
+
     /// Follows the sessions: who came, who left, and where each should be. `still` puts them there at once.
     pub fn follow(&mut self, rooms: &[Room], plan: &Plan, still: bool, now: Instant) {
         let mut open = Vec::new();
@@ -243,56 +416,39 @@ impl Crew {
                 let Some(way) = plan.way_in(room, desk) else {
                     continue;
                 };
-                let stay = match self.tea(worker, now) {
-                    _ if self.huddles(worker, now) => Stay::Table,
-                    Some(at) => Stay::Tea(at),
-                    None => Stay::Desk,
-                };
-                let end = place(plan, way, stay);
-                // Whoever is here when the page opens is in place; a later one comes in by the door.
-                let late = self.opened && !still && !self.men.contains_key(&worker.id);
-                let new = || Man::new(worker, (room, desk), stay, end);
-                let man = self.men.entry(worker.id).or_insert_with(new);
-                if late {
-                    (man.x, man.z) = (plan.width - 6.0, CORRIDOR);
-                    man.go(route(plan, man, stay, end, way));
-                } else if (man.room, man.desk) != (room, desk) {
-                    // The list was sorted anew: nobody wanders about for that.
-                    (man.x, man.z) = end;
-                    man.path.clear();
-                } else if man.stay != stay {
-                    man.go(route(plan, man, stay, end, way));
-                } else if man.path.is_empty() {
-                    // The building may have grown around it.
-                    (man.x, man.z) = end;
-                }
-                (man.room, man.desk, man.stay) = (room, desk, stay);
-                man.notice(worker, still, now);
-                if still {
-                    (man.x, man.z) = end;
-                    man.path.clear();
-                    man.heading = man.front();
-                }
-                man.seated = man.sits();
+                self.lead(worker, (room, desk), (plan, way), still, now);
+                self.escort(worker, way, still);
             }
         }
         self.men.retain(|id, _| open.contains(id));
         self.hits.retain(|who, _| open.contains(&who.session));
+        // Whoever is back at the table stands there again, and one that ended is gone.
+        let working = |who: &Who| {
+            let mut all = rooms.iter().flat_map(|room| &room.desks);
+            all.any(|w| w.id == who.session && w.helpers.iter().any(|h| Some(h.key) == who.helper))
+        };
+        self.aides
+            .retain(|who, aide| working(who) && (aide.goal.is_some() || aide.walk.walks()));
         self.opened = true;
     }
 
     /// The building was made anew: whoever was on the way is there.
     pub fn rebuilt(&mut self) {
         for man in self.men.values_mut() {
-            man.path.clear();
+            man.walk.stop();
         }
+        self.aides.clear();
     }
 
     pub fn step(&mut self, dt: f32) {
         for man in self.men.values_mut() {
-            man.step(dt);
+            let front = man.front();
+            man.walk.step(dt, front);
             man.count(dt);
             man.seated = man.sits();
+        }
+        for aide in self.aides.values_mut() {
+            aide.walk.step(dt, -FRAC_PI_2);
         }
     }
 
@@ -334,19 +490,14 @@ impl Crew {
         for (room, held) in rooms.iter().enumerate() {
             for (desk, worker) in held.desks.iter().enumerate() {
                 if let Some(man) = self.men.get(&worker.id) {
-                    let up = if man.seated { 16.0 } else { 7.0 };
-                    all.push((Who::lead(worker.id), [man.x, up, man.z]));
+                    let up = man.up() + 7.0;
+                    all.push((Who::lead(worker.id), [man.walk.x, up, man.walk.z]));
                 }
                 let Some(desk) = plan.desk(room, desk) else {
                     continue;
                 };
-                for (helper, (x, z, _)) in worker.helpers.iter().zip(round(worker, desk)) {
-                    let who = Who {
-                        session: worker.id,
-                        helper: Some(helper.key),
-                    };
-                    all.push((who, [x, 5.0, z]));
-                }
+                let helpers = self.helpers(worker, desk).into_iter();
+                all.extend(helpers.map(|(who, at)| (who, [at.x, 5.0, at.z])));
             }
         }
         all
@@ -356,7 +507,7 @@ impl Crew {
     pub fn moves(&self) -> bool {
         self.men.values().any(|man| {
             man.walks() || man.party.is_some() || man.flight.is_some() || man.note.is_some()
-        })
+        }) || self.aides.values().any(|aide| aide.walk.walks())
     }
 }
 
@@ -366,6 +517,8 @@ fn place(plan: &Plan, way: [(f32, f32); 3], stay: Stay) -> (f32, f32) {
     match stay {
         Stay::Desk => (x, seat),
         Stay::Table => (x, seat - SEAT + TABLE - ROUND),
+        Stay::Office(at, count) => review::place(at, count),
+        Stay::Step => review::STEP,
         Stay::Tea(at) => {
             let x = (plan.cart + TEA[at].0).clamp(8.0, plan.width - 8.0);
             (x, TEA[at].1)
@@ -373,20 +526,27 @@ fn place(plan: &Plan, way: [(f32, f32); 3], stay: Stay) -> (f32, f32) {
     }
 }
 
-/// From where it is to `end`: out by the aisle of the room, along the corridor, and in by the aisle.
+/// From where somebody is to `end`: out by the aisle of the room, along the corridor, and in by the aisle. `out` is the
+/// way into the room they are in.
 fn route(
-    plan: &Plan,
-    man: &Man,
+    out: Option<[(f32, f32); 3]>,
+    (x, z): (f32, f32),
     stay: Stay,
     end: (f32, f32),
     way: [(f32, f32); 3],
 ) -> Vec<(f32, f32)> {
-    let hall = (LOWER - 24.0..LOWER).contains(&man.z);
+    if stay.called() {
+        return to_office(out, (x, z), end);
+    }
+    let office = x < DOOR.0;
+    let hall = office || (LOWER - 24.0..LOWER).contains(&z);
     let mut path = Vec::new();
-    if hall {
-        path.push((man.x, CORRIDOR));
-    } else if let Some(out) = plan.way_in(man.room, man.desk) {
-        path.push((out[0].0, man.z));
+    if office {
+        path.push(DOOR);
+    } else if hall {
+        path.push((x, CORRIDOR));
+    } else if let Some(out) = out {
+        path.push((out[0].0, z));
         if matches!(stay, Stay::Tea(_)) {
             path.push(out[0]);
         }
@@ -397,6 +557,22 @@ fn route(
         _ => path.push((way[0].0, end.1)),
     }
     path.push(end);
+    path
+}
+
+/// The same into the person's office, or from one place in it to another.
+fn to_office(out: Option<[(f32, f32); 3]>, (x, z): (f32, f32), end: (f32, f32)) -> Vec<(f32, f32)> {
+    if x < DOOR.0 {
+        return vec![end];
+    }
+    let mut path = Vec::new();
+    if (LOWER - 24.0..LOWER).contains(&z) {
+        path.push((x, CORRIDOR));
+    } else if let Some(out) = out {
+        path.extend([(out[0].0, z), out[0]]);
+    }
+    let turns = (end.0 + 8.0, end.1 * 0.6 + review::STEP.1 * 0.4);
+    path.extend([DOOR, turns, end]);
     path
 }
 
@@ -415,7 +591,10 @@ pub fn round(worker: &Worker, (x, z): (f32, f32)) -> impl Iterator<Item = (f32, 
 /// How a worker holds itself.
 pub fn pose(man: &Man, worker: &super::Worker, time: f32) -> Pose {
     let doing = match worker.state {
-        _ if man.walks() => Doing::Stands,
+        // Whoever works goes on with it on the laptop in its hands.
+        State::Working if man.carries && !worker.limited => Doing::Types,
+        State::Needs if man.called() && !man.walks() && !worker.limited => Doing::Asks,
+        _ if man.walks() || man.called() => Doing::Stands,
         _ if man.huddles() => match worker.state {
             State::Needs => Doing::Asks,
             _ => Doing::Talks,
@@ -429,8 +608,8 @@ pub fn pose(man: &Man, worker: &super::Worker, time: f32) -> Pose {
     let time = time + man.beat();
     Pose {
         doing,
-        walks: man.walks(),
-        cup: matches!(man.stay, Stay::Tea(_)) && !man.walks(),
+        walks: man.walk.strides(),
+        cup: man.tea.is_some() && worker.state == State::Idle && (man.called() || !man.walks()),
         blinks: time % 3.7 < 0.13,
         time,
     }

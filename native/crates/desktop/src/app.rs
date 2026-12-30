@@ -4741,6 +4741,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.gutters.focused = None;
             care::finish_rename(app, true);
             drawer::blur(app);
+            workshop::pressed(app, i);
             press(app, i);
         }
         Msg::Release => pointer::release(app),

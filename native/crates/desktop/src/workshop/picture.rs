@@ -4,11 +4,12 @@ use super::blocks::{chance, linear, Blocks, Place};
 use super::building::{Plan, Shell};
 use super::camera::{Camera, Sight};
 use super::cat::Cat;
-use super::crew::{pose, round, Crew, Man, DIZZY, FLIGHT, NOTE, PARTY, TABLE, WRITES};
+use super::crew::{pose, Crew, Man, DIZZY, FLIGHT, NOTE, PARTY, TABLE, WRITES};
 use super::facts::{Room, Who, Worker};
 use super::gpu::{Frame, LAMPS, ROUND, SCENE};
 use super::looks::Style;
 use super::math::{flat, looking, mul, unit, V3};
+use super::office;
 use super::people::{self, Doing, Pose};
 use super::weapon::Weapon;
 use crate::frame::model::State;
@@ -92,11 +93,12 @@ impl Moment<'_> {
                 self.desk(&mut out, sight, room, desk);
             }
         }
+        office::board(&mut out.solid, self.rooms);
         self.cat.draw(&mut out.solid, self.time, self.style.bed());
         self.corridor(&mut out);
         self.lights(&mut out, sight);
         self.round(&mut out.solid, sight);
-        if within {
+        if within && self.crew.review.is_none() {
             self.weapon
                 .draw(&mut out.solid, sight, self.camera, self.calm);
         }
@@ -121,8 +123,8 @@ impl Moment<'_> {
 
     /// The numbers of the shader's `Scene`, in its order.
     fn scene(&self, sight: &Sight, lamps: &[(V3, V3, f32)]) -> Vec<f32> {
-        let middle = [self.plan.width / 2.0, 0.0, 72.0];
-        let half = (self.plan.width / 2.0 + 10.0).hypot(85.0) + 20.0;
+        let middle = [self.plan.middle(), 0.0, 72.0];
+        let half = (self.plan.whole() / 2.0 + 10.0).hypot(85.0) + 20.0;
         let away = half + 300.0;
         let from = unit(SUN);
         let eye = [0, 1, 2].map(|i| middle[i] + from[i] * away);
@@ -209,7 +211,9 @@ impl Moment<'_> {
         let seated = man.is_some_and(|m| m.seated);
         let works = worker.is_some_and(|w| w.state == State::Working && !w.limited);
         let asks = worker.is_some_and(|w| w.state == State::Needs && !w.limited) && seated;
-        laptop(&mut out.solid, &at, works || asks, self.time);
+        if !man.is_some_and(|man| man.carries) {
+            laptop(&mut out.solid, &at, works || asks, self.time);
+        }
         self.lamp(out, sight, (x, z), works);
         let Some((worker, man)) = held else {
             return;
@@ -254,27 +258,34 @@ impl Moment<'_> {
     }
 
     fn man(&self, out: &mut Out, sight: &Sight, worker: &Worker, man: &Man) {
-        let near = (man.x - self.camera.x).hypot(man.z - self.camera.z) < TOO_NEAR;
+        let near = (man.walk.x - self.camera.x).hypot(man.walk.z - self.camera.z) < TOO_NEAR;
         if near && self.camera.inside > 0.5 {
             return;
         }
         let pose = pose(man, worker, self.time);
-        let stool = if man.seated { 9.2 } else { 0.0 };
+        let up = man.up();
         let hop = man.party.map_or(0.0, |t| (t * 7.0).sin().abs() * 5.0);
-        let at = Place::HERE.moved(man.x, stool + hop, man.z);
-        let over = [man.x, stool + 16.0, man.z];
-        let body = self.struck(out, at.turned(man.heading), Who::lead(worker.id), over);
+        let at = Place::HERE.moved(man.walk.x, up + hop, man.walk.z);
+        let over = [man.walk.x, up + 16.0, man.walk.z];
+        let body = self.struck(out, at.turned(man.walk.heading), Who::lead(worker.id), over);
         people::person(&mut out.solid, body, worker.kind, &pose);
+        if man.carries {
+            people::laptop(&mut out.solid, &body);
+        }
         if pose.doing == Doing::Sleeps && self.lively {
             for i in 0..2u8 {
                 let part = (self.time * 0.35 + f32::from(i) / 2.0 + man.beat()).fract();
-                let up = [man.x + 8.0 + part * 8.0, 22.0 + part * 14.0, man.z + 5.0];
+                let up = [
+                    man.walk.x + 8.0 + part * 8.0,
+                    22.0 + part * 14.0,
+                    man.walk.z + 5.0,
+                ];
                 let at = Place::facing(up, sight.right, sight.up, sight.back);
                 snore(&mut out.clear, &at.sized(0.7 + part * 0.5), 1.0 - part);
             }
         }
         if let Some(age) = man.party.filter(|t| *t < PARTY) {
-            confetti(&mut out.clear, [man.x, 24.0, man.z + 4.0], age);
+            confetti(&mut out.clear, [man.walk.x, 24.0, man.walk.z + 4.0], age);
         }
     }
 
@@ -297,14 +308,13 @@ impl Moment<'_> {
         let table = Place::HERE.moved(x, 0.8, z + TABLE).sized(1.15);
         self.style
             .bench(&mut out.solid, &table.moved(0.0, 0.0, -8.5 * 1.15));
-        for (i, (helper, (x, z, looks))) in
-            worker.helpers.iter().zip(round(worker, (x, z))).enumerate()
+        for (i, (helper, (who, stand))) in worker
+            .helpers
+            .iter()
+            .zip(self.crew.helpers(worker, (x, z)))
+            .enumerate()
         {
-            let at = Place::HERE.moved(x, 0.8, z).turned(looks);
-            let who = Who {
-                session: worker.id,
-                helper: Some(helper.key),
-            };
+            let at = Place::HERE.moved(stand.x, 0.8, stand.z).turned(stand.looks);
             let body = self.struck(out, at.sized(0.7), who, at.point(0.0, 11.0, 0.0));
             let types = i % 2 == 0;
             let out = &mut out.solid;
@@ -313,6 +323,7 @@ impl Moment<'_> {
             }
             let pose = Pose {
                 doing: if types { Doing::Types } else { Doing::Talks },
+                walks: stand.walks,
                 time: self.time + i as f32 * 2.3 + 1.1,
                 ..Pose::default()
             };
@@ -418,9 +429,9 @@ fn notes(out: &mut Blocks, at: &Place, worker: &Worker, man: &Man) {
             continue;
         };
         let hands = [
-            man.x - at.point(0.0, 0.0, 0.0)[0],
+            man.walk.x - at.point(0.0, 0.0, 0.0)[0],
             17.0,
-            man.z - at.point(0.0, 0.0, 0.0)[2] + 8.5,
+            man.walk.z - at.point(0.0, 0.0, 0.0)[2] + 8.5,
         ];
         if age < WRITES {
             let part = age / WRITES;

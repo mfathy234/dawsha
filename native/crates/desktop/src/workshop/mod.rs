@@ -1,5 +1,5 @@
 //! The workshop: a small 3D building where every agent session is a worker at a desk. `facts` says who works where,
-//! `building` and `people` turn that into coloured blocks, `crew` moves them, `camera` looks at them, `gpu` draws
+//! `building`, `office` and `people` turn that into coloured blocks, `crew` moves them, `camera` looks at them, `gpu` draws
 //! them on the graphics card and `stage` is the widget that holds it all.
 
 pub mod blocks;
@@ -16,14 +16,19 @@ mod looks;
 #[cfg(test)]
 mod looks_tests;
 mod math;
+mod office;
 mod people;
 mod picture;
+pub mod review;
 mod scenery;
 pub mod stage;
 #[cfg(test)]
 mod tests;
+mod walker;
 mod weapon;
+mod world;
 
 pub use choice::{Choices, Decor, Light, Scenery};
 pub use facts::{Helper, Room, Who, Worker};
+pub use review::Review;
 pub use stage::{stage, StageMsg, View};

@@ -208,6 +208,54 @@ impl Blocks {
         self.put(place, size, rgb, 1.0 + strength.clamp(0.01, 1.0));
     }
 
+    /// The parts of these plain, straight blocks that lie between two corners, by their x and z.
+    pub fn cut(&self, from: (f32, f32), to: (f32, f32)) -> Self {
+        let mut kept = Self::default();
+        for block in self.0.as_chunks::<NUMBERS>().0 {
+            let mut block = *block;
+            let mut within = true;
+            for (long, start, least, most) in [(0, 3, from.0, to.0), (10, 11, from.1, to.1)] {
+                let end = (block[start] + block[long]).min(most);
+                block[start] = block[start].max(least);
+                block[long] = end - block[start];
+                within &= block[long] > 0.0;
+            }
+            if within {
+                kept.0.extend(block);
+            }
+        }
+        kept
+    }
+
+    /// Those that begin at least this high.
+    pub fn over(&self, high: f32) -> Self {
+        let blocks = self.0.as_chunks::<NUMBERS>().0.iter();
+        Self(blocks.filter(|b| b[7] >= high).flatten().copied().collect())
+    }
+
+    /// Moves all of them along the width.
+    pub fn shift(&mut self, by: f32) {
+        for block in self.0.as_chunks_mut::<NUMBERS>().0 {
+            block[3] += by;
+        }
+    }
+
+    /// Puts blocks that were laid around the start of all axes where `place` is.
+    pub fn put_at(&mut self, place: &Place, blocks: &Self) {
+        for block in blocks.0.as_chunks::<NUMBERS>().0 {
+            let mut block = *block;
+            let was = block;
+            for i in 0..3 {
+                for j in 0..4 {
+                    let axes = [place.x[i], place.y[i], place.z[i]];
+                    let along: f32 = axes.iter().zip(0..3).map(|(a, k)| a * was[k * 4 + j]).sum();
+                    block[i * 4 + j] = along + if j == 3 { place.at[i] } else { 0.0 };
+                }
+            }
+            self.0.extend(block);
+        }
+    }
+
     pub fn count(&self) -> usize {
         self.0.len() / NUMBERS
     }

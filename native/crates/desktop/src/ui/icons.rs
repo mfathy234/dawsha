@@ -312,6 +312,11 @@ pub const BELL: Icon = line(
     14,
     r#"<path d="M5 16v-6a7 7 0 0 1 14 0v6l2 2H3zM10 21h4"/>"#,
 );
+/// A bell to press on a desk.
+pub const DESK_BELL: Icon = line(
+    16,
+    r#"<path d="M5 17h14M6.5 17a5.5 5.5 0 0 1 11 0M12 11.5V9M10 9h4M4 20h16"/>"#,
+);
 /// `chevronUp` in the icon set.
 pub const CHEVRON_UP: Icon = line(14, r#"<path d="M6 15l6-6 6 6"/>"#);
 /// `chevronDown` in the icon set.
@@ -710,6 +715,7 @@ pub const ALL: &[(&str, Icon)] = &[
     ("chevronRight", CHEVRON_RIGHT),
     ("chevronLeft", CHEVRON_LEFT),
     ("bell", BELL),
+    ("deskBell", DESK_BELL),
     ("chevronUp", CHEVRON_UP),
     ("chevronDown", CHEVRON_DOWN),
     ("relay", RELAY),

@@ -10,6 +10,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Chalkboard,** a new theme: chalk lines on slate in a wooden frame, and a white board with markers on its light side.
 - **Cork board,** a new theme: sessions pinned to cork, tasks on sticky notes, and a red string from the session you work in to its In this chat panel. In Settings the frame of both boards can be turned off.
 - **Copy a picture** from Tried in the app: a button on each picture and in its large view, or Ctrl+C while it is open.
+- **Your office in the Workshop:** press **Call everyone**, or E at the bell on your desk, and every agent walks in and lines up. They step up one at a time, those that need you first, with their real terminal beside them. It is only for show: nobody's work stops, and those at work bring their laptops.
 - **Huddles in the Workshop:** an agent with helpers stands round a table with them while they work, and sits down at its desk again when they are done.
 - **Notes in the Workshop:** when an agent adds a note or a task, it writes a sticky note that flies up and hangs under its shelf.
 - **A helper's card** in the Workshop reads like a terminal: what it says, each command or file, and the start of the result.

@@ -305,6 +305,25 @@ pub fn person(out: &mut Blocks, at: Place, kind: Kind, pose: &Pose) {
     }
 }
 
+/// The laptop somebody works on while they stand: low enough to leave their face free.
+pub fn laptop(out: &mut Blocks, at: &Place) {
+    const METAL: u32 = 0x6b_747d;
+    out.solid(at, [-4.0, 1.2, 6.0, 8.0, 0.6, 4.6], METAL);
+    let lid = at.moved(0.0, 1.7, 10.6).nodding(0.55);
+    out.solid(&lid, [-4.0, 0.0, -0.5, 8.0, 4.6, 0.6], METAL);
+    out.lit(&lid, [-3.5, 0.5, -0.62, 7.0, 3.7, 0.12], 0x18_302a);
+    let rows = [
+        (5.4, 0x5f_e0b0),
+        (4.1, 0x8f_b7ff),
+        (6.2, 0xf2_c14e),
+        (3.6, 0x5f_e0b0),
+    ];
+    for (row, (long, color)) in (0u8..).zip(rows) {
+        let up = 1.0 + f32::from(row) * 0.8;
+        out.lit(&lid, [-3.2, up, -0.7, long, 0.4, 0.1], color);
+    }
+}
+
 pub fn cup(out: &mut Blocks, at: &Place) {
     out.solid(at, [-1.4, 0.0, -1.4, 2.8, 2.8, 2.8], 0xef_e6d6);
     out.solid(at, [-1.0, 2.6, -1.0, 2.0, 0.4, 2.0], 0x6b_4429);

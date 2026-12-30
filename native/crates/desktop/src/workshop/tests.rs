@@ -2,6 +2,7 @@ use super::building::{Plan, CORRIDOR, DESK_X};
 use super::camera::{Camera, Keys};
 use super::crew::{Crew, PARTY};
 use super::facts::{key_of, rooms, summary, Helper, Room, Who, Worker, DESKS, ROOMS};
+use super::review::{self, Review};
 use crate::frame::model::State;
 use crate::pane::Kind;
 use std::time::{Duration, Instant};
@@ -127,7 +128,7 @@ fn a_worker_rests_at_the_cart_and_walks_back_to_its_desk() {
         crew.follow(&rooms, &plan, false, now);
     }
     let (x, _) = plan.desk(0, 0).expect("a desk");
-    assert!(crew.men[&1].seated && (crew.men[&1].x - x).abs() < 0.1);
+    assert!(crew.men[&1].seated && (crew.men[&1].walk.x - x).abs() < 0.1);
     rooms[0].desks[0].state = State::Done;
     rooms[0].desks[0].done = 1;
     crew.follow(&rooms, &plan, false, now);
@@ -234,13 +235,20 @@ fn a_walk_never_goes_through_a_desk() {
             let helps = turn == 1 || turn == 3;
             one.helpers = helps.then(|| helper.clone()).into_iter().collect();
         }
-        for part in [0, 600] {
+        for part in [0, 600, 610, 620] {
             let now = start + Duration::from_secs(turn * 2000 + part);
+            // The third time all are called into the office, and then sent back.
+            crew.review = (part == 610).then(|| Review::call(&rooms)).flatten();
             crew.follow(&rooms, &plan, false, now);
-            for _ in 0..60 {
+            for _ in 0..100 {
                 crew.step(0.05);
                 for man in crew.men.values() {
-                    assert!(!desk(man.x, man.z), "{} {}", man.x, man.z);
+                    assert!(
+                        !desk(man.walk.x, man.walk.z),
+                        "{} {}",
+                        man.walk.x,
+                        man.walk.z
+                    );
                 }
             }
         }
@@ -323,4 +331,77 @@ fn a_jump_goes_up_and_lands_on_the_floor_again() {
         assert!(time < 1.0, "it never lands");
     }
     assert!(time > 0.4);
+}
+
+#[test]
+fn everybody_called_lines_up_and_goes_home_again() {
+    let plan = Plan::new(3);
+    let mut busy = worker(1, State::Working);
+    busy.helpers = vec![helper(7), helper(8)];
+    let rooms = [
+        room("Shop", vec![busy, worker(2, State::Idle)]),
+        room(
+            "Site",
+            vec![worker(3, State::Done), worker(4, State::Needs)],
+        ),
+        room("Till", vec![worker(5, State::Working)]),
+    ];
+    let now = Instant::now();
+    let mut crew = Crew::default();
+    crew.follow(&rooms, &plan, false, now);
+    let home = |crew: &Crew| -> Vec<(u64, i32, i32)> {
+        let mut all: Vec<_> = crew
+            .men
+            .iter()
+            .map(|(id, man)| (*id, man.walk.x.round() as i32, man.walk.z.round() as i32))
+            .collect();
+        all.sort_unstable();
+        all
+    };
+    let before = home(&crew);
+    let go = |crew: &mut Crew, most: f32| {
+        let mut time = 0.0;
+        while time < most && crew.moves() {
+            crew.step(0.02);
+            crew.follow(&rooms, &plan, false, now);
+            time += 0.02;
+        }
+        time
+    };
+    let called = Review::call(&rooms).expect("somebody is in");
+    assert_eq!(called.order, [4, 3, 1, 5, 2]);
+    crew.review = Some(called.clone());
+    crew.follow(&rooms, &plan, false, now);
+    assert!(!crew.gathered());
+    assert!(go(&mut crew, 9.0) < 6.0, "they take too long");
+    assert!(crew.gathered());
+    for (at, id) in called.order.iter().enumerate() {
+        let place = review::place(at, called.order.len());
+        assert_eq!(crew.men[id].walk.place(), place);
+    }
+    let office = |crew: &Crew| {
+        let all = crew.everybody(&rooms, &plan);
+        all.iter().filter(|(_, at)| at[0] < 0.0).count()
+    };
+    assert_eq!(office(&crew), 7, "the helpers come too");
+
+    crew.review.as_mut().expect("called").turn = Some(0);
+    crew.follow(&rooms, &plan, false, now);
+    go(&mut crew, 4.0);
+    assert_eq!(crew.men[&4].walk.place(), review::STEP);
+    assert!(crew.men[&4].up() > 4.0, "on the step");
+
+    crew.review = None;
+    crew.follow(&rooms, &plan, false, now);
+    go(&mut crew, 9.0);
+    assert_eq!((home(&crew), office(&crew)), (before.clone(), 0));
+
+    // Sent back while they are still on the way.
+    crew.review = Some(called);
+    crew.follow(&rooms, &plan, false, now);
+    go(&mut crew, 1.5);
+    crew.review = None;
+    crew.follow(&rooms, &plan, false, now);
+    go(&mut crew, 9.0);
+    assert_eq!((home(&crew), office(&crew)), (before, 0));
 }

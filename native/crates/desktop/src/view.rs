@@ -217,6 +217,7 @@ mod work_releases;
 mod work_releases_cards;
 mod workshop;
 mod workshop_peek;
+pub(crate) mod workshop_review;
 
 mod work_rows;
 mod work_sessions;
@@ -1513,7 +1514,9 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
 
 /// The terminal itself, whatever else the pane shows in its place.
 fn pane_terminal<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
-    let focused = i == app.focused && !crate::app::db::beside::has_keys(app);
+    let focused = i == app.focused
+        && !crate::app::db::beside::has_keys(app)
+        && !crate::app::workshop::has_keys(app);
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)

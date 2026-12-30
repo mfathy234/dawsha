@@ -5,6 +5,8 @@ use super::camera::Sight;
 use super::crew::{Crew, Man};
 use super::facts::{Room, Who, Worker};
 use super::math::{project, V3};
+use super::office::OFFICE;
+use super::review::Review;
 use crate::frame::model::State;
 use crate::ui::{fit_width, text_width, Role};
 use iced::advanced::text::{Alignment, LineHeight, Renderer as _, Shaping, Text, Wrapping};
@@ -37,6 +39,8 @@ const APART: f32 = 3.0;
 const FAR: f32 = 150.0;
 /// What the card of who stands near takes at the right, with its margins.
 const CARD: f32 = 552.0;
+/// The plate of the person's own office.
+const OWN: Color = Color::from_rgb8(0xe8, 0xc1, 0x5a);
 const KEYS: [(&str, &str); 8] = [
     ("W A S D", "walk"),
     ("Drag", "look around"),
@@ -46,6 +50,10 @@ const KEYS: [(&str, &str); 8] = [
     ("Space", "jump"),
     ("Shift", "run"),
     ("Esc", "leave"),
+];
+const CALLED: [(&str, &str); 2] = [
+    ("\u{2190} \u{2192}", "who is next"),
+    ("Esc", "send everyone back"),
 ];
 
 /// One piece of words on a plate, by the middle of its lower edge.
@@ -148,19 +156,22 @@ fn of_worker(
 ) -> Vec<Label> {
     let mut labels = Vec::new();
     let desk = plan.desk(man.room, man.desk).filter(|_| man.seated);
-    let near = lens.inside.map(|(x, z)| (x - man.x).hypot(z - man.z));
+    let high = if man.called() { man.up() } else { 0.0 } + 27.0;
+    let near = lens
+        .inside
+        .map(|(x, z)| (x - man.walk.x).hypot(z - man.walk.z));
     let place = match desk {
         // Inside, names stand over the heads: before the desk they would be under the person's feet.
         _ if near.is_some() => near
             .filter(|far| (TOO_NEAR..NAMED).contains(far))
-            .and_then(|_| lens.place([man.x, 27.0, man.z])),
+            .and_then(|_| lens.place([man.walk.x, high, man.walk.z])),
         Some((x, z)) => {
             // Before its helpers, not over them.
             lens.place([x, 0.0, z + 27.0])
         }
         // Before the table and who stands round it.
-        None if man.huddles() => lens.place([man.x, 0.0, man.z + 33.0]),
-        None => lens.place([man.x, 17.0, man.z]),
+        None if man.huddles() => lens.place([man.walk.x, 0.0, man.walk.z + 33.0]),
+        None => lens.place([man.walk.x, 17.0, man.walk.z]),
     };
     labels.extend(place.map(|at| {
         let mut name = label(&worker.name, Role::Secondary, Color::WHITE, DARK, at);
@@ -171,7 +182,7 @@ fn of_worker(
         }
         name
     }));
-    let head = lens.place([man.x, 27.0, man.z]);
+    let head = lens.place([man.walk.x, high, man.walk.z]);
     let told = near.is_none_or(|far| (TOO_NEAR..NAMED).contains(&far));
     let tasks = tasks(worker)
         .filter(|_| told)
@@ -220,7 +231,17 @@ pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<
             });
         }
     }
-    for worker in rooms.iter().flat_map(|room| &room.desks) {
+    if let Some(at) = lens.place([26.0 - OFFICE, 46.0, -1.0]) {
+        labels.push(Label {
+            key: (u64::MAX, 0),
+            ..label("Your office", Role::CardTitle, INK, OWN, at)
+        });
+    }
+    // The one who steps up has the word.
+    let turn = crew.review.as_ref().and_then(Review::now);
+    let turn = turn.filter(|_| lens.inside.is_some());
+    let told = rooms.iter().flat_map(|room| &room.desks);
+    for worker in told.filter(|worker| turn.is_none_or(|id| id == worker.id)) {
         if let Some(man) = crew.men.get(&worker.id) {
             let cry = crew.cry(Who::lead(worker.id));
             labels.extend(of_worker(lens, plan, worker, man, cry));
@@ -269,7 +290,7 @@ fn apart(mut labels: Vec<Label>) -> Vec<Label> {
     labels.sort_by_key(|label| match label.plate {
         NEEDS => 0,
         PAPER => 1,
-        SIGN => 5,
+        SIGN | OWN => 5,
         DARK if label.share.is_some() => 4,
         DARK => 3,
         _ => 2,
@@ -394,8 +415,8 @@ pub fn no_card(renderer: &mut Renderer, ink: Color, area: Rectangle) {
     }
 }
 
-/// The keys of the walk, along the lower edge.
-pub fn keys(renderer: &mut Renderer, area: Rectangle) {
+/// The keys of the walk along the lower edge, or those of the review, beside a card that takes `card` at the right.
+pub fn keys(renderer: &mut Renderer, area: Rectangle, called: bool, card: f32) {
     const BETWEEN: f32 = 16.0;
     const GAP: f32 = 5.0;
     let wide = |words: &str, role| text_width(words, role, None).ceil();
@@ -406,13 +427,18 @@ pub fn keys(renderer: &mut Renderer, area: Rectangle) {
         keys.iter().map(one).sum::<f32>() + BETWEEN
     };
     // Where there is no room for all, the least needed go; the way out stays.
-    let mut shown = KEYS.to_vec();
-    while shown.len() > 2 && long(&shown) > area.width - BETWEEN {
+    let (all, free): (&[_], f32) = if called {
+        (&CALLED, area.width - card)
+    } else {
+        (&KEYS, area.width)
+    };
+    let mut shown = all.to_vec();
+    while shown.len() > 2 && long(&shown) > free - BETWEEN {
         shown.remove(shown.len() - 2);
     }
     let size = Size::new(long(&shown), 32.0);
     let corner = Point::new(
-        area.x + (area.width - size.width) / 2.0,
+        area.x + ((free - size.width) / 2.0).max(PAD),
         area.y + area.height - size.height - 14.0,
     );
     renderer.with_layer(area, |renderer| {

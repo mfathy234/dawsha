@@ -312,7 +312,7 @@ fn chat_key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
 /// Enter could answer an agent's question the user does not see.
 pub(super) fn terminal_shown(app: &App) -> bool {
     let page = matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel);
-    (page || app.workshop_pane().is_some())
+    (page || super::workshop::types(app))
         && !app.show_settings
         && app.recording_replay.is_none()
         && !super::db::beside::has_keys(app)
