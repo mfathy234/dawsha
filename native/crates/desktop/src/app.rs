@@ -68,6 +68,7 @@ pub use db::{
 pub use db::{rows_text, Beside as DbBeside, BesideMsg, Columns, PaneTarget};
 mod app_tools;
 mod data_import;
+pub mod day;
 mod delivery;
 mod delivery_review;
 mod delivery_review_read;
@@ -1118,6 +1119,7 @@ pub struct App {
     pub tray_ready: bool,
     /// The highlight rule being typed and the lines its triggers have seen.
     pub highlights: highlights::State,
+    pub day_play: day::DayState,
     /// Steps already reported as stuck, by session.
     todo_stalled: HashMap<SessionId, String>,
     /// The open dialog about a saved prompt.
@@ -2023,6 +2025,8 @@ pub enum Msg {
     Preset(presets::PresetMsg),
     /// Highlight rules.
     Highlight(highlights::HighlightMsg),
+    /// "The day in 30 seconds".
+    Day(day::DayMsg),
     /// The active agent's log was read: its part of the chat, or why it could not be read.
     ChatRead(SessionId, Option<String>, Result<LogRead, String>),
     /// The slash commands and skills the active agent offers.
@@ -2627,6 +2631,7 @@ impl App {
             lantern_offer: None,
             lantern_before: None,
             highlights: Default::default(),
+            day_play: Default::default(),
             todo_stalled: Default::default(),
             away_since: None,
             away_watch: None,
@@ -4275,6 +4280,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.whats_new = open;
         }
         Msg::Highlight(message) => return highlights::apply(app, message),
+        Msg::Day(message) => return day::update(app, message),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
         Msg::ChatRead(session, of, result) => {

@@ -138,7 +138,7 @@ pub fn chosen(app: &App) -> Option<Worker> {
 }
 
 /// The sign of a project's room: its picture, or its letters on its colour.
-fn sign_of(app: &App, project: &Project) -> Arc<Sign> {
+pub(crate) fn sign_of(app: &App, project: &Project) -> Arc<Sign> {
     let face = crate::view::face_of(app, project);
     match face.content {
         Content::Picture(picture) => picture.sign,

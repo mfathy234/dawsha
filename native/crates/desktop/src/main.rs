@@ -332,6 +332,10 @@ fn subscription(app: &App) -> Subscription<Msg> {
     if app.recording_replay.as_ref().is_some_and(|r| r.playing) {
         parts.push(window::frames().map(|_| Msg::Tick));
     }
+    if app.day_play.moving() {
+        parts
+            .push(window::frames().map(|at| Msg::Day(dawsha_desktop::app::day::DayMsg::Frame(at))));
+    }
     if app.browser.open || app.browser.opening {
         parts.push(Subscription::run(browser_events));
     }

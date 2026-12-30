@@ -87,6 +87,7 @@ const SESSIONS: &[Part] = &[
     part!("Dim other sessions": sessions.dim_others),
     part!("Tag colours": color_sessions_by_tag),
     part!("Two agents, one file": warn_shared_file),
+    part!("Record your day": record_day),
     part!("Recap": more.show_recap),
     part!("Live activity": more.live_activity_motion),
     part!("Compact rows": more.compact_inventory),

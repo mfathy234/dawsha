@@ -710,6 +710,8 @@ pub struct Settings {
     pub saved_prompts: Vec<SavedPrompt>,
     /// Whether a session's tag word takes the tag's colour.
     pub color_sessions_by_tag: bool,
+    /// Whether sessions' names, states and times are written down for "The day in 30 seconds".
+    pub record_day: bool,
     /// Whether text copied inside Dawsha is kept in the clipboard history (Dawsha 1's `clipboardHistory`).
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
@@ -973,6 +975,7 @@ impl Default for Settings {
             warn_shared_file: true,
             saved_prompts: Vec::new(),
             color_sessions_by_tag: true,
+            record_day: true,
             clipboard_history: true,
             record_sessions: false,
             chat_search: true,
@@ -1283,6 +1286,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
     if let Some(v) = obj.get("savedPrompts") {
         settings.saved_prompts = crate::saved_prompts::sanitize(v);
+    }
+    if let Some(v) = obj.get("recordDay") {
+        match v.as_bool() {
+            Some(b) => settings.record_day = b,
+            None => warnings.push("recordDay must be a boolean".into()),
+        }
     }
     if let Some(v) = obj.get("colorSessionsByTag") {
         match v.as_bool() {
@@ -1907,6 +1916,7 @@ pub fn to_json(settings: &Settings) -> String {
         "warnSharedFile": settings.warn_shared_file,
         "savedPrompts": crate::saved_prompts::to_value(&settings.saved_prompts),
         "colorSessionsByTag": settings.color_sessions_by_tag,
+        "recordDay": settings.record_day,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "chatSearch": settings.chat_search,
