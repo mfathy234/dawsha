@@ -7,6 +7,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 ### Added
 
 - **Planning room:** every open Orchestrator run gets a room in the Workshop, with a board of Waiting, Working, Checking and Done. A helper carries a card when its task really moves. Agree to the plan, answer a question or review the result from beside it.
+- **The board in your Workshop office** shows real tasks in words: the open items of the project's Board, your own tasks from Notes, or your agents. Press E in front of it, or click it from above, for the next page.
 - **White office:** agents with nothing to do chat at the coffee cart, look out of the window and stretch at the desk, and go back the moment they get a message. Less motion turns it off.
 - **Spacing** in Settings, Terminal: Compact, Normal or Roomy rows, in every theme. Roomy gives lined paper the rows it had in 2.1.2.
 - **The day in 30 seconds:** play back what your agents did today or on an earlier day, from Home or the command palette. Dawsha keeps names, projects, states, times and merged pull requests on this PC for 30 days, never messages or commands. Stop or delete the record in Settings, Sessions.
