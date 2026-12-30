@@ -1913,10 +1913,8 @@ pub fn to_json(settings: &Settings) -> String {
         "notifyTodoDone": settings.notify_todo_done,
         "notifyTodoStuck": settings.notify_todo_stuck,
         "watchPullRequests": settings.watch_pull_requests,
-        "warnSharedFile": settings.warn_shared_file,
         "savedPrompts": crate::saved_prompts::to_value(&settings.saved_prompts),
         "colorSessionsByTag": settings.color_sessions_by_tag,
-        "recordDay": settings.record_day,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "chatSearch": settings.chat_search,
@@ -1990,6 +1988,8 @@ pub fn to_json(settings: &Settings) -> String {
         }
     });
     // The macro above is at its limit of keys.
+    val["warnSharedFile"] = settings.warn_shared_file.into();
+    val["recordDay"] = settings.record_day.into();
     val["inboxSources"] = settings.inbox_sources.to_json();
     val["factoryTools"] = settings.factory_tools.to_json();
     val["appTools"] = settings.app_tools.to_json();

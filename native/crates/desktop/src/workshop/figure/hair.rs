@@ -2,7 +2,7 @@
 
 use super::super::math::V3;
 use super::body::joint;
-use super::calc::{smooth, table};
+use super::calc::{add, scale, smooth, table};
 use super::fit::Fit;
 use super::head::Skull;
 use super::mesh::{on, Shape};
@@ -44,11 +44,24 @@ fn lock(skull: &Skull, style: &HairStyle, angle: f32) -> Vec<V3> {
         .collect()
 }
 
+/// Every line ends in one point at the crown, a little above the rest, so no skin shows through there.
+fn crowned(locks: Vec<Vec<V3>>) -> Vec<Vec<V3>> {
+    let share = 1.0 / locks.len().max(1) as f32;
+    let ends = locks.iter().filter_map(|line| line.last());
+    let top = ends.fold([0.0; 3], |held, p| add(held, scale(*p, share)));
+    let mut out = locks;
+    for end in out.iter_mut().filter_map(|line| line.last_mut()) {
+        *end = [top[0], top[1] + 0.002, top[2]];
+    }
+    out
+}
+
 pub fn cover(shape: &mut Shape, fit: &Fit, skull: &Skull, style: &HairStyle) {
     let mark = shape.begin();
     let locks: Vec<Vec<V3>> = (0..ROUND)
         .map(|i| lock(skull, style, i as f32 / ROUND as f32 * TAU))
         .collect();
+    let locks = crowned(locks);
     let color = fit.spec.hair_color;
     let bind = on(joint::HEAD);
     for i in 0..ROUND {

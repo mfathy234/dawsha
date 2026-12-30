@@ -52,6 +52,9 @@ struct Target {
     shown: String,
 }
 
+/// A session, the file it edited and the edit.
+type Edited = (u64, String, LocatableEdit);
+
 pub struct Scanner {
     homes: SessionHomes,
     sessions: HashMap<u64, Followed>,
@@ -138,11 +141,7 @@ impl Scanner {
     }
 
     /// The recent edits by file, and where each file is.
-    fn collect(
-        &self,
-        asks: &[Ask],
-        since: i64,
-    ) -> (Vec<(u64, String, LocatableEdit)>, HashMap<String, Target>) {
+    fn collect(&self, asks: &[Ask], since: i64) -> (Vec<Edited>, HashMap<String, Target>) {
         let mut resolved: HashMap<(String, String), Option<PathBuf>> = HashMap::new();
         let mut targets: HashMap<String, Target> = HashMap::new();
         let mut out = Vec::new();
