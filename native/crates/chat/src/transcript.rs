@@ -30,6 +30,14 @@ pub fn parse(agent: &str, text: &str) -> Vec<Turn> {
     reader.turns().to_vec()
 }
 
+/// The same for the log of one helper. Each call is named by its tool, and a search by what it looks for.
+pub fn parse_helper(agent: &str, text: &str) -> Vec<Turn> {
+    let mut reader = LogReader::new(agent, "");
+    reader.helper = true;
+    reader.feed(text);
+    reader.turns().to_vec()
+}
+
 pub(crate) fn clean(text: String) -> String {
     let mut value = text;
     for tag in [

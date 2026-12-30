@@ -113,6 +113,8 @@ impl ChatReader {
         }
         let mut stands = Vec::with_capacity(asked.len());
         for each in asked {
+            let cwd = (agent == AgentKind::Codex).then(|| each.about.clone());
+            self.found_log(&each.id, (agent, each.path.clone(), cwd));
             let log = self.track(&each.path, agent, Role::Helper)?;
             inventory.truncated |= log.cut;
             stands.push(log.stand());

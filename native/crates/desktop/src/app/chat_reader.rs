@@ -109,6 +109,9 @@ struct Git {
     files: Vec<GeneratedFile>,
 }
 
+/// A helper's log, whose it is, and the folder it works in when that is known.
+pub(in crate::app) type FoundLog = (AgentKind, PathBuf, Option<String>);
+
 /// The reader's memory. One lives as long as the window.
 #[derive(Debug, Default)]
 pub struct ChatReader {
@@ -116,6 +119,8 @@ pub struct ChatReader {
     list: Option<fn() -> Result<ProcessSnapshot, String>>,
     stats: ReaderStats,
     logs: HashMap<(PathBuf, Role), Log>,
+    /// Where the log of each helper and worker was found, by its id.
+    found_logs: HashMap<String, FoundLog>,
     tick: u64,
     paths: HashMap<String, PathBuf>,
     git: HashMap<String, Git>,
@@ -147,6 +152,18 @@ fn agent_of(name: &str) -> Option<(AgentKind, LogAgent)> {
 }
 
 impl ChatReader {
+    /// Where the last reads found the log of this helper or worker.
+    pub(in crate::app) fn log_of(&self, id: &str) -> Option<FoundLog> {
+        self.found_logs.get(id).cloned()
+    }
+
+    fn found_log(&mut self, id: &str, log: FoundLog) {
+        if self.found_logs.len() >= LOGS_MAX && !self.found_logs.contains_key(id) {
+            self.found_logs.clear();
+        }
+        self.found_logs.insert(id.to_string(), log);
+    }
+
     /// The focused session's log, resolved and confined to its agent's folder.
     fn session_log(
         &mut self,

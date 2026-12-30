@@ -21,7 +21,7 @@ const SYSTEM_TAGS: [&str; 7] = [
 ];
 
 pub(crate) fn record(state: &mut LogReader, record: &Value, out: &mut Vec<Turn>) {
-    if record.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+    if !state.helper && record.get("isSidechain").and_then(Value::as_bool) == Some(true) {
         return;
     }
     let kind = record.get("type").and_then(Value::as_str).unwrap_or("");
@@ -161,8 +161,24 @@ fn assistant(state: &mut LogReader, record: &Value, out: &mut Vec<Turn>) {
                 let text = part["thinking"].as_str().unwrap_or("");
                 rows::thought(out, format!("th:{}", state.rows), text);
             }
-            Some("tool_use") => tools::claude_call(out, part, &state.folder),
+            Some("tool_use") => {
+                tools::claude_call(out, part, &state.folder);
+                if state.helper {
+                    named(out, part);
+                }
+            }
             _ => {}
         }
+    }
+}
+
+/// Says the row just added with the tool's own name.
+fn named(out: &mut [Turn], part: &Value) {
+    let Some(call) = out.last_mut().and_then(|turn| turn.tool.as_mut()) else {
+        return;
+    };
+    call.verb = part["name"].as_str().unwrap_or("tool").to_string();
+    if let Some(pattern) = part["input"]["pattern"].as_str() {
+        call.target = tools::flat(pattern);
     }
 }

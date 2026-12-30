@@ -136,7 +136,8 @@ fn live<'a>(app: &'a App, look: &Look, worker: &Worker, p: Palette) -> Option<El
     Some(ui::sessions::terminal_window(look, card, wide))
 }
 
-/// A helper has no terminal of its own: the things it did stand here as one would print them.
+/// A helper has no terminal of its own: what its log says stands here as one would print it, and until that is read,
+/// the things it did.
 fn helper_card<'a>(
     app: &App,
     look: &Look,
@@ -151,12 +152,21 @@ fn helper_card<'a>(
         text: format!("● {text}"),
         ..HistoryRow::default()
     };
-    let mut rows: Vec<HistoryRow> = helper.recent.iter().map(|did| print(did)).collect();
-    if rows.is_empty() {
-        rows.push(print("Just started"));
+    let mut plain: Vec<HistoryRow> = helper.recent.iter().map(|did| print(did)).collect();
+    if plain.is_empty() {
+        plain.push(print("Just started"));
     }
+    let who = Who {
+        session: worker.id,
+        helper: Some(helper.key),
+    };
+    // A log holds its text in reading order, whatever its agent prints to a screen.
+    let (kind, rows) = match app.helper_log.rows(who) {
+        Some(rows) => (Agent::Shell, rows),
+        None => (helper.kind, plain.as_slice()),
+    };
     let foot = "Helpers take orders only from their lead.";
-    let mut body = column![printed(app, look, helper.kind, &rows, foot)];
+    let mut body = column![printed(app, look, kind, rows, foot)];
     if open {
         let lead = StageMsg::Pick(Some(Who::lead(worker.id)));
         let lead = ui::btn(look, Kind::Default, "Open the lead's terminal")

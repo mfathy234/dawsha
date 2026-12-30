@@ -210,6 +210,7 @@ pub mod when_done;
 mod windows;
 mod work;
 pub mod workshop;
+pub mod workshop_helper;
 mod worktree_flow;
 
 use std::sync::Arc;
@@ -818,6 +819,8 @@ pub struct App {
     pub slow: slow::SlowState,
     /// The Workshop page.
     pub workshop: workshop::WorkshopState,
+    /// What the card of the helper on screen reads from its log.
+    pub helper_log: workshop_helper::HelperLog,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
     pub pane_menu: pane_menu::PaneMenu,
@@ -1328,6 +1331,8 @@ pub enum Msg {
     Slow(slow::SlowMsg),
     /// The Workshop page.
     Workshop(workshop::WorkshopMsg),
+    /// The log of the helper whose card is shown, as just read.
+    HelperRead(workshop_helper::Answer),
     Paste(Option<String>),
     /// The clipboard's image, saved for a paste into a terminal.
     PastedImage(SessionId, Result<Option<std::path::PathBuf>, String>),
@@ -2426,6 +2431,7 @@ impl App {
             chat_search: Default::default(),
             slow: Default::default(),
             workshop: Default::default(),
+            helper_log: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             pane_menu: pane_menu::PaneMenu::default(),
             sessions: sessions::SessionsState::default(),
@@ -3075,6 +3081,7 @@ fn routine(msg: &Msg) -> bool {
     matches!(
         msg,
         Msg::Tick
+            | Msg::HelperRead(..)
             | Msg::TaskbarPoll
             | Msg::AwayPoll(..)
             | Msg::AccountsUpdated(..)
@@ -3098,6 +3105,8 @@ fn cause_of(msg: &Msg) -> Cause {
         Msg::Tick | Msg::TaskbarPoll | Msg::AwayPoll(..) => Cause::Clock,
         // Links are underlined only under the pointer, so they can wait for the clock.
         Msg::FileLinksPaneLoaded(..) => Cause::Report,
+        // It marks the window itself, and only when the lines changed.
+        Msg::HelperRead(..) => Cause::Quiet,
         msg if routine(msg) => Cause::Report,
         Msg::PaneChat(_, inner) => cause_of(inner),
         Msg::ChatRead(..)
@@ -3421,6 +3430,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let todos = todo_feed_tick(app, std::time::Instant::now());
             companion_tick(app);
             cli_tasks.push(news::tick(app, std::time::Instant::now()));
+            cli_tasks.push(workshop_helper::tick(app, std::time::Instant::now()));
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let ops = ops::tick(app, now);
@@ -4579,6 +4589,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Commands(message) => return palette::update(app, message),
         Msg::Slow(message) => return slow::update(app, message),
         Msg::Workshop(message) => return workshop::update(app, message),
+        Msg::HelperRead(answer) => workshop_helper::read(app, answer),
         Msg::Key(event) => {
             app.modifiers = match &event {
                 keyboard::Event::KeyPressed { modifiers, .. }
