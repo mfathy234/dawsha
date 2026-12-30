@@ -1,10 +1,10 @@
-//! The tie, the lanyard and the badge with the agent's small mark.
+//! The tie, the lanyard and the badge with the agent's logo.
 
 use super::super::math::V3;
-use super::body::Agent;
 use super::calc::between;
 use super::clothes::behind;
 use super::fit::Fit;
+use super::logo::logo;
 use super::mesh::{ring, Bind, Ring, Shape};
 use super::paint::tone;
 use super::style::marks;
@@ -77,53 +77,46 @@ pub fn lanyard(shape: &mut Shape, fit: &Fit) {
 /// One flat piece of the badge: across, up, width, height, colour and how far it stands out.
 type Piece = (f32, f32, f32, f32, u32, f32);
 
-const M: f32 = 0.0105;
+/// From the middle of the logo to its edge, and how far it lies under the middle of the badge.
+const LOGO: (f32, f32) = (0.044, 0.030);
 
-const CLAUDE: &[Piece] = &[
-    (0.0, -0.012, M * 3.0, M * 2.0, 0xd9_7757, 0.0015),
-    (-M, -0.028, M * 0.6, M, 0xd9_7757, 0.0015),
-    (M, -0.028, M * 0.6, M, 0xd9_7757, 0.0015),
-    (-M * 0.7, -0.010, M * 0.4, M * 0.7, 0x2b_1410, 0.0025),
-    (M * 0.7, -0.010, M * 0.4, M * 0.7, 0x2b_1410, 0.0025),
-];
-const CODEX: &[Piece] = &[
-    (0.0, -0.006, M * 2.0, M, 0xb1_a7ff, 0.0015),
-    (0.0, -0.016, M * 3.4, M, 0x7a_9dff, 0.0015),
-    (0.0, -0.026, M * 2.6, M, 0x39_41ff, 0.0015),
-];
-const ANTIGRAVITY: &[Piece] = &[
-    (0.0, -0.004, M * 1.4, M, 0xfb_bc04, 0.0015),
-    (0.0, -0.014, M * 2.4, M, 0xea_4335, 0.0015),
-    (-M * 1.1, -0.027, M * 1.1, M * 1.6, 0x42_85f4, 0.0015),
-    (M * 1.1, -0.027, M * 1.1, M * 1.6, 0x34_a853, 0.0015),
-];
-
+/// A card with the agent's colour along its top and its logo, large enough to tell from across the room.
 pub fn badge(shape: &mut Shape, fit: &Fit) {
     let s = fit.s;
     let y = badge_y(fit);
-    let z = fit.front(0.0, y, 0.0)[2] + 0.014;
+    let z = fit.front(0.0, y, 0.0)[2] + 0.016;
     let bind = Bind::One(fit.waist().at([0.0, y, 0.0]));
-    let card: [Piece; 2] = [
-        (0.0, 0.0, 0.062, 0.088, 0xf4_f4ee, 0.0),
+    let card: [Piece; 3] = [
+        (0.0, -0.018, 0.110, 0.142, 0xfb_fbf8, 0.0),
         (
             0.0,
-            0.034,
-            0.062,
-            0.020,
+            0.041,
+            0.110,
+            0.024,
             marks(fit.spec.agent).color,
             0.0012,
         ),
+        (0.0, 0.066, 0.026, 0.012, 0x6d_7780, 0.0010),
     ];
-    let mark = match fit.spec.agent {
-        Agent::Claude => CLAUDE,
-        Agent::Codex => CODEX,
-        Agent::Antigravity => ANTIGRAVITY,
-    };
     let part = shape.begin();
-    for &(x, up, wide, high, color, out) in card.iter().chain(mark) {
+    for (x, up, wide, high, color, out) in card {
         let center = [x * s, y + up * s, z + out];
         let half = [wide * s / 2.0, high * s / 2.0, 0.003 + out];
         shape.block(center, half, color, bind);
     }
     shape.end(part, None);
+    let (size, low) = (LOGO.0 * s, y - LOGO.1 * s);
+    for plate in logo(fit.spec.agent) {
+        let out = z + if plate.over { 0.0057 } else { 0.0045 };
+        let part = shape.begin();
+        let mut made = Vec::with_capacity(plate.corners.len());
+        for ([x, up], color) in plate.corners {
+            let at = [x * size, low + up * size, out];
+            made.push(shape.point(at, color, bind.at(at)));
+        }
+        for pair in made[1..].windows(2) {
+            shape.tri(made[0], pair[0], pair[1]);
+        }
+        shape.end(part, Some([0.0, low, z - 1.0]));
+    }
 }

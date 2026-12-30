@@ -2,6 +2,14 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.1.3] - Unreleased
+
+### Changed
+
+- **White office:** every agent wears a larger badge with the logo of Claude, Codex or Antigravity, so you can tell them apart from across the room.
+- **White office:** nobody wears a headscarf any more. A session whose person did gets another look.
+- **Notebook:** rows of the lined terminal are closer together, so about 30% more fits on the screen. The text keeps its size.
+
 ## [2.1.2] - 2026-12-30
 
 ### Added

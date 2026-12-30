@@ -61,7 +61,7 @@ pub const PEN: f32 = 1.3;
 /// Where the margin line stands in the sidebar.
 const MARGIN: f32 = 9.0;
 /// A lined terminal row's height against its text size.
-const ROW: f32 = 1.85;
+const ROW: f32 = 1.43;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct Sheet {

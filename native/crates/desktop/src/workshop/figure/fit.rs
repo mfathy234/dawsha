@@ -151,13 +151,6 @@ impl<'a> Fit<'a> {
         middle + deep * (1.0 - u.powf(2.5)).powf(1.0 / 2.5)
     }
 
-    /// The height of the shoulder's slope, `x` from the middle.
-    pub fn slope(&self, x: f32) -> f32 {
-        let s = self.s;
-        let part = ((x.abs() - 0.064 * s) / (self.reach - 0.072 * s)).clamp(0.0, 1.2);
-        between(self.neck_y + 0.012 * s, self.shoulder_y + 0.014 * s, part)
-    }
-
     /// Where the opening at the front begins, low down.
     pub fn opening_foot(&self) -> f32 {
         let at = if self.spec.jacket.is_some() {
