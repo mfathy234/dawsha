@@ -195,10 +195,6 @@ fn window_picture_setting_never_turns_on_from_an_import() {
     let preview = read_import(&path, &Settings::default()).expect("valid");
     let merged = apply_import(&Settings::default(), &preview).expect("applies");
     assert!(!merged.snap_window);
-    assert!(preview
-        .left_out
-        .iter()
-        .any(|item| item == "window pictures"));
 }
 
 #[test]

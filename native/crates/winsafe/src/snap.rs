@@ -11,8 +11,10 @@ pub struct WindowPicture {
 struct ScreenDc(windows::Win32::Graphics::Gdi::HDC);
 
 #[cfg(windows)]
+#[allow(unsafe_code)]
 impl Drop for ScreenDc {
     fn drop(&mut self) {
+        // SAFETY: the device context came from GetDC and is released once.
         let _ = unsafe { windows::Win32::Graphics::Gdi::ReleaseDC(None, self.0) };
     }
 }
@@ -21,8 +23,10 @@ impl Drop for ScreenDc {
 struct MemoryDc(windows::Win32::Graphics::Gdi::HDC);
 
 #[cfg(windows)]
+#[allow(unsafe_code)]
 impl Drop for MemoryDc {
     fn drop(&mut self) {
+        // SAFETY: the memory context was made here and is deleted once.
         let _ = unsafe { windows::Win32::Graphics::Gdi::DeleteDC(self.0) };
     }
 }
@@ -31,8 +35,10 @@ impl Drop for MemoryDc {
 struct Dib(windows::Win32::Graphics::Gdi::HBITMAP);
 
 #[cfg(windows)]
+#[allow(unsafe_code)]
 impl Drop for Dib {
     fn drop(&mut self) {
+        // SAFETY: the bitmap was made here and is no longer selected.
         let _ = unsafe { windows::Win32::Graphics::Gdi::DeleteObject(self.0.into()) };
     }
 }
@@ -47,15 +53,19 @@ struct Selection {
 struct ProcessHandle(windows::Win32::Foundation::HANDLE);
 
 #[cfg(windows)]
+#[allow(unsafe_code)]
 impl Drop for ProcessHandle {
     fn drop(&mut self) {
+        // SAFETY: OpenProcess gave this handle, and it is closed once.
         let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
     }
 }
 
 #[cfg(windows)]
+#[allow(unsafe_code)]
 impl Drop for Selection {
     fn drop(&mut self) {
+        // SAFETY: the context is still alive, and gets back what it held before.
         let _ = unsafe { windows::Win32::Graphics::Gdi::SelectObject(self.dc, self.previous) };
     }
 }
@@ -124,6 +134,7 @@ impl Hotkey {
 }
 
 #[cfg(windows)]
+#[allow(unsafe_code)]
 impl Drop for Hotkey {
     fn drop(&mut self) {
         use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
@@ -382,7 +393,7 @@ fn draw_window(
         CreateCompatibleDC, CreateDIBSection, GetDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER,
         BI_RGB, DIB_RGB_COLORS, HBITMAP,
     };
-    use windows::Win32::Storage::Xps::PrintWindow;
+    use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
     use windows::Win32::UI::WindowsAndMessaging::PW_RENDERFULLCONTENT;
 
     let CaptureBounds {
@@ -433,7 +444,8 @@ fn draw_window(
         };
         // SAFETY: both handles are live, and PrintWindow writes only into our bounded DIB.
         let printed =
-            unsafe { PrintWindow(window, memory.0, PW_RENDERFULLCONTENT.into()) }.as_bool();
+            unsafe { PrintWindow(window, memory.0, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)) }
+                .as_bool();
         let result = if !printed {
             Err("Windows could not capture that window.".into())
         } else {
@@ -450,12 +462,14 @@ fn draw_window(
                 return Err("Windows returned a window picture with no frame.".into());
             };
             if rgba
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .all(|pixel| pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0)
             {
                 Err("Windows returned a blank window picture.".into())
             } else {
-                for pixel in rgba.chunks_exact_mut(4) {
+                for pixel in rgba.as_chunks_mut::<4>().0 {
                     pixel.swap(0, 2);
                     pixel[3] = 255;
                 }

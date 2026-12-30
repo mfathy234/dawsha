@@ -32,7 +32,7 @@ const FALL: f32 = 150.0;
 const OUTSIDE: f32 = 22.0;
 const INSIDE: f32 = 60.0;
 /// The widest the lens opens for a place that has to show something long from near by.
-const WIDEST: f32 = 100.0;
+const WIDEST: f32 = 103.0;
 
 /// A place to look from, outside.
 #[derive(Debug, Clone, Copy, PartialEq)]

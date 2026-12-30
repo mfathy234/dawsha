@@ -27,6 +27,8 @@ const BEFORE: f32 = 14.7;
 /// What is left free beside the board for whoever stands to see all of it: straight before it, and from the side,
 /// where looking down brings its upper corners nearer to the edge.
 const BESIDE: (f32, f32) = (17.0, 9.0);
+/// What is left free from the middle of the lead to the left edge of that picture.
+const LEAD_FREE: f32 = 9.0;
 /// How high the title on a card is and the line under it, and how far their tops are under the top of the card.
 pub const TITLE: (f32, f32) = (1.7, 0.35);
 pub const NOTE: (f32, f32) = (1.15, 2.45);
@@ -182,7 +184,7 @@ fn table(m: &mut Mason, style: &dyn Style, x: f32, z: f32) {
 
 /// Where the lead stands beside the left end of the board, turned toward it.
 pub fn lead(x: f32, z: f32) -> (f32, f32, f32) {
-    (x + LEFT - 6.5, z + 12.0, 0.55)
+    (x + LEFT - 6.5, z + 10.0, 0.55)
 }
 
 /// A place at the table, and where whoever stands there looks: across it.
@@ -266,13 +268,16 @@ pub struct Stand {
 pub fn stand(x: f32, z: f32, close: bool) -> Stand {
     let middle = x + LEFT + WIDE / 2.0;
     let (at, tilt, beside) = if close {
-        ((middle, z + 53.0), 0.02, BESIDE.0)
+        ((middle, z + 55.0), 0.02, BESIDE.0)
     } else {
         ((middle + 12.0, z + 55.5), -0.12, BESIDE.1)
     };
     // How far each end of the board lies to the left of straight ahead.
     let turned = |end: f32| (at.0 - end).atan2(at.1 - z - FACE);
-    let left = turned(x + LEFT - beside);
+    // The lead stands before the board's left end, nearer to the eyes, so they reach farther out than the board.
+    let (lead_x, lead_z, _) = lead(x, z);
+    let lead_end = (at.0 - lead_x + LEAD_FREE).atan2(at.1 - lead_z - 3.0);
+    let left = turned(x + LEFT - beside).max(lead_end);
     let right = turned(x + LEFT + WIDE + beside);
     Stand {
         at,
