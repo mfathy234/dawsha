@@ -259,6 +259,51 @@ fn surface<M: 'static>(
         .into()
 }
 
+/// The room above and below the lines of [`card`].
+pub const CARD_PAD: f32 = SP2;
+
+/// A few changed lines on the theme's own ground, for a dialog: no gutter for buttons, round corners.
+pub fn card<M: Clone + 'static>(
+    look: &Look,
+    dark: bool,
+    font_size: f32,
+    lines: Vec<DiffLine>,
+    height: f32,
+) -> Element<'static, M> {
+    let look = *look;
+    let bytes = |color: Color| {
+        let [r, g, b, _] = color.into_rgba8();
+        [r, g, b]
+    };
+    let ground = look.p.bg;
+    let colors = EditorColors {
+        background: bytes(ground),
+        foreground: bytes(look.p.text),
+        gutter: bytes(look.p.text3),
+        ..editor_colors(dark)
+    };
+    let content = responsive(move |size| {
+        let longest = lines.iter().map(|l| l.text.chars().count()).max();
+        let need = NUMBER + SP2 * 3.0 + longest.unwrap_or(0) as f32 * font_size * ADVANCE;
+        let width = need.max(size.width);
+        let mut rows = column![];
+        for line in &lines {
+            let line = container(cells(&look, line, colors, font_size));
+            rows = rows.push(line.width(Length::Fixed(width)));
+        }
+        let direction = Direction::Both {
+            vertical: bar_width(),
+            horizontal: bar_width(),
+        };
+        scroller(rows, colors, direction)
+    });
+    super::plate::plate(content, ground, super::tokens::R_CONTROL)
+        .width(Length::Fill)
+        .height(Length::Fixed(height))
+        .padding(iced::Padding::ZERO.top(CARD_PAD).bottom(CARD_PAD))
+        .into()
+}
+
 const SCROLLBAR: f32 = 8.0;
 
 fn bar_width() -> Scrollbar {

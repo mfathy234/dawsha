@@ -24,6 +24,12 @@ pub fn alpha(color: Color, pct: f32) -> Color {
     }
 }
 
+/// Whether two colours can be told apart side by side.
+fn apart(a: Color, b: Color) -> bool {
+    let gap = (a.r - b.r).powi(2) + (a.g - b.g).powi(2) + (a.b - b.b).powi(2);
+    gap > 0.12
+}
+
 const WHITE: Color = Color::WHITE;
 const BLACK: Color = Color::BLACK;
 
@@ -127,6 +133,15 @@ pub struct Look {
 }
 
 impl Look {
+    /// The colour of work where it stands right beside what waits for the person: some themes give both nearly the same.
+    pub fn work_beside_needs(&self) -> Color {
+        let p = &self.p;
+        [p.working, p.accent, self.second]
+            .into_iter()
+            .find(|color| apart(*color, p.needs) && apart(*color, p.done))
+            .unwrap_or(p.text2)
+    }
+
     /// Derives every component colour from `p`.
     pub fn new(p: Palette) -> Self {
         let lum = 0.2126 * p.bg.r + 0.7152 * p.bg.g + 0.0722 * p.bg.b;

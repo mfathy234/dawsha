@@ -33,6 +33,10 @@ pub fn glow(look: &Look, worker: &Worker) -> Color {
         State::Done => look.p.done,
         State::Idle | State::Exited => look.p.text3,
     }
+/// The desk's top: wood, warm in every theme and darker on dark ones.
+fn wood(look: &Look) -> Color {
+    let oak = Color::from_rgb8(0xb0, 0x86, 0x58);
+    super::look::mix(oak, look.p.bg, if look.light { 80.0 } else { 62.0 })
 }
 
 pub fn desk<'a, M: 'a>(
@@ -45,7 +49,7 @@ pub fn desk<'a, M: 'a>(
     let table = container(screen)
         .center_x(Length::Fixed(TABLE.0))
         .center_y(Length::Fixed(TABLE.1));
-    let table = plate(table, look.fill_neutral, SP1);
+    let table = plate(table, wood(look), SP1);
     let person: Element<'a, M> = match sitter {
         Some(Sitter { mark, needs: true }) => {
             plate(container(mark).padding(SP1), look.needs_soft, R_PILL).into()

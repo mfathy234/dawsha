@@ -193,7 +193,7 @@ fn lane_row<'a>(app: &App, look: &Look, day: &Day, lane: &Lane, names: f32) -> E
     let at = app.day_play.at;
     let word = lane.word_at(at, day);
     let ink = match lane.state_at(at) {
-        Some(Stretch::Working) => Ink::Working,
+        Some(Stretch::Working) => Ink::Text2,
         Some(Stretch::Needs) => Ink::Needs,
         Some(Stretch::Finished) => Ink::Done,
         Some(Stretch::Resting) | None => Ink::Text3,
@@ -387,11 +387,7 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     .spacing(SP2)
     .align_y(Alignment::Center);
     let content = content(app, &look, width - 2.0 * SP6);
-    let body = column![
-        head,
-        container(ui::scroll(&look, content)).height(Length::Fixed(height))
-    ]
-    .spacing(SP3);
+    let body = column![head, ui::scroll_fit(&look, content, height)].spacing(SP3);
     let card = ui::dialog_card(&look, width, body);
     Some(ui::dialog_layer_closing(&look, card, close))
 }
