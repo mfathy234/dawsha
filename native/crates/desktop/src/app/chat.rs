@@ -608,6 +608,38 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         }
         text.push(' ');
     }
+    let quote_items = app
+        .chat
+        .quotes
+        .get(&session)
+        .map_or(&[][..], |quotes| quotes.items.as_slice());
+    let quoted = if quote_items.is_empty() {
+        String::new()
+    } else {
+        match crate::quotes::message(quote_items) {
+            Ok(message) => message,
+            Err(error) => {
+                app.chat.error = Some(error.into());
+                return Task::none();
+            }
+        }
+    };
+    if !quote_items.is_empty()
+        && app.chat.draft.trim().is_empty()
+        && app.chat.attachments.is_empty()
+        && !quote_items
+            .iter()
+            .any(|quote| !quote.comment.trim().is_empty())
+    {
+        app.chat.error = Some("Add a comment before sending quotes on their own.".into());
+        return Task::none();
+    }
+    if !quoted.is_empty() {
+        text.push_str(&quoted);
+        if !app.chat.draft.trim().is_empty() {
+            text.push_str("\n\n");
+        }
+    }
     text.push_str(&app.chat.draft);
     if composer_bytes(&text).is_none() {
         return Task::none();
@@ -615,9 +647,19 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     let working =
         app.chat.compose.screen.working && !app.chat.draft.trim_start().starts_with(['/', '!']);
     let sent = app.chat.draft.clone();
+    let sent = if quoted.is_empty() {
+        sent
+    } else if sent.trim().is_empty() {
+        quoted
+    } else {
+        format!("{quoted}\n\n{sent}")
+    };
     app.chat.compose.remember(session, &sent);
     app.chat.set_draft("");
     let attachments = std::mem::take(&mut app.chat.attachments);
+    if let Some(quotes) = app.chat.quotes.get_mut(&session) {
+        quotes.clear();
+    }
     app.chat.error = None;
     if let Some(to) = other {
         return super::chat_switch::hold(app, to, text, sent, attachments, false);

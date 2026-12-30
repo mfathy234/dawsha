@@ -25,6 +25,8 @@ pub enum SelectMsg {
     Outside,
     Menu(Point),
     Copy,
+    /// Add the selection to the active session's quoted replies.
+    Quote,
     /// Open the form for a fact, filled with the selection.
     Keep,
 }

@@ -13,6 +13,8 @@ pub struct ParkedMessage {
     pub id: String,
     pub text: String,
     pub attachments: Vec<PathBuf>,
+    /// Quoted replies carried with this draft.
+    pub quotes: Vec<crate::quotes::QuoteDraft>,
     pub missing_attachments: Vec<String>,
     pub parked_at: u64,
 }
@@ -38,6 +40,18 @@ pub fn park(
     conversation: &str,
     text: &str,
     attachments: &[PathBuf],
+    parked_at: u64,
+) -> Result<ParkedMessage, String> {
+    park_with_quotes(folder, conversation, text, attachments, &[], parked_at)
+}
+
+/// Saves a draft and its quoted replies after an explicit park action.
+pub fn park_with_quotes(
+    folder: &Path,
+    conversation: &str,
+    text: &str,
+    attachments: &[PathBuf],
+    quotes: &[crate::quotes::QuoteDraft],
     parked_at: u64,
 ) -> Result<ParkedMessage, String> {
     if text.trim().is_empty() && attachments.is_empty() {
@@ -69,6 +83,7 @@ pub fn park(
         id,
         text: text.to_owned(),
         attachments: attachments.to_vec(),
+        quotes: quotes.to_vec(),
         missing_attachments: Vec::new(),
         parked_at,
     };
@@ -181,6 +196,19 @@ fn read(folder: &Path, conversation: &str) -> Result<Vec<ParkedMessage>, String>
 }
 
 fn parse(value: &Value) -> Option<ParkedMessage> {
+    let quotes = match value.get("quotes") {
+        None => Vec::new(),
+        Some(quotes) => quotes
+            .as_array()?
+            .iter()
+            .map(|quote| {
+                Some(crate::quotes::QuoteDraft {
+                    quote: quote.get("quote")?.as_str()?.to_owned(),
+                    comment: quote.get("comment")?.as_str()?.to_owned(),
+                })
+            })
+            .collect::<Option<Vec<_>>>()?,
+    };
     Some(ParkedMessage {
         id: value.get("id")?.as_str()?.to_owned(),
         text: value.get("text")?.as_str()?.to_owned(),
@@ -190,6 +218,7 @@ fn parse(value: &Value) -> Option<ParkedMessage> {
             .iter()
             .map(|path| path.as_str().map(PathBuf::from))
             .collect::<Option<Vec<_>>>()?,
+        quotes,
         missing_attachments: Vec::new(),
         parked_at: value.get("parkedAt")?.as_u64()?,
     })
@@ -202,6 +231,7 @@ fn write(folder: &Path, conversation: &str, entries: &[ParkedMessage]) -> Result
         "id": item.id,
         "text": item.text,
         "attachments": item.attachments.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>(),
+        "quotes": item.quotes.iter().map(|quote| json!({ "quote": quote.quote, "comment": quote.comment })).collect::<Vec<_>>(),
         "parkedAt": item.parked_at,
     })).collect();
     let bytes = serde_json::to_vec(&json!({ "version": FILE_VERSION, "messages": messages }))
@@ -253,6 +283,19 @@ mod tests {
             list(&folder, "claude:conversation_7").expect("reopen")[0].text,
             "draft"
         );
+        std::fs::remove_dir_all(folder).expect("remove test folder");
+    }
+
+    #[test]
+    fn parked_quotes_survive_reopening_the_same_folder() {
+        let folder = folder();
+        let quotes = [crate::quotes::QuoteDraft {
+            quote: "answer text".into(),
+            comment: "follow up".into(),
+        }];
+        park_with_quotes(&folder, "claude:conversation_7", "draft", &[], &quotes, 1).expect("park");
+        let reopened = list(&folder, "claude:conversation_7").expect("reopen");
+        assert_eq!(reopened[0].quotes, quotes);
         std::fs::remove_dir_all(folder).expect("remove test folder");
     }
 

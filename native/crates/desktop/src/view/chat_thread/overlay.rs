@@ -87,6 +87,12 @@ pub(super) fn copy_menu<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg
         Some("Ctrl+C".into()),
         copy,
     )];
+    entries.push((
+        ui::icons::READING,
+        "Quote".to_string(),
+        None,
+        crate::app::chat_select::msg(SelectMsg::Quote),
+    ));
     if keeps_facts(app) {
         let keep = crate::app::chat_select::msg(SelectMsg::Keep);
         entries.push((ui::icons::READING, "Keep as knowledge".into(), None, keep));

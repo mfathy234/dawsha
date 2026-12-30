@@ -26,6 +26,25 @@ pub(super) fn update(app: &mut App, message: SelectMsg) -> Task<Msg> {
             select.menu = None;
             return copy(app);
         }
+        SelectMsg::Quote => {
+            select.menu = None;
+            let quote = selected_text(app);
+            if !quote.trim().is_empty() {
+                if let Some(session) = app.chat.active_session() {
+                    let quotes = app
+                        .chat
+                        .quotes
+                        .entry(session)
+                        .or_insert_with(|| crate::quotes::QuoteList::new(session));
+                    quotes.add(quote);
+                    let index = quotes.items.len().saturating_sub(1);
+                    return operation::focus(Id::new(format!(
+                        "chat-quote-comment-{}-{index}",
+                        session.0
+                    )));
+                }
+            }
+        }
         SelectMsg::Keep => {
             select.menu = None;
             let keep = super::knowledge::KnowledgeMsg::AddFromChat;

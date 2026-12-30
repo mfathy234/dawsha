@@ -54,6 +54,10 @@ pub enum ComposeMsg {
     CancelPending(u64),
     /// Shows an attached picture large, or closes it.
     View(Option<String>),
+    /// Edit a note attached to one quoted reply.
+    QuoteComment(usize, String),
+    /// Remove one quoted reply from this session's draft.
+    RemoveQuote(usize),
 }
 
 pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
@@ -112,6 +116,20 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
             }
         }
         ComposeMsg::View(path) => app.chat.compose.viewing = path,
+        ComposeMsg::QuoteComment(index, comment) => {
+            if let Some(session) = app.chat.active_session() {
+                if let Some(quotes) = app.chat.quotes.get_mut(&session) {
+                    quotes.comment(index, comment);
+                }
+            }
+        }
+        ComposeMsg::RemoveQuote(index) => {
+            if let Some(session) = app.chat.active_session() {
+                if let Some(quotes) = app.chat.quotes.get_mut(&session) {
+                    quotes.remove(index);
+                }
+            }
+        }
         ComposeMsg::CancelPending(id) => app.chat.compose.pending.retain(|p| p.id != id),
     }
     Task::none()

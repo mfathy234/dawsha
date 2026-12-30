@@ -23,6 +23,15 @@ pub(super) fn area<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     // What comes and goes sits in one place of its own, so the box keeps the keyboard when it does.
     let mut above = Column::new().spacing(ui::tokens::SP2);
     let mut any = false;
+    if let Some(quotes) = app
+        .chat
+        .active_session()
+        .and_then(|session| app.chat.quotes.get(&session))
+        .filter(|quotes| !quotes.items.is_empty())
+    {
+        above = above.push(quote_rows(app, look, quotes));
+        any = true;
+    }
     if let Some(note) = context_note(app, look) {
         above = above.push(note);
         any = true;
@@ -40,6 +49,47 @@ pub(super) fn area<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     Column::new()
         .push(above.padding(iced::Padding::ZERO.bottom(gap)))
         .push(input)
+        .into()
+}
+
+fn quote_rows<'a>(
+    app: &'a App,
+    look: &Look,
+    quotes: &'a crate::quotes::QuoteList,
+) -> Element<'a, Msg> {
+    let mut list = Column::new().spacing(ui::tokens::SP1);
+    for (index, item) in quotes.items.iter().enumerate() {
+        let excerpt = ui::fit_line(look, Role::Secondary, Ink::Text2, item.quote.clone());
+        let comment_id =
+            iced::widget::Id::new(format!("chat-quote-comment-{}-{index}", quotes.session.0));
+        let comment = ui::field(look, "Add a comment", item.comment.clone())
+            .id(comment_id)
+            .on_input(move |text| Msg::Compose(ComposeMsg::QuoteComment(index, text)));
+        let remove = ui::icon_btn(
+            look,
+            icons::CLOSE_SMALL,
+            "Remove quote",
+            IconSize::Sm,
+            false,
+            Some(Msg::Compose(ComposeMsg::RemoveQuote(index))),
+        );
+        let row = row![
+            ui::icon(icons::READING, look.p.text3),
+            container(excerpt).width(Length::Fill),
+            remove
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(Alignment::Center);
+        list = list.push(
+            Column::new()
+                .push(row)
+                .push(comment)
+                .spacing(ui::tokens::SP1),
+        );
+    }
+    ui::card(look, ui::scroll_fit(look, list, 168.0))
+        .padding(ui::tokens::SP2)
+        .width(Length::Fill)
         .into()
 }
 
@@ -282,7 +332,10 @@ fn tools<'a>(app: &'a App, look: &Look, short: bool) -> Element<'a, Msg> {
     if let Some(left) = super::chat_picker::left(app, look).filter(|_| !short) {
         bar = bar.push(left);
     }
-    let empty = app.chat.draft.trim().is_empty() && app.chat.attachments.is_empty();
+    let has_quotes = session
+        .and_then(|session| app.chat.quotes.get(&session))
+        .is_some_and(|quotes| !quotes.items.is_empty());
+    let empty = app.chat.draft.trim().is_empty() && app.chat.attachments.is_empty() && !has_quotes;
     if screen.working && empty {
         bar = bar.push(
             ui::btn(look, ui::Kind::Default, "Stop")
