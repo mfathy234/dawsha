@@ -23,6 +23,7 @@ fn pr(number: u64, state: &str, phase: &str, failed: Vec<WatchCheck>) -> WatchSt
         number,
         title: "Fix sender".into(),
         url: format!("https://github.test/acme/app/pull/{number}"),
+        closed_at: None,
         state: state.into(),
         is_draft: false,
         head_sha: HEAD.into(),

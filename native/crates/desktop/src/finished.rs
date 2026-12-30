@@ -6,6 +6,12 @@ use std::time::Duration;
 /// A session must stay quiet this long before it belongs in Finished.
 pub const QUIET_FOR: Duration = Duration::from_secs(60 * 60);
 
+/// How long an ended pull request has been over, when its provider supplied a valid time.
+pub fn pull_over_for(pull: &WatchState, now: chrono::DateTime<chrono::Utc>) -> Option<Duration> {
+    let closed = chrono::DateTime::parse_from_rfc3339(pull.closed_at.as_deref()?).ok()?;
+    now.signed_duration_since(closed).to_std().ok()
+}
+
 /// Facts the Finished rule needs from the current session and pull request snapshot.
 #[derive(Clone, Copy, Debug)]
 pub struct FinishedFacts<'a> {
@@ -51,6 +57,7 @@ mod tests {
             number: 1,
             title: String::new(),
             url: String::new(),
+            closed_at: None,
             state: "MERGED".into(),
             is_draft: false,
             head_sha: String::new(),
@@ -86,6 +93,12 @@ mod tests {
             pull_over_for: Some(Duration::ZERO),
             ..facts
         }));
+        let mut closed = pull.clone();
+        closed.closed_at = Some("2026-12-31T10:00:00Z".into());
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-31T11:00:00Z")
+            .expect("time")
+            .with_timezone(&chrono::Utc);
+        assert_eq!(pull_over_for(&closed, now), Some(QUIET_FOR));
         for phase in ["completed", "abandoned"] {
             let mut azure = pull.clone();
             azure.phase = phase.into();

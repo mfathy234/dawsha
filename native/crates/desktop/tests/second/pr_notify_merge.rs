@@ -11,6 +11,7 @@ fn state(phase: &str, head: &str, failed: usize) -> WatchState {
         number: 12,
         title: "Fix sender".into(),
         url: "https://github.test/acme/app/pull/12".into(),
+        closed_at: None,
         state: "OPEN".into(),
         is_draft: false,
         head_sha: head.into(),

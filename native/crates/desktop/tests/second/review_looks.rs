@@ -106,6 +106,7 @@ fn failing() -> WatchState {
         number: 12,
         title: String::new(),
         url: String::new(),
+        closed_at: None,
         state: "OPEN".into(),
         is_draft: false,
         head_sha: "abc".into(),

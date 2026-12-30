@@ -38,6 +38,8 @@ pub struct WatchState {
     pub number: u64,
     pub title: String,
     pub url: String,
+    /// GitHub's completion time when the pull request ended.
+    pub closed_at: Option<String>,
     pub state: String,
     pub is_draft: bool,
     pub head_sha: String,
@@ -191,6 +193,10 @@ pub fn parse_watched_pr(raw: &str) -> Option<WatchState> {
         number,
         title: text(data.get("title")),
         url: text(data.get("url")),
+        closed_at: data
+            .get("closedAt")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         state,
         is_draft,
         head_sha: text(data.get("headRefOid")),
@@ -221,6 +227,7 @@ pub fn delivery_state(input: &DeliveryPr) -> WatchState {
         number: input.number,
         title: input.title.clone(),
         url: input.url.clone(),
+        closed_at: None,
         state: "OPEN".into(),
         is_draft: false,
         head_sha: input.head_sha.clone(),
