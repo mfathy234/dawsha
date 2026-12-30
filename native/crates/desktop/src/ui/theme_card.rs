@@ -62,7 +62,7 @@ pub fn theme_card<'a, M: Clone + 'a>(
         .padding(8.0)
         .style(move |_| fill(theme.bg, R_TILE));
     let body = column![
-        mini,
+        super::surface::shaped(None, mini),
         container(tc(&look, Role::Label, Ink::Text, name.into()).width(Length::Fill))
             .height(Length::Fixed(NAME_LINE * lines as f32))
             .padding(Padding::from([0.0, SP1]))

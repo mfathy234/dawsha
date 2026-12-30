@@ -236,7 +236,8 @@ impl Moment<'_> {
         let Some((worker, man)) = held else {
             return;
         };
-        if worker.state == State::Done && seated && !tall {
+        let held_cup = pose(man, worker, self.time).cup;
+        if worker.state == State::Done && seated && !tall && !held_cup {
             people::cup(&mut out.solid, &at.moved(10.0, 10.4, 17.0));
         }
         steps(&mut out.solid, &at, worker, man);

@@ -72,7 +72,11 @@ pub fn nav<'a, M: Clone + 'a>(
         } else {
             super::icon_sized(entry.icon, ICON_MD, ink)
         };
-        let gap = if counted { SP2 } else { SP1 };
+        let gap = if counted || (current && look.pixel()) {
+            SP2
+        } else {
+            SP1
+        };
         let mut inside = row![].spacing(gap).align_y(Vertical::Center);
         if current && look.pixel() {
             inside = inside.push(super::paper::arrow(ink));

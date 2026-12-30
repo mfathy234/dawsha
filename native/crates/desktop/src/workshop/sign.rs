@@ -120,12 +120,18 @@ impl Sign {
         }
     }
 
-    /// Up to two letters in white on `color`.
+    /// Up to two letters in white on `color`, or a ring when the name has none of these letters.
     pub fn letters(words: &str, color: u32) -> Self {
         let shown: Vec<_> = words.chars().filter_map(letter).take(2).collect();
         let wide = (shown.len() * 6).saturating_sub(1);
         let (left, top) = ((LETTER_DOTS - wide) / 2, (LETTER_DOTS - 7) / 2);
         let dot = |at: usize| {
+            if shown.is_empty() {
+                let middle = LETTER_DOTS / 2;
+                let away =
+                    (at % LETTER_DOTS).abs_diff(middle) + (at / LETTER_DOTS).abs_diff(middle);
+                return (3..=4).contains(&away).then_some(WHITE);
+            }
             let x = (at % LETTER_DOTS).checked_sub(left)?;
             let rows = shown.get(x / 6)?;
             let row = rows.get((at / LETTER_DOTS).checked_sub(top)?)?;
@@ -156,6 +162,7 @@ impl Sign {
     /// A name in blocks, its middle at `middle` and each dot `dot` wide. Nothing when it cannot be written in these
     /// letters or is too long for the wall.
     pub fn name(m: &mut Mason, words: &str, [middle, y, z]: [f32; 3], dot: f32, color: u32) {
+        let words = words.replace(['-', '_', '.'], " ");
         let words = words.trim();
         let count = words.chars().count();
         let plain = words.chars().all(|c| c == ' ' || letter(c).is_some());
@@ -183,10 +190,16 @@ impl Sign {
     }
 
     /// Over the door in the wall between the corridor and a lower room, to be read from both sides. `middle` is the
-    /// middle of the door.
-    pub fn over_the_door(&self, m: &mut Mason, (middle, z): (f32, f32), frame: u32, day: bool) {
-        let (left, up) = (middle - DOOR / 2.0, 24.6);
-        m.b([middle - 13.0, 38.2, z - 0.8, 26.0, 1.2, 1.6], frame);
+    /// middle of the door, and `higher` is how much more room it leaves for a head.
+    pub fn over_the_door(
+        &self,
+        m: &mut Mason,
+        [middle, higher, z]: [f32; 3],
+        frame: u32,
+        day: bool,
+    ) {
+        let (left, up) = (middle - DOOR / 2.0, 24.6 + higher);
+        m.b([middle - 13.0, up + 13.6, z - 0.8, 26.0, 1.2, 1.6], frame);
         m.b(
             [left - 0.7, up - 0.7, z - 0.5, DOOR + 1.4, 14.4, 1.0],
             frame,
@@ -254,5 +267,7 @@ mod tests {
         sign.on_the_wall(&mut m, (0.0, 0.6), true);
         assert!(m.out.count() < 30);
         assert_eq!(Sign::letters("dw", 1).dots.iter().flatten().count(), 36);
+        let foreign = Sign::letters("\u{645}\u{634}", 1);
+        assert!(foreign.dots.iter().any(Option::is_some), "never blank");
     }
 }
