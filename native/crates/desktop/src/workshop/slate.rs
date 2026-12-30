@@ -63,7 +63,7 @@ impl Page {
     /// What it says when it has nothing.
     fn empty(self) -> &'static str {
         match self {
-            Self::Board => "Nothing is open on the board",
+            Self::Board => "Nothing to show. The Board page loads it",
             Self::Mine => "You have no open tasks",
             Self::Agents => "No agent is at work",
         }

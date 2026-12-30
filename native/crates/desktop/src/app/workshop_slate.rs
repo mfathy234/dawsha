@@ -1,5 +1,6 @@
 //! What the board in the person's office says: the open items of the team board, the person's own open tasks, and the
-//! agents. It reads what the app already holds and nothing else: no request goes out for it, and no task changes.
+//! agents. It reads what the app holds or saved on this PC and nothing else: no request goes out for it, and no task
+//! changes.
 
 use super::App;
 use crate::frame::model::State;

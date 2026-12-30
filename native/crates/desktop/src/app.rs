@@ -4948,6 +4948,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             if layout == Layout::TeamBoard {
                 return team_board::open(app);
             }
+            if layout == Layout::Workshop {
+                return team_board::saved(app);
+            }
             if layout == Layout::Files {
                 return files_tick(app);
             }
