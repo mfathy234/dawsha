@@ -42,6 +42,9 @@ fn hovered(look: &Look, status: button::Status, rest: Color) -> Color {
 
 /// The heading of the page.
 pub fn title<'a, M: 'a>(look: &Look, words: &'static str) -> Element<'a, M> {
+    if look.sharp() {
+        return super::typo::t(look, Role::PageTitle, words).into();
+    }
     iced::widget::text(words)
         .size(PAGE_TITLE)
         .font(super::fonts::ui_semi())
@@ -61,7 +64,10 @@ pub fn struck<'a, M: Clone + 'a>(look: &Look, words: String) -> Element<'a, M> {
 /// The round box that checks a task off.
 pub fn check<'a, M: Clone + 'a>(look: &Look, done: bool, press: M) -> Element<'a, M> {
     let look = *look;
-    let face: Element<'a, M> = if done {
+    let sharp = look.sharp();
+    let face: Element<'a, M> = if sharp {
+        super::paper::tick(&look, done)
+    } else if done {
         super::icon_sized(super::icons::CHECK, 12.0, look.accent_ink)
     } else {
         Space::new().into()
@@ -73,10 +79,14 @@ pub fn check<'a, M: Clone + 'a>(look: &Look, done: bool, press: M) -> Element<'a
         .ring(R_PILL)
         .on_press(press)
         .style(move |_, _| button::Style {
-            border: Border {
-                color: look.p.text3,
-                width: 1.5,
-                radius: R_PILL.into(),
+            border: if sharp {
+                Border::default()
+            } else {
+                Border {
+                    color: look.p.text3,
+                    width: 1.5,
+                    radius: R_PILL.into(),
+                }
             },
             ..Default::default()
         })

@@ -361,7 +361,7 @@ pub fn choice_row<'a, M: Clone + 'a>(
     let look_of = *look;
     let toggled = message.clone();
     let mark = checkbox(on)
-        .size(14)
+        .size(if look_of.pixel() { 18.0 } else { 14.0 })
         .on_toggle(move |_| toggled.clone())
         .style(move |_, _| checkbox::Style {
             background: Background::Color(if on {
@@ -376,8 +376,12 @@ pub fn choice_row<'a, M: Clone + 'a>(
                 } else {
                     look_of.line_strong
                 },
-                width: 1.0,
-                radius: R_MICRO.into(),
+                width: if look_of.pixel() {
+                    look_of.edge().1
+                } else {
+                    1.0
+                },
+                radius: if look_of.sharp() { 0.0 } else { R_MICRO }.into(),
             },
             text_color: None,
         });

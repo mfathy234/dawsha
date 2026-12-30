@@ -109,7 +109,7 @@ pub struct Segment<'a, M> {
 }
 
 fn segment_width(label: &str, count: usize) -> f32 {
-    let mut width = text_width(label, Role::Label, None).ceil() + 20.0;
+    let mut width = text_width(label, Role::Action, None).ceil() + 20.0;
     if count > 0 {
         width += text_width(&count.to_string(), Role::Secondary, None).ceil() + 6.0;
     }
@@ -133,13 +133,9 @@ pub fn board_segments<'a, M: Clone + 'a>(
             Color::TRANSPARENT
         };
         let ink = if option.on { on } else { look.p.text2 };
-        let mut content = row![words(
-            option.label.to_string(),
-            13.0,
-            super::fonts::ui_medium()
-        )]
-        .spacing(6)
-        .align_y(Vertical::Center);
+        let mut content = row![line(look, Role::Action, Ink::Text, option.label).color(ink)]
+            .spacing(6)
+            .align_y(Vertical::Center);
         if option.count > 0 {
             content = content.push(line(
                 look,

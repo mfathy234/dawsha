@@ -37,7 +37,7 @@ pub fn board_tabs<'a, M: Clone + 'a>(
         let (fill, on, edge) = open_box(&look, look.tab_fill);
         let quiet = look.p.text3;
         let mut content = row![
-            line(&look, Role::Label, Ink::Text, label).color(if selected { on } else { quiet })
+            line(&look, Role::Action, Ink::Text, label).color(if selected { on } else { quiet })
         ]
         .spacing(6)
         .align_y(Vertical::Center);
@@ -85,9 +85,21 @@ pub fn flat_choices<'a, M: Clone + 'a>(
     for (label, selected, press) in options {
         let (fill, on, edge) = open_box(&look, look.hover);
         let ink = if selected { on } else { look.p.text3 };
-        let face = container(line(&look, Role::Body, Ink::Text, label).color(ink))
-            .height(Length::Fill)
-            .align_y(Vertical::Center);
+        let face = container(
+            line(
+                &look,
+                if look.sharp() {
+                    Role::Action
+                } else {
+                    Role::Body
+                },
+                Ink::Text,
+                label,
+            )
+            .color(ink),
+        )
+        .height(Length::Fill)
+        .align_y(Vertical::Center);
         strip = strip.push(
             super::press::press(face)
                 .height(Length::Fixed(height))
