@@ -118,20 +118,22 @@ fn spawn(
     if kind == Kind::Codex {
         super::chat_memory::keep_local(app, &mut extra);
     }
-    if app.settings.mission_agent_access {
+    if !opening.read_only && app.settings.mission_agent_access {
         if let Some(entry) = &app.mcp_entry {
             extra.extend(crate::mcp_attach::args(entry, kind));
         }
     }
-    extra.extend(app.http_agents.start_args(app.settings.http.access, kind));
-    extra.extend(super::session_tools::start_args(app, kind));
-    let factory = super::factory_agents::launch_args(app, kind, &cwd, &extra);
-    extra.extend(factory);
-    let own = super::app_tools::launch_args(app, kind, &extra);
-    extra.extend(own);
-    let facts = super::knowledge_agents::launch_args(app, kind, &cwd);
-    super::knowledge_started::launching(app, kind, &cwd, &facts);
-    extra.extend(facts);
+    if !opening.read_only {
+        extra.extend(app.http_agents.start_args(app.settings.http.access, kind));
+        extra.extend(super::session_tools::start_args(app, kind));
+        let factory = super::factory_agents::launch_args(app, kind, &cwd, &extra);
+        extra.extend(factory);
+        let own = super::app_tools::launch_args(app, kind, &extra);
+        extra.extend(own);
+        let facts = super::knowledge_agents::launch_args(app, kind, &cwd);
+        super::knowledge_started::launching(app, kind, &cwd, &facts);
+        extra.extend(facts);
+    }
     let configured = std::env::var(var).ok().filter(|p| !p.is_empty());
     let mut access = app.settings.full_access;
     if opening.full_access {

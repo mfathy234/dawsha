@@ -1736,6 +1736,7 @@ dependencies = [
  "sha2 0.10.9",
  "tauri-winrt-notification",
  "tokio",
+ "toml_edit 0.22.27",
  "trash",
  "tray-icon",
  "ttf-parser",

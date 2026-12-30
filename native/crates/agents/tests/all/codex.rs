@@ -40,8 +40,23 @@ fn session_meta_is_read() {
             session_id: ID.into(),
             cwd: "C:\\Work".into(),
             headless: false,
-            subagent: false
+            subagent: false,
+            forked_from_id: None
         })
+    );
+}
+
+#[test]
+fn session_meta_reads_the_parent_of_a_fork() {
+    let line = meta(serde_json::json!({
+        "id": ID,
+        "cwd": "C:\\Work",
+        "timestamp": "2026-12-01T10:00:00Z",
+        "forked_from_id": "source-id"
+    }));
+    assert_eq!(
+        parse_meta(&line).expect("meta").forked_from_id.as_deref(),
+        Some("source-id")
     );
 }
 

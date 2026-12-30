@@ -5,7 +5,7 @@ use dawsha_core::snapshot::Snapshot;
 use dawsha_supervisor::pane_env::Launch;
 
 /// What runs in a pane, decided by the launched program's name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Shell,
     Claude,
