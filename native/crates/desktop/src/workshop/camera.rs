@@ -391,6 +391,14 @@ impl Camera {
         self.now.around
     }
 
+    /// The eyes inside, and where they look.
+    pub fn aim(&self) -> (V3, V3) {
+        let (hs, hc) = self.heading.sin_cos();
+        let (ts, tc) = self.tilt.sin_cos();
+        let eye = [self.x, self.eyes + self.feet, self.z];
+        (eye, [hs * tc, ts, hc * tc])
+    }
+
     /// `still` leaves out the up and down of the steps.
     pub fn sight(&self, plan: &Plan, aspect: f32, still: bool) -> Sight {
         let sway = if still { 0.0 } else { self.sway() * 0.3 };

@@ -5,6 +5,7 @@ use super::building::{Plan, Shell};
 use super::camera::{Camera, Sight};
 use super::cat::Cat;
 use super::crew::{pose, Crew, Man, DIZZY, FLIGHT, NOTE, PARTY, TABLE, WRITES};
+use super::darts::Darts;
 use super::facts::{Room, Who, Worker};
 use super::gpu::{Frame, LAMPS, ROUND, SCENE};
 use super::looks::Style;
@@ -41,6 +42,7 @@ pub struct Moment<'a> {
     pub time: f32,
     pub day: bool,
     pub weapon: &'a Weapon,
+    pub darts: &'a Darts,
     /// Whether nothing may move by itself.
     pub calm: bool,
     /// Whether things float, flicker and steam.
@@ -98,6 +100,9 @@ impl Moment<'_> {
         self.corridor(&mut out);
         self.lights(&mut out, sight);
         self.round(&mut out.solid, sight);
+        if within {
+            self.darts.draw(&mut out.solid, self.calm);
+        }
         if within && self.crew.review.is_none() {
             self.weapon
                 .draw(&mut out.solid, sight, self.camera, self.calm);

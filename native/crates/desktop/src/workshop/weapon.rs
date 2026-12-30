@@ -4,15 +4,18 @@
 use super::blocks::{Blocks, Place, Size};
 use super::camera::{Camera, Sight};
 
-/// How long a blow takes, and when in it the toy lands.
-const SWING: f32 = 0.42;
-const LANDS: f32 = 0.15;
+/// How long a blow takes, and when in it the toy lands; the same for a shot, which leaves at once.
+const BLOW: (f32, f32) = (0.42, 0.15);
+const SHOT: (f32, f32) = (0.26, 0.001);
+/// How long the barrel puffs.
+const PUFF: f32 = 0.07;
 /// What the person holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Toy {
     #[default]
     Hammer,
     Slipper,
+    Pistol,
 }
 
 const HAMMER: [(Size, u32); 5] = [
@@ -29,6 +32,20 @@ const SLIPPER: [(Size, u32); 5] = [
     ([-2.1, 1.2, 0.2, 0.5, 2.2, 1.2], 0x26_5fb0),
     ([1.6, 1.2, 0.2, 0.5, 2.2, 1.2], 0x26_5fb0),
 ];
+
+/// A toy, and it looks like one: the barrel points along the start of its depth.
+const PISTOL: [(Size, u32); 9] = [
+    ([-1.5, 1.0, -8.0, 3.0, 3.2, 11.4], 0x2f_7fd6),
+    ([-0.6, 4.2, -7.0, 1.2, 0.7, 9.4], 0xff_d166),
+    ([-1.9, 0.6, -9.8, 3.8, 4.0, 2.0], 0xff_7a2f),
+    ([-0.8, 1.8, -9.9, 1.6, 1.6, 0.2], 0x26_344a),
+    ([-1.2, -5.4, 0.0, 2.4, 6.6, 3.2], 0xff_7a2f),
+    ([-1.3, -5.8, -0.2, 2.6, 0.9, 3.6], 0x26_344a),
+    ([-0.4, -1.8, -3.8, 0.8, 0.6, 4.0], 0x2f_7fd6),
+    ([-0.4, -1.8, -4.2, 0.8, 3.0, 0.6], 0x2f_7fd6),
+    ([-0.3, -0.9, -1.6, 0.6, 2.0, 0.6], 0xff_d166),
+];
+const PUFFS: Size = [-1.7, 0.8, -13.2, 3.4, 3.6, 2.6];
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Weapon {
@@ -48,8 +65,23 @@ impl Weapon {
     pub fn swap(&mut self) {
         self.toy = match self.toy {
             Toy::Hammer => Toy::Slipper,
-            Toy::Slipper => Toy::Hammer,
+            Toy::Slipper => Toy::Pistol,
+            Toy::Pistol => Toy::Hammer,
         };
+        self.swing = None;
+    }
+
+    /// Whether it fires instead of being swung.
+    pub fn shoots(&self) -> bool {
+        self.toy == Toy::Pistol
+    }
+
+    fn times(&self) -> (f32, f32) {
+        if self.shoots() {
+            SHOT
+        } else {
+            BLOW
+        }
     }
 
     pub fn moves(&self) -> bool {
@@ -61,17 +93,19 @@ impl Weapon {
         let Some(before) = self.swing else {
             return false;
         };
+        let (long, lands) = self.times();
         let now = before + dt;
-        self.swing = (now < SWING).then_some(now);
-        before < LANDS && now >= LANDS
+        self.swing = (now < long).then_some(now);
+        before < lands && now >= lands
     }
 
     /// How far it is brought down: 0 at rest, 1 where it lands.
     fn down(&self) -> f32 {
+        let (long, lands) = self.times();
         match self.swing {
             None => 0.0,
-            Some(t) if t < LANDS => (t / LANDS).powi(2),
-            Some(t) => 1.0 - ((t - LANDS) / (SWING - LANDS)).min(1.0),
+            Some(t) if t < lands => (t / lands).powi(2),
+            Some(t) => 1.0 - ((t - lands) / (long - lands)).min(1.0),
         }
     }
 
@@ -79,18 +113,38 @@ impl Weapon {
     pub fn draw(&self, out: &mut Blocks, sight: &Sight, camera: &Camera, still: bool) {
         let down = if still { 0.0 } else { self.down() };
         let sway = if still { 0.0 } else { camera.sway() };
-        let hand = Place::facing(sight.eye, sight.right, sight.up, sight.back)
+        let eyes = Place::facing(sight.eye, sight.right, sight.up, sight.back);
+        if self.shoots() {
+            return self.pistol(out, &eyes, down, sway);
+        }
+        let hand = eyes
             .moved(1.75 - down * 0.9, -1.15 + sway * 0.12, -3.3 - down * 0.5)
             .turned(0.35)
             .nodding(-0.25 - down * 1.25)
             .leaning(-0.16 + down * 0.4)
             .sized(0.105);
-        let blocks = match self.toy {
-            Toy::Hammer => HAMMER,
-            Toy::Slipper => SLIPPER,
+        let blocks = if self.toy == Toy::Hammer {
+            HAMMER
+        } else {
+            SLIPPER
         };
         for (size, color) in blocks {
             out.solid(&hand, size, color);
+        }
+    }
+
+    /// It points at the dot, and `kick` throws it back and up.
+    fn pistol(&self, out: &mut Blocks, eyes: &Place, kick: f32, sway: f32) {
+        let hand = eyes
+            .moved(1.5, -1.2 + sway * 0.1 + kick * 0.12, -3.2 + kick * 0.45)
+            .turned(0.12)
+            .nodding(0.06 + kick * 0.35)
+            .sized(0.105);
+        for (size, color) in PISTOL {
+            out.solid(&hand, size, color);
+        }
+        if kick > 0.0 && self.swing.is_some_and(|t| t < PUFF) {
+            out.lit(&hand, PUFFS, 0xff_f1c4);
         }
     }
 }

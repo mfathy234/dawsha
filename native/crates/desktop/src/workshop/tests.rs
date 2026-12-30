@@ -262,6 +262,10 @@ fn a_blow_lands_once_and_the_worker_comes_round() {
     weapon.hit();
     let landed = (0..20).filter(|_| weapon.step(0.05)).count();
     assert_eq!((landed, weapon.moves()), (1, false));
+    weapon.swap();
+    weapon.swap();
+    weapon.hit();
+    assert!(weapon.shoots() && weapon.step(0.01) && !weapon.step(0.5));
     let plan = Plan::new(1);
     let mut crew = Crew::default();
     let rooms = vec![room("Shop", vec![worker(1, State::Working)])];

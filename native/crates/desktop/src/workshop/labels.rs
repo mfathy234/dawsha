@@ -45,7 +45,7 @@ const KEYS: [(&str, &str); 8] = [
     ("W A S D", "walk"),
     ("Drag", "look around"),
     ("Click", "hit"),
-    ("R", "hammer or slipper"),
+    ("R", "another toy"),
     ("E", "open its terminal"),
     ("Space", "jump"),
     ("Shift", "run"),

@@ -8,6 +8,7 @@ mod camera;
 mod cat;
 pub mod choice;
 mod crew;
+mod darts;
 mod drag;
 pub mod facts;
 mod gpu;

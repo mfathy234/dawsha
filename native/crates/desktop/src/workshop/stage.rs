@@ -248,6 +248,9 @@ impl State {
         if world.weapon.step(dt) {
             world.land(view);
         }
+        for who in world.darts.step(dt) {
+            world.crew.take_hit(who);
+        }
         world.crew.recover(dt);
         let before = (view.walking && !called)
             .then(|| world.near(view))
@@ -266,7 +269,7 @@ impl State {
         };
         let turned = self.near != near;
         self.near = near;
-        let played = world.weapon.moves() || world.crew.dizzy();
+        let played = world.weapon.moves() || world.darts.fly() || world.crew.dizzy();
         let person = keys.any()
             || world.camera.glides()
             || world.camera.flies()
@@ -313,6 +316,7 @@ impl State {
             cat: &world.cat,
             camera: &world.camera,
             weapon: &world.weapon,
+            darts: &world.darts,
             calm: view.still,
             time: world.time,
             day: view.day,

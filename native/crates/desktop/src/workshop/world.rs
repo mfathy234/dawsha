@@ -5,6 +5,7 @@ use super::building::{shell, Made, Plan, Shell};
 use super::camera::Camera;
 use super::cat::Cat;
 use super::crew::Crew;
+use super::darts::Darts;
 use super::facts::Who;
 use super::labels::{self, Label, Lens};
 use super::looks::style;
@@ -48,6 +49,7 @@ pub struct World {
     pub cat: Cat,
     pub camera: Camera,
     pub weapon: Weapon,
+    pub darts: Darts,
     pub time: f32,
 }
 
@@ -84,6 +86,7 @@ impl World {
             cat: Cat::new(&plan),
             camera: Camera::new(&plan).opened(&plan, view.scenery != super::Scenery::None),
             weapon: Weapon::default(),
+            darts: Darts::default(),
             time: 0.0,
             shell,
             plan,
@@ -99,6 +102,7 @@ impl World {
         self.shell = shell(&plan, &view.rooms, &made(view));
         self.still = Arc::new(self.shell.solid.clone());
         self.hash = hash;
+        self.darts.clear();
         if plan.spots != self.plan.spots {
             self.camera.rebuilt(&plan);
             self.cat = Cat::new(&plan);
@@ -130,7 +134,22 @@ impl World {
     }
 
     /// The toy lands on the nearest one before the person, if somebody is in reach. Never on Mar3y.
+    /// The pistol sends off a dart instead.
     pub fn land(&mut self, view: &View) {
+        if self.weapon.shoots() {
+            let shell = &self.shell;
+            let walls = [
+                &shell.solid,
+                &shell.glass,
+                &shell.left,
+                &shell.right,
+                &shell.front,
+                &shell.roof_glass,
+            ];
+            let people = self.crew.everybody(&view.rooms, &self.plan);
+            self.darts.fire(&self.camera, &walls, &people);
+            return;
+        }
         if let Some((_, who)) = self.reached(view, HIT) {
             self.crew.take_hit(who);
         }

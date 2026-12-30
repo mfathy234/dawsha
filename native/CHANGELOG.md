@@ -13,6 +13,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Full screen for pictures** in Tried in the app: press a picture or F and it fills the window. Zoom with the wheel or + and -, drag to move, and switch between before and after at the same place.
 - **Your office in the Workshop:** press **Call everyone**, or E at the bell on your desk, and every agent walks in and lines up. They step up one at a time, those that need you first, with their real terminal beside them. It is only for show: nobody's work stops, and those at work bring their laptops.
 - **Huddles in the Workshop:** an agent with helpers stands round a table with them while they work, and sits down at its desk again when they are done.
+- **A toy pistol in the Workshop:** press R for it, beside the hammer and the slipper. Its foam darts hit an agent across the room, or stick to the wall. Only for show, and never at Mar3y.
 - **Notes in the Workshop:** when an agent adds a note or a task, it writes a sticky note that flies up and hangs under its shelf.
 - **A helper's card** in the Workshop reads like a terminal: what it says, each command or file, and the start of the result.
 
