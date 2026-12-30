@@ -13,6 +13,9 @@ const WIDE: f32 = 10.0;
 const SMALL: f32 = 6.0;
 /// Darts that stick; the oldest makes room.
 const STUCK: usize = 24;
+/// A dart this far off is drawn at its own size, and one further off larger, or it would be a speck on the wall.
+const PLAIN: f32 = 30.0;
+const LARGEST: f32 = 4.0;
 /// Where it leaves the pistol: ahead of the eyes, to the right and below them.
 const MUZZLE: V3 = [6.0, 2.0, -1.2];
 
@@ -133,8 +136,10 @@ impl Darts {
             let right = unit(cross([0.0, 1.0, 0.0], back));
             let at = [0, 1, 2].map(|i| dart.from[i] + way[i] * part);
             let place = Place::facing(at, right, cross(back, right), back);
+            let far = dart.long * SPEED * part;
+            let grown = (far / PLAIN).clamp(1.0, LARGEST);
             for (size, color) in DART {
-                out.part(&place, size, color);
+                out.part(&place, size.map(|v| v * grown), color);
             }
         }
     }
