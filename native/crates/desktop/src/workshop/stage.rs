@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 /// The time between two pictures: while the person moves, while somebody works, and while another program has the
 /// keyboard.
-const SMOOTH: Duration = Duration::from_millis(16);
+const SMOOTH: Duration = Duration::from_millis(8);
 const CALM: Duration = Duration::from_millis(33);
 const AWAY: Duration = Duration::from_millis(125);
 /// A press that moves less than this is a click.
@@ -37,6 +37,8 @@ const SMALL: f32 = 16.0;
 /// How near somebody has to stand, inside, and how straight before the person: to talk to them, over their desk and
 /// the rug before it, and to hit them.
 const TALK: (f32, f32) = (92.0, 0.72);
+/// How long, in seconds.
+const LINGERS: f32 = 0.2;
 const HIT: (f32, f32) = (58.0, 0.72);
 /// Mar3y is small and quick, so it counts from farther away, more to the side, and a click near it is enough.
 const CAT_TALK: f32 = 84.0;
@@ -81,7 +83,15 @@ enum Near {
 struct Drag {
     from: Point,
     last: Point,
-    on: bool,
+    /// How far the pointer went since the press, there and back counted both.
+    far: f32,
+}
+
+impl Drag {
+    /// Whether it is a look around and no click.
+    fn on(&self) -> bool {
+        self.far > DRAG
+    }
 }
 
 struct World {
@@ -105,6 +115,11 @@ struct State {
     stamp: u64,
     keys: Keys,
     drag: Option<Drag>,
+    /// Nothing moved in the last picture.
+    rested: bool,
+    /// Who stands before the person this moment, and for how long.
+    before: Option<Near>,
+    since: f32,
     near: Option<Near>,
     /// What the page was told of it.
     told: Option<Who>,
@@ -116,6 +131,15 @@ struct State {
     resets: u32,
     away: bool,
     drawn: Option<(View, Size)>,
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        // The page may be left in the middle of a look around.
+        if self.drag.is_some() {
+            iced_winit::hold_pointer(false);
+        }
+    }
 }
 
 pub struct Stage<'a, M> {
@@ -182,8 +206,7 @@ impl World {
         if plan.spots != self.plan.spots {
             self.camera.rebuilt(&plan);
             self.cat = Cat::new(&plan);
-            // Desks moved: everybody is at their new one at once.
-            self.crew = Crew::default();
+            self.crew.rebuilt();
         } else if !plan.is_free(self.camera.x, self.camera.z) {
             // Another look put something where the person stands.
             self.camera.rebuilt(&plan);
@@ -289,7 +312,9 @@ impl State {
     fn follow(&mut self, view: &View, size: Size) {
         let world = self.world.get_or_insert_with(|| World::new(view));
         world.rebuild(view);
-        world.crew.follow(&view.rooms, &world.plan, view.still);
+        world
+            .crew
+            .follow(&view.rooms, &world.plan, view.still, Instant::now());
         if view.resets != self.resets {
             self.resets = view.resets;
             world.camera.go_home();
@@ -297,9 +322,14 @@ impl State {
         if view.walking != self.walking {
             self.walking = view.walking;
             self.keys = Keys::default();
+            self.drag = None;
+            iced_winit::hold_pointer(false);
             if view.walking {
-                world.camera.enter();
+                world.camera.enter(&world.plan);
             }
+        }
+        if !view.keys {
+            self.keys = Keys::default();
         }
         let place = view.picked.and_then(|who| world.crew.men.get(&who.session));
         let place = place.map(|man| (man.x, man.z));
@@ -323,6 +353,8 @@ impl State {
         let dt = self.last.map_or(0.0, |last| {
             now.saturating_duration_since(last).as_secs_f32().min(0.1)
         });
+        // After a rest the first picture starts from where everything stood.
+        let dt = if self.rested { 0.0 } else { dt };
         self.last = Some(now);
         self.follow(view, bounds.size());
         let keys = self.keys;
@@ -333,9 +365,14 @@ impl State {
             !w.limited && matches!(w.state, Is::Working | Is::Needs)
         });
         if view.walking {
+            // Not from outside, on the way in, and not behind an open card.
+            let free = view.keys && world.camera.inside > 0.8;
+            let keys = if free { keys } else { Keys::default() };
             world.camera.stroll(dt, keys, &world.plan);
         }
-        world.camera.step(dt, view.walking, view.still);
+        world
+            .camera
+            .step(dt, view.walking, self.drag.is_some(), view.still);
         if !view.still {
             world.time += dt;
             world.crew.step(dt);
@@ -345,16 +382,30 @@ impl State {
             world.land(view);
         }
         world.crew.recover(dt);
-        let near = view.walking.then(|| world.near(view)).flatten();
+        let before = view.walking.then(|| world.near(view)).flatten();
+        // Somebody only passed on the way does not count: their card would come and go with every desk.
+        self.since = if before == self.before {
+            self.since + dt
+        } else {
+            0.0
+        };
+        self.before = before;
+        let near = if before.is_none() || self.since >= LINGERS {
+            before
+        } else {
+            self.near
+        };
         let turned = self.near != near;
         self.near = near;
         let played = world.weapon.moves() || world.crew.dizzy();
         let person = keys.any()
             || world.camera.glides()
             || world.camera.flies()
+            || world.camera.walks()
             || self.drag.is_some()
             || played
-            || turned;
+            || turned
+            || before != near;
         // One more picture after the last star, or it would stay.
         let ended = std::mem::replace(&mut self.played, played) && !played;
         let lively = !view.still && (busy || world.crew.moves() || world.cat.moves());
@@ -365,6 +416,7 @@ impl State {
         if person || lively || ended || !same {
             self.paint(view, bounds, busy);
         }
+        self.rested = !person && !lively;
         match (person, lively) {
             (true, _) => Some(SMOOTH),
             (_, true) if self.away => Some(AWAY),
@@ -378,7 +430,7 @@ impl State {
             return;
         };
         let aspect = bounds.width / bounds.height.max(1.0);
-        let sight = world.camera.sight(&world.plan, aspect);
+        let sight = world.camera.sight(&world.plan, aspect, view.still);
         let moment = Moment {
             rooms: &view.rooms,
             plan: &world.plan,
@@ -413,7 +465,7 @@ impl State {
             Code::KeyS | Code::ArrowDown => &mut self.keys.back,
             Code::KeyA => &mut self.keys.left,
             Code::KeyD => &mut self.keys.right,
-            Code::KeyQ | Code::ArrowLeft => &mut self.keys.turn_left,
+            Code::ArrowLeft => &mut self.keys.turn_left,
             Code::ArrowRight => &mut self.keys.turn_right,
             _ => return false,
         };
@@ -515,8 +567,9 @@ impl<M> Stage<'_, M> {
                     state.drag = Some(Drag {
                         from: at,
                         last: at,
-                        on: false,
+                        far: 0.0,
                     });
+                    iced_winit::hold_pointer(self.view.walking);
                     shell.capture_event();
                 }
             }
@@ -524,10 +577,13 @@ impl<M> Stage<'_, M> {
                 let (Some(drag), Some(at)) = (&mut state.drag, cursor.position()) else {
                     return;
                 };
-                drag.on |= drag.from.distance(at) > DRAG;
-                if drag.on {
-                    let by = at - drag.last;
-                    drag.last = at;
+                let by = match iced_winit::pointer_moved() {
+                    Some((x, y)) => iced::Vector::new(x, y),
+                    None => at - drag.last,
+                };
+                drag.last = at;
+                drag.far += by.x.hypot(by.y);
+                if by != iced::Vector::ZERO {
                     if let Some(world) = &mut state.world {
                         if self.view.walking {
                             world.camera.glance(by.x, by.y);
@@ -535,15 +591,20 @@ impl<M> Stage<'_, M> {
                             world.camera.spin(by.x, by.y);
                         }
                     }
-                    shell.request_redraw();
+                    // A mouse tells of far more moves than the screen has pictures; the next one shows them all.
+                    let running = state.last.is_some_and(|at| at.elapsed() < SMOOTH * 4);
+                    if !running {
+                        shell.request_redraw();
+                    }
                 }
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) => {
                 let Some(drag) = state.drag.take() else {
                     return;
                 };
+                iced_winit::hold_pointer(false);
                 shell.request_redraw();
-                if drag.on {
+                if drag.on() {
                     return;
                 }
                 // The names are placed from the corner of the picture.
@@ -554,7 +615,7 @@ impl<M> Stage<'_, M> {
                 let under = || {
                     let world = state.world.as_ref()?;
                     let aspect = bounds.width / bounds.height.max(1.0);
-                    let sight = world.camera.sight(&world.plan, aspect);
+                    let sight = world.camera.sight(&world.plan, aspect, self.view.still);
                     world.under(&self.view, &state.lens(world, &sight, bounds), drag.from)
                 };
                 let who = named.or_else(under);
@@ -651,8 +712,18 @@ impl<M> Widget<M, Theme, Renderer> for Stage<'_, M> {
             Event::Window(window::Event::Unfocused) => {
                 state.away = true;
                 state.keys = Keys::default();
+                state.drag = None;
+                iced_winit::hold_pointer(false);
             }
             Event::Window(window::Event::Focused) => state.away = false,
+            // What went down here comes up here, whoever else took it.
+            Event::Mouse(event @ mouse::Event::ButtonReleased(_)) => {
+                self.mouse(state, event, bounds, cursor, shell);
+            }
+            Event::Keyboard(
+                event
+                @ (keyboard::Event::KeyReleased { .. } | keyboard::Event::ModifiersChanged(_)),
+            ) => self.keyboard(state, event, shell),
             _ if shell.is_event_captured() => {}
             Event::Keyboard(event) => self.keyboard(state, event, shell),
             Event::Mouse(event) => self.mouse(state, event, bounds, cursor, shell),
@@ -669,8 +740,13 @@ impl<M> Widget<M, Theme, Renderer> for Stage<'_, M> {
         _renderer: &Renderer,
     ) -> mouse::Interaction {
         let state = tree.state.downcast_ref::<State>();
-        if state.drag.as_ref().is_some_and(|drag| drag.on) {
+        let inside = self.view.walking;
+        if state.drag.is_some() && inside {
+            mouse::Interaction::Hidden
+        } else if state.drag.as_ref().is_some_and(Drag::on) {
             mouse::Interaction::Grabbing
+        } else if cursor.is_over(layout.bounds()) && inside {
+            mouse::Interaction::Crosshair
         } else if cursor.is_over(layout.bounds()) {
             mouse::Interaction::Grab
         } else {

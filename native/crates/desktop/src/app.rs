@@ -722,6 +722,8 @@ pub struct App {
     pub show_more: bool,
     /// The bar's pages: the open menu, and what is joining or leaving.
     pub pages_bar: page_bar::BarState,
+    /// How many notes and tasks each session added since the window opened.
+    pub notes_by: HashMap<dawsha_core::ids::SessionId, usize>,
     /// "Limits by agent" is open under the top bar.
     pub show_limits: bool,
     /// Whether the limits popover was opened from the sidebar's foot.
@@ -2372,6 +2374,7 @@ impl App {
             ask: AskState::default(),
             show_more: false,
             pages_bar: Default::default(),
+            notes_by: HashMap::new(),
             show_limits: false,
             limits_at_foot: false,
             agent_update: Default::default(),

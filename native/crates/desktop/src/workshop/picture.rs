@@ -4,7 +4,7 @@ use super::blocks::{chance, linear, Blocks, Place};
 use super::building::{Plan, Shell};
 use super::camera::{Camera, Sight};
 use super::cat::Cat;
-use super::crew::{pose, Crew, Man, BEFORE_DESK, DIZZY, FLIGHT, HELPERS, PARTY};
+use super::crew::{pose, round, Crew, Man, DIZZY, FLIGHT, NOTE, PARTY, TABLE, WRITES};
 use super::facts::{Room, Who, Worker};
 use super::gpu::{Frame, LAMPS, ROUND, SCENE};
 use super::looks::Style;
@@ -18,6 +18,10 @@ const METAL: u32 = 0x6b_747d;
 /// Boxes a shelf holds, and crates that stand beside a desk.
 const SHELF: usize = 5;
 const STACK: usize = 6;
+/// Notes that hang under a shelf.
+const NOTES: usize = 6;
+/// Nearer than this to the eyes somebody is not drawn: they would fill the picture.
+const TOO_NEAR: f32 = 9.0;
 /// The sun is lower at the left, so shadows fall to the back right.
 const SUN: V3 = [148.0, 330.0, 228.0];
 
@@ -203,7 +207,7 @@ impl Moment<'_> {
         let man = worker.and_then(|w| self.crew.men.get(&w.id));
         let held = worker.zip(man);
         let seated = man.is_some_and(|m| m.seated);
-        let works = worker.is_some_and(|w| w.state == State::Working && !w.limited) && seated;
+        let works = worker.is_some_and(|w| w.state == State::Working && !w.limited);
         let asks = worker.is_some_and(|w| w.state == State::Needs && !w.limited) && seated;
         laptop(&mut out.solid, &at, works || asks, self.time);
         self.lamp(out, sight, (x, z), works);
@@ -215,7 +219,8 @@ impl Moment<'_> {
         }
         steps(&mut out.solid, &at, worker, man);
         self.man(out, sight, worker, man);
-        self.helpers(out, &at, worker);
+        self.helpers(out, (x, z), worker);
+        notes(&mut out.solid, &at, worker, man);
     }
 
     fn lamp(&self, out: &mut Out, sight: &Sight, (x, z): (f32, f32), on: bool) {
@@ -249,6 +254,10 @@ impl Moment<'_> {
     }
 
     fn man(&self, out: &mut Out, sight: &Sight, worker: &Worker, man: &Man) {
+        let near = (man.x - self.camera.x).hypot(man.z - self.camera.z) < TOO_NEAR;
+        if near && self.camera.inside > 0.5 {
+            return;
+        }
         let pose = pose(man, worker, self.time);
         let stool = if man.seated { 9.2 } else { 0.0 };
         let hop = man.party.map_or(0.0, |t| (t * 7.0).sin().abs() * 5.0);
@@ -280,22 +289,31 @@ impl Moment<'_> {
         body.leaning((age * 17.0).sin() * 0.3 * left).pressed(flat)
     }
 
-    /// The helpers share the room of who they work for: smaller, each at a crate of its own.
-    fn helpers(&self, out: &mut Out, desk: &Place, worker: &Worker) {
-        for (i, (helper, along)) in worker.helpers.iter().zip(HELPERS).enumerate() {
-            let at = desk.moved(along, 0.8, BEFORE_DESK);
+    /// The helpers and the one they work for stand round one table, smaller than it.
+    fn helpers(&self, out: &mut Out, (x, z): (f32, f32), worker: &Worker) {
+        if worker.helpers.is_empty() {
+            return;
+        }
+        let table = Place::HERE.moved(x, 0.8, z + TABLE).sized(1.15);
+        self.style
+            .bench(&mut out.solid, &table.moved(0.0, 0.0, -8.5));
+        for (i, (helper, (x, z, looks))) in
+            worker.helpers.iter().zip(round(worker, (x, z))).enumerate()
+        {
+            let at = Place::HERE.moved(x, 0.8, z).turned(looks);
             let who = Who {
                 session: worker.id,
                 helper: Some(helper.key),
             };
-            let body = self.struck(out, at.sized(0.62), who, at.point(0.0, 10.5, 0.0));
+            let body = self.struck(out, at.sized(0.7), who, at.point(0.0, 11.0, 0.0));
+            let types = i % 2 == 0;
             let out = &mut out.solid;
-            self.style.bench(out, &at);
-            out.solid(&at, [-3.6, 4.8, 6.0, 7.2, 0.5, 4.0], METAL);
-            out.solid(&at, [-3.6, 4.8, 9.6, 7.2, 4.4, 0.6], METAL);
+            if types {
+                notebook(out, &at.moved(0.0, 5.3, 8.0));
+            }
             let pose = Pose {
-                doing: Doing::Types,
-                time: self.time + i as f32 * 0.7,
+                doing: if types { Doing::Types } else { Doing::Talks },
+                time: self.time + i as f32 * 2.3 + 1.1,
                 ..Pose::default()
             };
             people::person(out, body, helper.kind, &pose);
@@ -375,6 +393,61 @@ fn steps(out: &mut Blocks, at: &Place, worker: &Worker, man: &Man) {
             None => at.moved(shelf.0, shelf.1, shelf.2),
         };
         people::step_box(out, &place.sized(0.95), true);
+    }
+}
+
+/// A small computer on the table of a huddle.
+fn notebook(out: &mut Blocks, at: &Place) {
+    out.solid(at, [-3.2, 0.0, -1.4, 6.4, 0.5, 3.6], METAL);
+    out.solid(at, [-3.2, 0.4, 2.0, 6.4, 3.8, 0.5], METAL);
+    out.lit(at, [-2.8, 0.8, 1.9, 5.6, 3.0, 0.1], 0x7f_d8c0);
+}
+
+/// The notes it added hang under its shelf. The newest is written in its hands first and then flies up there.
+fn notes(out: &mut Blocks, at: &Place, worker: &Worker, man: &Man) {
+    const PAPER: [u32; 4] = [0xff_dd6b, 0xff_a8b8, 0x9f_e0a8, 0x9c_cdf5];
+    let shown = worker.notes.min(NOTES);
+    for i in 0..shown {
+        // The oldest gives way once the edge is full.
+        let which = worker.notes - shown + i;
+        let paper = PAPER[which % PAPER.len()];
+        let hangs = [-15.0 + i as f32 * 6.0, 23.4, 13.2];
+        let new = man.note.filter(|_| i + 1 == shown);
+        let Some(age) = new else {
+            sheet(out, &at.moved(hangs[0], hangs[1], hangs[2]), paper, 1.0);
+            continue;
+        };
+        let hands = [
+            man.x - at.point(0.0, 0.0, 0.0)[0],
+            17.0,
+            man.z - at.point(0.0, 0.0, 0.0)[2] + 8.5,
+        ];
+        if age < WRITES {
+            let part = age / WRITES;
+            let shakes = (age * 26.0).sin() * 0.05;
+            let place = at.moved(hands[0], hands[1], hands[2]).leaning(shakes);
+            sheet(out, &place.sized(1.25), paper, part);
+        } else {
+            let part = (age - WRITES) / (NOTE - WRITES);
+            let to = spring(part);
+            let way = |i: usize| hands[i] + (hangs[i] - hands[i]) * to;
+            let arc = (part * std::f32::consts::PI).sin() * 7.0;
+            let place = at.moved(way(0), way(1) + arc, way(2) + arc * 0.6);
+            let place = place.turned((1.0 - to) * 5.0);
+            sheet(out, &place.sized(1.0 + (1.0 - part) * 0.25), paper, 1.0);
+        }
+    }
+}
+
+/// One sticky note with `written` of its three lines.
+fn sheet(out: &mut Blocks, at: &Place, paper: u32, written: f32) {
+    out.solid(at, [-2.5, 0.0, 0.0, 5.0, 5.0, 0.3], paper);
+    for line in 0..3u8 {
+        let part = (written * 3.0 - f32::from(line)).clamp(0.0, 1.0);
+        if part > 0.0 {
+            let up = 3.5 - f32::from(line) * 1.2;
+            out.solid(at, [-1.8, up, 0.3, 3.6 * part, 0.4, 0.1], 0x4a_4038);
+        }
     }
 }
 

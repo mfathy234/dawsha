@@ -4,6 +4,7 @@ use super::crew::{Crew, PARTY};
 use super::facts::{key_of, rooms, summary, Helper, Room, Who, Worker, DESKS, ROOMS};
 use crate::frame::model::State;
 use crate::pane::Kind;
+use std::time::{Duration, Instant};
 
 fn worker(id: u64, state: State) -> Worker {
     Worker {
@@ -14,6 +15,8 @@ fn worker(id: u64, state: State) -> Worker {
         limited: false,
         done: 0,
         total: 3,
+        notes: 0,
+        kept: false,
         helpers: Vec::new(),
     }
 }
@@ -85,7 +88,7 @@ fn every_desk_can_be_walked_up_to_whatever_the_building() {
 fn walls_stop_the_walk() {
     let plan = Plan::new(3);
     let mut camera = Camera::new(&plan);
-    camera.enter();
+    camera.enter(&plan);
     for turn in 0..4000u16 {
         let keys = Keys {
             ahead: true,
@@ -101,33 +104,131 @@ fn walls_stop_the_walk() {
 
 #[test]
 fn a_worker_rests_at_the_cart_and_walks_back_to_its_desk() {
+    let now = Instant::now();
     let plan = Plan::new(1);
     let mut crew = Crew::default();
     let mut rooms = vec![room("Shop", vec![worker(1, State::Idle); 1])];
-    crew.follow(&rooms, &plan, false);
+    crew.follow(&rooms, &plan, false, now);
     assert!(!crew.men[&1].seated && !crew.moves(), "in place at once");
     rooms[0].desks[0].state = State::Working;
-    crew.follow(&rooms, &plan, false);
+    crew.follow(&rooms, &plan, false, now);
     assert!(crew.moves());
     for _ in 0..600 {
         crew.step(0.05);
-        crew.follow(&rooms, &plan, false);
+        crew.follow(&rooms, &plan, false, now);
     }
     let (x, _) = plan.desk(0, 0).expect("a desk");
     assert!(crew.men[&1].seated && (crew.men[&1].x - x).abs() < 0.1);
     rooms[0].desks[0].state = State::Done;
     rooms[0].desks[0].done = 1;
-    crew.follow(&rooms, &plan, false);
+    crew.follow(&rooms, &plan, false, now);
     assert!(crew.men[&1].party.is_some() && crew.men[&1].flight.is_some());
     crew.step(PARTY + 0.1);
     assert!(!crew.moves(), "still again after the party");
     rooms[0].desks.clear();
-    crew.follow(&rooms, &plan, false);
+    crew.follow(&rooms, &plan, false, now);
     assert!(crew.men.is_empty() && DESKS == DESK_X.len());
 }
 
 #[test]
+fn a_worker_stays_at_its_desk_until_it_has_long_nothing_to_do() {
+    let plan = Plan::new(2);
+    let mut crew = Crew::default();
+    let mut rooms = vec![room("Shop", vec![worker(1, State::Working)])];
+    let start = Instant::now();
+    let later = |seconds| start + Duration::from_secs(seconds);
+    crew.follow(&rooms, &plan, false, start);
+    rooms[0].desks[0].state = State::Idle;
+    for seconds in [1, 60] {
+        crew.follow(&rooms, &plan, false, later(seconds));
+        assert!(crew.men[&1].seated, "it only just finished");
+    }
+    rooms[0].desks[0].kept = true;
+    crew.follow(&rooms, &plan, false, later(900));
+    assert!(crew.men[&1].seated, "the person is typing to it");
+    rooms[0].desks[0].kept = false;
+    crew.follow(&rooms, &plan, false, later(901));
+    assert!(crew.men[&1].seated);
+    crew.follow(&rooms, &plan, false, later(1200));
+    assert!(crew.men[&1].walks());
+    // Typed to again, it is back within two seconds, however far the cart is.
+    crew.step(3.0);
+    rooms[0].desks[0].kept = true;
+    crew.follow(&rooms, &plan, false, later(1201));
+    for _ in 0..40 {
+        crew.step(0.05);
+    }
+    assert!(crew.men[&1].seated);
+}
+
+#[test]
+fn there_is_a_way_past_the_cart_wide_enough_to_walk() {
+    for count in 1..=ROOMS {
+        let plan = Plan::new(count);
+        let free = (60..90).filter(|z| plan.is_free(plan.cart + 12.0, *z as f32));
+        assert!(free.count() >= 7, "with {count} rooms");
+    }
+}
+
+#[test]
+fn a_walk_never_goes_through_a_desk() {
+    let plan = Plan::new(3);
+    let mut crew = Crew::default();
+    let start = Instant::now();
+    let mut rooms = vec![
+        room(
+            "Shop",
+            vec![worker(1, State::Working), worker(2, State::Working)],
+        ),
+        room(
+            "Site",
+            vec![worker(3, State::Working), worker(4, State::Working)],
+        ),
+        room(
+            "Till",
+            vec![worker(5, State::Working), worker(6, State::Working)],
+        ),
+    ];
+    crew.follow(&rooms, &plan, false, start);
+    let desk = |x: f32, z: f32| {
+        let mut spots = plan.spots.iter().filter(|spot| spot.room.is_some());
+        spots.any(|spot| {
+            let deep = z > spot.z + 10.0 && z < spot.z + 20.0;
+            deep && DESK_X.iter().any(|d| (x - spot.x - d).abs() < 18.0)
+        })
+    };
+    let helper = Helper {
+        key: 1,
+        name: "a".into(),
+        kind: Kind::Claude,
+        recent: Vec::new(),
+    };
+    for turn in 1..5u64 {
+        for one in rooms.iter_mut().flat_map(|room| &mut room.desks) {
+            one.state = if turn % 2 == 0 {
+                State::Idle
+            } else {
+                State::Working
+            };
+            let helps = turn == 1 || turn == 3;
+            one.helpers = helps.then(|| helper.clone()).into_iter().collect();
+        }
+        for part in [0, 600] {
+            let now = start + Duration::from_secs(turn * 2000 + part);
+            crew.follow(&rooms, &plan, false, now);
+            for _ in 0..60 {
+                crew.step(0.05);
+                for man in crew.men.values() {
+                    assert!(!desk(man.x, man.z), "{} {}", man.x, man.z);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_blow_lands_once_and_the_worker_comes_round() {
+    let now = Instant::now();
     let mut weapon = super::weapon::Weapon::default();
     weapon.hit();
     let landed = (0..20).filter(|_| weapon.step(0.05)).count();
@@ -135,7 +236,7 @@ fn a_blow_lands_once_and_the_worker_comes_round() {
     let plan = Plan::new(1);
     let mut crew = Crew::default();
     let rooms = vec![room("Shop", vec![worker(1, State::Working)])];
-    crew.follow(&rooms, &plan, false);
+    crew.follow(&rooms, &plan, false, now);
     crew.take_hit(Who::lead(1));
     assert!(crew.cry(Who::lead(1)).is_some());
     crew.recover(super::crew::DIZZY + 0.1);
@@ -162,6 +263,7 @@ fn the_shaders_are_sound() {
 
 #[test]
 fn a_helper_sits_in_the_room_of_its_lead_and_can_be_hit_alone() {
+    let now = Instant::now();
     let mut lead = worker(1, State::Working);
     lead.helpers = ["a", "b"]
         .map(|id| Helper {
@@ -174,7 +276,7 @@ fn a_helper_sits_in_the_room_of_its_lead_and_can_be_hit_alone() {
     let rooms = [room("Shop", vec![lead])];
     let plan = Plan::new(1);
     let mut crew = Crew::default();
-    crew.follow(&rooms, &plan, true);
+    crew.follow(&rooms, &plan, true, now);
     let all = crew.everybody(&rooms, &plan);
     assert_eq!(all.len(), 3);
     let lead_at = all[0].1;
@@ -191,7 +293,7 @@ fn a_helper_sits_in_the_room_of_its_lead_and_can_be_hit_alone() {
 fn a_jump_goes_up_and_lands_on_the_floor_again() {
     let plan = Plan::new(1);
     let mut camera = Camera::new(&plan);
-    camera.enter();
+    camera.enter(&plan);
     camera.jump();
     let mut time = 0.0;
     while camera.flies() {

@@ -9,6 +9,8 @@ pub enum Doing {
     #[default]
     Stands,
     Types,
+    /// In a huddle: leans in, and now and then says something with its hands.
+    Talks,
     /// One hand up.
     Asks,
     Sleeps,
@@ -199,6 +201,11 @@ fn eyes(out: &mut Blocks, at: &Place, kind: Kind, shut: bool) {
     }
 }
 
+/// Whose turn it is in a huddle: each has a clock of its own.
+fn speaks(time: f32) -> bool {
+    (time * 0.9).sin() > 0.35
+}
+
 /// The headset of a worker at work.
 fn headset(out: &mut Blocks, at: &Place, kind: Kind) {
     let (half, top) = match kind {
@@ -228,6 +235,11 @@ fn arms(out: &mut Blocks, at: &Place, limbs: &Limbs, pose: &Pose, step: f32) {
             z = 2.4;
             let down = (pose.time * 17.0 + side * 1.3).sin() > 0.0;
             y += if down { 0.8 } else { -0.3 };
+        } else if pose.doing == Doing::Talks {
+            z = 1.8;
+            if speaks(pose.time) {
+                y += 1.6 + (pose.time * 9.0 + side * 1.6).sin() * 1.3;
+            }
         } else if pose.doing == Doing::Asks && right {
             y += 6.0 + (pose.time * 7.0).sin() * 0.9;
             x += 1.4;
@@ -263,6 +275,13 @@ pub fn person(out: &mut Blocks, at: Place, kind: Kind, pose: &Pose) {
         trunk = trunk.leaning(0.1);
     } else if pose.doing == Doing::Types {
         trunk = trunk.nodding(0.1);
+    } else if pose.doing == Doing::Talks {
+        let nod = if speaks(pose.time) {
+            (pose.time * 8.0).sin() * 0.05
+        } else {
+            0.0
+        };
+        trunk = trunk.nodding(0.16 + nod);
     }
     body(out, &trunk, kind);
     eyes(out, &trunk, kind, sleeps || pose.blinks);

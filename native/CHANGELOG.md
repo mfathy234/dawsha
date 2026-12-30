@@ -2,6 +2,26 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [Unreleased]
+
+### Added
+
+- **Huddles in the Workshop:** an agent with helpers stands round a table with them while they work, and sits down at its desk again when they are done.
+- **Notes in the Workshop:** when an agent adds a note or a task, it writes a sticky note that flies up and hangs under its shelf.
+- **A helper's card** in the Workshop reads like a terminal: what it says, each command or file, and the start of the result.
+
+### Changed
+
+- **Looking around** in the Workshop is smooth and no longer ends at the edge of the screen. Walking starts and stops softly, and you go in again where you last stood.
+- An agent stays at its desk while you type to it or have its terminal open, and goes for tea only after two minutes without work. It is back at its desk in about a second and a half.
+- Names in the Workshop no longer cover each other.
+
+### Fixed
+
+- **Settings** keeps its place when you change the window's frame, and when a session starts to need you while you are reading.
+- **The tea cart** in the Workshop no longer blocks the corridor.
+- The view inside the Workshop no longer keeps turning after you switch to another window with the mouse button down.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added

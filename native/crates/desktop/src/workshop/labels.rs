@@ -26,6 +26,11 @@ const BAR: Size = Size::new(46.0, 5.0);
 const BAR_GAP: f32 = 8.0;
 const TRACK: Color = Color::from_rgba8(255, 255, 255, 0.22);
 /// Between two plates over the same head.
+/// How far from the person, inside, names are told, and how near is too near.
+const NAMED: f32 = 100.0;
+const TOO_NEAR: f32 = 12.0;
+/// How often a plate goes up to find room.
+const LIFTS: usize = 3;
 const APART: f32 = 3.0;
 /// From inside, words farther than this are left out.
 const FAR: f32 = 150.0;
@@ -136,16 +141,18 @@ fn of_worker(
 ) -> Vec<Label> {
     let mut labels = Vec::new();
     let desk = plan.desk(man.room, man.desk).filter(|_| man.seated);
+    let near = lens.inside.map(|(x, z)| (x - man.x).hypot(z - man.z));
     let place = match desk {
+        // Inside, names stand over the heads: before the desk they would be under the person's feet.
+        _ if near.is_some() => near
+            .filter(|far| (TOO_NEAR..NAMED).contains(far))
+            .and_then(|_| lens.place([man.x, 27.0, man.z])),
         Some((x, z)) => {
             // Before its helpers, not over them.
-            let before = if worker.helpers.is_empty() {
-                27.0
-            } else {
-                57.0
-            };
-            lens.place([x, 0.0, z + before])
+            lens.place([x, 0.0, z + 27.0])
         }
+        // Before the table and who stands round it.
+        None if man.huddles() => lens.place([man.x, 0.0, man.z + 33.0]),
         None => lens.place([man.x, 17.0, man.z]),
     };
     labels.extend(place.map(|at| {
@@ -157,15 +164,19 @@ fn of_worker(
         name
     }));
     let head = lens.place([man.x, 27.0, man.z]);
-    let tasks = tasks(worker).zip(head).map(|((words, share), at)| Label {
-        share: Some(share),
-        ..label(&words, Role::Label, Color::WHITE, DARK, at)
-    });
+    let told = near.is_none_or(|far| (TOO_NEAR..NAMED).contains(&far));
+    let tasks = tasks(worker)
+        .filter(|_| told)
+        .zip(head)
+        .map(|((words, share), at)| Label {
+            share: Some(share),
+            ..label(&words, Role::Label, Color::WHITE, DARK, at)
+        });
     let under = tasks
         .as_ref()
         .map_or(0.0, |tasks| tasks.size().height + APART);
     labels.extend(tasks);
-    if let Some(words) = cry.or_else(|| worker.tag().filter(|_| man.seated)) {
+    if let Some(words) = cry.or_else(|| worker.tag()) {
         let plate = match worker.state {
             _ if cry.is_some() => PAPER,
             _ if worker.limited => REST,
@@ -206,7 +217,40 @@ pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<
         labels.extend(place.map(|(words, at)| label(words, Role::Label, INK, PAPER, at)));
     }
     debug_assert!(plan.spots.iter().all(|spot| spot.z < DEPTH));
-    labels
+    apart(labels)
+}
+
+/// What matters more keeps its place; what would cover it goes up a little, or is left out when that does not help.
+/// The first is drawn first.
+fn apart(mut labels: Vec<Label>) -> Vec<Label> {
+    labels.sort_by_key(|label| match label.plate {
+        NEEDS => 0,
+        PAPER => 1,
+        SIGN => 5,
+        DARK if label.share.is_some() => 4,
+        DARK => 3,
+        _ => 2,
+    });
+    let mut placed: Vec<Label> = Vec::with_capacity(labels.len());
+    for mut label in labels {
+        for _ in 0..=LIFTS {
+            let mine = label.bounds();
+            let met = placed.iter().map(Label::bounds);
+            match met
+                .filter(|other| other.intersects(&mine))
+                .map(|o| o.y)
+                .reduce(f32::min)
+            {
+                Some(top) => label.at.y = top - APART,
+                None => {
+                    placed.push(label);
+                    break;
+                }
+            }
+        }
+    }
+    placed.reverse();
+    placed
 }
 
 /// "E  Look at Checkout bug", over whoever stands before the person.

@@ -10,13 +10,20 @@ const FAR_ROUND: f32 = 7000.0;
 const LOW: (f32, f32) = (0.32, 0.14);
 /// How high the person's eyes are inside.
 const EYES: f32 = 21.0;
-const WALK: f32 = 52.0;
-const RUN: f32 = 92.0;
+const WALK: f32 = 58.0;
+const RUN: f32 = 110.0;
+/// How far a pixel of the mouse turns the head.
+const LOOK: f32 = 0.0034;
+/// How quickly the walk gets to its speed, and comes to rest.
+const STARTS: f32 = 14.0;
+const STOPS: f32 = 22.0;
+/// The longest part of a step that is looked at as one.
+const PART: f32 = 2.0;
 /// How fast a jump leaves the floor and how fast that is lost: about eight units high.
 const JUMP: f32 = 50.0;
 const FALL: f32 = 150.0;
 const OUTSIDE: f32 = 22.0;
-const INSIDE: f32 = 56.0;
+const INSIDE: f32 = 60.0;
 
 /// A place to look from, outside.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -74,6 +81,10 @@ pub struct Camera {
     /// How far the eyes turn away inside, so that a card does not cover who stands before them, and where to.
     aside: f32,
     aside_goal: f32,
+    /// Whether the person was inside before.
+    been: bool,
+    /// How fast the person walks now: along and across the way they look.
+    pace: (f32, f32),
     /// How high over the floor the feet are, and how fast they rise.
     feet: f32,
     rise: f32,
@@ -120,6 +131,8 @@ impl Camera {
             aside: 0.0,
             aside_goal: 0.0,
             gone: 0.0,
+            been: false,
+            pace: (0.0, 0.0),
             feet: 0.0,
             rise: 0.0,
         }
@@ -130,7 +143,7 @@ impl Camera {
         self.home = home(plan, self.open);
         self.goal.at = self.home.at;
         if !plan.is_free(self.x, self.z) {
-            self.enter();
+            self.start();
         }
     }
 
@@ -154,11 +167,19 @@ impl Camera {
         self.goal = self.home;
     }
 
-    /// Stands at the left end of the corridor.
-    pub fn enter(&mut self) {
+    /// Goes in where the person last stood, or at the left end of the corridor.
+    pub fn enter(&mut self, plan: &Plan) {
+        self.pace = (0.0, 0.0);
+        if !(self.been && plan.is_free(self.x, self.z)) {
+            self.start();
+        }
+    }
+
+    fn start(&mut self) {
+        self.been = true;
         (self.x, self.z) = (12.0, CORRIDOR - 4.0);
         (self.heading, self.tilt, self.gone) = (FRAC_PI_2, -0.1, 0.0);
-        (self.feet, self.rise) = (0.0, 0.0);
+        (self.feet, self.rise, self.pace) = (0.0, 0.0, (0.0, 0.0));
     }
 
     pub fn spin(&mut self, dx: f32, dy: f32) {
@@ -168,8 +189,8 @@ impl Camera {
     }
 
     pub fn glance(&mut self, dx: f32, dy: f32) {
-        self.heading -= dx * 0.0045;
-        self.tilt = (self.tilt - dy * 0.004).clamp(-0.8, 0.6);
+        self.heading -= dx * LOOK;
+        self.tilt = (self.tilt - dy * LOOK).clamp(-1.1, 0.9);
     }
 
     pub fn closer(&mut self, by: f32) {
@@ -227,24 +248,50 @@ impl Camera {
         let way = |on: bool, off: bool| f32::from(u8::from(on)) - f32::from(u8::from(off));
         self.heading += way(keys.turn_left, keys.turn_right) * dt * 2.1;
         let (ahead, side) = (way(keys.ahead, keys.back), way(keys.right, keys.left));
-        let long = ahead.hypot(side);
-        if long < 0.5 {
+        let long = ahead.hypot(side).max(1.0);
+        let fast = if keys.run { RUN } else { WALK } / long;
+        let goal = (ahead * fast, side * fast);
+        let rests = goal == (0.0, 0.0);
+        let share = 1.0 - (-dt * if rests { STOPS } else { STARTS }).exp();
+        self.pace.0 += (goal.0 - self.pace.0) * share;
+        self.pace.1 += (goal.1 - self.pace.1) * share;
+        if rests && self.pace.0.hypot(self.pace.1) < 1.0 {
+            self.pace = (0.0, 0.0);
             return;
         }
-        let far = if keys.run { RUN } else { WALK } * dt / long;
+        let (ahead, side) = (self.pace.0 * dt, self.pace.1 * dt);
+        // In short parts, or a slow picture would carry the person through a wall.
+        let parts = (ahead.hypot(side) / PART).ceil().max(1.0);
+        for _ in 0..parts as u32 {
+            self.walk((ahead / parts, side / parts), plan);
+        }
+    }
+
+    fn walk(&mut self, (ahead, side): (f32, f32), plan: &Plan) {
         let (s, c) = self.heading.sin_cos();
-        let (dx, dz) = ((s * ahead - c * side) * far, (c * ahead + s * side) * far);
-        if plan.is_free(self.x + dx, self.z) {
+        let (dx, dz) = (s * ahead - c * side, c * ahead + s * side);
+        // Whoever stands in something, because it was put there just now, may walk out of it.
+        let stuck = !plan.is_free(self.x, self.z);
+        if stuck || plan.is_free(self.x + dx, self.z) {
             self.x += dx;
         }
-        if plan.is_free(self.x, self.z + dz) {
+        if stuck || plan.is_free(self.x, self.z + dz) {
             self.z += dz;
         }
-        self.gone += far * long;
+        if stuck {
+            self.x = self.x.clamp(6.0, plan.width - 6.0);
+            self.z = self.z.clamp(6.0, super::building::DEPTH - 7.0);
+        }
+        self.gone += ahead.hypot(side);
+    }
+
+    /// Whether the person still walks, also after the last key went up.
+    pub fn walks(&self) -> bool {
+        self.pace != (0.0, 0.0)
     }
 
     /// Glides towards where it should be. `still` is there at once.
-    pub fn step(&mut self, dt: f32, walking: bool, still: bool) {
+    pub fn step(&mut self, dt: f32, walking: bool, held: bool, still: bool) {
         let share = |speed: f32| {
             if still {
                 1.0
@@ -252,7 +299,8 @@ impl Camera {
                 1.0 - (-dt * speed).exp()
             }
         };
-        let near = share(5.0);
+        // In the hand it follows the mouse at once; by itself it glides.
+        let near = share(if held { 30.0 } else { 6.0 });
         let to = |a: f32, b: f32| a + (b - a) * near;
         self.now = View {
             around: to(self.now.around, self.goal.around),
@@ -266,7 +314,7 @@ impl Camera {
             self.fall(dt);
         }
         let end = if walking { 1.0 } else { 0.0 };
-        self.inside += (end - self.inside) * share(4.5);
+        self.inside += (end - self.inside) * share(6.5);
         if (end - self.inside).abs() < 0.002 {
             self.inside = end;
         }
@@ -277,7 +325,8 @@ impl Camera {
 
     /// The up and down of the person's steps, from -1 to 1.
     pub fn sway(&self) -> f32 {
-        (self.gone * 0.45).sin()
+        let fast = (self.pace.0.hypot(self.pace.1) / WALK).min(1.0);
+        (self.gone * 0.28).sin() * fast
     }
 
     /// Whether it is still on its way.
@@ -296,13 +345,15 @@ impl Camera {
         self.now.around
     }
 
-    pub fn sight(&self, plan: &Plan, aspect: f32) -> Sight {
+    /// `still` leaves out the up and down of the steps.
+    pub fn sight(&self, plan: &Plan, aspect: f32, still: bool) -> Sight {
+        let sway = if still { 0.0 } else { self.sway() * 0.3 };
         let (s, c) = self.now.around.sin_cos();
         let (up, flat) = self.now.above.sin_cos();
         let away = away(plan, aspect, self.now.zoom);
         let out = [s * flat * away, up * away, c * flat * away];
         let outside = [0, 1, 2].map(|i| self.now.at[i] + out[i]);
-        let within = [self.x, EYES + self.feet + self.sway() * 0.35, self.z];
+        let within = [self.x, EYES + self.feet + sway, self.z];
         let (hs, hc) = (self.heading - self.aside).sin_cos();
         let (ts, tc) = self.tilt.sin_cos();
         let eye = lerp(outside, within, self.inside);

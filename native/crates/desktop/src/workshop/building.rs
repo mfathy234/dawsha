@@ -15,7 +15,11 @@ pub const DEPTH: f32 = 148.0;
 pub const DESK_X: [f32; 2] = [54.0, 128.0];
 /// The free way between them.
 pub const AISLE: f32 = 88.0;
-pub const CORRIDOR: f32 = 72.0;
+pub const CORRIDOR: f32 = 70.0;
+/// How far from the wall behind it a worker sits at a desk.
+pub const SEAT: f32 = 5.0;
+/// How much nearer to the windows than drawn the cart stands, so there is a way past it.
+const ASIDE: f32 = 1.5;
 
 /// A place in the building for one room.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -79,7 +83,7 @@ impl Plan {
     }
 
     fn walls(&self) -> Vec<[f32; 4]> {
-        let mut solid = vec![[self.cart, 72.0, self.cart + 24.0, 82.0]];
+        let mut solid = vec![[self.cart, 76.0, self.cart + 24.0, 83.5]];
         for spot in &self.spots {
             let (x, z) = (spot.x, spot.z);
             if spot.room.is_some() {
@@ -99,7 +103,7 @@ impl Plan {
 
     /// Whether a person can stand here.
     pub fn is_free(&self, x: f32, z: f32) -> bool {
-        const GAP: f32 = 3.0;
+        const GAP: f32 = 2.0;
         x > 5.0
             && x < self.width - 5.0
             && z > 5.0
@@ -119,7 +123,7 @@ impl Plan {
     pub fn way_in(&self, room: usize, desk: usize) -> Option<[(f32, f32); 3]> {
         let spot = self.spots.iter().find(|spot| spot.room == Some(room))?;
         let aisle = spot.x + AISLE;
-        let seat = spot.z + 5.0;
+        let seat = spot.z + SEAT;
         Some([
             (aisle, CORRIDOR),
             (aisle, seat),
@@ -181,7 +185,7 @@ pub fn shell(plan: &Plan, rooms: &[Room], made: &Made<'_>) -> Shell {
     };
     style.base(&mut mason, plan.width, made.round);
     style.corridor(&mut mason, plan.width);
-    style.cart(&mut mason, plan.cart);
+    mason.at([0.0, 0.0, ASIDE], [0.0; 3], |m| style.cart(m, plan.cart));
     style.cushion(&mut mason, plan.cushion.0, plan.cushion.1);
     let mut lights = Lights::default();
     for (at, spot) in (0u8..).zip(&plan.spots) {

@@ -91,6 +91,9 @@ fn worker(app: &App, session: &crate::frame::model::Session, pane: &Pane) -> Wor
         kind: pane.kind,
         state: session.state,
         limited: super::limit_switch::is_limited(app, id),
+        notes: app.notes_by.get(&id).copied().unwrap_or(0),
+        kept: app.pr_watch.typed.contains(&id)
+            || app.workshop.picked == Some(Who::lead(session.id)),
         done: steps.map_or(0, |steps| steps.done),
         total: steps.map_or(0, |steps| steps.total),
         helpers: super::news::at_work(app, session.id),

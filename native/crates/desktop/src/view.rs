@@ -280,17 +280,17 @@ pub(crate) fn frame_row_filled(app: &App) -> bool {
         || (app.layout != Layout::Files && !top_bar::limits::usage(app).is_empty())
 }
 
-/// The page, with the Sidebar frame's slim row over it or over its tab row.
+/// The page, with the Sidebar frame's slim row over it or over its tab row. The same two layers whatever the frame and
+/// the row's height, so that a page keeps its place (how far it is scrolled, what is being typed) when they change.
 fn framed<'a>(app: &'a App, p: Palette, page: Element<'a, Msg>) -> Element<'a, Msg> {
-    if !app.settings.appearance.framed() {
-        return page;
-    }
-    let bar = top_bar::frame_bar(app, p);
-    if app.top_height() > 0.0 {
-        column![bar, page].width(Length::Fill).into()
+    let framed = app.settings.appearance.framed();
+    let (bar, under) = if framed {
+        (top_bar::frame_bar(app, p), app.top_height())
     } else {
-        stack![page, bar].width(Length::Fill).into()
-    }
+        (iced::widget::Space::new().into(), 0.0)
+    };
+    let page = container(page).padding(Padding::ZERO.top(under));
+    stack![page, bar].width(Length::Fill).into()
 }
 
 /// Everything drawn over the page, bottom first: menus, dialogs, pickers, notices and the palette.
@@ -815,8 +815,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
             .align_x(iced::alignment::Horizontal::Right)
             .into();
     }
+    // An empty place where the top bar is not, so the page under it is the same one in both frames.
     let content = if app.settings.appearance.framed() {
-        column![]
+        column![iced::widget::Space::new()]
     } else {
         column![top_bar(app, p)]
     };
