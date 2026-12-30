@@ -129,15 +129,26 @@ impl<'a> Fit<'a> {
 
     /// A point on the front of the trunk, `off` in front of it.
     pub fn front(&self, x: f32, y: f32, off: f32) -> V3 {
+        const STEP: f32 = 0.004;
+        // Which way the cloth faces there, so that a layer stands off it and not only before it.
+        let lean = |a: f32, b: f32| ((a - b) / (2.0 * STEP)).clamp(-1.6, 1.6);
+        let across = lean(self.depth(x + STEP, y), self.depth(x - STEP, y));
+        let up = lean(self.depth(x, y + STEP), self.depth(x, y - STEP));
+        let long = (1.0 + across * across + up * up).sqrt();
+        [
+            x - across / long * off,
+            y - up / long * off,
+            self.depth(x, y) + off / long,
+        ]
+    }
+
+    /// How far forward the front of the trunk is.
+    fn depth(&self, x: f32, y: f32) -> f32 {
         let wide = table(&self.rows, y, 1);
         let deep = table(&self.rows, y, 2);
         let middle = table(&self.rows, y, 3);
-        let u = (x.abs() / wide).clamp(0.0, 0.999);
-        [
-            x,
-            y,
-            middle + deep * (1.0 - u.powf(2.5)).powf(1.0 / 2.5) + off,
-        ]
+        let u = (x.abs() / wide).clamp(0.0, 0.92);
+        middle + deep * (1.0 - u.powf(2.5)).powf(1.0 / 2.5)
     }
 
     /// The height of the shoulder's slope, `x` from the middle.
