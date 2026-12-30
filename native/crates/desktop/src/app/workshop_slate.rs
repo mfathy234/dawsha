@@ -101,7 +101,7 @@ fn agents(rooms: &[Room]) -> Vec<Row> {
                 None if worker.total > 0 => format!("{done} of {}", worker.total),
                 None => state.to_string(),
             },
-            share: (worker.total > 0).then(|| done as f32 / worker.total as f32),
+            share: (worker.total > 0).then_some(done as f32 / worker.total as f32),
             needs: worker.state == State::Needs,
         }
     })
