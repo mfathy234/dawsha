@@ -45,6 +45,8 @@ pub mod chat_thread;
 pub mod chat_view_state;
 pub mod chats;
 pub mod check_finder;
+pub mod clash;
+mod clash_scan;
 pub mod claude_status;
 pub mod cleanup_rows;
 pub mod cli;

@@ -38,6 +38,7 @@ pub mod chat_select;
 pub mod chat_sent;
 mod chat_switch;
 pub mod chat_view;
+pub mod clash;
 pub mod cleanup_nudge;
 pub mod clips;
 mod companion;
@@ -993,6 +994,7 @@ pub struct App {
     pub worktree_launch: bool,
     /// The pull request watch of the agent sessions: the worker, the states and the armed merges.
     pub pr_watch: crate::pr_watch_ui::PrWatchState,
+    pub clash: crate::clash::Clashes,
     /// The branch picker of "In a new worktree", while it is open.
     pub branch_picker: Option<crate::worktree_picker::BranchPicker>,
     /// Setup commands running in new worktrees; each starts its agent when it succeeds.
@@ -1460,6 +1462,7 @@ pub enum Msg {
     Knowledge(knowledge::KnowledgeMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
+    Clash(clash::ClashMsg),
     OrchInbox(crate::inbox_items::InboxMsg),
     /// What agents added to the inbox was written.
     InboxSaved(Result<(), String>),
@@ -2554,6 +2557,7 @@ impl App {
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
+            clash: crate::clash::Clashes::default(),
             branch_picker: None,
             setup_runs: Vec::new(),
             setup_command_editor,
@@ -3403,6 +3407,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 .map(|(request, reply)| crate::cli::handle(app, request, reply))
                 .collect::<Vec<_>>();
             cli_tasks.push(context_watch::tick(app));
+            clash::tick(app, std::time::Instant::now());
             self::remote::tick(app);
             let rules_startup =
                 if app.agent_settings.rules_info.is_none() && !app.agent_settings.loading {
@@ -3580,6 +3585,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Files(message) => return files_update(app, message),
         Msg::Http(message) => return http::update(app, message),
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
+        Msg::Clash(message) => return clash::update(app, message),
         Msg::PaneSessions(found) => return sessions_found(app, found),
         Msg::OpsRead { generation, result } => return ops::loaded(app, generation, result),
         Msg::TogglePanel => {

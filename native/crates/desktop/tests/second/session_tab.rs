@@ -9,6 +9,7 @@ fn edit(at: i64, path: &str, whole: bool, deleted: bool) -> TimelineEvent {
         pieces: Vec::new(),
         whole,
         deleted,
+        ..EditChange::default()
     });
     event
 }

@@ -704,6 +704,8 @@ pub struct Settings {
     pub notify_todo_stuck: bool,
     /// Whether pull requests of open sessions are checked.
     pub watch_pull_requests: bool,
+    /// Whether two sessions that change one file are told apart on their panes.
+    pub warn_shared_file: bool,
     /// Prompts kept by name for every chat.
     pub saved_prompts: Vec<SavedPrompt>,
     /// Whether a session's tag word takes the tag's colour.
@@ -968,6 +970,7 @@ impl Default for Settings {
             notify_todo_done: true,
             notify_todo_stuck: true,
             watch_pull_requests: true,
+            warn_shared_file: true,
             saved_prompts: Vec::new(),
             color_sessions_by_tag: true,
             clipboard_history: true,
@@ -1269,6 +1272,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         ("notifyTodoDone", &mut settings.notify_todo_done),
         ("notifyTodoStuck", &mut settings.notify_todo_stuck),
         ("watchPullRequests", &mut settings.watch_pull_requests),
+        ("warnSharedFile", &mut settings.warn_shared_file),
     ] {
         if let Some(value) = obj.get(key) {
             match value.as_bool() {
@@ -1899,6 +1903,7 @@ pub fn to_json(settings: &Settings) -> String {
         "notifyTodoDone": settings.notify_todo_done,
         "notifyTodoStuck": settings.notify_todo_stuck,
         "watchPullRequests": settings.watch_pull_requests,
+        "warnSharedFile": settings.warn_shared_file,
         "savedPrompts": crate::saved_prompts::to_value(&settings.saved_prompts),
         "colorSessionsByTag": settings.color_sessions_by_tag,
         "clipboardHistory": settings.clipboard_history,

@@ -158,6 +158,7 @@ pub enum SettingsMsg {
     TodoStuck(bool),
     /// Whether pull requests of open sessions are checked.
     WatchPulls(bool),
+    SharedFile(bool),
     /// Whether installed builds look for new versions by themselves.
     AutoUpdateCheck(bool),
     /// Stable releases only, or pre-releases too.
@@ -248,6 +249,7 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         SettingsMsg::TodoDone(on) => super::change_settings(app, |s| s.notify_todo_done = on),
         SettingsMsg::TodoStuck(on) => super::change_settings(app, |s| s.notify_todo_stuck = on),
         SettingsMsg::WatchPulls(on) => super::change_settings(app, |s| s.watch_pull_requests = on),
+        SettingsMsg::SharedFile(on) => super::change_settings(app, |s| s.warn_shared_file = on),
         SettingsMsg::AutoUpdateCheck(on) => {
             super::change_settings(app, |s| s.auto_update_check = on)
         }
