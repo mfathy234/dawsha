@@ -525,9 +525,11 @@ mod tests {
             claude_dirs: Vec::new(),
             agy_dirs: Vec::new(),
         };
+        let program = folder.join("codex.exe");
+        std::fs::write(&program, "made up").expect("made-up program");
         let command = command_at(
             &request,
-            Some("C:/codex.exe"),
+            Some(&program.to_string_lossy()),
             &search,
             &folder.join("markers.json"),
             Some(&checked),

@@ -245,6 +245,7 @@ mod tests {
     use super::*;
     use crate::missions_ui::locator::Search;
     use std::path::PathBuf;
+    use std::time::SystemTime;
 
     fn search() -> Search {
         Search {
@@ -273,8 +274,11 @@ mod tests {
             account: None,
             model: None,
         };
-        let claude = command_at(&base, Some("C:/claude.exe"), &search(), &marker_file, None)
-            .expect("Claude command");
+        let program = marker_file.with_extension("exe");
+        std::fs::write(&program, "made up").expect("made-up program");
+        let named = program.to_string_lossy();
+        let claude =
+            command_at(&base, Some(&named), &search(), &marker_file, None).expect("Claude command");
         assert_eq!(
             claude.args,
             [
@@ -298,6 +302,7 @@ mod tests {
         );
         assert_eq!(load_markers(&marker_file).expect("saved marker").len(), 1);
         let _ = std::fs::remove_file(marker_file);
+        let _ = std::fs::remove_file(program);
     }
 
     #[test]
