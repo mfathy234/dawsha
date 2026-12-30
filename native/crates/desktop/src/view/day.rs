@@ -136,6 +136,8 @@ fn scene<'a>(app: &App, look: &Look, day: &Day) -> Element<'a, Msg> {
         .map_or(12, |time| time.hour());
     let chosen = app.settings.workshop;
     let view = View {
+        plans: Vec::new(),
+        stand: None,
         rooms: office(app, day, at),
         day: (6..18).contains(&hour) && chosen.light.is_day(look.light),
         decor: chosen.decor,

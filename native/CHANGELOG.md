@@ -6,6 +6,8 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Added
 
+- **Planning room:** every open Orchestrator run gets a room in the Workshop, with a board of Waiting, Working, Checking and Done. A helper carries a card when its task really moves. Agree to the plan, answer a question or review the result from beside it.
+- **White office:** agents with nothing to do chat at the coffee cart, look out of the window and stretch at the desk, and go back the moment they get a message. Less motion turns it off.
 - **Spacing** in Settings, Terminal: Compact, Normal or Roomy rows, in every theme. Roomy gives lined paper the rows it had in 2.1.2.
 - **The day in 30 seconds:** play back what your agents did today or on an earlier day, from Home or the command palette. Dawsha keeps names, projects, states, times and merged pull requests on this PC for 30 days, never messages or commands. Stop or delete the record in Settings, Sessions.
 - **Flat Workshop:** the same rooms and agents on a plain page, with Allow, Deny, tasks and helpers. Choose it with View, 3D or Flat. It shows every open session, and a PC that cannot draw the 3D view gets it by itself.
@@ -14,6 +16,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 ### Changed
 
 - **White office:** every agent wears a larger badge with the logo of Claude, Codex or Antigravity, so you can tell them apart from across the room.
+- **White office:** hands have separate fingers.
 - **White office:** nobody wears a headscarf any more. A session whose person did gets another look.
 - **Notebook:** rows of the lined terminal are closer together, so about 30% more fits on the screen. The text keeps its size.
 
