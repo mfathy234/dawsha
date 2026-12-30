@@ -47,6 +47,8 @@ pub enum StageMsg {
     Type,
     /// Somebody else stands before the person now, or nobody.
     Near(Option<Who>),
+    /// This PC cannot draw the 3D view.
+    NoCard,
 }
 
 /// What to show.
@@ -611,7 +613,7 @@ impl<M> Widget<M, Theme, Renderer> for Stage<'_, M> {
         event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        _renderer: &Renderer,
+        renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Sent<'_, M>,
         _viewport: &Rectangle,
@@ -621,6 +623,10 @@ impl<M> Widget<M, Theme, Renderer> for Stage<'_, M> {
         match event {
             Event::Window(window::Event::RedrawRequested(now)) => {
                 if bounds.width < 1.0 || bounds.height < 1.0 {
+                    return;
+                }
+                if matches!(renderer, Renderer::Secondary(_)) {
+                    shell.publish((self.on)(StageMsg::NoCard));
                     return;
                 }
                 if let Some(wait) = state.advance(&self.view, bounds, *now) {

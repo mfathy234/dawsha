@@ -96,6 +96,7 @@ fn setting_label(key: &str) -> &str {
         "companion" => "Companion look and behaviour",
         "newsShow" => "Tell me when something finishes",
         "newsWhere" => "Where the companion's news shows",
+        "workshopView" => "Workshop view",
         "workshopLook" => "Workshop look",
         "workshopScenery" => "Workshop scenery",
         "workshopLight" => "Workshop light",

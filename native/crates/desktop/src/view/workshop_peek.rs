@@ -30,7 +30,7 @@ fn send(message: WorkshopMsg) -> Msg {
 }
 
 /// How a worker does, in words and in the colour its state has everywhere.
-fn doing(worker: &Worker) -> (&'static str, Tone) {
+pub(super) fn doing(worker: &Worker) -> (&'static str, Tone) {
     match worker.state {
         _ if worker.limited => ("Waits for its limit", Tone::Muted),
         State::Needs => ("Needs you", Tone::Needs),
@@ -73,7 +73,7 @@ fn close<'a>(look: &Look, tip: &'static str) -> Element<'a, Msg> {
 }
 
 /// The rows as a terminal of this width prints them.
-fn printed<'a>(
+pub(super) fn printed<'a>(
     app: &App,
     look: &Look,
     kind: Agent,

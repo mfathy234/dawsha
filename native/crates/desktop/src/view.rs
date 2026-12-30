@@ -218,6 +218,7 @@ mod work;
 mod work_releases;
 mod work_releases_cards;
 mod workshop;
+mod workshop_flat;
 mod workshop_peek;
 pub(crate) mod workshop_review;
 

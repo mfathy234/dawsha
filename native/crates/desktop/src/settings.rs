@@ -730,7 +730,7 @@ pub struct Settings {
     pub pip: crate::companion_prefs::PipPrefs,
     /// Whether and where the companion's news is told.
     pub news: crate::news::NewsPrefs,
-    /// The Workshop's look, scenery and hour.
+    /// The Workshop's view, look, scenery and hour.
     pub workshop: crate::workshop::Choices,
     /// Home's cards: which show, their order and sizes.
     pub home_layout: crate::home_layout::HomeLayout,
@@ -1392,6 +1392,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         place: crate::news::Place::from_id(word("newsWhere")),
     };
     settings.workshop = crate::workshop::Choices {
+        view: crate::workshop::Mode::from_id(word("workshopView")),
         decor: crate::workshop::Decor::from_id(word("workshopLook")),
         scenery: crate::workshop::Scenery::from_id(word("workshopScenery")),
         light: crate::workshop::Light::from_id(word("workshopLight")),
@@ -1980,6 +1981,7 @@ pub fn to_json(settings: &Settings) -> String {
     val["tellEarly"] = settings.tell_early.to_json();
     val["newsShow"] = settings.news.show.id().into();
     val["newsWhere"] = settings.news.place.id().into();
+    val["workshopView"] = settings.workshop.view.id().into();
     val["workshopLook"] = settings.workshop.decor.id().into();
     val["workshopScenery"] = settings.workshop.scenery.id().into();
     val["workshopLight"] = settings.workshop.light.id().into();

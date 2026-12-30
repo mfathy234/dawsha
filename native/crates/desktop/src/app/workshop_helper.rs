@@ -68,7 +68,7 @@ fn on_screen(app: &App) -> Option<Who> {
         return None;
     }
     let near = app.workshop.near.filter(|_| app.workshop.walking);
-    let who = app.workshop.picked.or(near)?;
+    let who = app.workshop.picked.or(app.workshop.seat).or(near)?;
     who.helper.map(|_| who)
 }
 

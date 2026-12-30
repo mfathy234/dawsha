@@ -36,7 +36,7 @@ mod walker;
 mod weapon;
 mod world;
 
-pub use choice::{Choices, Decor, Light, Scenery};
+pub use choice::{Choices, Decor, Light, Mode, Scenery};
 pub use facts::{Helper, Room, Who, Worker};
 pub use review::Review;
 pub use stage::{stage, StageMsg, View};
