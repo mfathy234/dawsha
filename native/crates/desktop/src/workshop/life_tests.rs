@@ -1,8 +1,10 @@
 use super::building::Plan;
+use super::camera::Camera;
 use super::crew::{pose, Crew};
 use super::facts::{Room, Worker};
 use super::leisure::window;
 use super::looks::style;
+use super::math::project;
 use super::people::Doing;
 use super::planners::Planners;
 use super::planning::{self, Board, Card, Column, SEATS};
@@ -132,7 +134,7 @@ fn no_run_means_no_room_and_a_room_leaves_every_place_free_to_stand_on() {
                 assert!(spot.upper, "{decor:?}: the board needs the long wall");
                 let (x, z) = (spot.x, spot.z);
                 let mut places = vec![planning::door(x, z)[1]];
-                places.extend([false, true].map(|close| planning::stand(x, z, close).0));
+                places.extend([false, true].map(|close| planning::stand(x, z, close).at));
                 places.extend(Column::ALL.map(|column| planning::before(x, z, column)));
                 let (lx, lz, _) = planning::lead(x, z);
                 places.push((lx, lz));
@@ -229,4 +231,32 @@ fn finished_work_is_a_stretch_for_people_only_and_less_motion_keeps_todays_place
         [1, 2, 3, 4].map(at)
     };
     assert_eq!(places(true), places(false));
+}
+
+#[test]
+fn both_standing_places_show_the_board_from_end_to_end_in_a_wide_and_a_narrow_picture() {
+    let plan = Plan::with_boards(1, 1, style(Decor::Office));
+    let spot = plan.spots.iter().find(|spot| spot.board == Some(0));
+    let spot = spot.expect("the run has a room");
+    // The picture beside the panel in a window of 1480 by 810 and of 1100 by 600, a very wide one and a narrow one.
+    let pictures = [
+        (1070.0, 640.0),
+        (690.0, 430.0),
+        (1480.0, 500.0),
+        (600.0, 500.0),
+    ];
+    for (wide, high) in pictures {
+        for close in [false, true] {
+            let to = planning::stand(spot.x, spot.z, close);
+            let mut camera = Camera::new(&plan);
+            camera.inside = 1.0;
+            camera.stand(to.at, (to.heading, to.tilt), to.wide);
+            let sight = camera.sight(&plan, wide / high, true);
+            for corner in planning::corners(spot.x, spot.z) {
+                let (x, y) = project(&sight.lens, corner).expect("before the eyes");
+                let shown = (0.02..0.98).contains(&x) && (0.02..0.98).contains(&y);
+                assert!(shown, "{wide} by {high}, close {close}: {x} {y}");
+            }
+        }
+    }
 }

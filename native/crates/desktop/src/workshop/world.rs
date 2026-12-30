@@ -8,6 +8,7 @@ use super::crew::Crew;
 use super::darts::Darts;
 use super::facts::Who;
 use super::figure::pose::Act;
+use super::keep;
 use super::labels::{self, Label, Lens};
 use super::looks::style;
 use super::math::V3;
@@ -64,6 +65,13 @@ pub struct World {
     pub time: f32,
     /// Who is in the planning rooms.
     pub planners: Planners,
+    /// The runs that have a planning room, in the order of their rooms.
+    runs: Vec<u64>,
+}
+
+/// The runs of the planning rooms of this view.
+fn runs(view: &View) -> Vec<u64> {
+    view.plans.iter().map(|board| board.key).collect()
 }
 
 /// Changes when the walls have to be built again.
@@ -120,6 +128,7 @@ impl World {
         let shell = shell(&plan, &view.rooms, &made(view));
         Self {
             planners: Planners::default(),
+            runs: runs(view),
             hash: building_hash(view),
             still: Arc::new(shell.solid.clone()),
             crew: Crew::of(style(view.decor).people()),
@@ -167,17 +176,29 @@ impl World {
         self.still = Arc::new(self.shell.solid.clone());
         self.hash = hash;
         self.darts.clear();
+        // The person stays in the room they stand in, also when it moves; never back to the door.
+        let runs = runs(view);
+        let stood = (self.camera.x, self.camera.z);
+        let stays = keep::place((&self.plan, &self.runs), (&plan, &runs), stood);
+        self.camera.carry(stays.unwrap_or(stood));
+        self.runs = runs;
         if plan.spots != self.plan.spots {
             self.camera.rebuilt(&plan);
             self.cat = Cat::new(&plan);
             self.crew.rebuilt();
         } else if !plan.is_free(self.camera.x, self.camera.z) {
-            // Another look put something where the person stands.
+            // Another look left no place near where the person stands.
             self.camera.rebuilt(&plan);
         }
         self.camera
             .look_round(&plan, view.scenery != super::Scenery::None);
         self.plan = plan;
+    }
+
+    /// Whether the person stands in a planning room: there they hold no toy.
+    pub fn plans(&self) -> bool {
+        let (x, z) = (self.camera.x, self.camera.z);
+        self.camera.inside > 0.5 && self.plan.board_at(x, z).is_some()
     }
 
     /// How far a place is from the person, when it is within `reach` and straight enough before them.
@@ -274,25 +295,6 @@ impl World {
                 labels::hint(lens, &format!("Look at {name}"), [x, high, z])
             }
         }
-    }
-
-    /// What the cards on the boards say, each where it hangs.
-    pub fn card_words(&self, view: &View) -> Vec<labels::CardWords> {
-        let mut all = Vec::new();
-        for board in &view.plans {
-            for card in &board.cards {
-                if let Some(([x, y, z], _)) = self.planners.hangs(board, card) {
-                    all.push(labels::CardWords {
-                        words: card.title.clone(),
-                        note: card.note.clone(),
-                        at: [x, y, z + 0.4],
-                        asks: card.asks,
-                        key: card.key,
-                    });
-                }
-            }
-        }
-        all
     }
 
     /// Who is under a click.

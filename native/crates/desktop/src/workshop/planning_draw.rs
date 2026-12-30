@@ -2,11 +2,12 @@
 //! the room.
 
 use super::blocks::{chance, Blocks, Place};
+use super::camera::Sight;
 use super::people::{self, Doing, Pose};
 use super::persons::{self, Flesh};
 use super::picture::{notebook, Moment};
 use super::planners::{Does, Figure, Lifted};
-use super::planning::{table_top, Card, Column, CARD, INK};
+use super::planning::{legible, table_top, Card, Column, CARD, INK};
 use crate::pane::Kind;
 
 /// A card that waits for the person, and its frame.
@@ -16,7 +17,7 @@ const WAITS: u32 = 0xff_f6d8;
 const PLAIN: u32 = 0xff_ffff;
 const NOTE: u32 = 0x8f_a39b;
 /// Nearer than this to the eyes somebody is not drawn.
-const TOO_NEAR: f32 = 9.0;
+pub const TOO_NEAR: f32 = 9.0;
 /// How thick a card is.
 const THICK: f32 = 0.25;
 
@@ -38,8 +39,9 @@ fn mark(kind: Kind) -> u32 {
     }
 }
 
-/// A card on the board. Its words are strokes here; whoever stands near reads them over it.
-fn hung(out: &mut Blocks, card: &Card, [x, y, z]: [f32; 3], high: f32) {
+/// A card on the board. Its words are strokes from far away; `read` leaves them out, for the words are printed on
+/// it then.
+fn hung(out: &mut Blocks, card: &Card, ([x, y, z], high): ([f32; 3], f32), read: bool) {
     let at = Place::HERE.moved(x, y - high / 2.0, z);
     let half = CARD.0 / 2.0;
     out.solid(&at, [-half, 0.0, 0.0, CARD.0, high, THICK], paper(card));
@@ -59,6 +61,9 @@ fn hung(out: &mut Blocks, card: &Card, [x, y, z]: [f32; 3], high: f32) {
         [-half + 1.2, top, THICK, 1.1, 1.1, 0.1],
         mark(card.kind),
     );
+    if read {
+        return;
+    }
     let long = 8.0 + chance((card.key % 97) as f32) * 11.0;
     out.solid(&at, [-half + 3.2, top + 0.2, THICK, long, 0.7, 0.08], INK);
     if high > 3.0 {
@@ -111,11 +116,17 @@ fn person(moment: &Moment, solid: &mut Blocks, flesh: &mut Flesh, one: &Figure) 
 }
 
 /// Everything of the planning rooms that this moment has.
-pub fn draw(moment: &Moment, solid: &mut Blocks, flesh: &mut Flesh) {
-    for board in moment.plans {
+pub fn draw(moment: &Moment, sight: &Sight, solid: &mut Blocks, flesh: &mut Flesh) {
+    let eye = (moment.camera.x, moment.camera.z);
+    // Only the board of the room the person stands in is read.
+    let within = moment.camera.inside > 0.5;
+    let here = moment.plan.board_at(eye.0, eye.1).filter(|_| within);
+    for (at, board) in moment.plans.iter().enumerate() {
+        let read =
+            |card: [f32; 3]| here == Some(at) && legible(eye, card, moment.high, sight.glass[2]);
         for card in &board.cards {
-            if let Some((at, high)) = moment.planners.hangs(board, card) {
-                hung(solid, card, at, high);
+            if let Some(hangs) = moment.planners.hangs(board, card) {
+                hung(solid, card, hangs, read(hangs.0));
             } else if let Some(lifted) = moment.planners.lifted(board, card) {
                 carried(solid, card, &lifted);
             }

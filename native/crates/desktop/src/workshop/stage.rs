@@ -192,8 +192,8 @@ impl State {
             let at = view.plans.iter().position(|board| board.key == run);
             let mut spots = world.plan.spots.iter();
             if let Some(spot) = spots.find(|spot| at.is_some() && spot.board == at) {
-                let (at, heading, tilt) = planning::stand(spot.x, spot.z, close);
-                world.camera.stand(at, heading, tilt);
+                let to = planning::stand(spot.x, spot.z, close);
+                world.camera.stand(to.at, (to.heading, to.tilt), to.wide);
                 // The mouse stays the person's, for the panel beside the picture.
                 self.free = true;
             }
@@ -373,6 +373,7 @@ impl State {
             lively: busy && !view.still,
             plans: &view.plans,
             planners: &world.planners,
+            high: bounds.height,
         };
         self.stamp += 1;
         let frame = moment.frame(&sight, self.stamp);
@@ -381,7 +382,7 @@ impl State {
         let mut words = labels::labels(&lens, &world.plan, told, &world.crew);
         let near = self.near.filter(|_| view.picked.is_none());
         self.eases = self.lifts.ease(&mut words, dt, view.still);
-        words.extend(labels::cards(&lens, &world.card_words(view)));
+        words.extend(super::card_print::prints(&lens, world, view));
         words.extend(near.and_then(|near| world.hint(view, near, &lens)));
         self.labels = words;
         self.frame = Some(Arc::new(frame));
@@ -404,7 +405,8 @@ impl State {
     }
 
     fn swing(&mut self) {
-        if let Some(world) = &mut self.world {
+        // Not in a planning room: there the hands are empty.
+        if let Some(world) = self.world.as_mut().filter(|world| !world.plans()) {
             world.weapon.hit();
         }
     }

@@ -31,6 +31,8 @@ const JUMP: f32 = 50.0;
 const FALL: f32 = 150.0;
 const OUTSIDE: f32 = 22.0;
 const INSIDE: f32 = 60.0;
+/// The widest the lens opens for a place that has to show something long from near by.
+const WIDEST: f32 = 100.0;
 
 /// A place to look from, outside.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,6 +102,8 @@ pub struct Camera {
     rise: f32,
     /// Whether something stands round the building: then the first view is lower, to show it.
     open: bool,
+    /// How much the place the person was put at has to show to each side, at one step away; 0 once they walk on.
+    wide: f32,
 }
 
 fn home(plan: &Plan, open: bool) -> View {
@@ -132,6 +136,7 @@ impl Camera {
         let home = home(plan, false);
         let mut camera = Self {
             open: false,
+            wide: 0.0,
             now: home,
             goal: home,
             home,
@@ -196,20 +201,34 @@ impl Camera {
         self.been = true;
         (self.x, self.z) = (-26.0, CORRIDOR + 6.0);
         (self.heading, self.tilt, self.gone) = (-FRAC_PI_2, -0.12, 0.0);
-        self.eyes = EYES;
+        (self.eyes, self.wide) = (EYES, 0.0);
         (self.feet, self.rise, self.pace) = (0.0, 0.0, (0.0, 0.0));
     }
 
-    /// Stands at a place inside and looks this way, as one who walked there.
-    pub fn stand(&mut self, at: (f32, f32), heading: f32, tilt: f32) {
+    /// Stands at a place inside and looks this way, as one who walked there. The lens opens until `wide` to each
+    /// side at one step away is in the picture, where the room is too short to step back that far.
+    pub fn stand(&mut self, at: (f32, f32), (heading, tilt): (f32, f32), wide: f32) {
         self.start();
         (self.x, self.z) = at;
-        (self.heading, self.tilt) = (heading, tilt);
+        (self.heading, self.tilt, self.wide) = (heading, tilt, wide);
+    }
+
+    /// Is at this place now, as it was: the room the person stands in moved.
+    pub fn carry(&mut self, at: (f32, f32)) {
+        (self.x, self.z) = at;
+    }
+
+    /// How high the lens is inside, in degrees, for a picture this much wider than high.
+    fn opens(&self, aspect: f32) -> f32 {
+        let least = (INSIDE.to_radians() / 2.0).tan();
+        let most = (WIDEST.to_radians() / 2.0).tan();
+        let half = (self.wide / aspect.max(0.1)).clamp(least, most);
+        half.atan().to_degrees() * 2.0
     }
 
     /// Goes behind the desk of the office, or is free to walk again. From outside the person is there at once.
     pub fn sit(&mut self, on: bool) {
-        self.sits = on;
+        (self.sits, self.wide) = (on, 0.0);
         if on && self.inside < 0.5 {
             (self.x, self.z) = DESK;
             (self.heading, self.tilt, self.eyes) = (FRAC_PI_2, DESK_TILT, DESK_EYES);
@@ -300,6 +319,10 @@ impl Camera {
         let share = 1.0 - (-dt * if rests { STOPS } else { STARTS }).exp();
         self.pace.0 += (goal.0 - self.pace.0) * share;
         self.pace.1 += (goal.1 - self.pace.1) * share;
+        if !rests {
+            // Whoever walks on sees as always again.
+            self.wide *= 1.0 - share;
+        }
         if rests && self.pace.0.hypot(self.pace.1) < 1.0 {
             self.pace = (0.0, 0.0);
             return;
@@ -424,7 +447,7 @@ impl Camera {
             self.inside,
         );
         let near = if self.inside > 0.0 { 1.0 } else { 20.0 };
-        let fov = OUTSIDE + (INSIDE - OUTSIDE) * self.inside;
+        let fov = OUTSIDE + (self.opens(aspect) - OUTSIDE) * self.inside;
         let turned = looking(eye, ahead);
         let far = if self.open { FAR_ROUND } else { FAR };
         Sight {

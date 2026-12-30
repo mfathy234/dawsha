@@ -5,6 +5,7 @@
 pub mod blocks;
 mod building;
 mod camera;
+mod card_print;
 mod cat;
 pub mod choice;
 mod crew;
@@ -14,6 +15,7 @@ pub mod facts;
 mod figure;
 mod gpu;
 mod gpu_figures;
+mod keep;
 mod labels;
 mod leisure;
 #[cfg(test)]
