@@ -331,7 +331,7 @@ fn body<'a>(app: &'a App, p: Palette) -> Column<'a, Msg> {
     let marked = !query.is_empty() && !search::heading_matches(query, app.settings_section);
     let mut column = column![].spacing(ui::tokens::SP7);
     let mut position = 0;
-    for block in blocks(app, p) {
+    for (place, block) in blocks(app, p).into_iter().enumerate() {
         match block {
             Block::Free(element) => column = column.push(element),
             Block::Stops(presses) => position += presses.len(),
@@ -366,7 +366,7 @@ fn body<'a>(app: &'a App, p: Palette) -> Column<'a, Msg> {
                     let card = ui::panel(&look, rows);
                     let group = container(ui::pref_group(&look, title, hint, card));
                     // Named, so the page can stay where it is when a group over this one grows.
-                    let name = format!("group:{:?}:{title}", app.settings_section);
+                    let name = format!("group:{:?}:{place}:{title}", app.settings_section);
                     column = column.push(group.id(iced::widget::Id::from(name)));
                 }
             }

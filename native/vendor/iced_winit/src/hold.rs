@@ -26,6 +26,11 @@ pub fn hold_pointer(on: bool) {
     }
 }
 
+/// Whether a widget holds the pointer. It ends when the button comes up, also when that never reaches the widget.
+pub fn pointer_held() -> bool {
+    HELD.load(Ordering::Relaxed)
+}
+
 /// How far the held pointer was moved since this was last asked, in pixels of the screen. None when the pointer is
 /// free, also because the window has not the keyboard.
 pub fn pointer_moved() -> Option<(f32, f32)> {

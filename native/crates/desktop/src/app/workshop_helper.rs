@@ -238,6 +238,7 @@ fn called(rows: &mut Vec<HistoryRow>, call: &ToolCall, folders: &[&str]) {
         "Read" | "Edit" | "Write" | "Delete" | "MultiEdit" | "NotebookEdit" => {
             relative(&call.target, folders)
         }
+        "Bash" => at_home(&call.target, folders).to_string(),
         _ => call.target.clone(),
     };
     let argument = clean(&argument, ARGUMENT);
@@ -263,15 +264,41 @@ fn result(rows: &mut Vec<HistoryRow>, output: &str, failed: bool) {
         .lines()
         .map(|line| clean(line, LINE))
         .skip_while(String::is_empty);
-    let mut lead = "  ⎿ ";
+    let mut lead = "  ⎿  ";
     for line in printed.by_ref().take(RESULT_LINES) {
         rows.push(painted(format!("{lead}{line}"), look));
-        lead = "    ";
+        lead = "     ";
     }
     let more = printed.count();
     if more > 0 {
         let words = if more == 1 { "line" } else { "lines" };
-        rows.push(painted(format!("    … +{more} {words}"), look));
+        rows.push(painted(format!("     … +{more} {words}"), look));
+    }
+}
+
+/// A command without the step into the project's own folder that agents put before it: the card is short.
+fn at_home<'a>(command: &'a str, folders: &[&str]) -> &'a str {
+    let Some((step, rest)) = command.split_once("&&") else {
+        return command;
+    };
+    let Some(to) = step.trim().strip_prefix("cd ") else {
+        return command;
+    };
+    let plain = |path: &str| {
+        let path = path.trim().trim_matches(['"', '\'']).replace('\\', "/");
+        let path = path.trim_end_matches('/').to_ascii_lowercase();
+        // "/c/work" is how a Unix shell names "c:/work".
+        match path.strip_prefix('/').and_then(|path| path.split_once('/')) {
+            Some((drive, rest)) if drive.len() == 1 => format!("{drive}:/{rest}"),
+            _ => path,
+        }
+    };
+    let to = plain(to);
+    let own = !to.is_empty() && folders.iter().any(|folder| plain(folder) == to);
+    if own {
+        rest.trim_start()
+    } else {
+        command
     }
 }
 
@@ -306,6 +333,8 @@ fn clean(line: &str, most: usize) -> String {
                 }
             }
             '\t' | '\n' => kept.push_str("  "),
+            // Marks that turn the direction of the text could make a line read as another one.
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {}
             c if c.is_control() => {}
             c => kept.push(c),
         }
@@ -381,12 +410,12 @@ mod tests {
             [
                 "● Looking.",
                 command.as_str(),
-                "  ⎿ one",
-                "    two",
-                "    three",
-                "    … +2 lines",
+                "  ⎿  one",
+                "     two",
+                "     three",
+                "     … +2 lines",
                 "● Read(src/app.rs)",
-                "  ⎿ No such file",
+                "  ⎿  No such file",
                 "● Grep(\"scroll_id\")",
             ]
         );
@@ -395,9 +424,18 @@ mod tests {
         let rows = lines("codex", CODEX, &[]);
         assert_eq!(
             texts(&rows),
-            ["● Running the tests.", "● Bash(cargo test)", "  ⎿ failed"]
+            ["● Running the tests.", "● Bash(cargo test)", "  ⎿  failed"]
         );
         assert_eq!(rows[2].runs[0].look.fg, RED);
+    }
+
+    #[test]
+    fn a_command_shows_without_the_step_into_its_own_folder() {
+        let short = |command| at_home(command, &["C:\\work\\app"]);
+        assert_eq!(short("cd \"C:/work/app\" && git log"), "git log");
+        assert_eq!(short("cd /c/work/app && a && b"), "a && b");
+        let other = "cd C:/work/other && git log";
+        assert_eq!(short(other), other);
     }
 
     #[test]

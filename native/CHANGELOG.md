@@ -13,7 +13,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 ### Changed
 
 - **Looking around** in the Workshop is smooth and no longer ends at the edge of the screen. Walking starts and stops softly, and you go in again where you last stood.
-- An agent stays at its desk while you type to it or have its terminal open, and goes for tea only after two minutes without work. It is back at its desk in about a second and a half.
+- An agent stays at its desk while you type to it or have its terminal open, and goes for tea only after two minutes without work. It is back at its desk within a second or two.
 - Names in the Workshop no longer cover each other.
 
 ### Fixed

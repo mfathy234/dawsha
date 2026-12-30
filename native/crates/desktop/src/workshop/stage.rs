@@ -5,6 +5,7 @@ use super::building::{shell, Made, Plan, Shell};
 use super::camera::{Camera, Keys, Sight};
 use super::cat::Cat;
 use super::crew::Crew;
+use super::drag::Drag;
 use super::facts::{Room, Who};
 use super::gpu::{Frame, Picture};
 use super::labels::{self, Label, Lens};
@@ -29,8 +30,6 @@ use std::time::{Duration, Instant};
 const SMOOTH: Duration = Duration::from_millis(8);
 const CALM: Duration = Duration::from_millis(33);
 const AWAY: Duration = Duration::from_millis(125);
-/// A press that moves less than this is a click.
-const DRAG: f32 = 6.0;
 /// How near a click has to be to somebody.
 const REACH: f32 = 34.0;
 const SMALL: f32 = 16.0;
@@ -80,20 +79,6 @@ enum Near {
     Cat,
 }
 
-struct Drag {
-    from: Point,
-    last: Point,
-    /// How far the pointer went since the press, there and back counted both.
-    far: f32,
-}
-
-impl Drag {
-    /// Whether it is a look around and no click.
-    fn on(&self) -> bool {
-        self.far > DRAG
-    }
-}
-
 struct World {
     hash: u64,
     plan: Plan,
@@ -115,6 +100,9 @@ struct State {
     stamp: u64,
     keys: Keys,
     drag: Option<Drag>,
+    /// How far the names have gone up to make room, and whether one is still on its way.
+    lifts: labels::Lifts,
+    eases: bool,
     /// Nothing moved in the last picture.
     rested: bool,
     /// Who stands before the person this moment, and for how long.
@@ -357,6 +345,10 @@ impl State {
         let dt = if self.rested { 0.0 } else { dt };
         self.last = Some(now);
         self.follow(view, bounds.size());
+        // The button came up over something else.
+        if view.walking && self.drag.as_mut().is_some_and(Drag::lost) {
+            self.drag = None;
+        }
         let keys = self.keys;
         let world = self.world.as_mut()?;
         let workers = || view.rooms.iter().flat_map(|room| &room.desks);
@@ -403,6 +395,7 @@ impl State {
             || world.camera.flies()
             || world.camera.walks()
             || self.drag.is_some()
+            || self.eases
             || played
             || turned
             || before != near;
@@ -414,7 +407,7 @@ impl State {
             .as_ref()
             .is_some_and(|(held, size)| held == view && *size == bounds.size());
         if person || lively || ended || !same {
-            self.paint(view, bounds, busy);
+            self.paint(view, bounds, busy, dt);
         }
         self.rested = !person && !lively;
         match (person, lively) {
@@ -425,7 +418,7 @@ impl State {
         }
     }
 
-    fn paint(&mut self, view: &View, bounds: Rectangle, busy: bool) {
+    fn paint(&mut self, view: &View, bounds: Rectangle, busy: bool, dt: f32) {
         let Some(world) = self.world.as_ref() else {
             return;
         };
@@ -452,6 +445,7 @@ impl State {
         let lens = self.lens(world, &sight, Rectangle::with_size(bounds.size()));
         let mut words = labels::labels(&lens, &world.plan, &view.rooms, &world.crew);
         let near = self.near.filter(|_| view.picked.is_none());
+        self.eases = self.lifts.ease(&mut words, dt, view.still);
         words.extend(near.and_then(|near| world.hint(view, near, &lens)));
         self.labels = words;
         self.frame = Some(Arc::new(frame));
@@ -564,25 +558,16 @@ impl<M> Stage<'_, M> {
         match event {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
                 if let Some(at) = cursor.position_over(bounds) {
-                    state.drag = Some(Drag {
-                        from: at,
-                        last: at,
-                        far: 0.0,
-                    });
+                    state.drag = Some(Drag::new(at));
                     iced_winit::hold_pointer(self.view.walking);
                     shell.capture_event();
                 }
             }
             mouse::Event::CursorMoved { .. } => {
-                let (Some(drag), Some(at)) = (&mut state.drag, cursor.position()) else {
+                let Some(drag) = &mut state.drag else {
                     return;
                 };
-                let by = match iced_winit::pointer_moved() {
-                    Some((x, y)) => iced::Vector::new(x, y),
-                    None => at - drag.last,
-                };
-                drag.last = at;
-                drag.far += by.x.hypot(by.y);
+                let by = drag.follow(cursor);
                 if by != iced::Vector::ZERO {
                     if let Some(world) = &mut state.world {
                         if self.view.walking {

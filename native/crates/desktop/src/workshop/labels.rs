@@ -11,6 +11,7 @@ use iced::advanced::text::{Alignment, LineHeight, Renderer as _, Shaping, Text, 
 use iced::advanced::{renderer, Renderer as _};
 use iced::alignment::Vertical;
 use iced::{Border, Color, Pixels, Point, Rectangle, Renderer, Size};
+use std::collections::HashMap;
 
 const PAD: f32 = 9.0;
 const NAME: f32 = 132.0;
@@ -25,12 +26,12 @@ const INK: Color = Color::from_rgb8(0x26, 0x14, 0x08);
 const BAR: Size = Size::new(46.0, 5.0);
 const BAR_GAP: f32 = 8.0;
 const TRACK: Color = Color::from_rgba8(255, 255, 255, 0.22);
-/// Between two plates over the same head.
 /// How far from the person, inside, names are told, and how near is too near.
 const NAMED: f32 = 100.0;
 const TOO_NEAR: f32 = 12.0;
 /// How often a plate goes up to find room.
 const LIFTS: usize = 3;
+/// Between two plates over the same head.
 const APART: f32 = 3.0;
 /// From inside, words farther than this are left out.
 const FAR: f32 = 150.0;
@@ -59,6 +60,10 @@ pub struct Label {
     who: Option<Who>,
     /// How far the to-do list the words count has come, drawn as a bar after them.
     share: Option<f32>,
+    /// Which plate it is from one picture to the next, also when its words change: whose, and what it tells.
+    key: (u64, u8),
+    /// How far it went up to make room.
+    lift: f32,
 }
 
 impl Label {
@@ -116,6 +121,8 @@ fn label(words: &str, role: Role, ink: Color, plate: Color, at: Point) -> Label 
         at,
         who: None,
         share: None,
+        key: (0, 0),
+        lift: 0.0,
     }
 }
 
@@ -158,6 +165,7 @@ fn of_worker(
     labels.extend(place.map(|at| {
         let mut name = label(&worker.name, Role::Secondary, Color::WHITE, DARK, at);
         name.who = Some(Who::lead(worker.id));
+        name.key = (worker.id, 1);
         if let Some(team) = worker.team() {
             name.words = format!("{} \u{b7} {team}", name.words);
         }
@@ -170,6 +178,7 @@ fn of_worker(
         .zip(head)
         .map(|((words, share), at)| Label {
             share: Some(share),
+            key: (worker.id, 2),
             ..label(&words, Role::Label, Color::WHITE, DARK, at)
         });
     let under = tasks
@@ -184,7 +193,10 @@ fn of_worker(
             _ => DONE,
         };
         let over = head.map(|at| Point::new(at.x, at.y - under));
-        labels.extend(over.map(|at| label(words, Role::Label, INK, plate, at)));
+        labels.extend(over.map(|at| Label {
+            key: (worker.id, 3),
+            ..label(words, Role::Label, INK, plate, at)
+        }));
     }
     labels
 }
@@ -192,7 +204,7 @@ fn of_worker(
 /// The words of this moment, those of the workers over the signs.
 pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<Label> {
     let mut labels = Vec::new();
-    for spot in &plan.spots {
+    for (which, spot) in plan.spots.iter().enumerate() {
         // Under the ceiling for whoever is inside, over the wall for whoever looks from outside.
         let high = match lens.inside {
             Some(_) => 35.0,
@@ -202,7 +214,10 @@ pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<
         let name = spot.room.and_then(|at| rooms.get(at)).map(|r| &r.name);
         let place = lens.place([spot.x + 22.0, high, spot.z]);
         if let Some((name, at)) = name.zip(place) {
-            labels.push(label(name, Role::CardTitle, PAPER, SIGN, at));
+            labels.push(Label {
+                key: (which as u64, 0),
+                ..label(name, Role::CardTitle, PAPER, SIGN, at)
+            });
         }
     }
     for worker in rooms.iter().flat_map(|room| &room.desks) {
@@ -214,10 +229,38 @@ pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<
     for (who, [x, _, z]) in crew.everybody(rooms, plan) {
         let cry = crew.cry(who).filter(|_| who.helper.is_some());
         let place = cry.and_then(|words| Some((words, lens.place([x, 17.0, z])?)));
-        labels.extend(place.map(|(words, at)| label(words, Role::Label, INK, PAPER, at)));
+        labels.extend(place.map(|(words, at)| Label {
+            key: (who.helper.unwrap_or(who.session), 4),
+            ..label(words, Role::Label, INK, PAPER, at)
+        }));
     }
     debug_assert!(plan.spots.iter().all(|spot| spot.z < DEPTH));
     apart(labels)
+}
+
+/// How far each plate stands over its own place now, so that it glides there.
+#[derive(Debug, Default)]
+pub struct Lifts(HashMap<(u64, u8), f32>);
+
+impl Lifts {
+    /// Moves the plates on by `dt`. Says whether one is still on its way.
+    pub fn ease(&mut self, labels: &mut [Label], dt: f32, still: bool) -> bool {
+        let share = if still { 1.0 } else { 1.0 - (-dt * 14.0).exp() };
+        let mut moves = false;
+        let mut now = HashMap::with_capacity(labels.len());
+        for label in labels {
+            let was = self.0.get(&label.key).copied().unwrap_or(label.lift);
+            let mut lift = was + (label.lift - was) * share;
+            if (label.lift - lift).abs() < 0.3 {
+                lift = label.lift;
+            }
+            moves |= lift != label.lift;
+            label.at.y += label.lift - lift;
+            now.insert(label.key, lift);
+        }
+        self.0 = now;
+        moves
+    }
 }
 
 /// What matters more keeps its place; what would cover it goes up a little, or is left out when that does not help.
@@ -233,16 +276,20 @@ fn apart(mut labels: Vec<Label>) -> Vec<Label> {
     });
     let mut placed: Vec<Label> = Vec::with_capacity(labels.len());
     for mut label in labels {
-        for _ in 0..=LIFTS {
+        let own = label.at.y;
+        for tried in 0..=LIFTS {
             let mine = label.bounds();
             let met = placed.iter().map(Label::bounds);
-            match met
+            let top = met
                 .filter(|other| other.intersects(&mine))
-                .map(|o| o.y)
-                .reduce(f32::min)
-            {
+                .map(|other| other.y)
+                .reduce(f32::min);
+            // A name is never left out: it is what one presses.
+            let stays = tried == LIFTS && label.who.is_some();
+            match top.filter(|_| !stays) {
                 Some(top) => label.at.y = top - APART,
                 None => {
+                    label.lift = own - label.at.y;
                     placed.push(label);
                     break;
                 }
@@ -386,4 +433,28 @@ pub fn keys(renderer: &mut Renderer, area: Rectangle) {
             x += wide(does, Role::Body) + BETWEEN;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plates_of_two_sessions_with_one_name_come_to_rest() {
+        let plate = |id: u64, x: f32| Label {
+            key: (id, 1),
+            who: Some(Who::lead(id)),
+            ..label("api", Role::Secondary, PAPER, DARK, Point::new(x, 300.0))
+        };
+        let mut lifts = Lifts::default();
+        let mut far = vec![plate(1, 100.0), plate(2, 400.0)];
+        assert!(!lifts.ease(&mut far, 0.016, false));
+
+        // One went up to make room for the other: it glides there, and then nothing moves any more.
+        let near = || apart(vec![plate(1, 100.0), plate(2, 104.0)]);
+        assert_eq!(near().len(), 2);
+        assert!(lifts.ease(&mut near(), 0.016, false));
+        let moves = (0..120).filter(|_| lifts.ease(&mut near(), 0.016, false));
+        assert!(moves.count() < 60);
+    }
 }

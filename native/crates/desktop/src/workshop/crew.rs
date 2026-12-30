@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 
 /// How long a walk takes, whatever the way, and the slowest and fastest a worker goes for it.
 const TRIP: f32 = 1.5;
-const PACE: (f32, f32) = (46.0, 230.0);
+const PACE: (f32, f32) = (46.0, 200.0);
+/// How long a worker stays at the table after its last helper: the next one often comes at once.
+const LINGERS: Duration = Duration::from_secs(5);
 /// How long somebody rests at the desk before going for tea.
 const RESTS: Duration = Duration::from_secs(120);
 /// The most that stand at the tea cart; the rest rest at their desks.
@@ -66,6 +68,8 @@ pub struct Man {
     path: Vec<(f32, f32)>,
     pace: f32,
     stay: Stay,
+    /// When it last had a helper.
+    helped: Option<Instant>,
     /// Since when it has nothing to do; None while it has.
     idle: Option<Instant>,
     pub seated: bool,
@@ -146,6 +150,7 @@ impl Man {
             path: Vec::new(),
             pace: PACE.0,
             stay,
+            helped: None,
             idle: None,
             seated: stay == Stay::Desk,
             state: worker.state,
@@ -167,8 +172,11 @@ impl Man {
         if worker.done > self.done && worker.total > 0 && !still {
             self.flight = Some(0.0);
         }
-        if worker.notes > self.notes && !still {
+        if worker.notes > self.notes && !still && !self.walks() {
             self.note = Some(0.0);
+        }
+        if !worker.helpers.is_empty() {
+            self.helped = Some(now);
         }
         let rests = worker.state == State::Idle && !worker.kept;
         self.idle = rests.then(|| self.idle.unwrap_or(now));
@@ -217,6 +225,15 @@ impl Crew {
         held.or_else(|| (0..AT_TEA).find(|at| !taken(at)))
     }
 
+    /// Whether it belongs at the table with its helpers.
+    fn huddles(&self, worker: &Worker, now: Instant) -> bool {
+        let man = self.men.get(&worker.id);
+        let just = man.and_then(|man| man.helped).is_some_and(|at| {
+            now.saturating_duration_since(at) < LINGERS && worker.state == State::Working
+        });
+        !worker.limited && (just || !worker.helpers.is_empty())
+    }
+
     /// Follows the sessions: who came, who left, and where each should be. `still` puts them there at once.
     pub fn follow(&mut self, rooms: &[Room], plan: &Plan, still: bool, now: Instant) {
         let mut open = Vec::new();
@@ -227,7 +244,7 @@ impl Crew {
                     continue;
                 };
                 let stay = match self.tea(worker, now) {
-                    _ if !worker.helpers.is_empty() && !worker.limited => Stay::Table,
+                    _ if self.huddles(worker, now) => Stay::Table,
                     Some(at) => Stay::Tea(at),
                     None => Stay::Desk,
                 };
@@ -386,14 +403,10 @@ fn route(
 /// Where the helpers of a worker stand round the table before its desk, and where each looks: at its middle. The
 /// worker itself has the side of the desk.
 pub fn round(worker: &Worker, (x, z): (f32, f32)) -> impl Iterator<Item = (f32, f32, f32)> {
-    let sides: &[f32] = match worker.helpers.len() {
-        0 => &[],
-        1 => &[1.0],
-        2 => &[-1.0, 1.0],
-        _ => &[-1.25, 0.0, 1.25],
-    };
-    debug_assert!(sides.len() <= HELPERS);
-    sides.iter().map(move |side| {
+    // Each keeps its side when another one comes.
+    const SIDES: [f32; HELPERS] = [1.15, -1.15, 0.0];
+    let sides = SIDES.into_iter().take(worker.helpers.len());
+    sides.map(move |side| {
         let (s, c) = side.sin_cos();
         (x + s * ROUND, z + TABLE + c * ROUND, side + PI)
     })

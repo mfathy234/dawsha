@@ -296,7 +296,7 @@ impl Moment<'_> {
         }
         let table = Place::HERE.moved(x, 0.8, z + TABLE).sized(1.15);
         self.style
-            .bench(&mut out.solid, &table.moved(0.0, 0.0, -8.5));
+            .bench(&mut out.solid, &table.moved(0.0, 0.0, -8.5 * 1.15));
         for (i, (helper, (x, z, looks))) in
             worker.helpers.iter().zip(round(worker, (x, z))).enumerate()
         {
@@ -411,7 +411,7 @@ fn notes(out: &mut Blocks, at: &Place, worker: &Worker, man: &Man) {
         // The oldest gives way once the edge is full.
         let which = worker.notes - shown + i;
         let paper = PAPER[which % PAPER.len()];
-        let hangs = [-15.0 + i as f32 * 6.0, 23.4, 13.2];
+        let hangs = [-15.0 + i as f32 * 6.0, 23.4, 7.3];
         let new = man.note.filter(|_| i + 1 == shown);
         let Some(age) = new else {
             sheet(out, &at.moved(hangs[0], hangs[1], hangs[2]), paper, 1.0);

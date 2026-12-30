@@ -67,7 +67,7 @@ use std::slice;
 use std::sync::Arc;
 
 mod hold;
-pub use hold::{hold_pointer, pointer_moved};
+pub use hold::{hold_pointer, pointer_held, pointer_moved};
 
 /// Dawsha: which windows the last batch of messages changed; `None` is every window.
 static REDRAW_FILTER: std::sync::OnceLock<fn() -> Option<Vec<window::Id>>> =
@@ -1189,6 +1189,14 @@ async fn run_instance<P>(
                             } = &window_event
                             {
                                 hold::moved(&window.raw, *position);
+                            }
+                            if let winit::event::WindowEvent::MouseInput {
+                                state: winit::event::ElementState::Released,
+                                button: winit::event::MouseButton::Left,
+                                ..
+                            } = &window_event
+                            {
+                                hold_pointer(false);
                             }
 
                             if let Some(event) = conversion::window_event(

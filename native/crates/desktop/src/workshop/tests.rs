@@ -21,6 +21,15 @@ fn worker(id: u64, state: State) -> Worker {
     }
 }
 
+fn helper(key: u64) -> Helper {
+    Helper {
+        key,
+        name: "a".into(),
+        kind: Kind::Claude,
+        recent: Vec::new(),
+    }
+}
+
 fn room(name: &str, desks: Vec<Worker>) -> Room {
     Room {
         name: name.into(),
@@ -162,6 +171,23 @@ fn a_worker_stays_at_its_desk_until_it_has_long_nothing_to_do() {
 }
 
 #[test]
+fn a_lead_waits_at_the_table_for_its_next_helper() {
+    let plan = Plan::new(1);
+    let mut crew = Crew::default();
+    let mut rooms = vec![room("Shop", vec![worker(1, State::Working)])];
+    rooms[0].desks[0].helpers = vec![helper(7)];
+    let start = Instant::now();
+    let later = |seconds| start + Duration::from_secs(seconds);
+    crew.follow(&rooms, &plan, true, start);
+    assert!(crew.men[&1].huddles());
+    rooms[0].desks[0].helpers.clear();
+    crew.follow(&rooms, &plan, true, later(2));
+    assert!(crew.men[&1].huddles());
+    crew.follow(&rooms, &plan, true, later(9));
+    assert!(crew.men[&1].seated);
+}
+
+#[test]
 fn there_is_a_way_past_the_cart_wide_enough_to_walk() {
     for count in 1..=ROOMS {
         let plan = Plan::new(count);
@@ -197,12 +223,7 @@ fn a_walk_never_goes_through_a_desk() {
             deep && DESK_X.iter().any(|d| (x - spot.x - d).abs() < 18.0)
         })
     };
-    let helper = Helper {
-        key: 1,
-        name: "a".into(),
-        kind: Kind::Claude,
-        recent: Vec::new(),
-    };
+    let helper = helper(1);
     for turn in 1..5u64 {
         for one in rooms.iter_mut().flat_map(|room| &mut room.desks) {
             one.state = if turn % 2 == 0 {
