@@ -5,6 +5,7 @@ use crate::worktree_picker::branch_name_problem;
 use dawsha_git::run_git;
 use dawsha_workspace::{remove_worktree_safely, SafeRemoveRequest, SessionStart, SessionWorktree};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -24,7 +25,7 @@ pub struct RaceRecord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RaceEntry {
     pub agent: String,
-    pub kind: RaceAgent,
+    pub kind: crate::pane::Kind,
     pub branch: String,
     pub folder: String,
     pub state: RaceState,
@@ -47,36 +48,17 @@ pub enum RaceState {
     Finished,
 }
 
-/// An agent that can take part in a race.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RaceAgent {
-    Claude,
-    Codex,
-    Antigravity,
-}
-
-impl RaceAgent {
-    /// The pane kind used by Dawsha's normal agent launcher.
-    pub fn pane_kind(self) -> crate::pane::Kind {
-        match self {
-            Self::Claude => crate::pane::Kind::Claude,
-            Self::Codex => crate::pane::Kind::Codex,
-            Self::Antigravity => crate::pane::Kind::Antigravity,
-        }
-    }
-}
-
 /// A requested agent slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentSlot {
     pub name: String,
-    pub kind: RaceAgent,
+    pub kind: crate::pane::Kind,
 }
 
 /// A launch request for a future caller to pass to the existing launcher.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RaceLaunchRequest {
-    pub kind: RaceAgent,
+    pub kind: crate::pane::Kind,
     pub folder: String,
     pub task: String,
 }
@@ -119,13 +101,17 @@ pub fn save(record: &RaceRecord, path: &Path) -> Result<(), String> {
     if !safe_local_path(path) {
         return Err("The race file must be in a local folder.".into());
     }
-    let text = serde_json::to_vec_pretty(record)
+    let text = serde_json::to_vec_pretty(&SavedRace { version: 1, record })
         .map_err(|error| format!("Could not save the race: {error}"))?;
     let parent = path
         .parent()
         .ok_or_else(|| "The race file has no folder.".to_string())?;
+    if path.exists() {
+        load(path)?;
+    }
     std::fs::create_dir_all(parent).map_err(|error| format!("Could not save the race: {error}"))?;
-    std::fs::write(path, text).map_err(|error| format!("Could not save the race: {error}"))
+    dawsha_store::write_atomic(path, &text)
+        .map_err(|error| format!("Could not save the race: {error}"))
 }
 
 /// Saves a race under its id in the native data folder.
@@ -138,8 +124,44 @@ pub fn load(path: &Path) -> Result<RaceRecord, String> {
     if !safe_local_path(path) {
         return Err("The race file must be in a local folder.".into());
     }
-    let text = std::fs::read(path).map_err(|error| format!("Could not read the race: {error}"))?;
-    serde_json::from_slice(&text).map_err(|error| format!("The saved race is not valid: {error}"))
+    let bytes = std::fs::read(path).map_err(|error| format!("Could not read the race: {error}"))?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| damaged(path))?;
+    let version = value
+        .get("version")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| damaged(path))?;
+    if version != 1 {
+        return Err(damaged(path));
+    }
+    serde_json::from_value(value.get("record").cloned().ok_or_else(|| damaged(path))?)
+        .map_err(|_| damaged(path))
+}
+
+#[derive(Serialize)]
+struct SavedRace<'a> {
+    version: u64,
+    record: &'a RaceRecord,
+}
+
+fn damaged(path: &Path) -> String {
+    let mut suffix = 0_u32;
+    let aside = loop {
+        let extension = if suffix == 0 {
+            "json.damaged".to_string()
+        } else {
+            format!("json.damaged-{suffix}")
+        };
+        let candidate = path.with_extension(extension);
+        if !candidate.exists() {
+            break candidate;
+        }
+        suffix = suffix.saturating_add(1);
+    };
+    if std::fs::rename(path, &aside).is_ok() {
+        "The saved race was damaged or newer and was kept aside.".into()
+    } else {
+        "The saved race was damaged or newer and could not be kept aside.".into()
+    }
 }
 
 /// Loads a race by id from the native data folder.
@@ -169,24 +191,6 @@ pub fn branch_prefix(task: &str) -> String {
     }
 }
 
-/// Creates one independent worktree per slot. A failed slot is recorded while later slots continue.
-pub fn create_entries(
-    repo: &str,
-    task: &str,
-    slots: &[AgentSlot],
-    start_commit: &str,
-) -> Result<Vec<RaceEntry>, String> {
-    if !(2..=3).contains(&slots.len()) {
-        return Err("A race needs two or three agents.".into());
-    }
-    let start_commit = resolve_start(repo, start_commit)?;
-    Ok(slots
-        .iter()
-        .enumerate()
-        .map(|(index, slot)| create_entry(repo, task, slot, index, &start_commit))
-        .collect())
-}
-
 /// Creates and saves a race one agent at a time so earlier results survive a restart.
 pub fn create_saved_race(
     id: String,
@@ -198,6 +202,12 @@ pub fn create_saved_race(
     if !(2..=3).contains(&slots.len()) {
         return Err("A race needs two or three agents.".into());
     }
+    if slots
+        .iter()
+        .any(|slot| slot.kind == crate::pane::Kind::Shell)
+    {
+        return Err("A shell cannot take part in a race.".into());
+    }
     if !safe_component(&id) {
         return Err("The race id or shared starting commit is not valid.".into());
     }
@@ -205,17 +215,7 @@ pub fn create_saved_race(
     let root = dawsha_git::repo_root(repo)
         .ok_or_else(|| "Could not find the project's git folder.".to_string())?;
     let prefix = branch_prefix(task);
-    let planned: Vec<(String, String, String)> = slots
-        .iter()
-        .enumerate()
-        .map(|(index, slot)| {
-            let short = format!("{}{:x}", short_id(SystemTime::now()), index);
-            let label = format!("item-{}-{prefix}", index + 1);
-            let (folder, branch) =
-                dawsha_workspace::preset_worktree_names(&root, &short, Some(&label));
-            (short, folder, branch)
-        })
-        .collect();
+    let planned = plan_entries(&root, &prefix, slots);
     let mut record = RaceRecord {
         id,
         task: task.to_string(),
@@ -242,17 +242,60 @@ pub fn create_saved_race(
             .collect(),
     };
     save_record(&record)?;
-    for (index, (slot, (short, _, branch))) in slots.iter().zip(planned).enumerate() {
-        let label = format!("item-{}-{prefix}", index + 1);
-        let start = SessionStart {
-            commit: start_commit.clone(),
-            branch_label: label,
-        };
-        let result = create_worktree(repo, &short, Some(&start));
-        record.entries[index] = from_creation(slot, branch, result);
+    for (index, (slot, (short, folder, branch))) in slots.iter().zip(planned).enumerate() {
+        record.entries[index] = start_entry(
+            repo,
+            slot,
+            &short,
+            &start_commit,
+            index,
+            &prefix,
+            &folder,
+            branch,
+        );
         save_record(&record)?;
     }
     Ok(record)
+}
+
+fn plan_entries(root: &str, prefix: &str, slots: &[AgentSlot]) -> Vec<(String, String, String)> {
+    slots
+        .iter()
+        .enumerate()
+        .map(|(index, _)| {
+            let short = format!("{}{:x}", short_id(SystemTime::now()), index);
+            let label = format!("item-{}-{prefix}", index + 1);
+            let (folder, branch) =
+                dawsha_workspace::preset_worktree_names(root, &short, Some(&label));
+            (short, folder, branch)
+        })
+        .collect()
+}
+
+fn start_entry(
+    repo: &str,
+    slot: &AgentSlot,
+    short: &str,
+    commit: &str,
+    index: usize,
+    prefix: &str,
+    planned_folder: &str,
+    branch: String,
+) -> RaceEntry {
+    let start = SessionStart {
+        commit: commit.to_string(),
+        branch_label: format!("item-{}-{prefix}", index + 1),
+    };
+    match create_worktree(repo, short, Some(&start)) {
+        Ok(tree) => entry(slot, tree),
+        Err(reason) => {
+            let mut failed = failed(slot, branch, &reason);
+            if Path::new(planned_folder).exists() {
+                failed.folder = planned_folder.to_string();
+            }
+            failed
+        }
+    }
 }
 
 fn resolve_start(repo: &str, start_commit: &str) -> Result<String, String> {
@@ -270,41 +313,6 @@ fn resolve_start(repo: &str, start_commit: &str) -> Result<String, String> {
         return Err("The shared starting commit could not be read.".into());
     }
     Ok(commit)
-}
-
-fn create_entry(
-    repo: &str,
-    task: &str,
-    slot: &AgentSlot,
-    index: usize,
-    start_commit: &str,
-) -> RaceEntry {
-    let short = format!("{}{:x}", short_id(SystemTime::now()), index);
-    let label = format!("item-{}-{}", index + 1, branch_prefix(task));
-    let branch = format!("preset/{label}-{short}");
-    if branch_name_problem(&label).is_some() || !local_folder(repo) {
-        return failed(
-            slot,
-            branch,
-            "The project folder or branch name is not valid.",
-        );
-    }
-    let start = SessionStart {
-        commit: start_commit.to_string(),
-        branch_label: label,
-    };
-    from_creation(slot, branch, create_worktree(repo, &short, Some(&start)))
-}
-
-fn from_creation(
-    slot: &AgentSlot,
-    branch: String,
-    result: Result<SessionWorktree, String>,
-) -> RaceEntry {
-    match result {
-        Ok(tree) => entry(slot, tree),
-        Err(failure) => failed(slot, branch, &failure),
-    }
 }
 
 fn failed(slot: &AgentSlot, branch: String, reason: &str) -> RaceEntry {
@@ -362,37 +370,69 @@ pub fn diff_stats(
     if !local_folder(&entry.folder) {
         return Err("The worktree folder is not a local folder.".into());
     }
-    let files = run_git(folder, &["diff", "--name-only", start_commit], GIT_TIMEOUT)
-        .map_err(|error| error.to_string())?;
+    let files = run_git(
+        folder,
+        &["diff", "--name-only", "-z", "--find-renames", start_commit],
+        GIT_TIMEOUT,
+    )
+    .map_err(|error| error.to_string())?;
     if !files.status.success() {
         return Err("Could not read changed files.".into());
     }
-    let stats = run_git(folder, &["diff", "--numstat", start_commit], GIT_TIMEOUT)
-        .map_err(|error| error.to_string())?;
+    let stats = run_git(
+        folder,
+        &["diff", "--numstat", "-z", "--find-renames", start_commit],
+        GIT_TIMEOUT,
+    )
+    .map_err(|error| error.to_string())?;
     if !stats.status.success() {
         return Err("Could not read changed line counts.".into());
     }
-    let mut changed: Vec<String> = String::from_utf8_lossy(&files.stdout)
-        .lines()
-        .map(str::to_owned)
-        .collect();
-    let (mut added, mut removed) = (0_u64, 0_u64);
-    for line in String::from_utf8_lossy(&stats.stdout).lines() {
-        let mut columns = line.split('\t');
-        let plus = columns
-            .next()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(0);
-        let minus = columns
-            .next()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(0);
-        added += plus;
-        removed += minus;
-    }
+    let mut changed: Vec<String> = nul_paths(&files.stdout);
+    let (added, removed) = parse_numstat(&stats.stdout)?;
     let (untracked_files, untracked_added) = untracked_stats(folder)?;
     changed.extend(untracked_files);
-    Ok((changed, added + untracked_added, removed))
+    Ok((changed, added.saturating_add(untracked_added), removed))
+}
+
+fn nul_paths(bytes: &[u8]) -> Vec<String> {
+    bytes
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| String::from_utf8_lossy(path).into_owned())
+        .collect()
+}
+
+fn parse_numstat(bytes: &[u8]) -> Result<(u64, u64), String> {
+    let mut parts = bytes.split(|byte| *byte == 0);
+    let (mut added, mut removed) = (0_u64, 0_u64);
+    while let Some(row) = parts.next() {
+        if row.is_empty() {
+            continue;
+        }
+        let row = String::from_utf8_lossy(row);
+        let mut columns = row.split('\t');
+        let plus = numstat_count(columns.next())?;
+        let minus = numstat_count(columns.next())?;
+        added = added.saturating_add(plus);
+        removed = removed.saturating_add(minus);
+        if columns.next() == Some("") {
+            if parts.next().is_none() || parts.next().is_none() {
+                return Err("Git returned incomplete rename data.".into());
+            }
+        }
+    }
+    Ok((added, removed))
+}
+
+fn numstat_count(value: Option<&str>) -> Result<u64, String> {
+    match value {
+        Some("-") => Ok(0),
+        Some(value) => value
+            .parse()
+            .map_err(|_| "Git returned an invalid line count.".to_string()),
+        None => Err("Git returned incomplete line counts.".into()),
+    }
 }
 
 fn untracked_stats(folder: &Path) -> Result<(Vec<String>, u64), String> {
@@ -407,11 +447,17 @@ fn untracked_stats(folder: &Path) -> Result<(Vec<String>, u64), String> {
     }
     let mut changed = Vec::new();
     let mut added = 0;
-    for raw in untracked
+    let mut more = false;
+    for (index, raw) in untracked
         .stdout
         .split(|byte| *byte == 0)
         .filter(|path| !path.is_empty())
+        .enumerate()
     {
+        if index == 500 {
+            more = true;
+            break;
+        }
         let relative = String::from_utf8_lossy(raw).into_owned();
         let relative_path = Path::new(&relative);
         if relative_path.is_absolute()
@@ -425,8 +471,11 @@ fn untracked_stats(folder: &Path) -> Result<(Vec<String>, u64), String> {
         if !safe_local_path(&file) {
             return Err("An untracked file is not local.".into());
         }
-        let bytes = std::fs::read(&file)
-            .map_err(|error| format!("Could not read an untracked file: {error}"))?;
+        let Some(bytes) = read_untracked(&file)? else {
+            more = true;
+            changed.push(relative);
+            continue;
+        };
         let binary = bytes.contains(&0);
         let lines = if binary {
             0
@@ -436,15 +485,64 @@ fn untracked_stats(folder: &Path) -> Result<(Vec<String>, u64), String> {
         added += lines;
         changed.push(relative);
     }
+    if more {
+        changed.push("more".into());
+    }
     Ok((changed, added))
 }
 
+fn read_untracked(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    use std::io::Read;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000);
+    }
+    let file = options
+        .open(path)
+        .map_err(|error| format!("Could not open an untracked file: {error}"))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| format!("Could not inspect an untracked file: {error}"))?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > 2 * 1024 * 1024
+    {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    file.take(2 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read an untracked file: {error}"))?;
+    if bytes.len() > 2 * 1024 * 1024 {
+        return Ok(None);
+    }
+    Ok(Some(bytes))
+}
+
 /// Checks every candidate for dirty or unpushed work without removing anything.
-pub fn cleanup_rows(repo: &str, entries: &[RaceEntry]) -> Vec<CleanupRow> {
-    entries
+pub fn cleanup_rows(
+    repo: &str,
+    entries: &[RaceEntry],
+    open_folders: &[String],
+) -> Result<Vec<CleanupRow>, String> {
+    if !entries.iter().any(|entry| entry.kept) {
+        return Err("Keep one result before cleaning up the other folders.".into());
+    }
+    Ok(entries
         .iter()
         .filter(|entry| !entry.kept && !entry.folder.is_empty())
         .map(|entry| {
+            if open_folders
+                .iter()
+                .any(|folder| same_folder(folder, &entry.folder))
+            {
+                return CleanupRow {
+                    folder: entry.folder.clone(),
+                    safe: false,
+                    reason: Some("This folder has an open session.".into()),
+                };
+            }
             if !local_folder(repo) || !local_folder(&entry.folder) {
                 return CleanupRow {
                     folder: entry.folder.clone(),
@@ -454,11 +552,30 @@ pub fn cleanup_rows(repo: &str, entries: &[RaceEntry]) -> Vec<CleanupRow> {
                     ),
                 };
             }
+            let head = match run_git(&entry_path(entry), &["rev-parse", "HEAD"], GIT_TIMEOUT) {
+                Ok(output) if output.status.success() => {
+                    String::from_utf8_lossy(&output.stdout).trim().to_string()
+                }
+                _ => {
+                    return CleanupRow {
+                        folder: entry.folder.clone(),
+                        safe: false,
+                        reason: Some("Could not check which branch this folder uses.".into()),
+                    }
+                }
+            };
+            if !valid_commit(&head) {
+                return CleanupRow {
+                    folder: entry.folder.clone(),
+                    safe: false,
+                    reason: Some("Could not check which branch this folder uses.".into()),
+                };
+            }
             let request = SafeRemoveRequest {
                 repo: repo.to_string(),
                 path: entry.folder.clone(),
                 branch: entry.branch.clone(),
-                head_sha: None,
+                head_sha: Some(head),
                 strict: false,
                 dry_run: true,
             };
@@ -466,7 +583,7 @@ pub fn cleanup_rows(repo: &str, entries: &[RaceEntry]) -> Vec<CleanupRow> {
                 Ok(()) => CleanupRow {
                     folder: entry.folder.clone(),
                     safe: true,
-                    reason: None,
+                    reason: Some("Its branch stays.".into()),
                 },
                 Err(reason) => CleanupRow {
                     folder: entry.folder.clone(),
@@ -475,15 +592,44 @@ pub fn cleanup_rows(repo: &str, entries: &[RaceEntry]) -> Vec<CleanupRow> {
                 },
             }
         })
-        .collect()
+        .collect())
+}
+
+fn entry_path(entry: &RaceEntry) -> PathBuf {
+    PathBuf::from(&entry.folder)
+}
+
+fn same_folder(left: &str, right: &str) -> bool {
+    std::path::absolute(left)
+        .ok()
+        .zip(std::path::absolute(right).ok())
+        .is_some_and(|(left, right)| left.eq_ignore_ascii_case(&right))
 }
 
 /// Marks a chosen result without merging or changing any worktree.
 pub fn keep_one(record: &mut RaceRecord, index: usize) -> Result<(), String> {
+    let Some(_) = record.entries.get(index) else {
+        return Err("That result is not in this race.".into());
+    };
+    if record
+        .entries
+        .iter()
+        .enumerate()
+        .any(|(at, other)| at != index && other.kept)
+    {
+        return Err("Unkeep the saved result before keeping another one.".into());
+    }
+    let entry = &mut record.entries[index];
+    entry.kept = true;
+    Ok(())
+}
+
+/// Clears the kept mark from one result.
+pub fn unkeep(record: &mut RaceRecord, index: usize) -> Result<(), String> {
     let Some(entry) = record.entries.get_mut(index) else {
         return Err("That result is not in this race.".into());
     };
-    entry.kept = true;
+    entry.kept = false;
     Ok(())
 }
 
@@ -520,33 +666,52 @@ mod tests {
     }
 
     #[test]
+    fn nul_diff_names_keep_non_latin_rename_paths() {
+        let names = nul_paths("قديم.rs\0جديد.rs\0".as_bytes());
+        let mut stats = b"1\t2\t\0".to_vec();
+        stats.extend_from_slice("قديم.rs".as_bytes());
+        stats.push(0);
+        stats.extend_from_slice("جديد.rs".as_bytes());
+        stats.push(0);
+        let (added, removed) = parse_numstat(&stats).expect("valid rename stats");
+        assert_eq!(names, ["قديم.rs", "جديد.rs"]);
+        assert_eq!((added, removed), (1, 2));
+    }
+
+    #[test]
     fn a_failed_worktree_does_not_stop_later_slots() {
         let failed_slot = AgentSlot {
             name: "A".into(),
-            kind: RaceAgent::Claude,
+            kind: crate::pane::Kind::Claude,
         };
         let good_slot = AgentSlot {
             name: "B".into(),
-            kind: RaceAgent::Codex,
+            kind: crate::pane::Kind::Codex,
         };
-        let failed = from_creation(
-            &failed_slot,
-            "preset/task-a".into(),
-            Err("setup failed".into()),
-        );
-        let good = from_creation(
+        let failed = failed(&failed_slot, "preset/task-a".into(), "setup failed");
+        let good = entry(
             &good_slot,
-            "preset/task-b".into(),
-            Ok(SessionWorktree {
+            SessionWorktree {
                 path: "C:/safe/worktree".into(),
                 branch: "preset/task-b".into(),
                 warning: None,
-            }),
+            },
         );
         assert_eq!(failed.state, RaceState::Failed);
         assert_eq!(failed.failure.as_deref(), Some("setup failed"));
         assert_eq!(good.state, RaceState::Starting);
-        assert_eq!(good.kind.pane_kind(), crate::pane::Kind::Codex);
+        assert_eq!(good.kind, crate::pane::Kind::Codex);
+        let mut record = RaceRecord {
+            id: "race".into(),
+            task: "task".into(),
+            repo: String::new(),
+            start_commit: String::new(),
+            entries: vec![failed, good],
+        };
+        keep_one(&mut record, 0).expect("keep first result");
+        assert!(keep_one(&mut record, 1).is_err());
+        unkeep(&mut record, 0).expect("unkeep first result");
+        keep_one(&mut record, 1).expect("keep second result");
     }
 
     #[test]
@@ -588,7 +753,7 @@ mod tests {
         fs::write(tree.join("base.txt"), "changed").expect("dirty file");
         let entry = RaceEntry {
             agent: "A".into(),
-            kind: RaceAgent::Claude,
+            kind: crate::pane::Kind::Claude,
             branch: "race/test".into(),
             folder: tree.to_string_lossy().into_owned(),
             state: RaceState::Finished,
@@ -601,7 +766,13 @@ mod tests {
             elapsed_seconds: None,
             cost: None,
         };
-        let rows = cleanup_rows(root.to_str().expect("temp path"), &[entry]);
+        let kept = RaceEntry {
+            kept: true,
+            folder: String::new(),
+            ..entry.clone()
+        };
+        let rows = cleanup_rows(root.to_str().expect("temp path"), &[entry, kept], &[])
+            .expect("kept race can clean up");
         assert_eq!(rows.len(), 1);
         assert!(!rows[0].safe);
         git(

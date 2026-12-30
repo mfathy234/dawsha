@@ -143,6 +143,7 @@ pub(super) fn launch(app: &mut App, launch: Launch, cwd: String, worktree: bool)
         chat: launch.chat,
         full_access: launch.full_access,
         capped: false,
+        read_only: false,
         account: launch.account,
     };
     if let Some(choice) = launch.model {

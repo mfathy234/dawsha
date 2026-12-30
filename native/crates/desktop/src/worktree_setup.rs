@@ -32,6 +32,8 @@ pub struct Opening {
     pub full_access: bool,
     /// Never add the full access flag: the session takes over from one that did not have it.
     pub capped: bool,
+    /// Do not add Dawsha MCP servers, hooks or agent control to a read-only copy.
+    pub read_only: bool,
     /// The Claude account it runs on.
     pub account: Account,
 }
