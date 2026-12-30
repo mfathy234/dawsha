@@ -1,8 +1,9 @@
 //! The read-only list of shortcuts: grouped by area, numbered rows collapsed, and searched.
 
 /// The groups, in order.
-pub const SHEET_GROUPS: [&str; 8] = [
+pub const SHEET_GROUPS: [&str; 9] = [
     "General",
+    "Chat",
     "Sessions",
     "Panes",
     "Terminal",
@@ -69,6 +70,11 @@ pub fn sheet_group_for(id: &str) -> &'static str {
 pub fn fixed_entries(palette_keys: &str) -> Vec<(&'static str, SheetEntry)> {
     [
         ("General", "Open the command palette", palette_keys),
+        (
+            "Chat",
+            "Park this message or bring back the last one",
+            "Ctrl+S",
+        ),
         (
             "Terminal",
             "Interrupt the agent (Esc stays in the terminal)",

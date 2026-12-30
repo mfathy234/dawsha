@@ -58,6 +58,10 @@ pub enum ComposeMsg {
     QuoteComment(usize, String),
     /// Remove one quoted reply from this session's draft.
     RemoveQuote(usize),
+    /// Return from a quote comment to the message text.
+    QuoteCommentSubmit,
+    /// Park the current draft or bring back the newest parked one.
+    Park,
 }
 
 pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
@@ -68,6 +72,7 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
         }
         ComposeMsg::Pasted(text) => return pasted(app, text),
         ComposeMsg::Key(key) => return pressed(app, key),
+        ComposeMsg::Park => return super::chat_park::toggle(app),
         ComposeMsg::Stop => return super::chat_view::interrupt(app),
         ComposeMsg::Pick(index) => return pick(app, index),
         ComposeMsg::Files(folder, files) => {
@@ -128,6 +133,11 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
                 if let Some(quotes) = app.chat.quotes.get_mut(&session) {
                     quotes.remove(index);
                 }
+            }
+        }
+        ComposeMsg::QuoteCommentSubmit => {
+            if let Some(session) = app.chat.active_session() {
+                return iced::widget::operation::focus(super::composer_id(session));
             }
         }
         ComposeMsg::CancelPending(id) => app.chat.compose.pending.retain(|p| p.id != id),

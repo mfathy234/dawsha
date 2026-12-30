@@ -195,6 +195,8 @@ pub struct ChatState {
     pub attachments: Vec<ChatAttachment>,
     /// Quoted replies and comments kept with each session's draft.
     pub quotes: HashMap<SessionId, crate::quotes::QuoteList>,
+    /// Drafts parked before this session has a conversation id.
+    pub parked_waiting: HashMap<SessionId, Vec<crate::parked::ParkedMessage>>,
     /// Pictures captured for a session while another session had the composer.
     pub snap_attachments: HashMap<SessionId, Vec<ChatAttachment>>,
     /// The image shown in the large view, if one is open.

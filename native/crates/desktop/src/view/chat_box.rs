@@ -64,7 +64,8 @@ fn quote_rows<'a>(
             iced::widget::Id::new(format!("chat-quote-comment-{}-{index}", quotes.session.0));
         let comment = ui::field(look, "Add a comment", item.comment.clone())
             .id(comment_id)
-            .on_input(move |text| Msg::Compose(ComposeMsg::QuoteComment(index, text)));
+            .on_input(move |text| Msg::Compose(ComposeMsg::QuoteComment(index, text)))
+            .on_submit(Msg::Compose(ComposeMsg::QuoteCommentSubmit));
         let remove = ui::icon_btn(
             look,
             icons::CLOSE_SMALL,
@@ -284,6 +285,9 @@ fn message_box<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         room(app, EDITOR_MAX),
         |action| Msg::Compose(ComposeMsg::Edit(action)),
         move |press| {
+            if press.modifiers.control() && press.key.to_latin(press.physical_key) == Some('s') {
+                return Some(Msg::Compose(ComposeMsg::Park));
+            }
             let pasting =
                 press.modifiers.command() && press.key.to_latin(press.physical_key) == Some('v');
             if pasting {

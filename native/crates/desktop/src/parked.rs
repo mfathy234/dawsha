@@ -21,10 +21,13 @@ pub struct ParkedMessage {
 
 fn safe_key(key: &str) -> bool {
     key.len() <= 256
-        && matches!(key.split_once(':'), Some((agent, id))
-            if matches!(agent, "claude" | "codex" | "agy")
-                && !id.is_empty()
-                && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
+        && (key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            || matches!(key.split_once(':'), Some((agent, id))
+                if matches!(agent, "claude" | "codex" | "agy")
+                    && !id.is_empty()
+                    && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))))
 }
 
 fn file(folder: &Path, key: &str) -> Result<PathBuf, String> {

@@ -378,18 +378,18 @@ pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
 }
 
 /// Keeps a captured picture with the session that requested it.
-pub(super) fn snap_captured(app: &mut App, session: SessionId, path: PathBuf) {
+pub(super) fn snap_captured(app: &mut App, session: SessionId, path: PathBuf) -> Task<Msg> {
     if !app
         .panes
         .iter()
         .any(|pane| pane.snapshot.session == session)
     {
         app.status = "The session for that picture is no longer here.".into();
-        return;
+        return snap_notice(app, app.status.clone(), Some(session));
     }
     if !dawsha_core::local_path::is_local(&path) || !path.is_file() {
         app.status = "The captured picture is no longer available.".into();
-        return;
+        return snap_notice(app, app.status.clone(), Some(session));
     }
     let attachment = crate::chat::ChatAttachment {
         path: plain_path(&path),
@@ -398,6 +398,8 @@ pub(super) fn snap_captured(app: &mut App, session: SessionId, path: PathBuf) {
     if app.chat.active_session() == Some(session) {
         if app.chat.attachments.len() >= ATTACHMENTS_MAX {
             app.chat.error = Some("Chat can attach up to 20 files at a time.".into());
+            app.status = "Chat can attach up to 20 files at a time.".into();
+            return snap_notice(app, app.status.clone(), Some(session));
         } else if !app
             .chat
             .attachments
@@ -410,6 +412,7 @@ pub(super) fn snap_captured(app: &mut App, session: SessionId, path: PathBuf) {
         let pending = app.chat.snap_attachments.entry(session).or_default();
         if pending.len() >= ATTACHMENTS_MAX {
             app.status = "Chat can attach up to 20 files at a time.".into();
+            return snap_notice(app, app.status.clone(), Some(session));
         } else if !pending
             .iter()
             .any(|current| current.path == attachment.path)
@@ -417,6 +420,33 @@ pub(super) fn snap_captured(app: &mut App, session: SessionId, path: PathBuf) {
             pending.push(attachment);
         }
     }
+    let title = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+        .map_or_else(|| "session".to_owned(), |pane| pane.name.clone());
+    app.status = format!("Picture added to {title}");
+    snap_notice(app, app.status.clone(), Some(session))
+}
+
+/// Shows a quiet Windows notice without taking focus from the program that was captured.
+pub(super) fn snap_notice(_app: &App, message: String, session: Option<SessionId>) -> Task<Msg> {
+    let id = session.map_or(0, |session| session.0);
+    crate::work::perform(
+        async move {
+            crate::notify_toast::show(
+                &dawsha_system::NotificationText {
+                    title: "Dawsha".into(),
+                    body: message,
+                    attribution: String::new(),
+                },
+                true,
+                id,
+                None,
+            )
+        },
+        Msg::Notified,
+    )
 }
 
 /// Reads clipboard image data on a worker, then sends the saved image through normal attachment checks.

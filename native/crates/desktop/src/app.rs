@@ -32,6 +32,7 @@ mod chat_box;
 mod chat_dock;
 pub(crate) mod chat_memory;
 mod chat_panes;
+mod chat_park;
 mod chat_queue;
 pub(crate) mod chat_reader;
 pub mod chat_select;
@@ -4705,8 +4706,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 paste::target(app).map(|session| (session, false))
             };
             let Some((session, chat)) = target else {
-                app.status = "Choose a message box before taking a window picture.".into();
-                return Task::none();
+                app.status = "Open a session first.".into();
+                return chat::snap_notice(app, "Open a session first.".into(), None);
             };
             return crate::work::perform(
                 async { crate::snap::capture_to_paste() },
@@ -4722,14 +4723,32 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             {
                 app.status = "The session for that picture is no longer here.".into()
             }
-            Ok(path) if chat => self::chat::snap_captured(app, session, path),
-            Ok(path) if !chat => paste::image_saved(app, session, Ok(Some(path))),
+            Ok(path) if chat => return self::chat::snap_captured(app, session, path),
+            Ok(path) if !chat => {
+                let name = app
+                    .panes
+                    .iter()
+                    .find(|pane| pane.snapshot.session == session)
+                    .map_or_else(|| "session".to_owned(), |pane| pane.name.clone());
+                app.status = format!("Picture added to {name}");
+                return Task::batch([
+                    paste::image_saved(app, session, Ok(Some(path))),
+                    chat::snap_notice(app, app.status.clone(), Some(session)),
+                ]);
+            }
             Ok(_) => {
                 app.status = "The active message box changed before the picture was ready.".into()
             }
-            Err(error) => app.status = error,
+            Err(error) => {
+                app.status = error.clone();
+                return self::chat::snap_notice(app, error, Some(session));
+            }
         },
-        Msg::SnapShortcutError(error) => app.status = error,
+        Msg::SnapShortcutError(error) => {
+            app.status = error;
+            app.settings_screen.error =
+                Some("Another program uses this shortcut. Choose another one.".into());
+        }
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
             if visible && !app.window_visible {
