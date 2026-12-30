@@ -215,6 +215,9 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
                         .get(&update.key)
                         .is_some_and(|before| before.phase != "merged")
             });
+            if let Some(state) = merged {
+                super::day::merged(app, state.number, &state.title);
+            }
             if let Some(number) = merged.map(|state| state.number) {
                 let event = crate::pip_life::PipEvent::Merged {
                     number: Some(number),

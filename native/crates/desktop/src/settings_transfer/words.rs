@@ -91,6 +91,7 @@ fn setting_label(key: &str) -> &str {
         "startHidden" => "Start hidden in the tray",
         "clipboardHistory" => "Clipboard history",
         "recordSessions" => "Record sessions",
+        "recordDay" => "Record your day",
         "chatSearch" => "Search your chats",
         "companionEnabled" => "Companion",
         "companion" => "Companion look and behaviour",

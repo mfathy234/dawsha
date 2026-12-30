@@ -86,6 +86,7 @@ const SESSIONS: &[Part] = &[
     part!("Large session": sessions.focus_moves_selected),
     part!("Dim other sessions": sessions.dim_others),
     part!("Tag colours": color_sessions_by_tag),
+    part!("Record your day": record_day),
     part!("Recap": more.show_recap),
     part!("Live activity": more.live_activity_motion),
     part!("Compact rows": more.compact_inventory),

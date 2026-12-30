@@ -202,7 +202,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         app.sidebar.clock_due = Some(now + CLOCK_EVERY);
         time_states(app, now);
         super::care::wake_due(app);
-        waiting = super::broadcast::tick(app);
+        waiting = Task::batch([super::broadcast::tick(app), super::day::tick(app)]);
     }
     let early = super::pages::cost::tell_tick(app, now);
     let spending = Task::batch([waiting, early, super::project_care::tick(app, now)]);

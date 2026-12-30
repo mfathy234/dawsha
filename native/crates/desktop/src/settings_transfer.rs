@@ -43,6 +43,7 @@ pub(crate) const KEYS: &[&str] = &[
     "catchUp",
     "startHidden",
     "recordSessions",
+    "recordDay",
     "chatSearch",
     "companionEnabled",
     "companion",

@@ -197,6 +197,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
             return Some(Msg::Remote(super::RemoteUiMsg::CancelAsk));
         }
     }
+    if app.day_play.ask_delete {
+        return Some(Msg::Day(super::day::DayMsg::Keep));
+    }
     if app.highlights.ask.is_some() {
         return Some(Msg::Highlight(super::highlights::HighlightMsg::Cancel));
     }
@@ -210,6 +213,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     }
     if app.chat.view.large_diagram.is_some() {
         return Some(Msg::ChatView(super::chat_view::ChatViewMsg::DiagramClose));
+    }
+    if app.day_play.open {
+        return Some(Msg::Day(super::day::DayMsg::Close));
     }
     if app.whats_new.is_some() {
         return Some(Msg::WhatsNew(None));

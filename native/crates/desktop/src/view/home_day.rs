@@ -1,6 +1,7 @@
 //! The Your day card on Home: today's sessions as bars across the hours of the day, one lane per run of sessions that
 //! do not overlap, with the footer's counts and the legend.
 
+use crate::app::day::DayMsg;
 use crate::app::{App, HomeBoardMsg, HomeCardMsg, Msg};
 use crate::home::{CardGroups, CardState};
 use crate::home_day::{
@@ -75,6 +76,10 @@ pub(super) fn day_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
         ui::menu(&look, 180.0, items)
     });
     vec![
+        ui::btn(&look, ui::Kind::Ghost, "Play the day")
+            .size(ui::Size::Sm)
+            .on_press(Msg::Day(DayMsg::Open))
+            .into(),
         ui::chip(
             &look,
             Tone::Neutral,

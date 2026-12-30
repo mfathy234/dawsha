@@ -314,6 +314,7 @@ fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
         Ok(()) => {
             app.services.runtime.stop_container_log();
             super::restore::flush(app);
+            super::day::close(app);
             super::missions::close_engine(app);
             if let Some(link) = app.link.as_ref() {
                 link.flush();

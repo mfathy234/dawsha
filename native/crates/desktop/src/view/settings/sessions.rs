@@ -2,6 +2,7 @@
 
 use super::behaviour;
 use super::{action, choice, line, toggle, Block, Item, Keys};
+use crate::app::day::DayMsg;
 use crate::app::layouts::LayoutMsg;
 use crate::app::saved_prompts::SavedMsg;
 use crate::app::settings_screen::SettingsMsg;
@@ -138,6 +139,28 @@ fn recovery<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     ]
 }
 
+fn day<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let on = app.settings.record_day;
+    vec![
+        toggle(
+            look,
+            "Record your day",
+            Some("Names, times, states and what was merged, kept on this PC for 30 days.".into()),
+            on,
+            Some(Msg::Day(DayMsg::Record(!on))),
+        )
+        .icon(icons::HISTORY),
+        action(
+            look,
+            "Delete the record",
+            Some("Removes every saved day from this PC.".into()),
+            "Delete the record",
+            Some(Msg::Day(DayMsg::AskDelete)),
+        )
+        .icon(icons::HISTORY),
+    ]
+}
+
 fn prompts<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let prompts = &app.settings.saved_prompts;
     if prompts.is_empty() {
@@ -184,6 +207,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             ],
         ),
         Block::Group("Safety", "", safety(app, look)),
+        Block::Group("Your day", "For Play the day on Home.", day(app, look)),
         Block::Group("Layout recovery", "", recovery(app, look)),
         Block::Group(
             "Saved prompts",

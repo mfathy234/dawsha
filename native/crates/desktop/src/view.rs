@@ -35,6 +35,7 @@ mod clips;
 pub(crate) mod companion;
 mod compare;
 pub mod connected_accounts;
+mod day;
 mod db;
 mod db_beside;
 pub mod delivery;
@@ -402,6 +403,8 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(limits.map(|(_, plan)| dialogs::recording_limit_dialog(plan, p)));
     let guide = app.settings_screen.typed.guide;
     slots.push(guide.map(|starter| start_guide::setup_guide(app, starter, p)));
+    slots.push(day::layer(app, p));
+    slots.push(day::delete_dialog(app, p));
     slots.push(whats_new::dialog(app, p));
     slots.push(lantern_offer::dialog(app, p));
     slots.push(lantern_offer::bar(app, p));
