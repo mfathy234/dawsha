@@ -77,7 +77,7 @@ fn option<'a, M: Clone + 'a>(
         }
         Lead::Element(element) => content = content.push(element),
     }
-    let ink = if checked { Ink::Accent } else { Ink::Text };
+    let ink = if checked { look.checked() } else { Ink::Text };
     content = content.push(
         container(super::fit_line(&look, Role::Body, ink, label))
             .width(Length::Fill)
@@ -88,10 +88,11 @@ fn option<'a, M: Clone + 'a>(
             content.push(line(&look, Role::Caption, Ink::Text3, hint).font(super::fonts::mono()));
     }
     if checked {
-        content = content.push(super::icon_sized(
+        content = content.push(super::icon_ink(
+            &look,
             super::icons::CHECK,
             ICON_SM,
-            look.accent_ink,
+            look.checked(),
         ));
     }
     super::press::press(
@@ -322,7 +323,7 @@ pub fn item_style(
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     let bg = match status {
-        _ if checked => look.accent_soft,
+        _ if checked => look.chosen_colors().0,
         iced::widget::button::Status::Hovered => look.hover,
         iced::widget::button::Status::Pressed => look.press,
         _ => Color::TRANSPARENT,

@@ -94,6 +94,7 @@ fn tabs_with_width<'a, M: Clone + 'a>(
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
     let look = *look;
+    let opened = look.open_colors((look.tab_fill, look.p.text));
     let mut strip = row![].spacing(SP_H).align_y(Vertical::Bottom);
     let chosen = items.iter().position(|item| item.selected);
     for item in items {
@@ -149,7 +150,9 @@ fn tabs_with_width<'a, M: Clone + 'a>(
                 };
                 iced::widget::button::Style {
                     background: Some(Background::Color(bg)),
-                    text_color: if selected || status != iced::widget::button::Status::Active {
+                    text_color: if selected && marked {
+                        opened.1
+                    } else if selected || status != iced::widget::button::Status::Active {
                         look.p.text
                     } else {
                         look.p.text2
@@ -182,7 +185,8 @@ fn tabs_with_width<'a, M: Clone + 'a>(
         });
     }
     let mark = super::slide::Mark::Tab {
-        fill: look.tab_fill,
+        fill: opened.0,
+        edge: look.open_edge(),
         inset: SP1,
     };
     let strip_width = if equal_width {
@@ -218,8 +222,7 @@ pub fn panel_tabs<'a, M: Clone + 'a>(look: &Look, items: Vec<PanelTabItem<M>>) -
     let look = *look;
     container(iced::widget::responsive(move |size| {
         let share = (size.width - 2.0 * SP_H) / items.len().max(1) as f32;
-        let wide =
-            |item: &PanelTabItem<M>| super::typo::text_width(item.label, Role::Caption, None);
+        let wide = |item: &PanelTabItem<M>| super::typo::text_width(item.label, Role::Tab, None);
         let words = items
             .windows(2)
             .all(|pair| share - (wide(&pair[0]) + wide(&pair[1])) / 2.0 >= LABEL_GAP);
@@ -234,26 +237,32 @@ fn panel_strip<'a, M: Clone + 'a>(
     items: Vec<PanelTabItem<M>>,
     words: bool,
 ) -> Element<'a, M> {
+    let opened = look.open_colors((look.tab_fill, look.p.text));
     let chosen = items.iter().position(|item| item.selected);
     let mut strip = row![].width(Length::Fill);
     for item in items {
         let selected = item.selected;
-        let ink = if selected { look.p.text } else { look.p.text2 };
+        let ink = if selected { opened.1 } else { look.p.text2 };
         let mut top = row![super::icon_sized(item.icon, ICON_MD, ink)]
             .spacing(SP_H)
             .align_y(iced::alignment::Vertical::Center);
         if !item.count.is_empty() {
-            let count = super::typo::plain(Role::Caption, item.count).color(look.accent_ink);
+            let count =
+                super::typo::plain(Role::Caption, item.count).color(if selected && look.sharp() {
+                    opened.1
+                } else {
+                    look.accent_ink
+                });
             top = top.push(count);
         }
         let mut face = iced::widget::column![top]
             .spacing(SP1)
             .align_x(Horizontal::Center);
         face = if words || selected {
-            face.push(super::typo::plain(Role::Caption, item.label))
+            face.push(super::typo::plain(Role::Tab, item.label))
         } else {
             // Keeps the icons of all tabs on one line.
-            face.push(iced::widget::Space::new().height(Length::Fixed(Role::Caption.metrics().1)))
+            face.push(iced::widget::Space::new().height(Length::Fixed(Role::Tab.metrics().1)))
         };
         let face = container(face).center(Length::Fill);
         let tab: Element<'a, M> = super::press::press(face)
@@ -270,7 +279,9 @@ fn panel_strip<'a, M: Clone + 'a>(
                         Pressed => look.press,
                         _ => Color::TRANSPARENT,
                     })),
-                    text_color: if selected || matches!(status, Hovered | Pressed) {
+                    text_color: if selected {
+                        opened.1
+                    } else if matches!(status, Hovered | Pressed) {
                         look.p.text
                     } else {
                         look.p.text2
@@ -292,7 +303,8 @@ fn panel_strip<'a, M: Clone + 'a>(
         });
     }
     let mark = super::slide::Mark::Tab {
-        fill: look.tab_fill,
+        fill: opened.0,
+        edge: look.open_edge(),
         inset: SP_H,
     };
     container(super::slide::slide(strip, chosen, mark))
@@ -308,6 +320,7 @@ pub fn pill_tabs<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let side = if tight { SP2 } else { 14.0 };
     let look = *look;
+    let opened = look.open_colors((look.tab_fill, look.p.text));
     let mut strip = row![].align_y(Vertical::Center);
     for item in items {
         let selected = item.selected;
@@ -321,7 +334,7 @@ pub fn pill_tabs<'a, M: Clone + 'a>(
             .align_y(Vertical::Center)
             .padding(Padding::from([0.0, side]));
         let face: Element<'a, M> = if selected {
-            super::http_kit::opened(look.tab_fill, R_TILE.into(), face)
+            super::http_kit::opened(opened.0, R_TILE.into(), face)
         } else {
             face.into()
         };
@@ -340,7 +353,9 @@ pub fn pill_tabs<'a, M: Clone + 'a>(
                     };
                     iced::widget::button::Style {
                         background: Some(Background::Color(bg)),
-                        text_color: if selected || matches!(status, Hovered | Pressed) {
+                        text_color: if selected {
+                            opened.1
+                        } else if matches!(status, Hovered | Pressed) {
                             look.p.text
                         } else {
                             look.p.text2

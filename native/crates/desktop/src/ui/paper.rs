@@ -1,5 +1,6 @@
 //! The themes that look like a thing on a desk or a wall. Here are Notebook's rules, coil and lined terminal, and the
-//! line round the sheets and buttons of all of them; Chalkboard and Cork board are in `boards`. What is on is set once for each picture of the window, so text roles can ask without a look.
+//! line round the sheets and buttons of all of them; Chalkboard and Cork board are in `boards`, Front
+//! page and Pixel in `printed` and `shape`. What is on is set once for each picture of the window, so text roles can ask without a look.
 
 use super::look::Look;
 use super::tokens::{R_CONTROL, R_PILL};
@@ -14,9 +15,13 @@ use iced::{Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, 
 use std::cell::Cell;
 
 mod boards;
+mod printed;
+mod shape;
 mod tab;
 pub use boards::{chalked, hatched, mount, note, pins, struck, under, Pin};
 use boards::{lay_cork, pin_sheets, sunk};
+pub use printed::{arrow, dotted, meter, pane_head, tick, Meter, ARROW};
+pub use shape::shape_of;
 pub use tab::{open_tab, OpenTab};
 
 /// What the window is made of on a theme that looks like a thing.
@@ -28,6 +33,10 @@ pub enum Stuff {
     Slate,
     /// Cork board.
     Cork,
+    /// Front page.
+    News,
+    /// Pixel.
+    Pixel,
 }
 
 impl Member {
@@ -36,6 +45,8 @@ impl Member {
             Member::Notebook => Some(Stuff::Paper),
             Member::Chalkboard => Some(Stuff::Slate),
             Member::Corkboard => Some(Stuff::Cork),
+            Member::Frontpage => Some(Stuff::News),
+            Member::Pixel => Some(Stuff::Pixel),
             _ => None,
         }
     }
@@ -76,13 +87,14 @@ pub fn lay(settings: &Settings) {
     SHEET.set(Sheet {
         stuff,
         bound: match stuff {
-            None => false,
+            None | Some(Stuff::News | Stuff::Pixel) => false,
             Some(Stuff::Paper) => own.spiral,
             Some(Stuff::Slate | Stuff::Cork) => settings.lantern.frame,
         },
         writing: (stuff == Some(Stuff::Paper)).then_some(own.writing),
         pen: settings.lantern.pen,
     });
+    iced_wgpu::shape::replace(shape_of(stuff));
 }
 
 /// Runs `draw` as if the window were made of `stuff`, for a small picture of another theme.
@@ -113,6 +125,20 @@ pub(super) fn pen() -> Option<(Stuff, Pen)> {
         .stuff
         .zip(Some(sheet.pen))
         .filter(|(_, pen)| *pen != Pen::Printed)
+}
+
+/// Whether this is Front page or Pixel; see [`Look::sharp`].
+pub fn sharp() -> bool {
+    matches!(stuff(), Some(Stuff::News | Stuff::Pixel))
+}
+
+/// How thick the line round what is chosen is.
+pub(super) fn line_width() -> f32 {
+    if stuff() == Some(Stuff::Pixel) {
+        3.0
+    } else {
+        1.0
+    }
 }
 
 fn ruled() -> bool {
@@ -211,7 +237,8 @@ impl Look {
         let width = match self.stuff {
             Some(Stuff::Paper) => PEN,
             Some(Stuff::Slate) => 1.6,
-            Some(Stuff::Cork) | None => 1.0,
+            Some(Stuff::Pixel) => 3.0,
+            Some(Stuff::Cork | Stuff::News) | None => 1.0,
         };
         (self.outline.unwrap_or(self.line), width)
     }
@@ -252,7 +279,7 @@ impl Look {
     /// The quiet ring of a panel, which is the pen line on Notebook.
     pub fn ringed(&self, radius: f32) -> Border {
         match self.stuff {
-            Some(Stuff::Paper) => return self.outlined(radius),
+            Some(Stuff::Paper | Stuff::Pixel | Stuff::News) => return self.panel_edge(radius),
             // The chalk line is drawn over it, and a pinned sheet has only its shadow.
             Some(Stuff::Slate | Stuff::Cork) => {
                 return Border {
@@ -336,10 +363,10 @@ impl Look {
 
     /// The colour of bars, rings and ticks: the pen on Notebook, whose fill is a darker ink.
     pub fn bar_ink(&self) -> Color {
-        if matches!(self.stuff, Some(Stuff::Paper | Stuff::Cork)) {
-            self.accent_ink
-        } else {
-            self.p.accent
+        match self.stuff {
+            Some(Stuff::Paper | Stuff::Cork) => self.accent_ink,
+            Some(Stuff::News | Stuff::Pixel) => self.good,
+            _ => self.p.accent,
         }
     }
 }
@@ -389,6 +416,11 @@ impl Ground {
                 lay_cork(renderer, bounds, self.light, radius);
             });
         }
+        if self.stuff == Stuff::Pixel {
+            renderer.with_layer(seen, |renderer| {
+                printed::lay_dither(renderer, bounds, self.light);
+            });
+        }
         renderer.with_layer(seen, |renderer| self.paint(renderer, bounds));
     }
 
@@ -397,9 +429,11 @@ impl Ground {
             (Stuff::Paper, Some(page)) => rule_page(renderer, bounds, self.light, page),
             (Stuff::Paper, None) => rule_card(renderer, bounds, self.light),
             (Stuff::Cork, Some(page)) => pin_sheets(renderer, bounds, self.light, page),
-            (Stuff::Cork, None) | (Stuff::Slate, _) => {}
+            (Stuff::News, Some(page)) => printed::rule_parts(renderer, bounds, self.light, page),
+            (Stuff::Pixel, Some(page)) => printed::fill_parts(renderer, bounds, self.light, page),
+            (Stuff::Cork | Stuff::News | Stuff::Pixel, None) | (Stuff::Slate, _) => {}
         }
-        if self.page.is_some() && self.stuff != Stuff::Paper {
+        if self.page.is_some() && matches!(self.stuff, Stuff::Slate | Stuff::Cork) {
             sunk(renderer, bounds);
         }
     }

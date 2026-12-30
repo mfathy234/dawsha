@@ -222,6 +222,35 @@ pub struct RailTile {
     pub hovered: bool,
 }
 
+/// What the ring round the open project takes from its tile on Front page and Pixel.
+fn ring_room(look: &Look) -> f32 {
+    if look.pixel() {
+        10.0
+    } else if look.news() {
+        6.0
+    } else {
+        0.0
+    }
+}
+
+fn ring_of(look: &Look, selected: bool) -> Border {
+    if !selected || !look.sharp() {
+        return Border::default();
+    }
+    let color = if look.pixel() && look.light {
+        look.p.text
+    } else if look.pixel() {
+        look.p.accent
+    } else {
+        look.edge().0
+    };
+    Border {
+        color,
+        width: look.edge().1,
+        radius: R_CONTROL.into(),
+    }
+}
+
 /// A project tile of the folded sidebar.
 pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) -> Element<'a, M> {
     let look = *look;
@@ -234,13 +263,27 @@ pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) ->
     } else {
         QUIET
     };
-    let face = super::press::press(project_face(&look, &tile.face, side, opacity))
+    let icon = project_face(
+        &look,
+        &tile.face,
+        side - if selected { ring_room(&look) } else { 0.0 },
+        opacity,
+    );
+    let icon = container(icon)
+        .center(Length::Fixed(side))
+        .style(move |_| container::Style {
+            border: ring_of(&look, selected),
+            ..container::Style::default()
+        });
+    let face = super::press::press(icon)
         .width(Length::Fixed(side))
         .height(Length::Fixed(side))
         .padding(0)
         .on_press(on_press)
         .style(|_, _| iced::widget::button::Style::default());
-    let mark_height = if selected {
+    let mark_height = if selected && look.pixel() {
+        0.0
+    } else if selected {
         side * 0.8
     } else if tile.hovered {
         side * 0.5
@@ -385,9 +428,13 @@ pub fn nav_current<'a, M: Clone + 'a>(
     on_press: M,
 ) -> Element<'a, M> {
     let paint = (
-        look.marked_fill(look.accent_soft),
-        look.marked_fill(look.accent_soft_hover),
-        look.accent_ink,
+        look.marked_fill(look.chosen_colors().0),
+        look.marked_fill(if look.sharp() {
+            look.accent_hover
+        } else {
+            look.accent_soft_hover
+        }),
+        look.chosen_colors().1,
     );
     let shape = (NAV_ROW, Role::Nav, look.chosen());
     look.marked_row(pill((icon, label), shape, paint, on_press), NAV_ROW)
@@ -400,15 +447,17 @@ pub const NEW_PILL: f32 = 36.0;
 pub fn new_pill<'a, M: Clone + 'a>(look: &Look, on_press: M) -> Element<'a, M> {
     let hover = super::look::mix(Color::WHITE, look.p.accent, 10.0);
     let paint = (look.p.accent, hover, look.p.on_accent);
-    let shape = (NEW_PILL, Role::Body, rounded(R_PILL));
-    pill((icons::PLUS, "New session"), shape, paint, on_press)
-}
-
-fn rounded(radius: f32) -> Border {
-    Border {
-        radius: radius.into(),
+    let border = Border {
+        radius: look.block(R_PILL),
         ..Border::default()
-    }
+    };
+    let role = if look.sharp() {
+        Role::Action
+    } else {
+        Role::Body
+    };
+    let shape = (NEW_PILL, role, border);
+    pill((icons::PLUS, "New session"), shape, paint, on_press)
 }
 
 fn pill<'a, M: Clone + 'a>(

@@ -26,6 +26,8 @@ pub struct OpenTab {
 struct Line {
     tab: OpenTab,
     chalk: bool,
+    /// Whether it goes round the corners in steps.
+    steps: bool,
     pen: f32,
 }
 
@@ -50,12 +52,20 @@ pub fn open_tab<'a, M: 'a>(look: &Look, tab: OpenTab) -> Element<'a, M> {
     let (chalk, pen) = match look.stuff {
         Some(Stuff::Paper) => (false, PEN),
         Some(Stuff::Slate) => (true, PEN),
-        Some(Stuff::Cork) => return Space::new().into(),
+        // Those tabs are a note and a block of ink.
+        Some(Stuff::Cork | Stuff::News) => return Space::new().into(),
+        Some(Stuff::Pixel) => (false, 3.0),
         None => (false, 1.0),
     };
-    let line = Canvas::new(Line { tab, chalk, pen })
-        .width(Length::Fixed(tab.width))
-        .height(Length::Fixed(tab.height + over(chalk, pen)));
+    let steps = look.pixel();
+    let line = Canvas::new(Line {
+        tab,
+        chalk,
+        steps,
+        pen,
+    })
+    .width(Length::Fixed(tab.width))
+    .height(Length::Fixed(tab.height + over(chalk, pen)));
     container(line).padding(Padding::ZERO.left(tab.left)).into()
 }
 
@@ -74,6 +84,16 @@ impl Line {
         frame.fill_rectangle(Point::new(edge, height), gap, ground);
         if self.chalk {
             return chalk_tab(frame, Size::new(width, height + CHALK), radius, ink);
+        }
+        if self.steps {
+            let mut fill = |x: f32, y: f32, w: f32, h: f32| {
+                frame.fill_rectangle(Point::new(x, y), Size::new(w, h), ink);
+            };
+            let pen = self.pen;
+            fill(pen, 0.0, width - 2.0 * pen, pen);
+            fill(0.0, pen, pen, height);
+            fill(width - pen, pen, pen, height);
+            return;
         }
         let (near, far, top) = (self.pen / 2.0, width - self.pen / 2.0, self.pen / 2.0);
         let path = Path::new(|p| {

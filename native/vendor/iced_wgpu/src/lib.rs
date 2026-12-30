@@ -25,6 +25,7 @@
 pub mod layer;
 pub mod primitive;
 pub mod settings;
+pub mod shape;
 pub mod window;
 
 #[cfg(feature = "geometry")]
@@ -693,7 +694,15 @@ impl core::Renderer for Renderer {
         background: impl Into<Background>,
     ) {
         let (layer, transformation) = self.layers.current_mut();
-        layer.draw_quad(quad, background.into(), transformation);
+        let background = background.into();
+
+        // Dawsha: a theme may draw a box as other boxes.
+        match shape::current() {
+            Some(shape) => shape(quad, background, &mut |quad, background| {
+                layer.draw_quad(quad, background, transformation);
+            }),
+            None => layer.draw_quad(quad, background, transformation),
+        }
     }
 
     fn reset(&mut self, new_bounds: Rectangle) {

@@ -27,7 +27,11 @@ pub enum Mark {
     /// A thick line of chalk under the chosen item.
     Line { color: Color },
     /// A rounded fill behind the chosen tab, `inset` in from its top and bottom.
-    Tab { fill: Color, inset: f32 },
+    Tab {
+        fill: Color,
+        edge: Color,
+        inset: f32,
+    },
     /// A list's lit row, `inset` in from its sides.
     Row {
         fill: Color,
@@ -103,6 +107,15 @@ fn steps(event: &Event) -> Option<bool> {
             Some(false)
         }
         _ => None,
+    }
+}
+
+/// How thick the line round the mark is.
+fn line(edge: Color) -> f32 {
+    if edge.a > 0.0 {
+        super::paper::line_width()
+    } else {
+        0.0
     }
 }
 
@@ -289,7 +302,7 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Slide<'a, M> {
                     fill,
                     Border {
                         color: edge,
-                        width: if edge.a > 0.0 { 1.0 } else { 0.0 },
+                        width: line(edge),
                         radius,
                     },
                 ),
@@ -306,7 +319,7 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Slide<'a, M> {
                         ..Border::default()
                     },
                 ),
-                Mark::Tab { fill, inset } => (
+                Mark::Tab { fill, edge, inset } => (
                     Rectangle {
                         y: r.y + inset,
                         height: (r.height - inset * 2.0).max(0.0),
@@ -314,8 +327,9 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Slide<'a, M> {
                     },
                     fill,
                     Border {
+                        color: edge,
+                        width: line(edge),
                         radius: super::tokens::R_CONTROL.into(),
-                        ..Border::default()
                     },
                 ),
                 Mark::Row {

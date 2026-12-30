@@ -228,17 +228,18 @@ fn card(
         look,
         head,
         tall,
-        HEAD_LEFT,
+        if look.news() { 0.0 } else { HEAD_LEFT },
         Msg::InChat(InChatMsg::Fold(kind)),
     );
     let head = iced::widget::hover(head, card_tools(look, kind, tools_right));
     let mut body = column![head];
     if !folded {
+        let side = if look.news() { 0.0 } else { ui::tokens::SP2 };
         let inset = Padding {
             top: 0.0,
-            right: ui::tokens::SP2,
+            right: side,
             bottom: ui::tokens::SP2,
-            left: ui::tokens::SP2,
+            left: side,
         };
         body = body.push(container(content).padding(inset));
     }

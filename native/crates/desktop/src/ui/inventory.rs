@@ -33,7 +33,13 @@ pub fn section_mark<'a, M: 'a>(
     } else {
         (ink, mix(look.ink(ink), look.p.surface, 16.0))
     };
-    container(super::icon_ink(look, icon, ICON_SM, ink))
+    // A block of the ink itself on Front page and Pixel.
+    let (fill, picture) = if look.sharp() && !empty {
+        (look.ink(ink), look.p.bg)
+    } else {
+        (fill, look.ink(ink))
+    };
+    container(super::icon_sized(icon, ICON_SM, picture))
         .width(Length::Fixed(MARK))
         .height(Length::Fixed(MARK))
         .center_x(Length::Fixed(MARK))
@@ -136,6 +142,58 @@ pub fn card_head<'a, M: Clone + 'a>(
     .into()
 }
 
+/// A tile of Front page or Pixel: one solid block, its number large over its name.
+fn block<'a, M: Clone + 'a>(
+    look: &Look,
+    at: usize,
+    stat: Stat,
+    on_press: M,
+    height: Length,
+) -> Element<'a, M> {
+    let own = look.tile_colors(at).filter(|_| !stat.empty);
+    let (fill, ink) = own.unwrap_or((Color::TRANSPARENT, look.p.text3));
+    let (size, line, font) = Role::Display.metrics();
+    let number = super::live::count_up_sized((size, line), font, ink, stat.value, stat.animate);
+    let mut content = column![
+        row![number, super::icon_sized(stat.icon, ICON_MD, ink)].spacing(SP1),
+        super::typo::fitted(look, Role::Action, ink, stat.label.to_string()),
+    ]
+    .spacing(SP1);
+    if let Some(pill) = stat.pill {
+        content = content.push(super::typo::plain(Role::Secondary, pill).color(ink));
+    }
+    let look = *look;
+    super::press::press(container(content).center_y(height))
+        .on_press(on_press)
+        .width(Length::Fill)
+        .height(height)
+        .padding([10.0, SP3])
+        .style(move |_, status| {
+            let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let fill = match (own.is_some(), over) {
+                (true, true) => mix(ink, fill, 10.0),
+                (false, true) => look.hover,
+                _ => fill,
+            };
+            button::Style {
+                background: Some(Background::Color(fill)),
+                border: if own.is_some() {
+                    Border {
+                        radius: look.tile_corner(0.0),
+                        ..Border::default()
+                    }
+                } else {
+                    Border {
+                        color: look.soft_line(),
+                        ..look.outlined(R_CONTROL)
+                    }
+                },
+                ..button::Style::default()
+            }
+        })
+        .into()
+}
+
 /// `height` is `Fill` for a tile that stands beside a taller one, so the row's tiles end on one line.
 fn tile<'a, M: Clone + 'a>(look: &Look, stat: Stat, on_press: M, height: Length) -> Element<'a, M> {
     let (color, font) = if stat.empty {
@@ -191,8 +249,11 @@ pub fn stat_grid<'a, M: Clone + 'a>(
     across: usize,
 ) -> Element<'a, M> {
     let across = across.max(1);
-    let mut grid = iced::widget::Column::new().spacing(SP2);
+    // The blocks of Front page stand against each other.
+    let gap = if look.news() { 0.0 } else { SP2 };
+    let mut grid = iced::widget::Column::new().spacing(gap);
     let mut stats = stats.into_iter();
+    let mut at = 0;
     loop {
         let line: Vec<(Stat, M)> = stats.by_ref().take(across).collect();
         if line.is_empty() {
@@ -200,14 +261,19 @@ pub fn stat_grid<'a, M: Clone + 'a>(
         }
         let tall = line.iter().any(|(stat, _)| stat.pill.is_some());
         let missing = across - line.len();
-        let mut cells = row![].spacing(SP2);
+        let mut cells = row![].spacing(gap);
         for (stat, on_press) in line {
             let height = if tall && stat.pill.is_none() {
                 Length::Fill
             } else {
                 Length::Shrink
             };
-            cells = cells.push(tile(look, stat, on_press, height));
+            cells = cells.push(if look.sharp() {
+                block(look, at, stat, on_press, height)
+            } else {
+                tile(look, stat, on_press, height)
+            });
+            at += 1;
         }
         for _ in 0..missing {
             cells = cells.push(iced::widget::Space::new().width(Length::Fill));

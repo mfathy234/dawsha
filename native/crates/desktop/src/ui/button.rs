@@ -211,9 +211,17 @@ pub fn button_style(
     kind: Kind,
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
-    let mut style = style(paint(look, kind, status), look.corners(corner(kind)));
+    let radius = match kind {
+        Kind::Primary | Kind::Danger => look.block(R_PILL),
+        _ => look.corners(corner(kind)),
+    };
+    let mut style = style(paint(look, kind, status), radius);
     if look.paper() && style.border.width > 0.0 {
-        style.border.width = super::paper::PEN;
+        style.border.width = if look.sharp() {
+            look.edge().1
+        } else {
+            super::paper::PEN
+        };
     }
     style
 }
@@ -224,12 +232,24 @@ pub fn icon_style(
     on: bool,
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
-    let mut paint = paint(look, Kind::Ghost, status);
+    let paint = paint(look, Kind::Ghost, status);
+    let mut style = style(paint, R_PILL.into());
     if on {
-        paint.bg = look.accent_soft;
-        paint.ink = look.accent_ink;
+        let (fill, ink) = look.open_colors((look.accent_soft, look.accent_ink));
+        opened(look, &mut style, (fill, ink));
     }
-    style(paint, R_PILL.into())
+    style
+}
+
+/// Fills a button that is switched on.
+fn opened(look: &Look, style: &mut iced::widget::button::Style, (fill, ink): (Color, Color)) {
+    style.background = Some(Background::Color(fill));
+    style.text_color = ink;
+    let edge = look.open_edge();
+    if edge.a > 0.0 {
+        style.border.color = edge;
+        style.border.width = super::paper::line_width();
+    }
 }
 
 /// A labelled button. Build with [`btn`], add parts, then convert into an element.
@@ -267,7 +287,7 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
         fill_start: false,
         consent: None,
         font: None,
-        role: Role::Label,
+        role: Role::Action,
         _life: std::marker::PhantomData,
     }
 }
@@ -361,7 +381,9 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
     }
     /// Writes the label like the page names it stands among.
     pub fn among_names(mut self) -> Self {
-        self.role = Role::Head;
+        if !self.look.sharp() {
+            self.role = Role::Head;
+        }
         self
     }
     /// Uses a chosen typeface for the button label.
@@ -382,7 +404,7 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         };
         let pressed = b.pressed;
         let ink_at_rest = if pressed {
-            look.accent_ink
+            look.open_colors((look.accent_soft, look.accent_ink)).1
         } else {
             paint(&look, kind, iced::widget::button::Status::Active).ink
         };
@@ -436,12 +458,11 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
                 if !pressed {
                     return button_style(&look, kind, status);
                 }
-                let painted = Paint {
-                    bg: look.accent_soft,
-                    ink: look.accent_ink,
-                    border: Color::TRANSPARENT,
-                };
-                style(painted, corner(kind).into())
+                let mut style = button_style(&look, Kind::Ghost, status);
+                style.border.radius = corner(kind).into();
+                let colors = look.open_colors((look.accent_soft, look.accent_ink));
+                opened(&look, &mut style, colors);
+                style
             })
             .into()
     }
@@ -516,7 +537,11 @@ fn icon_btn_tipped<'a, M: Clone + 'a>(
         IconSize::Lg => (H_LG, ICON_LG),
         IconSize::Rail => (36.0, ICON_MD),
     };
-    let ink = if on { look.accent_ink } else { look.p.text2 };
+    let ink = if on {
+        look.open_colors((look.accent_soft, look.accent_ink)).1
+    } else {
+        look.p.text2
+    };
     let face = container(super::icon_sized(icon, glyph, ink))
         .center_x(Length::Fill)
         .center_y(Length::Fill);
@@ -543,7 +568,8 @@ pub fn icon_toggle<'a, M: Clone + 'a>(
     on_press: Option<M>,
 ) -> Element<'a, M> {
     let look = *look;
-    let ink = if on { look.p.text } else { look.p.text2 };
+    let colors = look.open_colors((look.tab_fill, look.p.text));
+    let ink = if on { colors.1 } else { look.p.text2 };
     let face = container(super::icon_sized(icon, ICON_MD, ink))
         .center_x(Length::Fill)
         .center_y(Length::Fill);
@@ -554,12 +580,11 @@ pub fn icon_toggle<'a, M: Clone + 'a>(
         .padding(0)
         .on_press_maybe(on_press)
         .style(move |_, status| {
-            let mut paint = paint(&look, Kind::Ghost, status);
+            let mut style = style(paint(&look, Kind::Ghost, status), R_CONTROL.into());
             if on {
-                paint.bg = look.tab_fill;
-                paint.ink = look.p.text;
+                opened(&look, &mut style, colors);
             }
-            style(paint, R_CONTROL.into())
+            style
         });
     tip_on(&look, button, tip)
 }
@@ -575,7 +600,7 @@ pub fn icon_btn_above<'a, M: Clone + 'a>(
     let look = *look;
     let ink = match (&on_press, on) {
         (None, _) => look.p.text3,
-        (Some(_), true) => look.accent_ink,
+        (Some(_), true) => look.open_colors((look.accent_soft, look.accent_ink)).1,
         (Some(_), false) => look.p.text2,
     };
     let face = container(super::icon_sized(icon, ICON_SM, ink))

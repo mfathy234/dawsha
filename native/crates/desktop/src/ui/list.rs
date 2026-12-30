@@ -565,7 +565,7 @@ pub fn menu_tab<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let ink = if chosen {
-        look.accent_ink
+        look.chosen_colors().1
     } else {
         look.p.text2
     };
@@ -591,7 +591,7 @@ pub fn menu_tab<'a, M: Clone + 'a>(
     .on_press(on_press)
     .style(move |_, status| iced::widget::button::Style {
         background: Some(Background::Color(match status {
-            _ if chosen => look.marked_fill(look.accent_soft),
+            _ if chosen => look.marked_fill(look.chosen_colors().0),
             iced::widget::button::Status::Hovered => look.hover,
             iced::widget::button::Status::Pressed => look.press,
             _ => Color::TRANSPARENT,

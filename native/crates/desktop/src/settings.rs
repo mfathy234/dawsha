@@ -125,6 +125,10 @@ pub enum Theme {
     ChalkboardLight,
     Corkboard,
     CorkboardLight,
+    Frontpage,
+    FrontpageLight,
+    Pixel,
+    PixelLight,
     GridDark,
     DawshaCards,
     GraphiteCards,
@@ -142,7 +146,7 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 45] = [
         Self::Lantern,
         Self::LanternLight,
         Self::Harbor,
@@ -171,6 +175,10 @@ impl Theme {
         Self::ChalkboardLight,
         Self::Corkboard,
         Self::CorkboardLight,
+        Self::Frontpage,
+        Self::FrontpageLight,
+        Self::Pixel,
+        Self::PixelLight,
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -217,6 +225,10 @@ impl Theme {
             Self::ChalkboardLight => "chalkboard-light",
             Self::Corkboard => "cork-board",
             Self::CorkboardLight => "cork-board-light",
+            Self::Frontpage => "front-page",
+            Self::FrontpageLight => "front-page-light",
+            Self::Pixel => "pixel",
+            Self::PixelLight => "pixel-light",
             Self::GridDark => "grid-dark",
             Self::DawshaCards => "dawsha-cards",
             Self::GraphiteCards => "graphite-cards",
@@ -264,6 +276,10 @@ impl Theme {
             Self::ChalkboardLight => "Chalkboard Light",
             Self::Corkboard => "Cork board",
             Self::CorkboardLight => "Cork board Light",
+            Self::Frontpage => "Front page",
+            Self::FrontpageLight => "Front page Light",
+            Self::Pixel => "Pixel",
+            Self::PixelLight => "Pixel Light",
             Self::GridDark => "Dawsha",
             Self::DawshaCards => "Dawsha Cards",
             Self::GraphiteCards => "Graphite Cards",
@@ -297,6 +313,8 @@ impl Theme {
                 | Self::CrystalLight
                 | Self::NotebookLight
                 | Self::ChalkboardLight
+                | Self::FrontpageLight
+                | Self::PixelLight
                 | Self::CorkboardLight
                 | Self::DawshaDaylight
                 | Self::DawshaDaylightDark
@@ -338,6 +356,10 @@ impl Theme {
             "chalkboard-light" => Self::ChalkboardLight,
             "cork-board" => Self::Corkboard,
             "cork-board-light" => Self::CorkboardLight,
+            "front-page" => Self::Frontpage,
+            "front-page-light" => Self::FrontpageLight,
+            "pixel" => Self::Pixel,
+            "pixel-light" => Self::PixelLight,
             "grid-dark" | "Dark" | "dark" => Self::GridDark,
             "dawsha-cards" => Self::DawshaCards,
             "graphite-cards" => Self::GraphiteCards,
@@ -390,6 +412,10 @@ impl Theme {
                 | Self::ChalkboardLight
                 | Self::Corkboard
                 | Self::CorkboardLight
+                | Self::Frontpage
+                | Self::FrontpageLight
+                | Self::Pixel
+                | Self::PixelLight
         )
     }
 

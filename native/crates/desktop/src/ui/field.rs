@@ -246,8 +246,12 @@ pub fn input_style(
     let p = look.p;
     let (edge, width) = match status {
         _ if invalid => (p.err, 2.0),
+        text_input::Status::Focused { .. } if look.sharp() => {
+            (look.accent_ink, look.edge().1.max(2.0))
+        }
         text_input::Status::Focused { .. } if look.paper() => (look.accent_ink, 1.5),
         text_input::Status::Focused { .. } => (look.field_focus, 1.0),
+        _ if look.sharp() => look.edge(),
         text_input::Status::Hovered => (alpha(p.text, 28.0), 1.0),
         _ if look.paper() => look.edge(),
         _ => (look.field_ring, 1.0),

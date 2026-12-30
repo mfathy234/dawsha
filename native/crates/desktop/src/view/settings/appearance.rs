@@ -232,6 +232,7 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let stuff = Member::of(app.settings.theme).stuff();
     let mut items = match stuff {
         Some(ui::paper::Stuff::Paper) => notebook_items(app, look),
+        Some(ui::paper::Stuff::News | ui::paper::Stuff::Pixel) => Vec::new(),
         Some(_) => vec![toggle(
             look,
             "Frame",
@@ -282,7 +283,11 @@ fn pen_item<'a>(app: &App, look: &Look) -> Item<'a> {
     let paper = look.stuff == Some(ui::paper::Stuff::Paper);
     let pens: Vec<Pen> = Pen::ALL
         .into_iter()
-        .filter(|pen| !paper || *pen != Pen::Neat)
+        .filter(|pen| match pen {
+            Pen::Neat => !paper && !look.sharp(),
+            Pen::Round => !look.sharp(),
+            _ => true,
+        })
         .collect();
     let at = pens.iter().position(|pen| *pen == own).unwrap_or(0);
     let step = |to: usize| Some(set(pens[to % pens.len()]));
@@ -293,7 +298,11 @@ fn pen_item<'a>(app: &App, look: &Look) -> Item<'a> {
         .collect();
     line(
         look,
-        "Handwriting",
+        if look.sharp() {
+            "Lettering"
+        } else {
+            "Handwriting"
+        },
         Some(
             "What names, buttons and labels are written in. Terminals and code stay as they are."
                 .into(),

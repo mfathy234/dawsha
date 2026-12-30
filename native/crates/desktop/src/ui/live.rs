@@ -271,18 +271,39 @@ pub fn count_up<'a, M: 'a>(
     value: String,
     animate: bool,
 ) -> Element<'a, M> {
+    count_up_sized(
+        (Role::Label.metrics().0, NUMBER_LINE),
+        font,
+        color,
+        value,
+        animate,
+    )
+}
+
+/// [`count_up`] in a size and line height of its own.
+pub fn count_up_sized<'a, M: 'a>(
+    (size, line): (f32, f32),
+    font: Font,
+    color: Color,
+    value: String,
+    animate: bool,
+) -> Element<'a, M> {
     Canvas::new(Count {
+        size,
+        line,
         font,
         color,
         value,
         animate,
     })
     .width(Length::Fill)
-    .height(Length::Fixed(NUMBER_LINE))
+    .height(Length::Fixed(line))
     .into()
 }
 
 struct Count {
+    size: f32,
+    line: f32,
     font: Font,
     color: Color,
     value: String,
@@ -359,8 +380,8 @@ impl<M> canvas::Program<M> for Count {
             content: shown,
             position: Point::ORIGIN,
             color: self.color,
-            size: Pixels(Role::Label.metrics().0),
-            line_height: iced::widget::text::LineHeight::Absolute(Pixels(NUMBER_LINE)),
+            size: Pixels(self.size),
+            line_height: iced::widget::text::LineHeight::Absolute(Pixels(self.line)),
             font: self.font,
             shaping: iced::widget::text::Shaping::Advanced,
             ..canvas::Text::default()

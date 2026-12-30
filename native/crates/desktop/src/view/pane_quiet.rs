@@ -78,7 +78,7 @@ pub(super) fn frame<'a>(
     let edge = Edge {
         ring: match (waits, single, focused) {
             (true, ..) => Ring::Waits,
-            (_, true, _) if super::sessions::strip::ringed(app) => Ring::Rest,
+            (_, true, _) if super::sessions::strip::ringed(app) && !look.sharp() => Ring::Rest,
             (_, true, _) => Ring::None,
             (_, _, true) => Ring::Focused,
             _ => Ring::Rest,

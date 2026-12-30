@@ -1720,6 +1720,7 @@ dependencies = [
  "fontdb",
  "iced",
  "iced_runtime",
+ "iced_wgpu",
  "iced_winit",
  "image",
  "interprocess",

@@ -58,7 +58,7 @@ fn filled<'a, M: 'a>(
     size: f32,
     fill: Color,
     edge: Color,
-    radius: f32,
+    radius: iced::border::Radius,
 ) -> container::Container<'a, M> {
     container(inside)
         .center_x(Length::Fixed(size))
@@ -68,7 +68,7 @@ fn filled<'a, M: 'a>(
             border: Border {
                 color: edge,
                 width: if edge.a > 0.0 { 1.0 } else { 0.0 },
-                radius: radius.into(),
+                radius,
             },
             ..container::Style::default()
         })
@@ -83,11 +83,19 @@ fn letters<'a, M: 'a>(letters: &str, size: f32, ink: Color) -> Element<'a, M> {
     let arabic = letters
         .chars()
         .any(|c| ('\u{600}'..='\u{8ff}').contains(&c));
+    // On Pixel the letters keep the one size they are sharp at.
+    let points = match super::paper::stuff() {
+        Some(super::paper::Stuff::Pixel) if !arabic => super::fonts::penned(points),
+        Some(super::paper::Stuff::News) if !arabic => (size * 0.44).round(),
+        _ => points,
+    };
     let font = if arabic {
         iced::Font {
             weight: iced::font::Weight::Semibold,
             ..super::fonts::arabic()
         }
+    } else if super::paper::sharp() {
+        super::fonts::hand()
     } else {
         super::fonts::ui_semi()
     };
@@ -102,7 +110,9 @@ fn letters<'a, M: 'a>(letters: &str, size: f32, ink: Color) -> Element<'a, M> {
 
 /// Its rounding, about a third of its side at every size.
 fn corner(size: f32) -> f32 {
-    if size <= 24.0 {
+    if super::paper::sharp() {
+        0.0
+    } else if size <= 24.0 {
         R_BADGE
     } else if size <= 32.0 {
         R_TAB
@@ -134,7 +144,7 @@ fn picture<'a, M: 'a>(look: &Look, shown: &Picture, size: f32, opacity: f32) -> 
         Color::TRANSPARENT
     };
     let white = alpha(Color::WHITE, opacity * 100.0);
-    filled(drawn, size, white, edge, radius).into()
+    filled(drawn, size, white, edge, radius.into()).into()
 }
 
 /// The tile of `face` at `size` pixels and `opacity`.
@@ -150,7 +160,7 @@ pub fn project_face<'a, M: 'a>(
         Content::Letters(typed) => letters(typed, size, ink),
         Content::Symbol(icon) => super::icon_sized(*icon, (size * 0.6).round(), ink),
     };
-    let radius = corner(size);
+    let radius = look.tile_corner(corner(size));
     let fill = alpha(rgb(face.color), opacity * 100.0);
     filled(inside, size, fill, Color::TRANSPARENT, radius).into()
 }

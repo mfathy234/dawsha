@@ -37,6 +37,10 @@ pub enum Role {
     Nav,
     /// 13/20 medium: buttons, tabs and field labels.
     Label,
+    /// 13/20 medium: what is pressed; capitals on Front page.
+    Action,
+    /// 11/14 medium: the word under a side panel tab's icon; capitals on Front page.
+    Tab,
     /// 12/16 regular: second lines, help text and footers.
     Secondary,
     /// 11/14 medium: small chips, counters, hints and column heads.
@@ -50,6 +54,9 @@ pub enum Role {
 impl Role {
     /// Size, line height and font of this role.
     pub fn metrics(self) -> (f32, f32, Font) {
+        if let Some(set) = fonts::set_type(self) {
+            return set;
+        }
         match self.handwritten() {
             Some((size, line)) => (size, line, fonts::hand()),
             None => {
@@ -65,7 +72,7 @@ impl Role {
 
     /// Size and line height of a title written by hand on Notebook. The face is small for its size.
     fn handwritten(self) -> Option<(f32, f32)> {
-        super::paper::pen()?;
+        super::paper::pen().filter(|_| !super::paper::sharp())?;
         let share = fonts::hand_share();
         let (size, line): (f32, f32) = match self {
             Role::Hero => (38.0, 40.0),
@@ -98,9 +105,9 @@ impl Role {
             Role::SectionTitle => (14.0, 20.0, fonts::ui_semi()),
             Role::CardTitle | Role::Name => (13.0, 20.0, fonts::ui_semi()),
             Role::Body | Role::Nav => (13.0, 20.0, fonts::ui()),
-            Role::Label | Role::Head => (13.0, 20.0, fonts::ui_medium()),
+            Role::Label | Role::Action | Role::Head => (13.0, 20.0, fonts::ui_medium()),
             Role::Secondary => (12.0, 16.0, fonts::ui()),
-            Role::Caption => (11.0, 14.0, fonts::ui_medium()),
+            Role::Caption | Role::Tab => (11.0, 14.0, fonts::ui_medium()),
             Role::Mono => (13.0, 20.0, fonts::mono()),
             Role::MonoSm => (12.0, 16.0, fonts::mono()),
         }
@@ -110,7 +117,7 @@ impl Role {
     pub fn default_ink(self) -> Ink {
         match self {
             Role::Secondary | Role::MonoSm => Ink::Text2,
-            Role::Caption => Ink::Text3,
+            Role::Caption | Role::Tab => Ink::Text3,
             _ => Ink::Text,
         }
     }
@@ -128,6 +135,7 @@ pub fn tc<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a>)
     // A section's title is written with the pen's own ink, or the chalk kept for titles.
     let color = match (role, ink) {
         (Role::SectionTitle, Ink::Text) if look.paper() => look.title_ink(),
+        (Role::Head | Role::DialogTitle, Ink::Text) if look.pixel() => look.title_ink(),
         _ => look.ink(ink),
     };
     text(content)

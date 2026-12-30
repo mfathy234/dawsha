@@ -42,6 +42,7 @@ fn ordered(data: &Data) -> Vec<(usize, &Project)> {
 }
 
 pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
+    let look = &look.railed();
     let data = data(app);
     let focused = data
         .sessions

@@ -127,7 +127,11 @@ pub(in crate::view) fn open<'a>(app: &'a App, look: &Look, width: f32) -> Elemen
         width: tabs.front,
         height: ui::tokens::H_XL,
         radius: ui::tokens::R_TAB,
-        ground: ui::pane::ground(look, app.settings.appearance.quiet(), dim),
+        ground: if look.pixel() {
+            look.p.surface
+        } else {
+            ui::pane::ground(look, app.settings.appearance.quiet(), dim)
+        },
         ink: match (waits, look.paper()) {
             (true, true) => look.needs_ink,
             (true, false) => look.needs_ring,
@@ -150,10 +154,17 @@ fn state_ink(state: State) -> Ink {
 fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a, Msg>> {
     let pane = app.panes.get(i)?;
     let selected = i == app.focused;
+    // The open tab of Front page is printed white on black.
+    let own = if selected && look.news() {
+        look.reversed()
+    } else {
+        *look
+    };
+    let slanted = ui::fonts::slanted().filter(|_| !selected);
     let state = sidebar::sessions(app).get(i).map(|s| s.state)?;
     let close = (selected && width >= SELECTED).then(|| {
         ui::icon_btn(
-            look,
+            &own,
             icons::CLOSE_SMALL,
             "Close pane",
             IconSize::Sm,
@@ -163,9 +174,13 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
     });
     let ink = if selected { Ink::Text } else { Ink::Text2 };
     let (mark, mark_width) = crate::view::pane_head::session_mark(look, app, pane);
-    let mut face = row![mark,]
-        .spacing(ui::tokens::SP2)
-        .align_y(Alignment::Center);
+    let mut face = row![].spacing(ui::tokens::SP2).align_y(Alignment::Center);
+    let mut mark_width = mark_width;
+    if selected && look.pixel() {
+        face = face.push(ui::paper::arrow(look.accent_ink));
+        mark_width += ui::paper::ARROW + ui::tokens::SP2;
+    }
+    face = face.push(mark);
     let closing = if close.is_some() { 28.0 } else { 0.0 };
     let shown_name = app.shown_name(pane);
     let start: String = shown_name.chars().take(8).collect();
@@ -174,7 +189,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
     } else {
         format!("{start}…")
     };
-    let least = ui::text_width(&start, Role::Label, None);
+    let least = ui::text_width(&start, Role::Label, slanted);
     let mut room = width - 36.0 - mark_width - closing;
     // The open session's header says its state.
     let word = (state != State::Idle && !selected).then(|| state.label());
@@ -196,8 +211,13 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         })
         .filter(|(_, width)| room - width >= least);
     room -= plan.as_ref().map_or(0.0, |(_, width)| *width);
-    let name = ui::fit_width(&shown_name, room.max(16.0), Role::Label, None);
-    face = face.push(ui::line(look, Role::Label, ink, name));
+    let name = ui::fit_width(&shown_name, room.max(16.0), Role::Label, slanted);
+    let words = ui::line(&own, Role::Label, ink, name.clone());
+    face = face.push(match slanted {
+        // Arabic has no slanted letters.
+        Some(font) if name.is_ascii() => words.font(font),
+        _ => words,
+    });
     if let Some(word) = word {
         let of = pane.snapshot.session.0;
         face = face.push(if worded {

@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 
 mod family;
 mod late;
+mod printed;
 pub use family::{Member, Pick, SISTERS};
 
 /// One of the eight colours Main and Second choose from.
@@ -170,7 +171,7 @@ impl Writing {
     }
 }
 
-/// The handwriting of Notebook and the boards.
+/// The lettering of the themes that have one of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Pen {
     /// Each theme's own.
@@ -459,7 +460,7 @@ pub struct Lantern {
     pub member: Member,
     /// The light's two colours.
     pub glow: [Color; 2],
-    /// The line round sheets and buttons on Notebook, Chalkboard and Cork board.
+    /// The line round sheets and buttons on the themes that look like a thing.
     pub outline: Option<Color>,
 }
 
@@ -623,6 +624,10 @@ pub fn palette(theme: Theme, prefs: Prefs, glass: bool) -> Palette {
                     _ if member == Member::Corkboard => {
                         hex(if light { 0xd8cfbd } else { 0x5b5146 })
                     }
+                    _ if member == Member::Frontpage => {
+                        hex(if light { 0x1b1916 } else { 0xece5d3 })
+                    }
+                    _ if member == Member::Pixel => hex(if light { 0x16241a } else { 0x8178c0 }),
                     (None, false) => hex(0x4f7896),
                     (None, true) => hex(0x3b3f66),
                     (Some(_), _) => over(base, main.ink, 0.6),

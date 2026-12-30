@@ -264,6 +264,15 @@ impl Look {
 
     /// On Cork board what is chosen is marked in yellow, like the notes.
     fn marked(self) -> Self {
+        if self.pixel() {
+            let wash = self.wash();
+            return Self {
+                tab_fill: wash,
+                accent_soft: wash,
+                accent_soft_hover: mix(self.p.text, wash, 8.0),
+                ..self
+            };
+        }
         if self.stuff != Some(super::paper::Stuff::Cork) {
             return self;
         }
@@ -319,6 +328,9 @@ impl Look {
 
     /// The fill of the side panel: the chrome layer on glass, a card otherwise.
     pub fn panel_fill(&self) -> Color {
+        if self.pixel() {
+            return Color::TRANSPARENT;
+        }
         if self.paper() {
             return self.p.surface;
         }
