@@ -57,7 +57,7 @@ pub fn park_with_quotes(
     quotes: &[crate::quotes::QuoteDraft],
     parked_at: u64,
 ) -> Result<ParkedMessage, String> {
-    if text.trim().is_empty() && attachments.is_empty() {
+    if text.trim().is_empty() && attachments.is_empty() && quotes.is_empty() {
         return Err("Add a message or a file before parking it.".into());
     }
     let mut entries = read(folder, conversation)?;
@@ -299,6 +299,21 @@ mod tests {
         park_with_quotes(&folder, "claude:conversation_7", "draft", &[], &quotes, 1).expect("park");
         let reopened = list(&folder, "claude:conversation_7").expect("reopen");
         assert_eq!(reopened[0].quotes, quotes);
+        std::fs::remove_dir_all(folder).expect("remove test folder");
+    }
+
+    #[test]
+    fn a_quote_without_typed_text_can_be_parked() {
+        let folder = folder();
+        let quotes = [crate::quotes::QuoteDraft {
+            quote: "answer text".into(),
+            comment: "follow up".into(),
+        }];
+        park_with_quotes(&folder, "conversation_8", "", &[], &quotes, 1).expect("park");
+        assert_eq!(
+            list(&folder, "conversation_8").expect("list")[0].quotes,
+            quotes
+        );
         std::fs::remove_dir_all(folder).expect("remove test folder");
     }
 
