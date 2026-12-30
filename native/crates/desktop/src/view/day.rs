@@ -2,7 +2,7 @@
 
 use super::home_marks::agent_mark;
 use crate::app::day::DayMsg;
-use crate::app::{sidebar_data, App, Msg};
+use crate::app::{sidebar_data, App, Layout, Msg};
 use crate::day_record::Stretch;
 use crate::day_replay::{length, Day, Lane};
 use crate::frame::model::{monogram, project_color, State};
@@ -334,7 +334,9 @@ fn content<'a>(app: &App, look: &Look, width: f32) -> Element<'a, Msg> {
         Some(day) => {
             let names = (width * 0.24).clamp(120.0, 210.0);
             let (wide, high) = SCENE_FROM;
-            if app.window.width >= wide && app.window.height >= high && !day.lanes.is_empty() {
+            // The Workshop behind draws with the same picture buffers, so only one of them draws.
+            let free = app.layout != Layout::Workshop;
+            if free && app.window.width >= wide && app.window.height >= high {
                 body = body.push(scene(app, look, day));
             }
             let seconds = |ms: i64| ms as f64 / 1000.0;
