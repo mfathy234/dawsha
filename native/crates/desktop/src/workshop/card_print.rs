@@ -15,14 +15,14 @@ use iced::{Color, Point, Rectangle, Size};
 const INK: Color = Color::from_rgb8(0x16, 0x30, 0x2c);
 const FAINT: Color = Color::from_rgb8(0x5f, 0x73, 0x6b);
 /// How far to each side and how high somebody reaches who may stand before a card: a person, and a little figure.
-const BODY: ((f32, f32), (f32, f32)) = ((4.6, 26.0), (3.6, 18.0));
+pub const BODY: ((f32, f32), (f32, f32)) = ((4.6, 26.0), (3.6, 18.0));
 /// How far the paper of a card stands out from the board.
 const OUT: f32 = 0.3;
 /// The smallest part of the picture a card may take and still be printed on, across and down.
 const LEAST: (f32, f32) = (8.0, 3.0);
 
 /// Where a point of the room is in the picture, also beside it; None behind the eyes.
-fn seen(lens: &Lens<'_>, at: V3) -> Option<Point> {
+pub fn seen(lens: &Lens<'_>, at: V3) -> Option<Point> {
     let (x, y) = project(&lens.sight.lens, at)?;
     let bounds = lens.bounds;
     Some(Point::new(
@@ -32,7 +32,7 @@ fn seen(lens: &Lens<'_>, at: V3) -> Option<Point> {
 }
 
 /// The part of the picture that holds all of these points.
-fn around(lens: &Lens<'_>, points: &[V3]) -> Option<Rectangle> {
+pub fn around(lens: &Lens<'_>, points: &[V3]) -> Option<Rectangle> {
     let mut low = Point::new(f32::MAX, f32::MAX);
     let mut high = Point::new(f32::MIN, f32::MIN);
     for point in points {
@@ -45,7 +45,7 @@ fn around(lens: &Lens<'_>, points: &[V3]) -> Option<Rectangle> {
 }
 
 /// What of a line is left beside something that stands before it: the wider side, or nothing.
-fn spare(line: Rectangle, cover: &Rectangle) -> Option<Rectangle> {
+pub fn spare(line: Rectangle, cover: &Rectangle) -> Option<Rectangle> {
     if !line.intersects(cover) {
         return Some(line);
     }

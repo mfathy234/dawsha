@@ -52,6 +52,8 @@ pub enum StageMsg {
     Near(Option<Who>),
     /// This PC cannot draw the 3D view.
     NoCard,
+    /// Wants the next page of the board in their office.
+    Page,
 }
 
 /// What to show.
@@ -77,6 +79,8 @@ pub struct View {
     /// Where the person asked to stand: a number that goes up with each press, the run, and whether close to its
     /// board.
     pub stand: Option<(u32, u64, bool)>,
+    /// The page on the board of the person's office.
+    pub slate: super::slate::Slate,
 }
 
 /// How much taller a person is than one of the little figures, in the looks with people.
@@ -374,6 +378,7 @@ impl State {
             plans: &view.plans,
             planners: &world.planners,
             high: bounds.height,
+            slate: &view.slate,
         };
         self.stamp += 1;
         let frame = moment.frame(&sight, self.stamp);
@@ -383,6 +388,7 @@ impl State {
         let near = self.near.filter(|_| view.picked.is_none());
         self.eases = self.lifts.ease(&mut words, dt, view.still);
         words.extend(super::card_print::prints(&lens, world, view));
+        words.extend(super::slate::prints(&lens, world, view));
         words.extend(near.and_then(|near| world.hint(view, near, &lens)));
         self.labels = words;
         self.frame = Some(Arc::new(frame));
@@ -421,6 +427,7 @@ impl State {
                 None
             }
             Some(Near::Bell) => Some(StageMsg::Call),
+            Some(Near::Slate) => Some(StageMsg::Page),
             Some(Near::Board) => {
                 self.free = true;
                 None

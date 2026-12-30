@@ -1,12 +1,10 @@
 //! The person's own office at the left end of the corridor: a desk with a bell that calls everybody, a step for the one
-//! whose turn it is, and a board with the tasks of each agent. It is made of the parts of the look the building has.
+//! whose turn it is, and the board that `slate` writes on. It is made of the parts of the look the building has.
 
-use super::blocks::{chance, mix, Blocks};
+use super::blocks::{mix, Blocks};
 use super::building::{DEPTH, LOWER};
-use super::facts::Room;
 use super::looks::{steps, Glow, Lamp, Lights, Mason, Style};
 use super::review::STEP;
-use crate::frame::model::State;
 use std::f32::consts::FRAC_PI_2;
 
 /// How wide it is. It lies left of where the rooms start, so its places count down from 0.
@@ -104,35 +102,6 @@ fn back(m: &mut Mason, p: &Paint) {
     for i in steps(16) {
         let groove = [left + 5.0 + i * 9.0, 1.0, 0.5, 0.5, 11.0, 0.3];
         m.b(groove, mix(p.rail, 0, 0.35));
-    }
-}
-
-/// What the board tells: a row for each agent, with the colour of its project and how far its tasks are.
-pub fn board(out: &mut Blocks, rooms: &[Room]) {
-    let here = &super::blocks::Place::HERE;
-    let all = rooms
-        .iter()
-        .flat_map(|room| room.desks.iter().map(move |worker| (room.color, worker)));
-    let count = all.clone().count();
-    // Closer together where they would run off the board.
-    let row = (17.4 / count.max(1) as f32).min(2.9);
-    let by = row / 2.9;
-    for (i, (color, worker)) in all.enumerate() {
-        let (n, y) = (i as f32, 34.2 - (i + 1) as f32 * row + row * 0.24);
-        let mark = [-107.5, y, 1.1, 2.0, 1.5 * by, 0.2];
-        out.lit(here, mark, mix(color, 0xff_ffff, 0.15));
-        let name = 13.0 + chance(n + 3.0) * 12.0;
-        let line = [-103.6, y + 0.3 * by, 1.1, name, 0.8 * by, 0.2];
-        out.lit(here, line, 0x8f_a39b);
-        let track = [-74.0, y + 0.2 * by, 1.0, 25.0, by, 0.2];
-        out.solid(here, track, 0x35_423e);
-        let done = worker.done.min(worker.total);
-        if done > 0 {
-            let part = 25.0 * done as f32 / worker.total as f32;
-            let needs = worker.state == State::Needs;
-            let color = if needs { 0xf5_9a55 } else { 0x34_d399 };
-            out.lit(here, [-74.0, y + 0.2 * by, 1.2, part, by, 0.2], color);
-        }
     }
 }
 
