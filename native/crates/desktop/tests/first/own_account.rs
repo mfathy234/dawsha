@@ -1,0 +1,241 @@
+//! Claude sessions on an account of their own: starting, moving, switching beside them, and removing the account.
+
+use dawsha_accounts::{Account, AccountsReport, LoginPaths};
+use dawsha_core::ids::SessionId;
+use dawsha_core::message::Message;
+use dawsha_core::snapshot::Snapshot;
+use dawsha_desktop::accounts_view::AccountsView;
+use dawsha_desktop::app::own_account::{Move, OwnMsg};
+use dawsha_desktop::app::{apply, update, App, Msg};
+use dawsha_desktop::pane::{Kind, Pane};
+use dawsha_desktop::panel::Confirm;
+use dawsha_desktop::services::{now_millis, AccountOp, AccountsLocations};
+use dawsha_desktop::settings::{parse, to_json, Settings};
+use dawsha_supervisor::pane_env::Launch;
+use std::path::PathBuf;
+
+const WORK: &str = "1111111111111111";
+const HOME: &str = "2222222222222222";
+
+struct Place(PathBuf);
+
+impl Place {
+    fn home(&self, id: &str) -> String {
+        let home = self.0.join("data").join("accounts").join("homes").join(id);
+        home.to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        // The links go first, as the app does it.
+        for id in [WORK, HOME] {
+            let _ = dawsha_accounts::homes::remove(self.home(id).as_ref());
+        }
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn account(id: &str, label: &str) -> Account {
+    Account {
+        id: id.into(),
+        email: format!("{label}@example.test"),
+        organization_name: None,
+        organization_id: None,
+        plan: None,
+        label: label.into(),
+        color: "blue".into(),
+        enabled: true,
+        added_at: 1,
+        last_used_at: None,
+        limits: None,
+        needs_login: false,
+    }
+}
+
+/// Two saved accounts, Work in use, and a made-up Claude folder.
+fn app(name: &str) -> (App, Place) {
+    let root = std::env::temp_dir().join(format!("dawsha-own-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(root.join(".claude")).expect("folder");
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.locations.accounts = Some(AccountsLocations {
+        login: LoginPaths {
+            config_json: root.join(".claude.json"),
+            credentials: root.join(".claude").join(".credentials.json"),
+        },
+        user_data: root.join("data"),
+        api_base: None,
+        codex_auth: None,
+        agy_accounts: None,
+    });
+    let report = AccountsReport {
+        available: true,
+        reason: None,
+        accounts: vec![account(WORK, "Work"), account(HOME, "Personal")],
+        active_id: Some(WORK.into()),
+        live: None,
+        active_since: 0,
+        pending_add: None,
+    };
+    app.panel.accounts.view = Some(AccountsView::build(&report, now_millis()));
+    app.own.can = true;
+    (app, Place(root))
+}
+
+fn claude(app: &mut App, session: u64, conversation: Option<&str>, account: Option<&str>) {
+    let mut pane = Pane::new(Snapshot::blank(SessionId(session), 1, 80, 24), Kind::Claude);
+    pane.agent_session = conversation.map(str::to_string);
+    pane.account = account.map(str::to_string);
+    pane.launch = Some(Launch {
+        pid: 1,
+        started_at: session,
+        cwd: "C:/made up".into(),
+    });
+    app.panes.push(pane);
+}
+
+fn ask(app: &mut App, session: u64, to: Option<&str>) {
+    let session = SessionId(session);
+    let to = to.map(str::to_string);
+    let _ = update(app, Msg::Own(OwnMsg::Ask(Move { session, to })));
+}
+
+/// The folder and arguments of each session asked for on an account of its own.
+fn own_starts(app: &App) -> Vec<(String, Vec<String>)> {
+    app.unsent
+        .iter()
+        .filter_map(|message| match message {
+            Message::SpawnAs {
+                claude_home, args, ..
+            } => Some((claude_home.clone(), args.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the supervisor sends for the session it started for a restart.
+fn arrive(app: &mut App, session: u64, at: usize, folder: Option<String>) {
+    let pending = app.panel.accounts.resuming[at].clone();
+    let session = SessionId(session);
+    if let Some(folder) = folder {
+        apply(app, Message::ClaudeHome { session, folder });
+    }
+    let command = pending.command;
+    apply(app, Message::Info { session, command });
+    apply(
+        app,
+        Message::Started {
+            session,
+            pid: 2,
+            started_at: 99,
+            cwd: pending.cwd,
+        },
+    );
+    apply(app, Message::Snapshot(Snapshot::blank(session, 1, 80, 24)));
+}
+
+#[test]
+fn a_session_moves_in_a_copy_after_a_yes_and_keeps_its_place() {
+    let (mut app, place) = app("move");
+    claude(&mut app, 1, Some("talk"), None);
+    claude(&mut app, 2, None, None);
+    ask(&mut app, 1, Some(HOME));
+    assert!(own_starts(&app).is_empty(), "nothing moves before the yes");
+    let shown = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    drop(shown);
+
+    let _ = update(&mut app, Msg::Own(OwnMsg::Confirm));
+    let starts = own_starts(&app);
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0].0, place.home(HOME));
+    // Nobody is signed in there yet, so Claude is told to ask, before any flag.
+    assert_eq!(starts[0].1[..3], ["/login", "-r", "talk"]);
+    let killed = |m: &Message| matches!(m, Message::Kill { session } if session.0 == 1);
+    assert!(app.unsent.iter().any(killed));
+
+    let folder = place.home(HOME);
+    arrive(&mut app, 10, 0, Some(folder));
+    let ids: Vec<u64> = app.panes.iter().map(|p| p.snapshot.session.0).collect();
+    assert_eq!(ids, [10, 2]);
+    assert_eq!(app.panes[0].account.as_deref(), Some(HOME));
+    // The conversation stays Work's until Claude has made the copy.
+    assert_eq!(app.panes[0].agent_session, None);
+    let found = |id: &str| Msg::PaneSessions(vec![(SessionId(10), id.to_string())]);
+    let _ = update(&mut app, found("talk"));
+    assert_eq!(app.panes[0].agent_session, None);
+    assert_eq!(app.settings.account_of("talk"), None);
+    let _ = update(&mut app, found("copy"));
+    assert_eq!(app.panes[0].agent_session.as_deref(), Some("copy"));
+    assert_eq!(app.settings.account_of("copy"), Some(HOME));
+    let (read, warnings) = parse(&to_json(&app.settings));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(read.account_of("copy"), Some(HOME));
+}
+
+#[test]
+fn a_working_session_does_not_move() {
+    let (mut app, _place) = app("busy");
+    claude(&mut app, 1, None, None);
+    app.panes[0].activity = Some(dawsha_status::rules::RuleState::Working);
+    ask(&mut app, 1, Some(HOME));
+    assert!(app.unsent.is_empty());
+    assert_eq!(app.status, "Wait until this session has finished.");
+}
+
+#[test]
+fn an_older_background_service_is_never_sent_an_account() {
+    let (mut app, place) = app("old");
+    app.own.can = false;
+    claude(&mut app, 1, None, None);
+    ask(&mut app, 1, Some(HOME));
+    assert!(app.unsent.is_empty());
+    assert!(app.status.starts_with("Restart the background service"));
+    assert!(!std::path::Path::new(&place.home(HOME)).exists());
+}
+
+#[test]
+fn a_switch_leaves_a_session_on_its_own_account_alone() {
+    let (mut app, _place) = app("switch");
+    claude(&mut app, 1, Some("main"), None);
+    claude(&mut app, 2, Some("own"), Some(HOME));
+    let confirm = Confirm {
+        op: AccountOp::Switch(HOME.into()),
+        label: "Personal".into(),
+    };
+    app.settings.account_settings.open_tabs = dawsha_accounts::OpenTabs::Ask;
+    let _ = update(&mut app, Msg::AskAccount(confirm));
+    let tabs = app.panel.accounts.tabs_choice.as_ref().expect("tabs");
+    let asked: Vec<u64> = tabs.iter().map(|tab| tab.session.0).collect();
+    assert_eq!(asked, [1]);
+}
+
+#[test]
+fn an_account_in_use_is_not_removed() {
+    let (mut app, _place) = app("remove");
+    claude(&mut app, 1, None, Some(HOME));
+    let confirm = Confirm {
+        op: AccountOp::Remove(HOME.into()),
+        label: "Personal".into(),
+    };
+    let _ = update(&mut app, Msg::AskAccount(confirm.clone()));
+    assert!(app.panel.accounts.confirm.is_none());
+    let why = app.panel.accounts.error.clone().expect("a reason");
+    assert_eq!(why, "Close the session that is open on Personal first.");
+
+    app.panes[0].exit = Some(Some(0));
+    let _ = update(&mut app, Msg::AskAccount(confirm));
+    assert!(app.panel.accounts.confirm.is_some());
+}
+
+#[test]
+fn the_account_of_a_running_session_comes_from_the_background_service() {
+    let (mut app, place) = app("told");
+    claude(&mut app, 1, None, None);
+    let session = SessionId(1);
+    let elsewhere = String::from("C:/somewhere/else");
+    let told = |folder| Message::ClaudeHome { session, folder };
+    apply(&mut app, told(elsewhere));
+    assert_eq!(app.panes[0].account, None);
+    apply(&mut app, told(place.home(HOME)));
+    assert_eq!(app.panes[0].account.as_deref(), Some(HOME));
+}

@@ -140,6 +140,7 @@ mod news;
 mod notebook;
 mod notify_history;
 mod orch;
+pub(crate) mod own_account;
 mod pages;
 pub(crate) mod palette;
 mod pane_drawer;
@@ -483,6 +484,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
             p,
         )
     }));
+    slots.push(own_account::move_dialog(app, p));
     slots.push(app.panel.accounts.confirm_add.then(|| {
         let replacing = app.panel.accounts.add_replace_id.as_ref().and_then(|id| {
             app.panel

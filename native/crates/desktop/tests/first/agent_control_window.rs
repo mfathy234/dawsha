@@ -412,6 +412,8 @@ fn a_tab_restarted_for_another_account_gets_a_new_secret_and_the_old_one_stops()
             cwd: project("shop"),
             conversation: None,
             args: Vec::new(),
+            account: None,
+            copied: false,
             reason: "test".into(),
         });
     let _ = update(&mut app, Msg::RetryAccountResume);

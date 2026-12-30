@@ -202,6 +202,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let mut pane = Pane::new(snapshot, kind);
                 pane.launch = launch;
                 pane.folder = app.settings.folder.clone();
+                pane.account = app.own.coming.remove(&session);
                 pane.baseline = app
                     .settings
                     .session_baselines
@@ -268,6 +269,9 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 app.panes[i].exit = Some(code);
             }
             super::ask::ended(app, session);
+        }
+        Message::ClaudeHome { session, folder } => {
+            super::own_account::told(app, session, &folder);
         }
         Message::Info { session, command } => {
             if let Some(i) = position(app, session) {

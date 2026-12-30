@@ -18,6 +18,8 @@ use iced::{Element, Length, Padding};
 
 const WIDTH: f32 = 720.0;
 const PROJECTS: f32 = 382.0;
+/// What the right column leaves inside its padding.
+const AGENT_ROOM: f32 = WIDTH - PROJECTS - 2.0 * SP4 - 4.0;
 const LIST_HEIGHT: f32 = 312.0;
 
 fn act(message: NewMsg) -> Msg {
@@ -124,7 +126,13 @@ fn version(app: &App, kind: Kind) -> String {
     }
 }
 
-fn agent_card<'a>(app: &App, look: &Look, kind: Kind, chosen: bool) -> Element<'a, Msg> {
+fn agent_card<'a>(
+    app: &App,
+    look: &Look,
+    kind: Kind,
+    chosen: bool,
+    account: Option<&str>,
+) -> Element<'a, Msg> {
     let head = row![
         agent_mark(look, kind, app.settings.theme),
         container(ui::line(look, Role::Label, Ink::Text, kind.label())).width(Length::Fill),
@@ -133,7 +141,8 @@ fn agent_card<'a>(app: &App, look: &Look, kind: Kind, chosen: bool) -> Element<'
     .spacing(SP2)
     .align_y(Vertical::Center);
     let mut card = column![head].spacing(SP2);
-    if let Some(usage) = limits::usage(app).into_iter().find(|u| u.agent == kind) {
+    let usage = limits::usage_on(app, account);
+    if let Some(usage) = usage.into_iter().find(|u| u.agent == kind) {
         let mut gauges = row![].spacing(SP3).align_y(Vertical::Center);
         for window in &usage.windows {
             let name = if window.name.contains('5') {
@@ -170,7 +179,13 @@ fn agents<'a>(
     let picked = project.map_or(Kind::Claude, |project| agent_of(dialog, project));
     let mut list = column![ui::t(look, Role::Secondary, "Agent")].spacing(SP2);
     for kind in AGENTS {
-        list = list.push(agent_card(app, look, kind, kind == picked));
+        list = list.push(agent_card(
+            app,
+            look,
+            kind,
+            kind == picked,
+            dialog.account.as_deref(),
+        ));
     }
     let chat = dialog
         .chat
@@ -190,6 +205,16 @@ fn agents<'a>(
     .spacing(SP2)
     .align_y(Vertical::Center);
     list = list.push(open_as);
+    if picked == Kind::Claude {
+        let chosen = dialog.account.as_deref();
+        list = list.push(super::own_account::field(
+            app,
+            look,
+            chosen,
+            AGENT_ROOM,
+            |id| act(NewMsg::Account(id)),
+        ));
+    }
     if app.settings.full_access.on(picked) {
         list = list.push(ui::callout(
             look,

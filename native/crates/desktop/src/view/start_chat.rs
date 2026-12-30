@@ -4,6 +4,7 @@ use crate::app::start_chat::{ChatDialog, ChatMsg};
 use crate::app::start_flow::StartMsg;
 use crate::app::{App, Msg};
 use crate::model_list::kind_of;
+use crate::pane::Kind;
 use crate::theme::Palette;
 use crate::ui::tokens::{ICON_MD, SP1, SP2, SP3, SP6};
 use crate::ui::{self, icons, Ink, Look, Role};
@@ -144,6 +145,16 @@ fn dialog_view<'a>(app: &'a App, look: &Look, dialog: &'a ChatDialog) -> Element
         full_access(app, look, dialog),
     ]
     .spacing(SP3);
+    if kind_of(dialog.model.maker) == Kind::Claude {
+        let chosen = dialog.account.as_deref();
+        body = body.push(super::own_account::field(
+            app,
+            look,
+            chosen,
+            WIDTH - 2.0 * SP6,
+            |id| act(ChatMsg::Account(id)),
+        ));
+    }
     if let Some(error) = &dialog.error {
         body = body.push(ui::callout(look, ui::Severity::Error, error.clone(), None));
     }

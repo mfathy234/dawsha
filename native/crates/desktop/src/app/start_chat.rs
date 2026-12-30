@@ -23,6 +23,8 @@ pub struct ChatDialog {
     pub prompt: text_editor::Content,
     pub worktree: bool,
     pub full_access: bool,
+    /// The saved account a Claude chat gets of its own; None for the main one.
+    pub account: Option<String>,
     pub probe: Option<RepoProbe>,
     pub busy: bool,
     /// The local model is loaded.
@@ -40,6 +42,7 @@ pub enum ChatMsg {
     Prompt(text_editor::Action),
     Worktree(bool),
     FullAccess(bool),
+    Account(Option<String>),
     Probed(String, RepoProbe),
     Start,
     /// The local model was loaded, or why not.
@@ -109,6 +112,7 @@ fn open(app: &mut App) -> Task<Msg> {
         prompt: text_editor::Content::new(),
         worktree: false,
         full_access: false,
+        account: None,
         probe: None,
         busy: false,
         loaded: false,
@@ -189,6 +193,7 @@ fn start(app: &mut App) -> Task<Msg> {
     let model = dialog.model.clone();
     let (project, kind) = (dialog.project.clone(), kind_of(model.maker));
     let (worktree, full_access) = (dialog.worktree, dialog.full_access);
+    let account = super::own_account::picked(dialog.account.clone());
     let folder =
         folder_of(app, &project).and_then(|folder| super::resume::checked_folder(&folder).ok());
     let refused = if text.is_empty() {
@@ -232,6 +237,7 @@ fn start(app: &mut App) -> Task<Msg> {
         kind,
         chat: Some(true),
         full_access,
+        account,
         prompt: Some(text),
         model: Some(Choice {
             model,
@@ -256,7 +262,11 @@ pub(super) fn update(app: &mut App, message: ChatMsg) -> Task<Msg> {
     let busy = app.start.chat.as_ref().is_some_and(|dialog| dialog.busy);
     let asks = matches!(
         message,
-        ChatMsg::Project(_) | ChatMsg::Model(_) | ChatMsg::Worktree(_) | ChatMsg::FullAccess(_)
+        ChatMsg::Project(_)
+            | ChatMsg::Model(_)
+            | ChatMsg::Worktree(_)
+            | ChatMsg::FullAccess(_)
+            | ChatMsg::Account(_)
     );
     if busy && asks {
         return Task::none();
@@ -313,6 +323,11 @@ pub(super) fn update(app: &mut App, message: ChatMsg) -> Task<Msg> {
         ChatMsg::FullAccess(on) => {
             if let Some(dialog) = app.start.chat.as_mut() {
                 dialog.full_access = on;
+            }
+        }
+        ChatMsg::Account(account) => {
+            if let Some(dialog) = app.start.chat.as_mut() {
+                dialog.account = account;
             }
         }
         ChatMsg::Probed(project, found) => {

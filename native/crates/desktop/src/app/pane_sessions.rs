@@ -36,13 +36,19 @@ pub(super) fn sessions_found(app: &mut App, found: Vec<(SessionId, String)>) -> 
     release_taken(app, &found);
     for (session, agent_session) in found {
         if let Some(i) = position(app, session) {
-            if app.panes[i].agent_session.as_ref() != Some(&agent_session) {
+            let pane = &app.panes[i];
+            // Claude still asks whether to copy it: the conversation is the other account's.
+            if pane.copied_from.as_ref() == Some(&agent_session) {
+                continue;
+            }
+            if pane.agent_session.as_ref() != Some(&agent_session) {
                 app.panes[i].agent_session = Some(agent_session);
                 read_again(app, session);
                 super::care::matched(app, i);
             }
         }
     }
+    super::own_account::remember(app);
     let tracked = app
         .panes
         .iter()

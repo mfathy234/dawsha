@@ -401,8 +401,9 @@ pub(super) fn prepared(app: &mut App, request: u64, result: Result<Prepared, Str
         let full = !capped && crate::app::starts_with_full_access(app.settings.full_access, index);
         crate::app::limit_switch::started(app, &id, task, full);
     }
+    let main = crate::worktree_setup::Account::Same(None);
     let spawned =
-        crate::app::launch::spawn_capped(app, index, args, made.cwd, Some(request), capped);
+        crate::app::launch::spawn_capped(app, index, args, made.cwd, Some(request), capped, main);
     if spawned.is_none() {
         let why = app.status.clone();
         fail(

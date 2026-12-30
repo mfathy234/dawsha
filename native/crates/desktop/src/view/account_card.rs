@@ -33,6 +33,8 @@ pub(super) struct CardState<'a> {
     pub editing: Option<&'a str>,
     pub draft: &'a str,
     pub menu: Option<&'a str>,
+    /// What the shown card says of the account's own sessions.
+    pub own: Option<String>,
 }
 
 pub(super) fn account_card(
@@ -48,6 +50,14 @@ pub(super) fn account_card(
     let mut content = column![head(account, state, look, stops)].spacing(ui::tokens::SP2);
     if let Some(detail) = detail(account) {
         content = content.push(ui::fit_line(&look, Role::Secondary, Ink::Text2, detail));
+    }
+    if let Some(own) = &state.own {
+        content = content.push(ui::fit_line(
+            &look,
+            Role::Secondary,
+            Ink::Text2,
+            own.clone(),
+        ));
     }
     for limit in &account.limits {
         content = content.push(limit_row(limit, look));

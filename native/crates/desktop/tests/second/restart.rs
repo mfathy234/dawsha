@@ -18,6 +18,7 @@ fn pane(kind: Kind, session: u64, conversation: Option<&str>) -> SavedPane {
     SavedPane {
         handed: false,
         capped: false,
+        account: None,
         chat: false,
         of_run: false,
         kind,
@@ -197,4 +198,27 @@ fn only_the_very_shell_a_drawer_had_goes_back_into_it() {
     assert_eq!(found(&[(1, 101), (2, 102)]), Some(1));
     assert_eq!(found(&[(1, 101), (2, 999)]), None);
     assert_eq!(found(&[(2, 102)]), None);
+}
+
+#[test]
+fn a_saved_session_keeps_its_account_and_never_continues_the_folders_latest() {
+    let mut own = pane(Kind::Claude, 1, None);
+    own.account = Some("2222222222222222".into());
+    let main = pane(Kind::Claude, 2, None);
+    let panes = vec![own, main];
+    let started = restore::arguments(&panes, &[]);
+    assert_eq!(started, [Vec::<String>::new(), vec!["--continue".into()]]);
+
+    let file = std::env::temp_dir().join(format!("dawsha-own-{}.json", std::process::id()));
+    let saved = restore::Saved {
+        panes,
+        ..Default::default()
+    };
+    std::fs::write(&file, restore::encode(&saved)).expect("saved");
+    let read = restore::load(&file);
+    let _ = std::fs::remove_file(&file);
+    let restore::Loaded::Saved(read) = read else {
+        panic!("not read: {read:?}");
+    };
+    assert_eq!(read.panes, saved.panes);
 }
