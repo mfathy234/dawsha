@@ -254,6 +254,17 @@ pub fn talk(out: &mut Turns, now: &Moment) {
     }
 }
 
+/// Standing with the right hand pointing forward.
+pub fn point(out: &mut Turns, now: &Moment) {
+    let s = now.body.scale;
+    stand(out, now, 0.03);
+    let target = [0.08 * s, now.body.shoulder - 0.24 * s, 0.62 * s];
+    let held = reach(now.body, out, 1.0, target, [1.0, -0.2, -0.4]);
+    palm(out, held, 1.0, [0.0, 0.0, 1.0], 0.0);
+    set(out, joint::R_FINGERS, 0.0, 0.0, 0.08);
+    more(out, joint::HEAD, -0.05, 0.0);
+}
+
 /// One hand up.
 pub fn ask(out: &mut Turns, now: &Moment) {
     let (t, s, around) = (now.t, now.body.scale, now.around);

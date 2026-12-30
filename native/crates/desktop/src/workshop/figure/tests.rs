@@ -122,6 +122,7 @@ fn every_act_keeps_the_figure_between_floor_and_ceiling() {
         (Act::Cup, false),
         (Act::Cup, true),
         (Act::Talk, false),
+        (Act::Point, false),
         (Act::Ask, true),
         (Act::Sleep, true),
         (Act::Walk, false),
