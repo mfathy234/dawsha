@@ -1,9 +1,10 @@
 //! Settings > Terminal: the shell and how terminal text reads.
 
 use super::behaviour;
-use super::{line, toggle, Block, Keys};
+use super::{choice, line, toggle, Block, Keys};
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
+use crate::settings_terminal::RowSpace;
 use crate::ui::{self, icons, Look, Role};
 
 fn send(message: SettingsMsg) -> Msg {
@@ -17,7 +18,21 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         .shell
         .clone()
         .unwrap_or_else(|| "PowerShell (default)".into());
+    let spacing = RowSpace::ALL
+        .map(|rows| {
+            let pick = send(SettingsMsg::TerminalRows(rows));
+            (rows.name(), text.rows == rows, pick)
+        })
+        .to_vec();
     let reading = vec![
+        choice(
+            look,
+            "Spacing",
+            Some("The room between terminal rows, in every theme.".into()),
+            spacing,
+            true,
+        )
+        .icon(icons::ROWS),
         toggle(
             look,
             "Limit line length",

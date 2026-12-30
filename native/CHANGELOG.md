@@ -4,6 +4,10 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ## [2.1.3] - Unreleased
 
+### Added
+
+- **Spacing** in Settings, Terminal: Compact, Normal or Roomy rows, in every theme. Roomy gives lined paper the rows it had in 2.1.2.
+
 ### Changed
 
 - **White office:** every agent wears a larger badge with the logo of Claude, Codex or Antigravity, so you can tell them apart from across the room.

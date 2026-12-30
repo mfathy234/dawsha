@@ -60,6 +60,7 @@ fn setting_label(key: &str) -> &str {
         "accounts" => "Account switching",
         "warnUsageLimits" => "Usage limit warnings",
         "fontLigatures" => "Font ligatures",
+        "terminalSpacing" => "Terminal spacing",
         "limitLineLength" => "Limit line length in full screen",
         "showTerminalImages" => "Images in the terminal",
         "readingOnScroll" => "Reading view on scroll",

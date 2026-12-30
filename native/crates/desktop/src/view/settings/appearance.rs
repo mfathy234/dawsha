@@ -342,7 +342,7 @@ fn notebook_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         line(
             look,
             "Terminal paper",
-            Some("Lined paper gives each row more room, so fewer rows fit.".into()),
+            Some("Lined paper gives each row a little more room. Spacing is in Terminal.".into()),
             ui::segmented(look, ui::segmented::SegStyle::Tinted, false, choices),
             Keys {
                 activate: step(at + 1),
