@@ -7,7 +7,7 @@ use super::mesh::POINT;
 use super::pose::{joints, solve, stance, Act, Around};
 use crate::pane::Kind;
 
-const HAIR: [Hair; 8] = [
+const HAIR: [Hair; 7] = [
     Hair::Short,
     Hair::Crop,
     Hair::Part,
@@ -15,7 +15,6 @@ const HAIR: [Hair; 8] = [
     Hair::Bun,
     Hair::Curly,
     Hair::Bob,
-    Hair::Scarf,
 ];
 
 fn person() -> Spec {

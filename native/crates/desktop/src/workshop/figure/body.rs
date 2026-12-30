@@ -3,7 +3,7 @@
 use super::super::math::V3;
 use super::fit::Fit;
 use super::mesh::{Mesh, Shape};
-use super::{clothes, head, limbs, style, wear};
+use super::{clothes, head, limbs, wear};
 
 pub const JOINTS: usize = 21;
 
@@ -128,7 +128,6 @@ pub enum Hair {
     Bun,
     Curly,
     Bob,
-    Scarf,
 }
 
 /// How one person looks. Colours are `0xrrggbb`.
@@ -180,9 +179,7 @@ pub fn build(spec: &Spec) -> Body {
     if let Some(jacket) = spec.jacket {
         clothes::front(&mut shape, &fit, jacket);
     }
-    if !style::hair(spec.hair).cloth {
-        clothes::collar(&mut shape, &fit);
-    }
+    clothes::collar(&mut shape, &fit);
     if spec.tie {
         wear::tie(&mut shape, &fit);
     }

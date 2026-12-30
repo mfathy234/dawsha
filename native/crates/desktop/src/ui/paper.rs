@@ -61,7 +61,7 @@ pub const PEN: f32 = 1.3;
 /// Where the margin line stands in the sidebar.
 const MARGIN: f32 = 9.0;
 /// A lined terminal row's height against its text size.
-const ROW: f32 = 1.85;
+const ROW: f32 = 1.43;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct Sheet {
@@ -632,7 +632,7 @@ mod tests {
         };
         lay(&settings);
         assert_eq!(insets().left, BINDING);
-        assert_eq!(terminal_row(13.0), 24.0);
+        assert_eq!(terminal_row(13.0), 19.0);
         assert_eq!(list_row(52.0, 2.0), 62.0);
         assert_eq!(list_row(32.0, 2.0), 30.0);
         settings.lantern.notebook.spiral = false;
