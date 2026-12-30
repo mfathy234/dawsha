@@ -25,6 +25,17 @@ pub struct SideChatCommand {
     pub model: Option<String>,
 }
 
+impl SideChatCommand {
+    /// The capped Claude launch settings for the existing account-aware launcher.
+    pub fn claude_opening(&self) -> crate::worktree_setup::Opening {
+        crate::worktree_setup::Opening {
+            capped: true,
+            account: crate::worktree_setup::Account::Same(self.account.clone()),
+            ..crate::worktree_setup::Opening::default()
+        }
+    }
+}
+
 /// The two session ids that tie a copied pane to the conversation it came from.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CopyMarker {

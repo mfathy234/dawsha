@@ -135,34 +135,131 @@ pub fn create_entries(
     if !(2..=3).contains(&slots.len()) {
         return Err("A race needs two or three agents.".into());
     }
-    if !valid_start_commit(start_commit) {
-        return Err("The shared starting commit is not valid.".into());
-    }
-    let prefix = branch_prefix(task);
+    let start_commit = resolve_start(repo, start_commit)?;
     Ok(slots
+        .iter()
+        .enumerate()
+        .map(|(index, slot)| create_entry(repo, task, slot, index, &start_commit))
+        .collect())
+}
+
+/// Creates and saves a race one agent at a time so earlier results survive a restart.
+pub fn create_saved_race(
+    id: String,
+    repo: &str,
+    task: &str,
+    slots: &[AgentSlot],
+    start_commit: &str,
+) -> Result<RaceRecord, String> {
+    if !(2..=3).contains(&slots.len()) {
+        return Err("A race needs two or three agents.".into());
+    }
+    if !safe_component(&id) {
+        return Err("The race id or shared starting commit is not valid.".into());
+    }
+    let start_commit = resolve_start(repo, start_commit)?;
+    let root = dawsha_git::repo_root(repo)
+        .ok_or_else(|| "Could not find the project's git folder.".to_string())?;
+    let prefix = branch_prefix(task);
+    let planned: Vec<(String, String, String)> = slots
         .iter()
         .enumerate()
         .map(|(index, slot)| {
             let short = format!("{}{:x}", short_id(SystemTime::now()), index);
             let label = format!("item-{}-{prefix}", index + 1);
-            let branch = format!("preset/{label}-{short}");
-            if branch_name_problem(&label).is_some() || !local_folder(repo) {
-                return failed(
-                    slot,
-                    branch,
-                    "The project folder or branch name is not valid.",
-                );
-            }
-            let start = SessionStart {
-                commit: start_commit.to_string(),
-                branch_label: label,
-            };
-            match create_worktree(repo, &short, Some(&start)) {
-                Ok(tree) => entry(slot, tree),
-                Err(failure) => failed(slot, branch, &failure),
-            }
+            let (folder, branch) =
+                dawsha_workspace::preset_worktree_names(&root, &short, Some(&label));
+            (short, folder, branch)
         })
-        .collect())
+        .collect();
+    let mut record = RaceRecord {
+        id,
+        task: task.to_string(),
+        repo: root,
+        start_commit: start_commit.clone(),
+        entries: slots
+            .iter()
+            .zip(&planned)
+            .map(|(slot, (_, folder, branch))| RaceEntry {
+                agent: slot.name.clone(),
+                branch: branch.clone(),
+                folder: folder.clone(),
+                state: RaceState::Starting,
+                failure: None,
+                kept: false,
+                files_changed: Vec::new(),
+                lines_added: 0,
+                lines_removed: 0,
+                checks_passed: Vec::new(),
+                elapsed_seconds: None,
+                cost: None,
+            })
+            .collect(),
+    };
+    save_record(&record)?;
+    for (index, (slot, (short, _, branch))) in slots.iter().zip(planned).enumerate() {
+        let label = format!("item-{}-{prefix}", index + 1);
+        let start = SessionStart {
+            commit: start_commit.clone(),
+            branch_label: label,
+        };
+        let result = create_worktree(repo, &short, Some(&start));
+        record.entries[index] = from_creation(slot, branch, result);
+        save_record(&record)?;
+    }
+    Ok(record)
+}
+
+fn resolve_start(repo: &str, start_commit: &str) -> Result<String, String> {
+    if !valid_start_commit(start_commit) || !local_folder(repo) {
+        return Err("The project folder or shared starting commit is not valid.".into());
+    }
+    let spec = format!("{start_commit}^{{commit}}");
+    let output = run_git(
+        Path::new(repo),
+        &["rev-parse", "--verify", &spec],
+        GIT_TIMEOUT,
+    )?;
+    let commit = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !output.status.success() || !valid_commit(&commit) {
+        return Err("The shared starting commit could not be read.".into());
+    }
+    Ok(commit)
+}
+
+fn create_entry(
+    repo: &str,
+    task: &str,
+    slot: &AgentSlot,
+    index: usize,
+    start_commit: &str,
+) -> RaceEntry {
+    let short = format!("{}{:x}", short_id(SystemTime::now()), index);
+    let label = format!("item-{}-{}", index + 1, branch_prefix(task));
+    let branch = format!("preset/{label}-{short}");
+    if branch_name_problem(&label).is_some() || !local_folder(repo) {
+        return failed(
+            slot,
+            branch,
+            "The project folder or branch name is not valid.",
+        );
+    }
+    let start = SessionStart {
+        commit: start_commit.to_string(),
+        branch_label: label,
+    };
+    from_creation(slot, branch, create_worktree(repo, &short, Some(&start)))
+}
+
+fn from_creation(
+    slot: &AgentSlot,
+    branch: String,
+    result: Result<SessionWorktree, String>,
+) -> RaceEntry {
+    match result {
+        Ok(tree) => entry(slot, tree),
+        Err(failure) => failed(slot, branch, &failure),
+    }
 }
 
 fn failed(slot: &AgentSlot, branch: String, reason: &str) -> RaceEntry {
@@ -377,15 +474,25 @@ mod tests {
 
     #[test]
     fn a_failed_worktree_does_not_stop_later_slots() {
-        let slots = [
-            AgentSlot { name: "A".into() },
-            AgentSlot { name: "B".into() },
-        ];
-        let entries =
-            create_entries("Z:/missing-project", "task", &slots, "HEAD").expect("two agent slots");
-        assert_eq!(entries.len(), 2);
-        assert!(entries.iter().all(|entry| entry.state == RaceState::Failed));
-        assert!(entries.iter().all(|entry| entry.failure.is_some()));
+        let failed_slot = AgentSlot { name: "A".into() };
+        let good_slot = AgentSlot { name: "B".into() };
+        let failed = from_creation(
+            &failed_slot,
+            "preset/task-a".into(),
+            Err("setup failed".into()),
+        );
+        let good = from_creation(
+            &good_slot,
+            "preset/task-b".into(),
+            Ok(SessionWorktree {
+                path: "C:/safe/worktree".into(),
+                branch: "preset/task-b".into(),
+                warning: None,
+            }),
+        );
+        assert_eq!(failed.state, RaceState::Failed);
+        assert_eq!(failed.failure.as_deref(), Some("setup failed"));
+        assert_eq!(good.state, RaceState::Starting);
     }
 
     #[test]
