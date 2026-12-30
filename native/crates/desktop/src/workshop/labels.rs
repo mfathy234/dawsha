@@ -6,6 +6,7 @@ use super::crew::{Crew, Man};
 use super::facts::{Room, Who, Worker};
 use super::math::{project, V3};
 use super::office::OFFICE;
+use super::planning::Board;
 use super::review::Review;
 use crate::frame::model::State;
 use crate::ui::{fit_width, text_width, Role};
@@ -37,6 +38,11 @@ const LIFTS: usize = 3;
 const APART: f32 = 3.0;
 /// From inside, words farther than this are left out.
 const FAR: f32 = 150.0;
+/// How near the person has to stand to a planning board to read its cards.
+const READS: f32 = 74.0;
+const CLOSE: f32 = 46.0;
+/// A card that waits for the person.
+const ASKS: Color = Color::from_rgb8(0xff, 0xc9, 0xc2);
 /// What the card of who stands near takes at the right, with its margins.
 const CARD: f32 = 552.0;
 /// The plate of the person's own office.
@@ -236,8 +242,56 @@ fn before_the_desk(lens: &Lens<'_>, rooms: &[Room], crew: &Crew, turn: u64) -> O
     })
 }
 
+/// What one card of a planning board says, and where its middle is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CardWords {
+    pub words: String,
+    /// The line under the title, told to whoever stands close.
+    pub note: String,
+    pub at: V3,
+    pub asks: bool,
+    pub key: u64,
+}
+
+/// The titles of the cards, over them, for whoever stands inside and near enough to read.
+pub fn cards(lens: &Lens<'_>, cards: &[CardWords]) -> Vec<Label> {
+    let Some((x, z)) = lens.inside else {
+        return Vec::new();
+    };
+    let far = |card: &CardWords| (x - card.at[0]).hypot(z - card.at[2]);
+    let mut plates = Vec::new();
+    for card in cards.iter().filter(|card| far(card) < READS) {
+        let Some(at) = lens.place(card.at) else {
+            continue;
+        };
+        let color = if card.asks { ASKS } else { PAPER };
+        let mut title = label(&card.words, Role::Label, INK, color, at);
+        // The title over the middle of the card, and from close by the line under it.
+        let close = far(card) < CLOSE && !card.note.is_empty();
+        title.at.y += if close {
+            0.0
+        } else {
+            title.size().height / 2.0
+        };
+        title.key = (card.key, 5);
+        if close {
+            let under = Point::new(at.x, at.y + title.size().height);
+            let mut note = label(&card.note, Role::Secondary, Color::WHITE, DARK, under);
+            note.key = (card.key, 6);
+            plates.push(note);
+        }
+        plates.push(title);
+    }
+    plates
+}
+
 /// The words of this moment, those of the workers over the signs.
-pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<Label> {
+pub fn labels(
+    lens: &Lens<'_>,
+    plan: &Plan,
+    (rooms, boards): (&[Room], &[Board]),
+    crew: &Crew,
+) -> Vec<Label> {
     let mut labels = Vec::new();
     for (which, spot) in plan.spots.iter().enumerate() {
         // Under the ceiling for whoever is inside, over the wall for whoever looks from outside.
@@ -246,12 +300,17 @@ pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<
             None if spot.upper => 44.0,
             None => 40.0,
         };
-        let name = spot.room.and_then(|at| rooms.get(at)).map(|r| &r.name);
+        let name = spot
+            .room
+            .and_then(|at| rooms.get(at))
+            .map(|r| r.name.clone());
+        let board = spot.board.and_then(|at| boards.get(at));
+        let name = name.or_else(|| board.map(|board| format!("Plan: {}", board.name)));
         let place = lens.place([spot.x + 22.0, high, spot.z]);
         if let Some((name, at)) = name.zip(place) {
             labels.push(Label {
                 key: (which as u64, 0),
-                ..label(name, Role::CardTitle, PAPER, SIGN, at)
+                ..label(&name, Role::CardTitle, PAPER, SIGN, at)
             });
         }
     }

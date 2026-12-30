@@ -45,6 +45,7 @@ fn rest(spec: &Spec, s: f32, head: f32, reach: f32, hand: f32) -> [V3; JOINTS] {
         at[a.elbow] = [side * reach, 1.125 * s, 0.0];
         at[a.wrist] = [side * reach, 0.865 * s, 0.0];
         at[a.fingers] = [side * reach, 0.865 * s - 0.078 * s, 0.0];
+        at[a.tips] = [side * reach, 0.865 * s - 0.117 * s, 0.0];
         at[a.thumb] = [
             side * (reach - 0.006 * hand),
             0.865 * s - 0.032 * s,

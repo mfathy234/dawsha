@@ -7,6 +7,7 @@ use super::gpu::{Frame, Picture};
 use super::labels::{self, Label, Lens, Look};
 use super::looks::style;
 use super::picture::Moment;
+use super::planning::{self, Board};
 use super::review::Review;
 use super::world::{Near, World};
 use iced::advanced::layout::{self, Layout};
@@ -25,6 +26,8 @@ use std::time::{Duration, Instant};
 const SMOOTH: Duration = Duration::from_millis(8);
 const CALM: Duration = Duration::from_millis(33);
 const AWAY: Duration = Duration::from_millis(125);
+/// The same while nobody works and nothing moves but two who talk.
+const IDLE: Duration = Duration::from_millis(66);
 /// How long somebody stands before the person until it counts, in seconds.
 const LINGERS: f32 = 0.2;
 /// How long after a turn of the head the pictures go on without a pause.
@@ -69,6 +72,11 @@ pub struct View {
     pub review: Option<Review>,
     /// Goes up each time the person asks for the first view again.
     pub resets: u32,
+    /// The runs that have a planning room.
+    pub plans: Vec<Board>,
+    /// Where the person asked to stand: a number that goes up with each press, the run, and whether close to its
+    /// board.
+    pub stand: Option<(u32, u64, bool)>,
 }
 
 /// How much taller a person is than one of the little figures, in the looks with people.
@@ -110,6 +118,8 @@ struct State {
     aimed: Option<(f32, f32)>,
     walking: bool,
     resets: u32,
+    /// The last place the person asked to stand at.
+    stood: u32,
     away: bool,
     drawn: Option<(View, Size)>,
 }
@@ -159,6 +169,10 @@ impl State {
         world
             .crew
             .follow(&view.rooms, &world.plan, view.still, Instant::now());
+        let tall = world.crew.tall;
+        world
+            .planners
+            .follow(&view.plans, &world.plan, tall, view.still);
         if view.resets != self.resets {
             self.resets = view.resets;
             world.camera.go_home();
@@ -171,6 +185,17 @@ impl State {
             self.free = false;
             if view.walking {
                 world.camera.enter(&world.plan);
+            }
+        }
+        if let Some((count, run, close)) = view.stand.filter(|stand| stand.0 != self.stood) {
+            self.stood = count;
+            let at = view.plans.iter().position(|board| board.key == run);
+            let mut spots = world.plan.spots.iter();
+            if let Some(spot) = spots.find(|spot| at.is_some() && spot.board == at) {
+                let (at, heading, tilt) = planning::stand(spot.x, spot.z, close);
+                world.camera.stand(at, heading, tilt);
+                // The mouse stays the person's, for the panel beside the picture.
+                self.free = true;
             }
         }
         if turned {
@@ -261,6 +286,7 @@ impl State {
         if !view.still {
             world.time += dt;
             world.crew.step(dt);
+            world.planners.step(dt);
             world.cat.step(dt, &world.plan, busy);
         }
         if world.weapon.step(dt) {
@@ -301,8 +327,10 @@ impl State {
             || before != near;
         // One more picture after the last star, or it would stay.
         let ended = std::mem::replace(&mut self.played, played) && !played;
-        let lively =
-            !view.still && (busy || world.crew.moves() || world.cat.moves() || world.staff.moves());
+        let acts = world.cat.moves() || world.staff.moves() || world.planners.moves();
+        let lively = !view.still && (busy || world.crew.moves() || acts);
+        // Two who only talk need few pictures.
+        let quiet = !busy && !acts && world.crew.only_talks();
         let same = self
             .drawn
             .as_ref()
@@ -314,6 +342,7 @@ impl State {
         match (person, lively) {
             (true, _) => Some(SMOOTH),
             (_, true) if self.away => Some(AWAY),
+            (_, true) if quiet => Some(IDLE),
             (_, true) => Some(CALM),
             _ => None,
         }
@@ -342,13 +371,17 @@ impl State {
             time: world.time,
             day: view.day,
             lively: busy && !view.still,
+            plans: &view.plans,
+            planners: &world.planners,
         };
         self.stamp += 1;
         let frame = moment.frame(&sight, self.stamp);
         let lens = self.lens(world, &sight, Rectangle::with_size(bounds.size()));
-        let mut words = labels::labels(&lens, &world.plan, &view.rooms, &world.crew);
+        let told = (view.rooms.as_slice(), view.plans.as_slice());
+        let mut words = labels::labels(&lens, &world.plan, told, &world.crew);
         let near = self.near.filter(|_| view.picked.is_none());
         self.eases = self.lifts.ease(&mut words, dt, view.still);
+        words.extend(labels::cards(&lens, &world.card_words(view)));
         words.extend(near.and_then(|near| world.hint(view, near, &lens)));
         self.labels = words;
         self.frame = Some(Arc::new(frame));
@@ -386,6 +419,10 @@ impl State {
                 None
             }
             Some(Near::Bell) => Some(StageMsg::Call),
+            Some(Near::Board) => {
+                self.free = true;
+                None
+            }
             Some(Near::Worker(id)) if picked == Some(id) => Some(StageMsg::Pick(None)),
             Some(Near::Worker(id)) => Some(StageMsg::Pick(Some(id))),
             None => picked.map(|_| StageMsg::Pick(None)),

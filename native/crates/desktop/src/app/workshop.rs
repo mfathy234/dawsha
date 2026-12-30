@@ -35,6 +35,12 @@ pub struct WorkshopState {
     pub typing: bool,
     /// A key of the walk may still be held from before the terminal opened; its repeats are not for the agent.
     held: bool,
+    /// The run whose plan the panel beside the picture shows; the first one when none was chosen.
+    pub plan: Option<u64>,
+    /// Where the person last asked to stand in a planning room: the run, and whether close to its board. `stands`
+    /// goes up with each press.
+    pub stand: Option<(u64, bool)>,
+    pub stands: u32,
 }
 
 /// The bar over the terminal of a card.
@@ -105,6 +111,10 @@ pub enum WorkshopMsg {
     Decor(Decor),
     Scenery(Scenery),
     Light(Light),
+    /// Shows the plan of this run in the panel.
+    Plan(u64),
+    /// Stands in the planning room of this run: before its board, or where the whole room is in view.
+    Stand(u64, bool),
 }
 
 fn worker(app: &App, session: &crate::frame::model::Session, pane: &Pane) -> Worker {
@@ -364,6 +374,8 @@ fn walk(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
             review(app, said);
             return Task::none();
         }
+        // Behind the desk of the office the person stays seated.
+        WorkshopMsg::Stand(..) if app.workshop.review.is_some() => return Task::none(),
         _ => {}
     }
     let state = &mut app.workshop;
@@ -377,6 +389,12 @@ fn walk(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
             release(app);
         }
         WorkshopMsg::Walk(true) => (state.walking, state.picked) = (true, None),
+        WorkshopMsg::Plan(run) => state.plan = Some(run),
+        WorkshopMsg::Stand(run, close) => {
+            (state.walking, state.picked) = (true, None);
+            (state.stand, state.plan) = (Some((run, close)), Some(run));
+            state.stands += 1;
+        }
         WorkshopMsg::Reset => {
             state.resets += 1;
             release(app);

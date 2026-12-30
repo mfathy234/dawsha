@@ -38,6 +38,19 @@ struct Now {
     around: Around,
 }
 
+/// Somebody who is no session of the building, such as who stands in a planning room.
+#[derive(Debug, Clone, Copy)]
+pub struct Guest {
+    pub who: Who,
+    pub kind: Kind,
+    /// Whether it is dressed as a helper: no jacket, the sleeves rolled.
+    pub helper: bool,
+    pub act: Act,
+    pub at: (f32, f32),
+    /// How high its hand reaches at a board, in units.
+    pub reach: f32,
+}
+
 /// One person: the body, and the pose it is shown in.
 pub struct Member {
     pub body: Body,
@@ -71,6 +84,8 @@ fn around(seated: bool, beat: f32, id: u64) -> Around {
         look: None,
         tuck: ((id % 5) as f32 - 2.0) * 0.07,
         beat,
+        says: None,
+        reach: 0.0,
     }
 }
 
@@ -82,6 +97,7 @@ fn act(pose: &Pose, seated: bool) -> Act {
         Doing::Talks => Act::Talk,
         Doing::Asks => Act::Ask,
         Doing::Sleeps => Act::Sleep,
+        Doing::Stretches if seated => Act::Stretch,
         _ if pose.cup => Act::Cup,
         _ if seated => Act::Rest,
         _ => Act::Stand,
@@ -97,7 +113,28 @@ fn lead(worker: &Worker, man: &Man, time: f32) -> Now {
         act: act(&pose, man.seated),
         at: (man.walk.x, man.walk.z),
         time: pose.time,
-        around: around(man.seated, man.beat(), worker.id),
+        around: Around {
+            says: pose.says,
+            ..around(man.seated, man.beat(), worker.id)
+        },
+    }
+}
+
+/// A guest keeps its own rhythm, by its number.
+fn guest(guest: &Guest, time: f32) -> Now {
+    let id = guest.who.helper.unwrap_or(guest.who.session);
+    let own = (id % 17) as f32;
+    Now {
+        who: guest.who,
+        kind: guest.kind,
+        helper: guest.helper,
+        act: guest.act,
+        at: guest.at,
+        time: time + own * 1.3,
+        around: Around {
+            reach: guest.reach / UNIT,
+            ..around(false, own * 0.7, id)
+        },
     }
 }
 
@@ -196,12 +233,12 @@ impl Staff {
         member.step(now, dt, still);
     }
 
-    /// Follows the crew: who came, who left, and what each does.
+    /// Follows the crew and the guests: who came, who left, and what each does.
     pub fn follow(
         &mut self,
         rooms: &[Room],
         plan: &Plan,
-        crew: &Crew,
+        (crew, guests): (&Crew, &[Guest]),
         (time, dt): (f32, f32),
         still: bool,
     ) {
@@ -224,6 +261,9 @@ impl Staff {
                     self.keep(&aide(helper, who, &stand, at, time), dt, still);
                 }
             }
+        }
+        for one in guests {
+            self.keep(&guest(one, time), dt, still);
         }
         self.members.retain(|_, member| member.seen);
     }

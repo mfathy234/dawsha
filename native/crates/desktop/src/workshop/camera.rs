@@ -200,6 +200,13 @@ impl Camera {
         (self.feet, self.rise, self.pace) = (0.0, 0.0, (0.0, 0.0));
     }
 
+    /// Stands at a place inside and looks this way, as one who walked there.
+    pub fn stand(&mut self, at: (f32, f32), heading: f32, tilt: f32) {
+        self.start();
+        (self.x, self.z) = at;
+        (self.heading, self.tilt) = (heading, tilt);
+    }
+
     /// Goes behind the desk of the office, or is free to walk again. From outside the person is there at once.
     pub fn sit(&mut self, on: bool) {
         self.sits = on;

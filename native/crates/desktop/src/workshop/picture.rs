@@ -14,6 +14,8 @@ use super::math::{flat, looking, mul, unit, V3};
 use super::office;
 use super::people::{self, Doing, Pose};
 use super::persons::{self, Flesh};
+use super::planners::Planners;
+use super::planning::Board;
 use super::staff::Staff;
 use super::weapon::Weapon;
 use crate::frame::model::State;
@@ -52,6 +54,9 @@ pub struct Moment<'a> {
     pub calm: bool,
     /// Whether things float, flicker and steam.
     pub lively: bool,
+    /// The runs that have a planning room, and who is in those rooms.
+    pub plans: &'a [Board],
+    pub planners: &'a Planners,
 }
 
 struct Out {
@@ -103,6 +108,7 @@ impl Moment<'_> {
             }
         }
         office::board(&mut out.solid, self.rooms);
+        super::planning_draw::draw(self, &mut out.solid, &mut out.flesh);
         self.cat.draw(&mut out.solid, self.time, self.style.bed());
         self.corridor(&mut out);
         self.lights(&mut out, sight);
@@ -301,7 +307,9 @@ impl Moment<'_> {
             Some(member) => (man.up(), member.top(false) + 2.0),
             None => (man.up(), 16.0),
         };
-        let hop = man.party.map_or(0.0, |t| (t * 7.0).sin().abs() * 5.0);
+        // Whoever stretches stays on the chair.
+        let party = man.party.filter(|_| man.stretch.is_none());
+        let hop = party.map_or(0.0, |t| (t * 7.0).sin().abs() * 5.0);
         let at = Place::HERE.moved(man.walk.x, up + hop, man.walk.z);
         let over = [man.walk.x, up + high, man.walk.z];
         let body = self.struck(out, at.turned(man.walk.heading), who, over);
@@ -467,7 +475,7 @@ fn steps(out: &mut Blocks, at: &Place, worker: &Worker, man: &Man) {
 }
 
 /// A small computer on the table of a huddle.
-fn notebook(out: &mut Blocks, at: &Place) {
+pub fn notebook(out: &mut Blocks, at: &Place) {
     out.solid(at, [-3.2, 0.0, -1.4, 6.4, 0.5, 3.6], METAL);
     out.solid(at, [-3.2, 0.4, 2.0, 6.4, 3.8, 0.5], METAL);
     out.lit(at, [-2.8, 0.8, 1.9, 5.6, 3.0, 0.1], 0x7f_d8c0);
