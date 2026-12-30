@@ -33,6 +33,8 @@ pub fn glow(look: &Look, worker: &Worker) -> Color {
         State::Done => look.p.done,
         State::Idle | State::Exited => look.p.text3,
     }
+}
+
 /// The desk's top: wood, warm in every theme and darker on dark ones.
 fn wood(look: &Look) -> Color {
     let oak = Color::from_rgb8(0xb0, 0x86, 0x58);
