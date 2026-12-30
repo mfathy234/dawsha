@@ -3,14 +3,18 @@
 
 use super::sessions::SessionsMsg;
 use super::{change_settings, sidebar, App, Layout, Msg};
-use crate::frame::model::{project_color, sort_projects, State};
+use crate::frame::model::{monogram, project_color, sort_projects, State};
+use crate::frame::project::Project;
 use crate::pane::{Kind, Pane};
+use crate::ui::project_icon::Content;
 use crate::view::workshop_review::{ABOUT, FOOT};
 use crate::workshop::facts::{rooms, Room, Who, Worker};
+use crate::workshop::sign::Sign;
 use crate::workshop::{Decor, Light, Review, Scenery, StageMsg};
 use dawsha_core::message::HistoryRow;
 use iced::keyboard::{self, Key};
 use iced::Task;
+use std::sync::Arc;
 
 /// What the page remembers while it is open.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -126,6 +130,16 @@ pub fn chosen(app: &App) -> Option<Worker> {
     Some(worker(app, session, app.panes.get(index)?))
 }
 
+/// The sign of a project's room: its picture, or its letters on its colour.
+fn sign_of(app: &App, project: &Project) -> Arc<Sign> {
+    let face = crate::view::face_of(app, project);
+    match face.content {
+        Content::Picture(picture) => picture.sign,
+        Content::Letters(letters) => Arc::new(Sign::letters(&letters, face.color)),
+        Content::Symbol(_) => Arc::new(Sign::letters(&monogram(&project.name), face.color)),
+    }
+}
+
 /// The rooms with their workers, and how many sessions found no desk. Terminals without an agent have none.
 pub fn building(app: &App) -> (Vec<Room>, usize) {
     let sessions = sidebar::sessions(app);
@@ -144,6 +158,7 @@ pub fn building(app: &App) -> (Vec<Room>, usize) {
         Room {
             name: project.name.clone(),
             color: project_color(&project.name, project.color.as_deref()),
+            sign: sign_of(app, project),
             desks: desks.collect(),
         }
     });

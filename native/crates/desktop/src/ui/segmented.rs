@@ -103,6 +103,7 @@ pub fn segmented<'a, M: Clone + 'a>(
     for item in items {
         let selected = item.selected;
         let ink = match (selected, style) {
+            (true, _) if look.sharp() => look.open_colors((look.tab_fill, look.p.text)).1,
             (true, SegStyle::Accent) => look.p.on_accent,
             (true, SegStyle::Tinted) => look.accent_ink,
             (true, SegStyle::Quiet | SegStyle::Soft | SegStyle::Inset) => look.p.text,
@@ -112,7 +113,7 @@ pub fn segmented<'a, M: Clone + 'a>(
         if let Some(icon) = item.lead {
             words = words.push(super::icon_sized(icon, ICON_SM, ink));
         }
-        words = words.push(super::typo::plain(Role::Label, item.label));
+        words = words.push(super::typo::plain(Role::Action, item.label));
         if let Some(key) = item.key {
             words = words.push(super::typo::line(
                 &look,
@@ -144,6 +145,11 @@ pub fn segmented<'a, M: Clone + 'a>(
         );
     }
     let pill = match style {
+        _ if look.sharp() => super::slide::Mark::Pill {
+            fill: look.open_colors((look.tab_fill, look.p.text)).0,
+            edge: look.open_edge(),
+            radius: look.corners(R_BADGE),
+        },
         SegStyle::Accent => super::slide::Mark::Pill {
             fill: look.p.accent,
             edge: Color::TRANSPARENT,
@@ -179,6 +185,7 @@ pub fn segmented<'a, M: Clone + 'a>(
 /// The track under the segments: a fill with no edge.
 pub fn track_style(look: &Look, style: SegStyle) -> container::Style {
     let fill = match style {
+        _ if look.sharp() => Color::TRANSPARENT,
         SegStyle::Accent | SegStyle::Soft => look.p.surface,
         SegStyle::Quiet | SegStyle::Tinted => look.hover,
         SegStyle::Inset => super::look::mix(look.p.bg, look.p.well, 55.0),
@@ -206,6 +213,10 @@ pub fn segment_style(
 ) -> iced::widget::button::Style {
     use iced::widget::button::Status::{Disabled, Hovered, Pressed};
     let (bg, ink) = match (selected, style, status) {
+        (true, ..) if look.sharp() => (
+            Color::TRANSPARENT,
+            look.open_colors((look.tab_fill, look.p.text)).1,
+        ),
         // The sliding pill paints the chosen segment's fill and edge.
         (true, SegStyle::Accent, _) => (Color::TRANSPARENT, look.p.on_accent),
         (true, SegStyle::Tinted, _) => (Color::TRANSPARENT, look.accent_ink),

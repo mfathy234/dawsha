@@ -88,7 +88,9 @@ pub(super) fn lamps(key: Key) -> Vec<Lamp> {
         | Member::Aurora
         | Member::Eclipse
         | Member::Notebook
-        | Member::Corkboard => Vec::new(),
+        | Member::Corkboard
+        | Member::Frontpage
+        | Member::Pixel => Vec::new(),
         // Where the board was wiped, a little chalk stays.
         Member::Chalkboard if key.light => Vec::new(),
         Member::Chalkboard => [
@@ -242,6 +244,8 @@ pub(super) fn sheet(key: Key) -> Option<Sheet> {
         | Member::Crystal
         | Member::Notebook
         | Member::Chalkboard
-        | Member::Corkboard => None,
+        | Member::Corkboard
+        | Member::Frontpage
+        | Member::Pixel => None,
     }
 }

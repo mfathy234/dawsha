@@ -25,6 +25,8 @@ pub(crate) fn in_card() -> bool {
 enum Role {
     CardBody,
     HeadBand(Color),
+    /// Boxes in the shape of another theme.
+    Shaped(Option<iced_wgpu::shape::Shape>),
 }
 
 /// Marks `content` as the inside of a card.
@@ -32,6 +34,17 @@ pub(crate) fn card_body<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Elemen
     Element::new(Surface {
         content: content.into(),
         role: Role::CardBody,
+    })
+}
+
+/// Draws the boxes of `content` as the theme made of `stuff` does, whatever the window's own theme is.
+pub(crate) fn shaped<'a, M: 'a>(
+    stuff: Option<super::paper::Stuff>,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    Element::new(Surface {
+        content: content.into(),
+        role: Role::Shaped(super::paper::shape_of(stuff)),
     })
 }
 
@@ -128,7 +141,9 @@ impl<M> Widget<M, Theme, Renderer> for Surface<'_, M> {
         viewport: &Rectangle,
     ) {
         use iced::advanced::Renderer as _;
+        let mut window = None;
         match self.role {
+            Role::Shaped(shape) => window = iced_wgpu::shape::replace(shape),
             Role::CardBody => CARDS.with(|depth| depth.set(depth.get() + 1)),
             Role::HeadBand(color) => renderer.fill_quad(
                 renderer::Quad {
@@ -145,8 +160,12 @@ impl<M> Widget<M, Theme, Renderer> for Surface<'_, M> {
         self.content
             .as_widget()
             .draw(tree, renderer, theme, style, layout, cursor, viewport);
-        if matches!(self.role, Role::CardBody) {
-            CARDS.with(|depth| depth.set(depth.get().saturating_sub(1)));
+        match self.role {
+            Role::CardBody => CARDS.with(|depth| depth.set(depth.get().saturating_sub(1))),
+            Role::Shaped(_) => {
+                iced_wgpu::shape::replace(window);
+            }
+            Role::HeadBand(_) => {}
         }
     }
     fn mouse_interaction(

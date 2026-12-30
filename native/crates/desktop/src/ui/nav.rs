@@ -26,7 +26,9 @@ pub struct NavEntry<M> {
 
 /// The role of a page's name; the open page's is handwritten on Notebook.
 pub fn word(current: bool) -> Role {
-    if current && super::paper::on() {
+    if super::paper::sharp() {
+        Role::Action
+    } else if current && super::paper::on() {
         Role::Name
     } else {
         Role::Label
@@ -58,7 +60,7 @@ pub fn nav<'a, M: Clone + 'a>(
         let current = entry.current;
         let words = !icons || current;
         let ink = if current {
-            look.accent_ink
+            look.chosen_colors().1
         } else {
             look.p.text2
         };
@@ -70,8 +72,16 @@ pub fn nav<'a, M: Clone + 'a>(
         } else {
             super::icon_sized(entry.icon, ICON_MD, ink)
         };
-        let gap = if counted { SP2 } else { SP1 };
-        let mut inside = row![lead].spacing(gap).align_y(Vertical::Center);
+        let gap = if counted || (current && look.pixel()) {
+            SP2
+        } else {
+            SP1
+        };
+        let mut inside = row![].spacing(gap).align_y(Vertical::Center);
+        if current && look.pixel() {
+            inside = inside.push(super::paper::arrow(ink));
+        }
+        inside = inside.push(lead);
         if let Some(count) = count {
             inside = inside.push(count);
         }
@@ -92,7 +102,7 @@ pub fn nav<'a, M: Clone + 'a>(
             .style(move |_, status| {
                 let (bg, ink) = match (current, status) {
                     // The sliding pill under the strip paints the current view's fill.
-                    (true, _) => (Color::TRANSPARENT, look.accent_ink),
+                    (true, _) => (Color::TRANSPARENT, look.chosen_colors().1),
                     (false, iced::widget::button::Status::Hovered) => (look.hover, look.p.text),
                     (false, iced::widget::button::Status::Pressed) => (look.press, look.p.text),
                     _ => (Color::TRANSPARENT, look.p.text2),
@@ -124,7 +134,7 @@ pub fn nav<'a, M: Clone + 'a>(
         },
         stuff => super::slide::Mark::Pill {
             // Soft, so the solid accent is left to the page's main button.
-            fill: look.accent_soft,
+            fill: look.chosen_colors().0,
             edge: match stuff {
                 Some(Stuff::Paper) => look.edge().0,
                 _ => Color::TRANSPARENT,

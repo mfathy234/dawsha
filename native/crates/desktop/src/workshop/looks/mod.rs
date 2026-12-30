@@ -5,6 +5,7 @@ mod beach;
 mod library;
 mod market;
 mod mason;
+mod office;
 mod station;
 mod today;
 mod tree;
@@ -16,6 +17,7 @@ use super::building::Spot;
 pub use super::building::{DEPTH, LOWER, ROOM};
 use super::choice::{Decor, Scenery};
 use super::math::V3;
+use super::sign::Sign;
 
 /// The colours of what is overhead.
 #[derive(Debug, Clone, Copy)]
@@ -79,6 +81,14 @@ pub struct Lights {
 
 /// How a building is made. What a look leaves out is as it is today.
 pub trait Style: Sync {
+    /// Whether people work here, not the little figures of the other looks.
+    fn people(&self) -> bool {
+        false
+    }
+    /// The light of the day: from the sky, from the ground and from the sun, each a colour and how strong.
+    fn daylight(&self) -> [(u32, f32); 3] {
+        [(0xff_f6e8, 0.78), (0xc9_a77f, 0.78), (0xff_efd2, 1.15)]
+    }
     /// The colour of the lamps' light, and of their glow.
     fn lamp(&self) -> u32 {
         today::LAMP
@@ -89,6 +99,14 @@ pub trait Style: Sync {
     /// How far under the floor the ground lies.
     fn ground(&self) -> f32 {
         -9.0
+    }
+    /// The rail and the frame of the sign over a door.
+    fn trim(&self) -> u32 {
+        0x2b_2622
+    }
+    /// The name plate on the person's own desk.
+    fn plate(&self) -> u32 {
+        0x5b_3d2b
     }
     /// How high Mar3y lies on his cushion.
     fn bed(&self) -> f32 {
@@ -131,6 +149,14 @@ pub trait Style: Sync {
     }
     fn art(&self, m: &mut Mason, x: f32) {
         today::art(m, x);
+    }
+    /// How far before the back wall the project's sign hangs: clear of what stands against it.
+    fn sign_depth(&self) -> f32 {
+        0.6
+    }
+    /// The sign of the project `name` on the back wall of the room that starts at `x`.
+    fn sign(&self, m: &mut Mason, sign: &Sign, _name: &str, x: f32, day: bool) {
+        sign.on_the_wall(m, (x + 146.0, self.sign_depth()), day);
     }
     /// The low wall between an upper room and the corridor.
     fn low(&self, m: &mut Mason, from: f32, long: f32) {
@@ -218,5 +244,6 @@ pub fn style(decor: Decor) -> &'static dyn Style {
         Decor::Beach => &beach::Beach,
         Decor::Tree => &tree::Tree,
         Decor::Library => &library::Library,
+        Decor::Office => &office::Office,
     }
 }

@@ -2,6 +2,30 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.1.2] - 2026-12-30
+
+### Added
+
+- **Front page,** a new theme in dark and light: a newspaper, with headlines, ruled columns and your numbers in solid ink.
+- **Pixel,** a new theme: an old game console, violet by night and green by day, with stepped corners and energy bars.
+- **White office,** a new look for the Workshop: white walls, green carpet and old terminals, and in it every agent is a person. They type, raise a hand when they need you, drink tea, talk round a table and walk over when you call everyone. The other looks keep their little figures.
+- **Each project's icon in the Workshop,** hung in its rooms like a company's sign. A project without an icon shows its letters.
+- **Keep all** in Notes, Knowledge: one button keeps every fact the agents suggested that you see in the list.
+- **Lettering** in Settings, for the handwritten and the two new themes: the theme's own, or printed. Handwriting can also be neat or round.
+
+### Changed
+
+- Notebook, Chalkboard and Cork board: a calmer top bar, folded sidebar and session tabs.
+- In the Workshop, an agent with nothing to do goes for tea after a few seconds instead of two minutes.
+
+### Removed
+
+- The themes GitHub Light, Paper, Nord and Mocha. If you used one of them, Dawsha opens in a similar theme.
+
+### Fixed
+
+- A project icon that is a link to a network share is no longer followed.
+
 ## [2.1.1] - 2026-12-30
 
 ### Added

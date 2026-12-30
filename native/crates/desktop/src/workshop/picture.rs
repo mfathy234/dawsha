@@ -1,10 +1,11 @@
 //! One moment of the workshop as blocks and lights.
 
 use super::blocks::{chance, linear, Blocks, Place};
+use super::building::SEAT;
 use super::building::{Plan, Shell};
 use super::camera::{Camera, Sight};
 use super::cat::Cat;
-use super::crew::{pose, Crew, Man, DIZZY, FLIGHT, NOTE, PARTY, TABLE, WRITES};
+use super::crew::{pose, Crew, Man, Stand, DIZZY, FLIGHT, NOTE, PARTY, TABLE, WRITES};
 use super::darts::Darts;
 use super::facts::{Room, Who, Worker};
 use super::gpu::{Frame, LAMPS, ROUND, SCENE};
@@ -12,6 +13,8 @@ use super::looks::Style;
 use super::math::{flat, looking, mul, unit, V3};
 use super::office;
 use super::people::{self, Doing, Pose};
+use super::persons::{self, Flesh};
+use super::staff::Staff;
 use super::weapon::Weapon;
 use crate::frame::model::State;
 use std::sync::Arc;
@@ -37,6 +40,8 @@ pub struct Moment<'a> {
     pub still: &'a Arc<Blocks>,
     pub still_stamp: u64,
     pub crew: &'a Crew,
+    /// The people of the white office; nobody in the other looks.
+    pub staff: &'a Staff,
     pub cat: &'a Cat,
     pub camera: &'a Camera,
     pub time: f32,
@@ -52,6 +57,7 @@ pub struct Moment<'a> {
 struct Out {
     solid: Blocks,
     clear: Blocks,
+    flesh: Flesh,
     lamps: Vec<(V3, V3, f32)>,
 }
 
@@ -61,7 +67,7 @@ fn times(color: u32, by: f32) -> V3 {
 }
 
 /// The spring of the whole app: a little past the end, then at rest.
-fn spring(t: f32) -> f32 {
+pub fn spring(t: f32) -> f32 {
     if t >= 1.0 {
         1.0
     } else {
@@ -74,6 +80,7 @@ impl Moment<'_> {
         let mut out = Out {
             solid: Blocks::default(),
             clear: self.shell.glass.clone(),
+            flesh: Flesh::default(),
             lamps: Vec::new(),
         };
         let within = self.camera.inside > 0.5;
@@ -120,6 +127,8 @@ impl Moment<'_> {
             scene: self.scene(sight, &out.lamps),
             moving: out.solid,
             clear: out.clear,
+            people: out.flesh.points,
+            people_order: out.flesh.order,
             sky,
             glass: sight.glass,
             round: 14.0,
@@ -138,10 +147,11 @@ impl Moment<'_> {
             &looking(eye, from.map(|v| -v)),
         );
         let (sky, ground, shine) = if self.day {
+            let [sky, ground, sun] = self.style.daylight();
             (
-                times(0xff_f6e8, 0.78),
-                times(0xc9_a77f, 0.78),
-                times(0xff_efd2, 1.15),
+                times(sky.0, sky.1),
+                times(ground.0, ground.1),
+                times(sun.0, sun.1),
             )
         } else {
             (
@@ -216,20 +226,35 @@ impl Moment<'_> {
         let seated = man.is_some_and(|m| m.seated);
         let works = worker.is_some_and(|w| w.state == State::Working && !w.limited);
         let asks = worker.is_some_and(|w| w.state == State::Needs && !w.limited) && seated;
-        if !man.is_some_and(|man| man.carries) {
+        let tall = self.style.people();
+        if tall {
+            self.seat(out, &at, held.filter(|_| seated), works || asks);
+        } else if !man.is_some_and(|man| man.carries) {
             laptop(&mut out.solid, &at, works || asks, self.time);
         }
         self.lamp(out, sight, (x, z), works);
         let Some((worker, man)) = held else {
             return;
         };
-        if worker.state == State::Done && seated {
+        let held_cup = pose(man, worker, self.time).cup;
+        if worker.state == State::Done && seated && !tall && !held_cup {
             people::cup(&mut out.solid, &at.moved(10.0, 10.4, 17.0));
         }
         steps(&mut out.solid, &at, worker, man);
         self.man(out, sight, worker, man);
         self.helpers(out, (x, z), worker);
         notes(&mut out.solid, &at, worker, man);
+    }
+
+    /// What a desk of the white office has that moves: the chair as high as whoever sits on it, and the picture on
+    /// the terminal.
+    fn seat(&self, out: &mut Out, at: &Place, sits: Option<(&Worker, &Man)>, on: bool) {
+        let member = sits.and_then(|(worker, _)| self.staff.get(Who::lead(worker.id)));
+        let high = member.map_or(persons::SEAT, |member| member.seat());
+        persons::chair(&mut out.solid, &at.moved(0.0, 0.0, SEAT), high);
+        if on {
+            persons::terminal(&mut out.solid, at, self.time);
+        }
     }
 
     fn lamp(&self, out: &mut Out, sight: &Sight, (x, z): (f32, f32), on: bool) {
@@ -268,14 +293,25 @@ impl Moment<'_> {
             return;
         }
         let pose = pose(man, worker, self.time);
-        let up = man.up();
+        let who = Who::lead(worker.id);
+        let member = self.staff.get(who).filter(|_| self.style.people());
+        // A person sits with the feet on the floor, a little figure on its stool.
+        let (up, high) = match member {
+            Some(member) if man.seated => (0.0, member.top(true) + 2.0),
+            Some(member) => (man.up(), member.top(false) + 2.0),
+            None => (man.up(), 16.0),
+        };
         let hop = man.party.map_or(0.0, |t| (t * 7.0).sin().abs() * 5.0);
         let at = Place::HERE.moved(man.walk.x, up + hop, man.walk.z);
-        let over = [man.walk.x, up + 16.0, man.walk.z];
-        let body = self.struck(out, at.turned(man.walk.heading), Who::lead(worker.id), over);
-        people::person(&mut out.solid, body, worker.kind, &pose);
-        if man.carries {
-            people::laptop(&mut out.solid, &body);
+        let over = [man.walk.x, up + high, man.walk.z];
+        let body = self.struck(out, at.turned(man.walk.heading), who, over);
+        if let Some(member) = member {
+            persons::person(&mut out.flesh, member, &self.staff.cup, &body);
+        } else if !self.style.people() {
+            people::person(&mut out.solid, body, worker.kind, &pose);
+            if man.carries {
+                people::laptop(&mut out.solid, &body);
+            }
         }
         if pose.doing == Doing::Sleeps && self.lively {
             for i in 0..2u8 {
@@ -319,6 +355,10 @@ impl Moment<'_> {
             .zip(self.crew.helpers(worker, (x, z)))
             .enumerate()
         {
+            if self.style.people() {
+                self.aide(out, who, &stand, i % 2 == 0);
+                continue;
+            }
             let at = Place::HERE.moved(stand.x, 0.8, stand.z).turned(stand.looks);
             let body = self.struck(out, at.sized(0.7), who, at.point(0.0, 11.0, 0.0));
             let types = i % 2 == 0;
@@ -334,6 +374,20 @@ impl Moment<'_> {
             };
             people::person(out, body, helper.kind, &pose);
         }
+    }
+
+    /// A helper of the white office, with its small computer on the table while it stands there.
+    fn aide(&self, out: &mut Out, who: Who, stand: &Stand, types: bool) {
+        let Some(member) = self.staff.get(who) else {
+            return;
+        };
+        let at = Place::HERE.moved(stand.x, 0.0, stand.z).turned(stand.looks);
+        let over = at.point(0.0, member.top(false) + 2.0, 0.0);
+        let body = self.struck(out, at, who, over);
+        if types && !stand.walks && self.crew.review.is_none() {
+            notebook(&mut out.solid, &at.moved(0.0, 14.7, 6.6));
+        }
+        persons::person(&mut out.flesh, member, &self.staff.cup, &body);
     }
 
     fn corridor(&self, out: &mut Out) {

@@ -78,6 +78,7 @@ pub(super) fn frame<'a>(
     let edge = Edge {
         ring: match (waits, single, focused) {
             (true, ..) => Ring::Waits,
+            (_, true, _) if super::sessions::strip::ringed(app) && !look.sharp() => Ring::Rest,
             (_, true, _) => Ring::None,
             (_, _, true) => Ring::Focused,
             _ => Ring::Rest,
@@ -89,7 +90,12 @@ pub(super) fn frame<'a>(
         },
     };
     if !quiet_on {
-        let mut content = column![top, body];
+        // On Front page and Pixel its lines stand in the header, over the rule.
+        let (header, mut content) = if look.sharp() {
+            (column![header, top].into(), column![body])
+        } else {
+            (header, column![top, body])
+        };
         if let Some(foot) = foot {
             content = content.push(foot);
         }

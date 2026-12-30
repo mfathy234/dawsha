@@ -11,6 +11,7 @@ use super::labels::{self, Label, Lens};
 use super::looks::style;
 use super::math::V3;
 use super::office::BELL;
+use super::staff::Staff;
 use super::stage::View;
 use super::weapon::Weapon;
 use iced::Point;
@@ -46,6 +47,8 @@ pub struct World {
     pub shell: Shell,
     pub still: Arc<Blocks>,
     pub crew: Crew,
+    /// The people of the white office.
+    pub staff: Staff,
     pub cat: Cat,
     pub camera: Camera,
     pub weapon: Weapon,
@@ -61,6 +64,8 @@ fn building_hash(view: &View) -> u64 {
     view.scenery.hash(&mut hasher);
     for room in &view.rooms {
         room.color.hash(&mut hasher);
+        room.name.hash(&mut hasher);
+        room.sign.hash(&mut hasher);
     }
     view.rooms.len().hash(&mut hasher);
     hasher.finish()
@@ -82,7 +87,8 @@ impl World {
         Self {
             hash: building_hash(view),
             still: Arc::new(shell.solid.clone()),
-            crew: Crew::default(),
+            crew: Crew::of(style(view.decor).people()),
+            staff: Staff::default(),
             cat: Cat::new(&plan),
             camera: Camera::new(&plan).opened(&plan, view.scenery != super::Scenery::None),
             weapon: Weapon::default(),
@@ -93,11 +99,28 @@ impl World {
         }
     }
 
+    /// Lets the people of the white office follow the crew by `dt`. In another look nobody is kept.
+    pub fn cast(&mut self, view: &View, dt: f32) {
+        if !self.crew.tall {
+            self.staff.clear();
+            return;
+        }
+        let dt = if view.still { 0.0 } else { dt };
+        self.staff.follow(
+            &view.rooms,
+            &self.plan,
+            &self.crew,
+            (self.time, dt),
+            view.still,
+        );
+    }
+
     pub fn rebuild(&mut self, view: &View) {
         let hash = building_hash(view);
         if hash == self.hash {
             return;
         }
+        self.crew.tall = style(view.decor).people();
         let plan = Plan::styled(view.rooms.len(), style(view.decor));
         self.shell = shell(&plan, &view.rooms, &made(view));
         self.still = Arc::new(self.shell.solid.clone());
@@ -187,6 +210,12 @@ impl World {
                 let (name, high) = match who.helper {
                     Some(key) => (&worker.helpers.iter().find(|h| h.key == key)?.name, 20.0),
                     None => (&worker.name, if seated { 36.0 } else { 27.0 }),
+                };
+                // People are taller than the little figures, but sit lower than they do.
+                let high = match (self.crew.tall, seated && who.helper.is_none()) {
+                    (true, true) => 27.0,
+                    (true, false) => 33.0,
+                    (false, _) => high,
                 };
                 labels::hint(lens, &format!("Look at {name}"), [x, high, z])
             }

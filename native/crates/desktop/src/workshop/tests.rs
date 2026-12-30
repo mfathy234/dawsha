@@ -35,6 +35,7 @@ fn room(name: &str, desks: Vec<Worker>) -> Room {
     Room {
         name: name.into(),
         color: 0x3f_6fb5,
+        sign: Default::default(),
         desks,
     }
 }
@@ -149,7 +150,7 @@ fn a_worker_stays_at_its_desk_until_it_has_long_nothing_to_do() {
     let later = |seconds| start + Duration::from_secs(seconds);
     crew.follow(&rooms, &plan, false, start);
     rooms[0].desks[0].state = State::Idle;
-    for seconds in [1, 60] {
+    for seconds in [1, 3] {
         crew.follow(&rooms, &plan, false, later(seconds));
         assert!(crew.men[&1].seated, "it only just finished");
     }

@@ -60,6 +60,14 @@ pub fn menu_danger<'a, M: Clone + 'a>(
     .into()
 }
 
+/// The keys of a row, printed on every theme.
+fn key_words<'a>(look: &Look, hint: String) -> iced::widget::Text<'a> {
+    if look.sharp() {
+        return line(look, Role::MonoSm, Ink::Text3, hint);
+    }
+    line(look, Role::Caption, Ink::Text3, hint).font(super::fonts::mono())
+}
+
 fn option<'a, M: Clone + 'a>(
     look: &Look,
     lead: Lead<'a, M>,
@@ -77,21 +85,21 @@ fn option<'a, M: Clone + 'a>(
         }
         Lead::Element(element) => content = content.push(element),
     }
-    let ink = if checked { Ink::Accent } else { Ink::Text };
+    let ink = if checked { look.checked() } else { Ink::Text };
     content = content.push(
         container(super::fit_line(&look, Role::Body, ink, label))
             .width(Length::Fill)
             .clip(true),
     );
     if let Some(hint) = hint {
-        content =
-            content.push(line(&look, Role::Caption, Ink::Text3, hint).font(super::fonts::mono()));
+        content = content.push(key_words(&look, hint));
     }
     if checked {
-        content = content.push(super::icon_sized(
+        content = content.push(super::icon_ink(
+            &look,
             super::icons::CHECK,
             ICON_SM,
-            look.accent_ink,
+            look.checked(),
         ));
     }
     super::press::press(
@@ -322,7 +330,7 @@ pub fn item_style(
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     let bg = match status {
-        _ if checked => look.accent_soft,
+        _ if checked => look.chosen_colors().0,
         iced::widget::button::Status::Hovered => look.hover,
         iced::widget::button::Status::Pressed => look.press,
         _ => Color::TRANSPARENT,
@@ -420,8 +428,7 @@ pub fn menu_action<'a, M: Clone + 'a>(
             .clip(true),
     );
     if let Some(hint) = action.hint {
-        content =
-            content.push(line(&look, Role::Caption, Ink::Text3, hint).font(super::fonts::mono()));
+        content = content.push(key_words(&look, hint));
     }
     if action.checked {
         content = content.push(super::icon_sized(

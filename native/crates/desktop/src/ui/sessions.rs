@@ -143,6 +143,14 @@ pub fn strip_tab<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let selected = ground.is_some();
+    // On Cork board the open tab is a sticky note, as every chosen thing is there.
+    let note = look.stuff == Some(crate::ui::paper::Stuff::Cork);
+    let ground = ground.map(|ground| match look.stuff {
+        _ if note => look.tab_fill,
+        Some(crate::ui::paper::Stuff::News) => look.p.accent,
+        Some(crate::ui::paper::Stuff::Pixel) => look.p.surface,
+        _ => ground,
+    });
     let end = if close.is_some() { SP1 } else { SP3 };
     let label = super::press::press(
         container(content)
@@ -163,7 +171,11 @@ pub fn strip_tab<'a, M: Clone + 'a>(
     .style(move |_, status| iced::widget::button::Style {
         background: (!selected && status == iced::widget::button::Status::Hovered)
             .then_some(Background::Color(look.hover)),
-        text_color: if selected { look.p.text } else { look.p.text2 },
+        text_color: match selected {
+            true if look.news() => look.p.on_accent,
+            true => look.p.text,
+            false => look.p.text2,
+        },
         border: Border {
             radius: R_CONTROL.into(),
             ..Border::default()
@@ -181,8 +193,8 @@ pub fn strip_tab<'a, M: Clone + 'a>(
             background: ground.map(Background::Color),
             border: Border {
                 radius: iced::border::Radius {
-                    top_left: R_TAB,
-                    top_right: R_TAB,
+                    top_left: if note { 2.0 } else { R_TAB },
+                    top_right: if note { 2.0 } else { R_TAB },
                     bottom_right: 0.0,
                     bottom_left: 0.0,
                 },
@@ -256,7 +268,7 @@ pub fn side_card<'a, M: Clone + 'a>(
     container(col)
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding(1)
+        .padding(look.edge().1.ceil())
         .style(move |_| container::Style {
             border: edge,
             ..filled(surface, R_CARD, None)
@@ -270,7 +282,7 @@ pub fn plain_card<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) ->
     container(content)
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding(1)
+        .padding(look.edge().1.ceil())
         .style(move |_| container::Style {
             text_color: Some(ink),
             border: edge,

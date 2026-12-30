@@ -1,8 +1,10 @@
 //! Who works in which room: the agent sessions that are open now, two to a room, by project.
 
+use super::sign::Sign;
 use crate::frame::model::State;
 use crate::pane::Kind;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 /// Desks in one room.
 pub const DESKS: usize = 2;
@@ -64,6 +66,11 @@ pub struct Worker {
 }
 
 impl Worker {
+    /// Whether it has nothing to do.
+    pub fn rests(&self) -> bool {
+        matches!(self.state, State::Idle | State::Done)
+    }
+
     /// How many work for it, in words.
     pub fn team(&self) -> Option<String> {
         match self.helpers.len() {
@@ -89,6 +96,8 @@ impl Worker {
 pub struct Room {
     pub name: String,
     pub color: u32,
+    /// The project's icon, which hangs in the room as a company's sign does.
+    pub sign: Arc<Sign>,
     pub desks: Vec<Worker>,
 }
 
@@ -97,12 +106,18 @@ pub fn rooms(projects: Vec<Room>) -> (Vec<Room>, usize) {
     let all: Vec<Room> = projects
         .into_iter()
         .flat_map(|project| {
-            let Room { name, color, desks } = project;
+            let Room {
+                name,
+                color,
+                sign,
+                desks,
+            } = project;
             desks
                 .chunks(DESKS)
                 .map(|desks| Room {
                     name: name.clone(),
                     color,
+                    sign: Arc::clone(&sign),
                     desks: desks.to_vec(),
                 })
                 .collect::<Vec<_>>()

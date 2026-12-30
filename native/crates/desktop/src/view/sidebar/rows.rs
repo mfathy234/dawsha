@@ -84,13 +84,14 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
             }
         },
         Row::QuietLabel(count) => column![
-            Space::new().height(Length::Fixed(14.0)),
+            Space::new().height(Length::Fixed(ui::paper::or(34.0, 14.0))),
             container(
                 row![
                     ui::line(look, not_open_role(), Ink::Text3, "Not open"),
                     ui::line(look, Role::Secondary, Ink::Text3, count.to_string()),
                 ]
                 .spacing(6)
+                .align_y(Alignment::Center)
             )
             .padding(Padding::from([4.0, ui::tokens::SP3]))
         ]

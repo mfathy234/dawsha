@@ -62,7 +62,7 @@ pub fn theme_card<'a, M: Clone + 'a>(
         .padding(8.0)
         .style(move |_| fill(theme.bg, R_TILE));
     let body = column![
-        mini,
+        super::surface::shaped(None, mini),
         container(tc(&look, Role::Label, Ink::Text, name.into()).width(Length::Fill))
             .height(Length::Fixed(NAME_LINE * lines as f32))
             .padding(Padding::from([0.0, SP1]))
@@ -87,7 +87,11 @@ pub fn theme_card<'a, M: Clone + 'a>(
             text_color: look.p.text,
             border: Border {
                 color: if selected { look.focus } else { look.ring },
-                width: if selected { 2.0 } else { 1.0 },
+                width: match selected {
+                    true if look.pixel() => look.edge().1,
+                    true => 2.0,
+                    false => 1.0,
+                },
                 radius: R_CARD.into(),
             },
             ..iced::widget::button::Style::default()

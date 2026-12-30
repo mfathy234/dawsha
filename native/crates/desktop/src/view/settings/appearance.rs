@@ -7,7 +7,7 @@ use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::news::{Place, Show};
 use crate::settings::{Accent, Theme};
-use crate::theme::lantern::{self, Change, Member, Tint, Writing};
+use crate::theme::lantern::{self, Change, Member, Pen, Tint, Writing};
 use crate::ui::{self, icons, Look, Role};
 use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
@@ -232,6 +232,7 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let stuff = Member::of(app.settings.theme).stuff();
     let mut items = match stuff {
         Some(ui::paper::Stuff::Paper) => notebook_items(app, look),
+        Some(ui::paper::Stuff::News | ui::paper::Stuff::Pixel) => Vec::new(),
         Some(_) => vec![toggle(
             look,
             "Frame",
@@ -250,6 +251,9 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         )
         .icon(icons::DIM)],
     };
+    if stuff.is_some() {
+        items.push(pen_item(app, look));
+    }
     items.extend([
         tint_item(
             app,
@@ -269,6 +273,48 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         .icon(icons::CIRCLE_HALF),
     ]);
     items
+}
+
+/// The handwriting of Notebook and the boards.
+fn pen_item<'a>(app: &App, look: &Look) -> Item<'a> {
+    let own = app.settings.lantern.pen;
+    let set = |pen: Pen| send(SettingsMsg::Lantern(Change::Pen(pen)));
+    // Notebook's own handwriting is the neat one.
+    let paper = look.stuff == Some(ui::paper::Stuff::Paper);
+    let pens: Vec<Pen> = Pen::ALL
+        .into_iter()
+        .filter(|pen| match pen {
+            Pen::Neat => !paper && !look.sharp(),
+            Pen::Round => !look.sharp(),
+            _ => true,
+        })
+        .collect();
+    let at = pens.iter().position(|pen| *pen == own).unwrap_or(0);
+    let step = |to: usize| Some(set(pens[to % pens.len()]));
+    let choices = pens
+        .iter()
+        .enumerate()
+        .map(|(spot, pen)| ui::segment(pen.name(), spot == at, set(*pen)))
+        .collect();
+    line(
+        look,
+        if look.sharp() {
+            "Lettering"
+        } else {
+            "Handwriting"
+        },
+        Some(
+            "What names, buttons and labels are written in. Terminals and code stay as they are."
+                .into(),
+        ),
+        ui::segmented(look, ui::segmented::SegStyle::Tinted, false, choices),
+        Keys {
+            activate: step(at + 1),
+            back: step(at + pens.len() - 1),
+            next: step(at + 1),
+        },
+    )
+    .icon(icons::TOOL_EDIT)
 }
 
 /// Notebook's own two rows: its coil, and what its terminals are written on.

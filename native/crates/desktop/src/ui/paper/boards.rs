@@ -20,7 +20,7 @@ use std::cell::RefCell;
 /// How thick the frame round a board is.
 pub const FRAME: f32 = 12.0;
 /// How thick a chalk line is.
-const CHALK: f32 = 2.4;
+pub(super) const CHALK: f32 = 2.4;
 /// The side of the square of cork that is laid next to itself over the window.
 const TILE: u32 = 512;
 /// How round a pinned sheet's corners are.
@@ -200,7 +200,8 @@ fn sheets(bounds: Rectangle, page: Page) -> [Option<Rectangle>; 4] {
             between(
                 main + 4.0,
                 top + 4.0,
-                right - page.panel - 8.0,
+                // It ends where the session under it does.
+                right - page.panel - if page.panel > 0.0 { 16.0 } else { 8.0 },
                 top + 8.0 + page.tabs,
             ),
         ),
@@ -282,18 +283,23 @@ fn drawn_with(color: Color, width: f32) -> Stroke<'static> {
 }
 
 /// The points of a rounded rectangle walked in even steps, each moved a little to one side.
-fn wobbly(size: Size, inset: f32, radius: f32, seed: u32) -> Vec<Point> {
+fn wobbly(size: Size, inset: f32, round: [f32; 4], seed: u32) -> Vec<Point> {
     const STEP: f32 = 7.0;
     let (w, h) = (size.width - 2.0 * inset, size.height - 2.0 * inset);
-    if w < 2.0 * radius || h < 2.0 * radius {
+    let [a, b, c, d] = round;
+    // Each side, which way it goes, and the corner at its end.
+    let sides = [
+        (w - a - b, 0.0_f32, b),
+        (h - b - c, 90.0, c),
+        (w - c - d, 180.0, d),
+        (h - d - a, 270.0, a),
+    ];
+    if sides.iter().any(|(length, ..)| *length < 0.0) {
         return Vec::new();
     }
-    let (flat, tall) = (w - 2.0 * radius, h - 2.0 * radius);
-    let bend = radius * std::f32::consts::FRAC_PI_2;
-    let sides = [(flat, 0.0_f32), (tall, 90.0), (flat, 180.0), (tall, 270.0)];
     let mut points = Vec::new();
-    let mut at = Point::new(inset + radius, inset);
-    for (length, turn) in sides {
+    let mut at = Point::new(inset + a, inset);
+    for (length, turn, radius) in sides {
         let (sin, cos) = turn.to_radians().sin_cos();
         let steps = (length / STEP).ceil().max(1.0) as usize;
         for n in 0..steps {
@@ -303,6 +309,11 @@ fn wobbly(size: Size, inset: f32, radius: f32, seed: u32) -> Vec<Point> {
         at = Point::new(at.x + cos * length, at.y + sin * length);
         // The corner turns to the right round a point beside the line's end.
         let middle = Point::new(at.x - sin * radius, at.y + cos * radius);
+        if radius <= 0.0 {
+            points.push(at);
+            continue;
+        }
+        let bend = radius * std::f32::consts::FRAC_PI_2;
         let steps = (bend / STEP).ceil().max(2.0) as usize;
         for n in 0..=steps {
             let angle = (turn - 90.0 + 90.0 * n as f32 / steps as f32).to_radians();
@@ -324,7 +335,7 @@ fn wobbly(size: Size, inset: f32, radius: f32, seed: u32) -> Vec<Point> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Rough {
     color: [u8; 4],
-    radius: f32,
+    round: [f32; 4],
 }
 
 impl<M> canvas::Program<M> for Rough {
@@ -343,8 +354,8 @@ impl<M> canvas::Program<M> for Rough {
             let [r, g, b, a] = self.color;
             let color = Color::from_rgba8(r, g, b, f32::from(a) / 255.0);
             // Two passes of the chalk that do not lie quite on each other.
-            for (seed, width, strength) in [(11, CHALK, 78.0), (47, CHALK * 0.5, 60.0)] {
-                let points = wobbly(size, CHALK, self.radius, seed);
+            for (seed, width, strength) in PASSES {
+                let points = wobbly(size, CHALK, self.round, seed);
                 let Some((first, rest)) = points.split_first() else {
                     return;
                 };
@@ -359,19 +370,43 @@ impl<M> canvas::Program<M> for Rough {
     }
 }
 
+/// The seed, the width and the strength of the two passes a chalk line is drawn in.
+const PASSES: [(u32, f32, f32); 2] = [(11, CHALK, 78.0), (47, CHALK * 0.5, 60.0)];
+
+/// The chalk line round a tab that is open to what is under it.
+pub(super) fn chalk_tab(frame: &mut Frame, size: Size, radius: f32, color: Color) {
+    let whole = Size::new(size.width, size.height + 40.0);
+    for (seed, width, strength) in PASSES {
+        let points = wobbly(whole, CHALK, [radius, radius, 0.0, 0.0], seed);
+        // The line starts at the top and ends there: what is left of its end goes up the left side.
+        let low = |point: &Point| point.y > size.height;
+        let down = points.iter().position(low).unwrap_or(points.len());
+        let up = points.iter().rposition(low).map_or(0, |at| at + 1);
+        let mut line = points[up..].iter().chain(&points[..down]);
+        let Some(first) = line.next() else {
+            continue;
+        };
+        let path = Path::new(|p| {
+            p.move_to(*first);
+            line.for_each(|point| p.line_to(*point));
+        });
+        frame.stroke(&path, drawn_with(alpha(color, strength), width));
+    }
+}
+
 /// `content` with a chalk line in `color` round it, on Chalkboard; `content` elsewhere.
 pub fn chalked<'a, M: 'a>(
     look: &Look,
     content: Element<'a, M>,
     color: Color,
-    radius: f32,
+    corners: impl Into<iced::border::Radius>,
 ) -> Element<'a, M> {
     if look.stuff != Some(Stuff::Slate) {
         return content;
     }
     let line = Canvas::new(Rough {
         color: color.into_rgba8(),
-        radius,
+        round: corners.into().into(),
     })
     .width(Length::Fill)
     .height(Length::Fill);
@@ -580,7 +615,7 @@ mod tests {
     #[test]
     fn a_chalk_line_stays_in_its_place_and_closes() {
         let size = Size::new(420.0, 260.0);
-        let points = wobbly(size, CHALK, 12.0, 11);
+        let points = wobbly(size, CHALK, [12.0, 0.0, 12.0, 12.0], 11);
         assert!(points.len() > 150);
         for point in &points {
             assert!((0.0..=size.width).contains(&point.x), "{point:?}");
@@ -589,7 +624,7 @@ mod tests {
         let gaps = points.windows(2).map(|pair| pair[0].distance(pair[1]));
         assert!(gaps.fold(0.0, f32::max) < 10.0);
         assert!(points[0].distance(points[points.len() - 1]) < 4.0);
-        assert!(wobbly(Size::new(10.0, 10.0), CHALK, 12.0, 11).is_empty());
+        assert!(wobbly(Size::new(10.0, 10.0), CHALK, [12.0; 4], 11).is_empty());
     }
 
     #[test]

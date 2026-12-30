@@ -22,7 +22,7 @@ fn shadow(color: Color, y: f32, blur: f32) -> Shadow {
 pub fn card_style(look: &Look) -> container::Style {
     container::Style {
         background: Some(Background::Color(look.card_fill())),
-        border: look.outlined(R_CARD),
+        border: look.card_edge(R_CARD),
         shadow: card_shadow(look),
         ..container::Style::default()
     }
@@ -51,7 +51,7 @@ fn own_card_style(look: &Look) -> container::Style {
 }
 
 /// The line round a menu or a dialog.
-fn floating_edge(look: &Look, radius: f32) -> Border {
+pub(super) fn floating_edge(look: &Look, radius: f32) -> Border {
     if look.paper() {
         return look.outlined(radius);
     }
@@ -329,7 +329,9 @@ pub fn card_button<'a, M: Clone + 'a>(
             } else {
                 look.card_fill()
             };
-            let (edge, width) = if selected {
+            let (edge, width) = if selected && look.sharp() {
+                (look.accent_ink, 3.0)
+            } else if selected {
                 (look.focus, 1.0)
             } else if attention {
                 (alpha(look.p.needs, 45.0), 1.0)

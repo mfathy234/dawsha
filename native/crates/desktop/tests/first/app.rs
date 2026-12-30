@@ -212,7 +212,7 @@ fn browser_requests_reject_non_web_urls_without_starting_a_process() {
 fn settings_import_preview_requires_an_apply_message() {
     let mut app = app_with(&[]);
     let expected = Settings {
-        theme: dawsha_desktop::settings::Theme::Nord,
+        theme: dawsha_desktop::settings::Theme::Midnight,
         ..Settings::default()
     };
     let preview = dawsha_desktop::settings_transfer::ImportPreview {
@@ -221,7 +221,7 @@ fn settings_import_preview_requires_an_apply_message() {
         base: Box::new(Settings::default()),
         provided: vec!["theme".into()],
         changed: vec!["theme".into()],
-        lines: vec!["Theme: Dawsha → Nord".into()],
+        lines: vec!["Theme: Dawsha → Midnight".into()],
         replacing: None,
     };
     let _ = update(&mut app, Msg::SettingsImported(Ok(Some(Box::new(preview)))));
@@ -239,21 +239,21 @@ fn applying_an_import_preserves_settings_changed_after_the_preview_opened() {
     let preview = dawsha_desktop::settings_transfer::ImportPreview {
         path: std::env::temp_dir().join(format!("dawsha-import-late-{}.json", std::process::id())),
         settings: Settings {
-            theme: dawsha_desktop::settings::Theme::Nord,
+            theme: dawsha_desktop::settings::Theme::Midnight,
             ..Settings::default()
         },
         base: Box::new(Settings::default()),
         provided: vec!["theme".into()],
         changed: vec!["theme".into()],
-        lines: vec!["Theme: Dawsha → Nord".into()],
+        lines: vec!["Theme: Dawsha → Midnight".into()],
         replacing: None,
     };
     let _ = update(&mut app, Msg::SettingsImported(Ok(Some(Box::new(preview)))));
-    app.settings.theme = dawsha_desktop::settings::Theme::Paper;
+    app.settings.theme = dawsha_desktop::settings::Theme::Fog;
 
     let _ = update(&mut app, Msg::ApplySettingsImport);
 
-    assert_eq!(app.settings.theme, dawsha_desktop::settings::Theme::Paper);
+    assert_eq!(app.settings.theme, dawsha_desktop::settings::Theme::Fog);
 }
 
 #[test]

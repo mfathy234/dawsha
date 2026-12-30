@@ -109,7 +109,7 @@ pub struct Segment<'a, M> {
 }
 
 fn segment_width(label: &str, count: usize) -> f32 {
-    let mut width = text_width(label, Role::Label, None).ceil() + 20.0;
+    let mut width = text_width(label, Role::Action, None).ceil() + 20.0;
     if count > 0 {
         width += text_width(&count.to_string(), Role::Secondary, None).ceil() + 6.0;
     }
@@ -126,18 +126,16 @@ pub fn board_segments<'a, M: Clone + 'a>(
     for (index, option) in options.into_iter().enumerate() {
         let width = segment_width(option.label, option.count);
         total += width + if index > 0 { SP_H } else { 0.0 };
-        let ink = if option.on {
-            look.accent_ink
+        let (fill, on) = look.open_colors((look.accent_soft, look.accent_ink));
+        let edge = if option.on {
+            look.open_edge()
         } else {
-            look.p.text2
+            Color::TRANSPARENT
         };
-        let mut content = row![words(
-            option.label.to_string(),
-            13.0,
-            super::fonts::ui_medium()
-        )]
-        .spacing(6)
-        .align_y(Vertical::Center);
+        let ink = if option.on { on } else { look.p.text2 };
+        let mut content = row![line(look, Role::Action, Ink::Text, option.label).color(ink)]
+            .spacing(6)
+            .align_y(Vertical::Center);
         if option.count > 0 {
             content = content.push(line(
                 look,
@@ -146,26 +144,26 @@ pub fn board_segments<'a, M: Clone + 'a>(
                 option.count.to_string(),
             ));
         }
-        let rest = if option.on {
-            look.accent_soft
-        } else {
-            Color::TRANSPARENT
-        };
-        let hover = if option.on {
-            look.accent_soft
-        } else {
-            look.hover
-        };
+        let rest = if option.on { fill } else { Color::TRANSPARENT };
+        let hover = if option.on { fill } else { look.hover };
         let face = container(content)
             .center_x(Length::Fill)
             .center_y(Length::Fill);
+        let plain = round(rest, hover, ink);
         strip = strip.push(
             super::press::press(face)
                 .width(Length::Fixed(width))
                 .height(Length::Fixed(PILL_HEIGHT))
                 .padding(0)
                 .on_press(option.press)
-                .style(round(rest, hover, ink)),
+                .style(move |theme, status| {
+                    let mut style = plain(theme, status);
+                    if edge.a > 0.0 {
+                        style.border.color = edge;
+                        style.border.width = super::paper::line_width();
+                    }
+                    style
+                }),
         );
     }
     (strip.into(), total)

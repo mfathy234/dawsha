@@ -628,7 +628,7 @@ pub fn side_panel<'a, M: 'a>(
     let card = container(col)
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding(1)
+        .padding(look.edge().1.ceil())
         .style(move |_| container::Style {
             background: Some(Background::Color(surface)),
             border: edge,

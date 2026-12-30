@@ -389,9 +389,14 @@ fn under_tab<'a>(
     let mut spare = room;
     let mut lead: Vec<Element<'a, Msg>> = Vec::new();
     let place = project_name(app, pane).unwrap_or_else(|| short_name(pane.kind).to_string());
-    let place = ui::fit_width(&place, spare, Role::Label, None);
-    spare -= ui::text_width(&place, Role::Label, None) + SP2;
-    lead.push(ui::line(look, Role::Label, Ink::Text2, place).into());
+    let (role, ink) = if look.sharp() {
+        (Role::Head, Ink::Text)
+    } else {
+        (Role::Label, Ink::Text2)
+    };
+    let place = ui::fit_width(&place, spare, role, None);
+    spare -= ui::text_width(&place, role, None) + SP2;
+    lead.push(ui::line(look, role, ink, place).into());
     if let Some((words, ready)) = git_line(app, pane).filter(|_| fit.branch) {
         let bare = ui::pane::branch_width("");
         if spare >= bare + AGENT_ROOM {

@@ -2,6 +2,7 @@
 //! changed the same picture is shown again, so the rest of the window can redraw without paying for it.
 
 use super::blocks::{Blocks, NUMBERS};
+use super::gpu_figures::{self, Figures};
 use iced::wgpu;
 use iced::widget::shader::{Pipeline, Primitive, Viewport};
 use iced::Rectangle;
@@ -32,6 +33,9 @@ pub struct Frame {
     pub still_stamp: u64,
     pub moving: Blocks,
     pub clear: Blocks,
+    /// The points of the people, and the order in which they make triangles. Empty in a look without people.
+    pub people: Vec<f32>,
+    pub people_order: Vec<u32>,
     pub scene: Vec<f32>,
     pub sky: [f32; 4],
     /// The lens in plain numbers, as [`super::camera::Sight`] has it.
@@ -106,6 +110,8 @@ pub struct Painter {
     blocks: wgpu::RenderPipeline,
     clear: wgpu::RenderPipeline,
     shading: wgpu::RenderPipeline,
+    people: wgpu::RenderPipeline,
+    people_shading: wgpu::RenderPipeline,
     show: wgpu::RenderPipeline,
     corners: wgpu::RenderPipeline,
     corner_layout: wgpu::BindGroupLayout,
@@ -120,6 +126,7 @@ pub struct Painter {
     still: Store,
     moving: Store,
     glass: Store,
+    figures: Figures,
     still_stamp: Option<u64>,
     canvas: Option<Canvas>,
     stamp: Option<u64>,
@@ -194,6 +201,8 @@ struct Way<'a> {
     format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
     blocks: bool,
+    /// Whether it draws the points of people, not blocks.
+    points: bool,
     writes_depth: bool,
     samples: u32,
 }
@@ -211,6 +220,7 @@ fn pipeline(device: &wgpu::Device, way: &Way<'_>) -> wgpu::RenderPipeline {
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4
         ],
     };
+    let point = gpu_figures::layout();
     let targets = [Some(wgpu::ColorTargetState {
         format: way.format,
         blend: way.blend,
@@ -223,7 +233,9 @@ fn pipeline(device: &wgpu::Device, way: &Way<'_>) -> wgpu::RenderPipeline {
             module: way.module,
             entry_point: Some(way.vertex),
             compilation_options: Default::default(),
-            buffers: if way.blocks {
+            buffers: if way.points {
+                std::slice::from_ref(&point)
+            } else if way.blocks {
                 std::slice::from_ref(&block)
             } else {
                 &[]
@@ -305,6 +317,7 @@ impl Pipeline for Painter {
             format: COLOR,
             blend: None,
             blocks: true,
+            points: false,
             writes_depth: true,
             samples: SMOOTH,
         };
@@ -334,6 +347,26 @@ impl Pipeline for Painter {
                     ..blocks
                 },
             ),
+            people: pipeline(
+                device,
+                &Way {
+                    vertex: "person_vertex",
+                    fragment: Some("person_color"),
+                    points: true,
+                    ..blocks
+                },
+            ),
+            people_shading: pipeline(
+                device,
+                &Way {
+                    vertex: "person_shade_vertex",
+                    fragment: None,
+                    layouts: &[&scene_layout],
+                    points: true,
+                    samples: 1,
+                    ..blocks
+                },
+            ),
             show: pipeline(
                 device,
                 &Way {
@@ -344,6 +377,7 @@ impl Pipeline for Painter {
                     format,
                     blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     blocks: false,
+                    points: false,
                     writes_depth: false,
                     samples: 1,
                 },
@@ -358,6 +392,7 @@ impl Pipeline for Painter {
                     format: CORNERS,
                     blend: None,
                     blocks: false,
+                    points: false,
                     writes_depth: false,
                     samples: 1,
                 },
@@ -374,6 +409,7 @@ impl Pipeline for Painter {
             still: Store::new(device, 0),
             moving: Store::new(device, 0),
             glass: Store::new(device, 0),
+            figures: Figures::default(),
             scene,
             shade_layout,
             show_layout,
@@ -390,6 +426,7 @@ impl Pipeline for Painter {
         self.unused = self.unused.saturating_add(1);
         if self.unused > UNUSED {
             self.canvas = None;
+            self.figures.free();
         }
     }
 }
@@ -440,6 +477,8 @@ impl Painter {
         }
         self.moving.fill(device, queue, &frame.moving);
         self.glass.fill(device, queue, &frame.clear);
+        self.figures
+            .fill(device, queue, &frame.people, &frame.people_order);
     }
 
     fn paint(&self, encoder: &mut wgpu::CommandEncoder, canvas: &Canvas, sky: [f32; 4]) {
@@ -463,6 +502,10 @@ impl Painter {
             pass.set_bind_group(0, &self.scene_group, &[]);
             self.still.draw(&mut pass);
             self.moving.draw(&mut pass);
+            if self.figures.any() {
+                pass.set_pipeline(&self.people_shading);
+                self.figures.draw(&mut pass);
+            }
         }
         let [r, g, b, a] = sky.map(f64::from);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -484,6 +527,10 @@ impl Painter {
         pass.set_pipeline(&self.blocks);
         self.still.draw(&mut pass);
         self.moving.draw(&mut pass);
+        if self.figures.any() {
+            pass.set_pipeline(&self.people);
+            self.figures.draw(&mut pass);
+        }
         pass.set_pipeline(&self.clear);
         self.glass.draw(&mut pass);
         drop(pass);

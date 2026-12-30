@@ -52,6 +52,9 @@ impl Edge {
         use super::paper::Stuff;
         let sheet = look.outlined(round);
         let color = self.pen(look);
+        if look.news() && self.ring != Ring::Rest {
+            return look.headed_edge(color);
+        }
         let width = match look.stuff {
             Some(Stuff::Slate) => 0.0,
             Some(Stuff::Cork) if color == sheet.color => 0.0,
@@ -232,7 +235,7 @@ pub fn quiet_frame<'a, M: 'a>(
             ..container::Style::default()
         })
         .into();
-    super::paper::chalked(&look, framed, edge.pen(&look), R_QUIET)
+    super::paper::chalked(&look, framed, edge.pen(&look), edge.radius(R_QUIET))
 }
 
 /// The terminal's ground inside a quiet pane.
@@ -289,7 +292,7 @@ pub fn branch_link<'a, M: Clone + 'a>(
     let look = *look;
     let content = row![
         super::icon_sized(super::icons::BRANCH, ICON_SM, look.p.text3),
-        super::typo::plain(Role::Secondary, words.into()),
+        slanted_words(words.into()),
     ]
     .spacing(SP1)
     .align_y(iced::Alignment::Center);
@@ -317,6 +320,16 @@ pub fn branch_link<'a, M: Clone + 'a>(
         }
     })
     .into()
+}
+
+/// Quiet words of a pane's header, slanted on Front page.
+fn slanted_words<'a>(words: String) -> iced::widget::Text<'a> {
+    let font = super::fonts::slanted_for(&words);
+    let words = super::typo::plain(Role::Secondary, words);
+    match font {
+        Some(font) => words.font(font),
+        None => words,
+    }
 }
 
 /// The width of [`branch_link`] around `words`.
@@ -434,6 +447,7 @@ pub fn pane_frame<'a, M: 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let fill = ground(&look, false, dim);
+    let header = super::paper::pane_head(&look, header);
     let face = container(column![header, body])
         .width(Length::Fixed(size.0))
         .height(Length::Fixed(size.1))
@@ -457,5 +471,5 @@ pub fn pane_frame<'a, M: 'a>(
             ..container::Style::default()
         });
     let framed = iced::widget::stack![face, ring].into();
-    super::paper::chalked(&look, framed, edge.pen(&look), R_CARD)
+    super::paper::chalked(&look, framed, edge.pen(&look), edge.radius(R_CARD))
 }

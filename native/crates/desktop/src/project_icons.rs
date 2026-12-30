@@ -1,5 +1,6 @@
 //! Detects project icons and validates user-picked icon files inside a project.
 
+use dawsha_core::local_path::stays_local;
 use std::path::{Path, PathBuf};
 
 const MAX_ICON_BYTES: u64 = 2 * 1024 * 1024;
@@ -135,7 +136,7 @@ fn find_icon(root: &Path) -> Result<Option<PathBuf>, String> {
         return Ok(Some(icon));
     }
     let mut left = MAX_ENTRIES;
-    let source = if root.join("src").is_dir() {
+    let source = if stays_local(&root.join("src")) && root.join("src").is_dir() {
         "src"
     } else {
         "Src"
@@ -202,7 +203,8 @@ fn web_project_icon(
 fn served_icon(root: &Path, project: &str) -> Result<Option<PathBuf>, String> {
     for served in ["wwwroot", "public"] {
         let directory = format!("{project}/{served}");
-        if !root.join(&directory).is_dir() {
+        let folder = root.join(&directory);
+        if !stays_local(&folder) || !folder.is_dir() {
             continue;
         }
         if let Some(icon) = first_file(root, &directory, &NAMES)? {
@@ -218,7 +220,8 @@ fn served_icon(root: &Path, project: &str) -> Result<Option<PathBuf>, String> {
 /// The names of the folders (or files) in `directory`, within what is left of the entry budget.
 fn listed(root: &Path, directory: &str, left: &mut usize, folders: bool) -> Vec<String> {
     let base = root.join(directory);
-    let inside = std::fs::canonicalize(&base).is_ok_and(|real| real.starts_with(root));
+    let inside =
+        stays_local(&base) && std::fs::canonicalize(&base).is_ok_and(|real| real.starts_with(root));
     let Some(entries) = inside.then(|| std::fs::read_dir(&base).ok()).flatten() else {
         return Vec::new();
     };
@@ -248,7 +251,8 @@ fn first_file(root: &Path, directory: &str, names: &[&str]) -> Result<Option<Pat
     let base = root.join(directory);
     for name in names {
         let path = base.join(name);
-        if !path.exists() {
+        // A link to a network share is refused before the share is asked.
+        if !stays_local(&path) || !path.exists() {
             continue;
         }
         let real = std::fs::canonicalize(&path)

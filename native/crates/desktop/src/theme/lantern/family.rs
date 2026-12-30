@@ -1,7 +1,7 @@
 //! The Lantern family: Lantern and its sisters, each with its own ground, own two colours and own light.
 
-use super::late;
 use super::{hex, Ground, Prefs, Shades, Tint, DARK, LIGHT};
+use super::{late, printed};
 use crate::settings::Theme;
 use iced::Color;
 
@@ -23,6 +23,8 @@ pub enum Member {
     Notebook,
     Chalkboard,
     Corkboard,
+    Frontpage,
+    Pixel,
 }
 
 /// How many sisters Lantern has.
@@ -46,7 +48,7 @@ struct Own {
 
 impl Member {
     /// Every member, in the order Settings shows them.
-    pub const ALL: [Member; 14] = [
+    pub const ALL: [Member; 16] = [
         Member::Lantern,
         Member::Harbor,
         Member::Hearth,
@@ -61,6 +63,8 @@ impl Member {
         Member::Notebook,
         Member::Chalkboard,
         Member::Corkboard,
+        Member::Frontpage,
+        Member::Pixel,
     ];
 
     /// The member `theme` belongs to; Lantern for a theme outside the family.
@@ -79,6 +83,8 @@ impl Member {
             Theme::Notebook | Theme::NotebookLight => Member::Notebook,
             Theme::Chalkboard | Theme::ChalkboardLight => Member::Chalkboard,
             Theme::Corkboard | Theme::CorkboardLight => Member::Corkboard,
+            Theme::Frontpage | Theme::FrontpageLight => Member::Frontpage,
+            Theme::Pixel | Theme::PixelLight => Member::Pixel,
             _ => Member::Lantern,
         }
     }
@@ -114,6 +120,10 @@ impl Member {
             (Member::Chalkboard, true) => Theme::ChalkboardLight,
             (Member::Corkboard, false) => Theme::Corkboard,
             (Member::Corkboard, true) => Theme::CorkboardLight,
+            (Member::Frontpage, false) => Theme::Frontpage,
+            (Member::Frontpage, true) => Theme::FrontpageLight,
+            (Member::Pixel, false) => Theme::Pixel,
+            (Member::Pixel, true) => Theme::PixelLight,
         }
     }
 
@@ -133,6 +143,8 @@ impl Member {
             Member::Notebook => "Notebook",
             Member::Chalkboard => "Chalkboard",
             Member::Corkboard => "Cork board",
+            Member::Frontpage => "Front page",
+            Member::Pixel => "Pixel",
         }
     }
 
@@ -153,6 +165,8 @@ impl Member {
             Member::Notebook => "Lined paper, a blue pen and handwriting",
             Member::Chalkboard => "Chalk on slate; a white board and markers by day",
             Member::Corkboard => "Sheets pinned to cork, and tasks on sticky notes",
+            Member::Frontpage => "A newspaper: headlines, thick rules, black on newsprint",
+            Member::Pixel => "An old game console: stepped corners and energy bars",
         }
     }
 
@@ -173,6 +187,8 @@ impl Member {
             Member::Notebook => "notebook",
             Member::Chalkboard => "chalkboard",
             Member::Corkboard => "corkboard",
+            Member::Frontpage => "frontpage",
+            Member::Pixel => "pixel",
         }
     }
 
@@ -193,6 +209,8 @@ impl Member {
             Member::Notebook => Some(10),
             Member::Chalkboard => Some(11),
             Member::Corkboard => Some(12),
+            Member::Frontpage => Some(13),
+            Member::Pixel => Some(14),
         }
     }
 
@@ -226,6 +244,10 @@ impl Member {
             (Member::Chalkboard, true) => &late::CHALKBOARD_LIGHT,
             (Member::Corkboard, false) => &late::CORKBOARD_DARK,
             (Member::Corkboard, true) => &late::CORKBOARD_LIGHT,
+            (Member::Frontpage, false) => &printed::FRONTPAGE_DARK,
+            (Member::Frontpage, true) => &printed::FRONTPAGE_LIGHT,
+            (Member::Pixel, false) => &printed::PIXEL_DARK,
+            (Member::Pixel, true) => &printed::PIXEL_LIGHT,
         }
     }
 
@@ -298,6 +320,16 @@ impl Member {
             (Member::Corkboard, true) => {
                 (0x14508f, 0x1b5fa6, 0xffffff, 0x8a2d0a, [0x1b5fa6, 0xe8763c])
             }
+            (Member::Frontpage, false) => {
+                (0xece5d3, 0xece5d3, 0x181612, 0xf29486, [0xece5d3, 0xf29486])
+            }
+            (Member::Frontpage, true) => {
+                (0x1b1916, 0x1b1916, 0xf7f2e6, 0x9c1f17, [0x1b1916, 0x9c1f17])
+            }
+            (Member::Pixel, false) => {
+                (0xffd166, 0xffd166, 0x2a1d00, 0xff8f9c, [0xffd166, 0xff8f9c])
+            }
+            (Member::Pixel, true) => (0x24532f, 0x24532f, 0xeef5d3, 0x8c2f1b, [0x24532f, 0x8c2f1b]),
         };
         Some(Own {
             ink,

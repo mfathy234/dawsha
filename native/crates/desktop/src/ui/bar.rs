@@ -1,6 +1,7 @@
 //! Progress bars: a quiet round track and a fill that fades in from 30% to the full colour, with a clear end.
 
 use super::look::{alpha, Look};
+use super::paper::Meter;
 use iced::mouse;
 use iced::widget::canvas::{self, gradient, Frame, LineCap, LineDash, Path, Stroke};
 use iced::widget::{container, Canvas};
@@ -95,6 +96,7 @@ struct Soft {
     fill: Color,
     /// Notebook's pen line: the bar is an outline, hatched as far as it is full.
     pen: Option<Color>,
+    meter: Option<Meter>,
 }
 
 fn level_color(look: &Look, level: Level) -> Color {
@@ -122,10 +124,13 @@ pub fn bar<'a, M: 'a>(
         },
         fill: level_color(look, level),
         pen: look.outline.filter(|_| !on_anchor),
+        meter: super::paper::meter(look).filter(|_| !on_anchor),
     };
     Canvas::new(soft)
         .width(Length::Fill)
-        .height(Length::Fixed(size.height()))
+        .height(Length::Fixed(
+            size.height() + if look.sharp() { 2.0 } else { 0.0 },
+        ))
         .into()
 }
 
@@ -147,7 +152,10 @@ impl<M> canvas::Program<M> for Soft {
                 Shown::Part(v) => v,
                 _ => 0.0,
             };
-            hatch(&mut frame, bounds.size(), part, (pen, self.fill));
+            match self.meter {
+                Some(meter) => meter.draw(&mut frame, bounds.size(), part, self.fill),
+                None => hatch(&mut frame, bounds.size(), part, (pen, self.fill)),
+            }
             return vec![frame.into_geometry()];
         }
         match self.shown {
@@ -186,6 +194,7 @@ struct Thin {
     track: Color,
     fill: Color,
     pen: Option<Color>,
+    meter: Option<Meter>,
 }
 
 #[derive(Default)]
@@ -212,9 +221,14 @@ pub fn thin<'a, M: 'a>(look: &Look, value: f32) -> Element<'a, M> {
         track: look.fill_neutral,
         fill: look.bar_ink(),
         pen: look.outline,
+        meter: super::paper::meter(look),
     })
     .width(Length::Fill)
-    .height(Length::Fixed(if look.paper() { THIN + 2.0 } else { THIN }))
+    .height(Length::Fixed(match look.paper() {
+        true if look.sharp() => THIN + 4.0,
+        true => THIN + 2.0,
+        false => THIN,
+    }))
     .into()
 }
 
@@ -258,7 +272,10 @@ impl<M> canvas::Program<M> for Thin {
         let mut frame = Frame::new(renderer, bounds.size());
         if let Some(pen) = self.pen {
             let value = state.at(self.value);
-            hatch(&mut frame, bounds.size(), value, (pen, self.fill));
+            match self.meter {
+                Some(meter) => meter.draw(&mut frame, bounds.size(), value, self.fill),
+                None => hatch(&mut frame, bounds.size(), value, (pen, self.fill)),
+            }
             return vec![frame.into_geometry()];
         }
         frame.fill(&round(bounds.width, bounds.height), self.track);

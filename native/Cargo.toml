@@ -5,7 +5,7 @@ members = ["crates/core", "crates/terminal", "crates/supervisor", "crates/deskto
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "2.1.1"
+version = "2.1.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -34,5 +34,6 @@ debug = 0
 cryoglyph = { path = "vendor/cryoglyph" }
 # The window loop with one change: it repaints only the windows a message changed (see set_redraw_filter).
 iced_winit = { path = "vendor/iced_winit" }
-# The drawing library with one change: the soft edges of a coloured svg keep their colour.
+# The drawing library with two changes: the soft edges of a coloured svg keep their colour, and a theme can say how
+# boxes are drawn (src/shape.rs).
 iced_wgpu = { path = "vendor/iced_wgpu" }

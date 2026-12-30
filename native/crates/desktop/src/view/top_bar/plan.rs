@@ -60,7 +60,12 @@ impl Plan {
 fn view_width(label: &str) -> f32 {
     // Any page can be the open one, whose name may be written larger.
     let open = ui::text_width(label, ui::nav::word(true), None);
-    ui::text_width(label, Role::Label, None).max(open) + 2.0 * SP3 + SP_H
+    let arrow = if ui::paper::stuff() == Some(ui::paper::Stuff::Pixel) {
+        ui::paper::ARROW + SP1
+    } else {
+        0.0
+    };
+    ui::text_width(label, Role::Label, None).max(open) + arrow + 2.0 * SP3 + SP_H
 }
 
 /// The width More takes at the end of the switch, in words or as its icon; nothing while no page is hidden.
@@ -95,7 +100,8 @@ fn tools_width(app: &App, plan: &Plan) -> f32 {
 
 fn new_width(plan: &Plan) -> f32 {
     if plan.long_new {
-        NEW_LONG
+        // The capitals of Front page are wider.
+        NEW_LONG + (ui::text_width("New session", Role::Action, None) - 84.0).max(0.0)
     } else {
         NEW_SHORT
     }
@@ -103,7 +109,12 @@ fn new_width(plan: &Plan) -> f32 {
 
 fn view_button_width(word: bool) -> f32 {
     if word {
-        ui::text_width("View", Role::Head, None) + 2.0 * SP3 + 20.0
+        let role = if ui::paper::sharp() {
+            Role::Action
+        } else {
+            Role::Head
+        };
+        ui::text_width("View", role, None) + 2.0 * SP3 + 20.0
     } else {
         H_MD
     }

@@ -154,10 +154,14 @@ pub fn trigger_style(
     iced::widget::button::Style {
         background: Some(Background::Color(fill)),
         text_color: look.p.text,
-        border: Border {
-            color: look.field_ring,
-            width: 1.0,
-            radius: R_CONTROL.into(),
+        border: if look.sharp() {
+            look.outlined(R_CONTROL)
+        } else {
+            Border {
+                color: look.field_ring,
+                width: 1.0,
+                radius: R_CONTROL.into(),
+            }
         },
         ..iced::widget::button::Style::default()
     }

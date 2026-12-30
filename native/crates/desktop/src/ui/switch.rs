@@ -43,6 +43,44 @@ pub fn switch_maybe<'a, M>(
     }
 }
 
+/// The switch of Front page and Pixel: a square that slides in a box, which is filled while it is on.
+fn blocky(renderer: &mut Renderer, look: &Look, b: Rectangle, t: f32, fade: f32) {
+    use iced::advanced::Renderer as _;
+    let faded = |color: Color| Color {
+        a: color.a * fade,
+        ..color
+    };
+    let (line, width) = look.edge();
+    let part = t.clamp(0.0, 1.0);
+    let track = mix(look.p.accent, look.p.well, 100.0 * part);
+    let mut draw = |bounds: Rectangle, border: Border, color: Color| {
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds,
+                border,
+                ..renderer::Quad::default()
+            },
+            Background::Color(faded(color)),
+        );
+    };
+    let border = Border {
+        color: faded(line),
+        width,
+        radius: 0.0.into(),
+    };
+    draw(b, border, track);
+    let inset = width + 2.0;
+    let side = HEIGHT - inset * 2.0;
+    let thumb = Rectangle {
+        x: b.x + inset + (WIDTH - inset * 2.0 - side) * t,
+        y: b.y + inset,
+        width: side,
+        height: side,
+    };
+    let ink = mix(look.p.on_accent, look.p.text2, 100.0 * part);
+    draw(thumb, Border::default(), ink);
+}
+
 struct State {
     shown: Option<bool>,
     thumb: Animation<bool>,
@@ -152,6 +190,10 @@ impl<'a, M> Widget<M, Theme, Renderer> for Switch<'a, M> {
             track.a *= 0.5;
         }
         let b = layout.bounds();
+        if look.sharp() {
+            let fade = if self.on_toggle.is_none() { 0.5 } else { 1.0 };
+            return blocky(renderer, look, b, t, fade);
+        }
         renderer.fill_quad(
             renderer::Quad {
                 bounds: b,

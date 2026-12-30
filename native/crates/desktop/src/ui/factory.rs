@@ -117,6 +117,9 @@ pub fn strip<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Elem
 
 /// The tick box of an inbox item.
 pub fn tick<'a, M: 'a>(look: &Look, on: bool) -> Element<'a, M> {
+    if look.sharp() {
+        return super::paper::tick(look, on);
+    }
     let fill = if on {
         look.p.accent
     } else {

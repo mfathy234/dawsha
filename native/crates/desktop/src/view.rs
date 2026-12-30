@@ -197,6 +197,7 @@ pub(crate) mod settings;
 mod shortcut_settings;
 pub mod shortcut_sheet;
 mod sidebar;
+pub(crate) use sidebar::face_of;
 mod skills;
 pub mod team_board;
 pub(crate) mod team_board_filters;
@@ -907,10 +908,15 @@ fn board_pins<'a>(
         app.visible()
             .into_iter()
             .map(|(i, rect)| {
-                let y = if single { 0.0 } else { rect.y };
+                // Over a row of tabs it stands at the far end, where it covers no name.
+                let (x, y) = if single {
+                    (rect.w - 24.0, 0.0)
+                } else {
+                    (rect.w / 2.0, rect.y)
+                };
                 (
                     i,
-                    iced::Point::new(origin.0 + rect.x + rect.w / 2.0, origin.1 + y - PIN_UP),
+                    iced::Point::new(origin.0 + rect.x + x, origin.1 + y - PIN_UP),
                 )
             })
             .collect()
@@ -932,7 +938,8 @@ fn board_pins<'a>(
                 })
         })
         .map(|(_, (_, at))| (*at, iced::Point::new(edge + 2.0, at.y)));
-    let list = (sheet.side > 0.0).then(|| Pin {
+    // On the folded projects it would stand on the button that unfolds them.
+    let list = (sheet.side > 0.0 && !app.sidebar_folded()).then(|| Pin {
         at: iced::Point::new(sheet.side / 2.0, sheet.top + 7.0),
         blue: true,
     });
@@ -1290,6 +1297,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         let room = sessions::strip::room(app, room);
         let tabs = sessions::strip::strip(app, p, room);
         layer = layer.push(container(container(tabs).width(room)).padding(shift));
+        let line = sessions::strip::open(app, &crate::ui::Look::new(p), room);
+        layer = layer.push(container(line).padding(shift));
     }
     for part in db_beside::layers(app, p) {
         layer = layer.push(part);

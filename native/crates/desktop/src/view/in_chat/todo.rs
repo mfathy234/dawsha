@@ -51,10 +51,13 @@ pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
             .get(app.focused)
             .map(crate::app::sidebar::pane_state);
         let mut notes: Vec<Element<'static, Msg>> = Vec::new();
+        let mut listed = false;
         for step in shown {
             let held = crate::todo_truth::mark(&step.status, at);
             let running = held == Mark::Turning;
             let (mark, ink) = match held {
+                Mark::Done if look.sharp() => (ui::paper::tick(look, true), Ink::Text3),
+                Mark::Open if look.sharp() => (ui::paper::tick(look, false), Ink::Text),
                 Mark::Done => (
                     ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_MD, Ink::Accent),
                     Ink::Text3,
@@ -81,9 +84,14 @@ pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
                 Some(Stuff::Cork) if done => ui::tc(look, Role::Body, Ink::Text2, label)
                     .width(Length::Fill)
                     .into(),
-                _ => ui::tc(look, Role::Body, ink, label)
-                    .width(Length::Fill)
-                    .into(),
+                _ => {
+                    let slanted = ui::fonts::slanted_for(&label).filter(|_| done);
+                    let words = ui::tc(look, Role::Body, ink, label).width(Length::Fill);
+                    match slanted {
+                        Some(font) => words.font(font).into(),
+                        None => words.into(),
+                    }
+                }
             };
             let line =
                 row![container(mark).padding(Padding::ZERO.top(2)), words].spacing(ui::tokens::SP2);
@@ -94,6 +102,10 @@ pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
                 continue;
             }
             let line = container(line).padding([ui::tokens::SP1, ui::tokens::SP3]);
+            if listed && look.news() {
+                content = content.push(ui::paper::dotted(look));
+            }
+            listed = true;
             content = content.push(ui::live::arrived(look, line, moved));
         }
         if !notes.is_empty() {

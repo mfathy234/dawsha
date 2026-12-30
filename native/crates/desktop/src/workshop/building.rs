@@ -7,6 +7,7 @@ use super::facts::Room;
 use super::looks::{Lights, Mason, Style, Wall};
 use super::office::{self, OFFICE};
 use super::scenery::{round, Adrift, Sky};
+use super::sign::Sign;
 
 /// One room and the wall beside it.
 pub const ROOM: f32 = 182.0;
@@ -214,7 +215,11 @@ pub fn shell(plan: &Plan, rooms: &[Room], made: &Made<'_>) -> Shell {
             open: made.open(),
             day: made.day,
         };
-        room(&mut mason, style, spot, &wall, f32::from(at));
+        let sign = spot
+            .room
+            .and_then(|at| rooms.get(at))
+            .map(|room| (&*room.sign, room.name.as_str()));
+        room(&mut mason, style, spot, &wall, sign, f32::from(at));
         if spot.room.is_none() {
             style.lounge_lights(spot.x, spot.z, &mut lights);
         }
@@ -238,17 +243,31 @@ pub fn shell(plan: &Plan, rooms: &[Room], made: &Made<'_>) -> Shell {
 }
 
 /// One room: its floor, walls, desks or sofa, and what stands in its corners.
-fn room(m: &mut Mason, style: &dyn Style, spot: &Spot, wall: &Wall, seed: f32) {
+fn room(
+    m: &mut Mason,
+    style: &dyn Style,
+    spot: &Spot,
+    wall: &Wall,
+    sign: Option<(&Sign, &str)>,
+    seed: f32,
+) {
     let (x, z) = (spot.x, spot.z);
     let rug = mix(wall.room, 0xff_ffff, 0.1);
     style.floor(m, x - 2.0, z, ROOM - 2.0);
     if spot.upper {
         style.back(m, wall);
-        style.art(m, x + 148.0);
+        match sign {
+            Some((sign, name)) => style.sign(m, sign, name, x, wall.day),
+            None => style.art(m, x + 148.0),
+        }
         style.low(m, x - 2.0, 79.0);
         style.low(m, x + 103.0, 75.0);
     } else {
         style.glass_wall(m, wall);
+        if let Some((sign, _)) = sign {
+            let up = if style.people() { 2.6 } else { 0.0 };
+            sign.over_the_door(m, [x + 90.0, up, z - 1.0], style.trim(), wall.day);
+        }
     }
     if spot.room.is_some() {
         for desk in DESK_X {

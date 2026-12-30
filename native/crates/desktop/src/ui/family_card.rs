@@ -133,7 +133,7 @@ fn picture<'a, M: 'a>(theme: Palette) -> Element<'a, M> {
             .style(move |_| filled(base, R_PICTURE))
             .into()
     };
-    container(picture)
+    container(super::surface::shaped(look.stuff, picture))
         .width(Length::Fill)
         .height(Length::Fixed(PICTURE_H))
         .into()
