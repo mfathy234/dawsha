@@ -396,9 +396,11 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         if let Some(icon) = b.icon {
             content = content.push(super::icon_sized(icon, icon_size, ink_at_rest));
         }
-        content = content.push(
-            super::typo::plain(b.role, b.label).font(b.font.unwrap_or_else(|| b.role.metrics().2)),
-        );
+        let words = super::typo::plain(b.role, b.label);
+        content = content.push(match b.font {
+            Some(font) => words.font(font),
+            None => words,
+        });
         if b.fill_start && b.hint.is_some() {
             content = content.push(Space::new().width(Length::Fill));
         }

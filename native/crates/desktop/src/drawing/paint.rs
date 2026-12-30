@@ -76,7 +76,7 @@ fn words(frame: &mut Frame, at: Pt, text: &str, color: Color, view: View) {
         color,
         size: Pixels(size),
         line_height: LineHeight::Relative(1.3),
-        font: crate::ui::typo::font_for(text, crate::ui::fonts::ui_medium()),
+        font: crate::ui::typo::font_for(text, crate::ui::fonts::printed_medium()),
         align_y: alignment::Vertical::Center,
         shaping: Shaping::Advanced,
         ..canvas::Text::default()

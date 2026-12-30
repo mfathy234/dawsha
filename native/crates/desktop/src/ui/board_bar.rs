@@ -42,7 +42,7 @@ fn round(
 fn words<'a>(content: String, size: f32, font: iced::Font) -> iced::widget::Text<'a> {
     let font = font_for(&content, font);
     text(content)
-        .size(size)
+        .size(super::fonts::penned(size))
         .line_height(LineHeight::Absolute(16.0.into()))
         .font(font)
         .wrapping(Wrapping::None)
@@ -372,7 +372,7 @@ pub fn board_notice<'a, M: 'a>(
     }
     spans.push(iced::widget::span(rest.to_string()));
     let message = iced::widget::rich_text(spans)
-        .size(13)
+        .size(super::fonts::penned(13.0))
         .color(look.p.text)
         .font(font_for(rest, super::fonts::ui()))
         .width(Length::Fill);

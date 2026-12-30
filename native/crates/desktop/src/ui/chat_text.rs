@@ -191,7 +191,7 @@ fn list<M: Clone + 'static>(ctx: &Ctx<'_, M>, found: &List) -> Element<'static, 
         let marker = iced::widget::text(marker)
             .size(ctx.scale.size)
             .line_height(LineHeight::Absolute(Pixels(ctx.scale.line)))
-            .font(fonts::ui())
+            .font(fonts::printed())
             .color(ctx.look.ink(ctx.ink));
         let mut inner = column![paragraph(ctx, &item.inline, ctx.scale, false)].spacing(2);
         for child in &item.children {
@@ -267,9 +267,9 @@ fn paragraph<M: Clone + 'static>(
     scale: Scale,
     heading: bool,
 ) -> Element<'static, M> {
-    let mut font = fonts::ui();
+    let mut font = fonts::printed();
     if heading {
-        font = fonts::ui_medium();
+        font = fonts::printed_medium();
     }
     let penned = heading && super::paper::on() && !rtl(inline);
     if penned {

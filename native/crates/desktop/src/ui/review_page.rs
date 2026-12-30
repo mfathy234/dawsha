@@ -113,7 +113,7 @@ pub fn merge_line<'a, M: 'a>(
         mono(target),
         words(format!(" · {place}"), look.p.text3),
     ]
-    .size(13.0)
+    .size(super::fonts::penned(13.0))
     .line_height(LineHeight::Absolute(Pixels(LINE)))
     .font(super::fonts::ui())
     .width(Length::Fill)

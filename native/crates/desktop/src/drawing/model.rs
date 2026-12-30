@@ -246,7 +246,7 @@ fn bounds_of(shape: &Shape) -> Rect {
 
 fn words_width(words: &str) -> f32 {
     let (size, ..) = Role::Body.metrics();
-    typo::text_width(words, Role::Body, None) * WORDS_SIZE / size
+    typo::text_width(words, Role::Body, Some(crate::ui::fonts::printed())) * WORDS_SIZE / size
 }
 
 /// How far `p` is from the segment `a` to `b`.

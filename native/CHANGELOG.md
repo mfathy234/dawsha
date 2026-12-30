@@ -6,7 +6,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Added
 
-- **Notebook,** a new theme in dark and light: lined paper, a blue pen, handwritten titles and a spiral down the left edge. In Settings the spiral can be turned off, and the terminal can be plain, lined, or lined and handwritten.
+- **Notebook,** a new theme in dark and light: lined paper, a blue pen, a handwritten interface and a spiral down the left edge. In Settings the spiral can be turned off, and the terminal can be plain, lined, or lined and handwritten.
 - **Chalkboard,** a new theme: chalk lines on slate in a wooden frame, and a white board with markers on its light side.
 - **Cork board,** a new theme: sessions pinned to cork, tasks on sticky notes, and a red string from the session you work in to its In this chat panel. In Settings the frame of both boards can be turned off.
 - **Copy a picture** from Tried in the app: a button on each picture and in its large view, or Ctrl+C while it is open.

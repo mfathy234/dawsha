@@ -111,25 +111,57 @@ fn named(name: &str) -> Font {
     Font::with_name(intern(name))
 }
 
-/// Interface text, regular weight, using the selected family or Geist.
+/// Interface text, regular weight: the pen of a handwritten theme, the selected family, or Geist.
 pub fn ui() -> Font {
+    pen().unwrap_or_else(printed)
+}
+
+/// Interface text in print on every theme: long texts that are read, data, and what leaves the window.
+pub fn printed() -> Font {
     named(choice().ui.unwrap_or("Geist"))
 }
 
-/// Interface text, medium weight, using the selected family or Geist.
-pub fn ui_medium() -> Font {
+/// [`printed`] in the medium weight.
+pub fn printed_medium() -> Font {
     Font {
         weight: Weight::Medium,
-        ..ui()
+        ..printed()
     }
+}
+
+/// What small words are written with on Notebook, Chalkboard and Cork board. A family picked in Settings goes first.
+/// The marker of Cork board's titles is too thick for them, so its notes are written with a pen.
+fn pen() -> Option<Font> {
+    use super::paper::Stuff;
+    let stuff = super::paper::stuff().filter(|_| choice().ui.is_none())?;
+    Some(named(match stuff {
+        Stuff::Slate => "Gochi Hand",
+        Stuff::Paper | Stuff::Cork => "Patrick Hand",
+    }))
+}
+
+/// `size` for words in [`ui`]: a pen writes smaller than print of the same size.
+pub fn penned(size: f32) -> f32 {
+    match pen() {
+        Some(_) => (size * PEN).round(),
+        None => size,
+    }
+}
+
+const PEN: f32 = 1.2;
+
+/// Interface text, medium weight, using the selected family or Geist.
+pub fn ui_medium() -> Font {
+    // A pen has one weight.
+    pen().unwrap_or_else(printed_medium)
 }
 
 /// Interface text, semibold weight, using the selected family or Geist.
 pub fn ui_semi() -> Font {
-    Font {
+    pen().unwrap_or(Font {
         weight: Weight::Semibold,
-        ..ui()
-    }
+        ..printed()
+    })
 }
 
 /// Code, paths and numbers using the selected family or JetBrains Mono.

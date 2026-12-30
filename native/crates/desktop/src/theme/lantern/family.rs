@@ -150,7 +150,7 @@ impl Member {
             Member::Glacier => "Pale light down one crevasse, on blue slate",
             Member::Fold => "A crease of amethyst in dark graphite",
             Member::Crystal => "Clear panes of glass over soft colour",
-            Member::Notebook => "Lined paper, a blue pen and handwritten titles",
+            Member::Notebook => "Lined paper, a blue pen and handwriting",
             Member::Chalkboard => "Chalk on slate; a white board and markers by day",
             Member::Corkboard => "Sheets pinned to cork, and tasks on sticky notes",
         }

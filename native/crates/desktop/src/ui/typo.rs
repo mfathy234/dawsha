@@ -52,7 +52,14 @@ impl Role {
     pub fn metrics(self) -> (f32, f32, Font) {
         match self.handwritten() {
             Some((size, line)) => (size, line, fonts::hand()),
-            None => self.printed(),
+            None => {
+                let (size, line, font) = self.printed();
+                let size = match self {
+                    Role::Mono | Role::MonoSm => size,
+                    _ => fonts::penned(size),
+                };
+                (size, line, font)
+            }
         }
     }
 
@@ -79,7 +86,7 @@ impl Role {
     /// [`Role::metrics`] for `content`: Arabic keeps the printed size, as the handwriting has no Arabic letters.
     fn metrics_of(self, content: &str) -> (f32, f32, Font) {
         let (size, line, font) = self.metrics();
-        if self.handwritten().is_some() && content.chars().any(is_arabic) {
+        if super::paper::on() && content.chars().any(is_arabic) {
             return (self.printed().0, line, fonts::arabic());
         }
         (size, line, font_for(content, font))
@@ -298,8 +305,9 @@ pub fn line<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a
 
 /// One line in `role` that takes its colour from the control it sits in, so it eases with the control's state.
 pub fn plain<'a>(role: Role, content: impl IntoFragment<'a>) -> Text<'a> {
-    let (size, line, font) = role.metrics();
-    text(anchored(content))
+    let content = anchored(content);
+    let (size, line, font) = role.metrics_of(&content);
+    text(content)
         .size(size)
         .line_height(LineHeight::Absolute(Pixels(line)))
         .font(font)
