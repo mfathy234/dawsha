@@ -30,9 +30,9 @@ const HELPER: (f32, f32) = (0.3, 0.14);
 const STOOL: f32 = 9.2;
 /// How long a worker stays at the table after its last helper: the next one often comes at once.
 const LINGERS: Duration = Duration::from_secs(5);
-/// How long somebody rests at the desk before going for tea.
-const RESTS: Duration = Duration::from_secs(120);
-/// The most that stand at the tea cart; the rest rest at their desks.
+/// How long somebody with nothing to do stays at the desk before going for tea: as long as the confetti flies.
+const RESTS: Duration = Duration::from_secs(4);
+/// The most that stand at the tea cart; the rest drink theirs at their desks.
 const AT_TEA: usize = 6;
 /// Along the windows, so the way through the corridor stays free.
 const TEA: [(f32, f32); AT_TEA] = [
@@ -190,7 +190,7 @@ impl Man {
         if !worker.helpers.is_empty() {
             self.helped = Some(now);
         }
-        let rests = worker.state == State::Idle && !worker.kept;
+        let rests = worker.rests() && !worker.kept;
         self.idle = rests.then(|| self.idle.unwrap_or(now));
         (self.state, self.done, self.notes) = (worker.state, worker.done, worker.notes);
         self.carries = if self.called() {
@@ -246,7 +246,7 @@ pub struct Stand {
 impl Crew {
     /// The place at the cart it keeps, or the first free one. None when it stays at the desk.
     fn tea(&self, worker: &Worker, now: Instant) -> Option<usize> {
-        let rests = worker.state == State::Idle && !worker.limited && !worker.kept;
+        let rests = worker.rests() && !worker.limited && !worker.kept;
         let man = self.men.get(&worker.id);
         let long = match man.map(|man| man.idle) {
             Some(Some(since)) => now.saturating_duration_since(since) >= RESTS,
@@ -588,6 +588,12 @@ pub fn round(worker: &Worker, (x, z): (f32, f32)) -> impl Iterator<Item = (f32, 
     })
 }
 
+/// Whether it has a cup in its hand: at the cart, and at the desk when the cart is full.
+fn drinks(man: &Man, worker: &super::Worker) -> bool {
+    let at_desk = man.seated && !worker.kept && !worker.limited && man.idle.is_some();
+    worker.rests() && (man.tea.is_some() || at_desk) && (man.called() || !man.walks())
+}
+
 /// How a worker holds itself.
 pub fn pose(man: &Man, worker: &super::Worker, time: f32) -> Pose {
     let doing = match worker.state {
@@ -609,7 +615,7 @@ pub fn pose(man: &Man, worker: &super::Worker, time: f32) -> Pose {
     Pose {
         doing,
         walks: man.walk.strides(),
-        cup: man.tea.is_some() && worker.state == State::Idle && (man.called() || !man.walks()),
+        cup: drinks(man, worker),
         blinks: time % 3.7 < 0.13,
         time,
     }

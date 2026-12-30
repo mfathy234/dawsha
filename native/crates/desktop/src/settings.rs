@@ -132,21 +132,17 @@ pub enum Theme {
     DawshaDaylightDark,
     Midnight,
     Graphite,
-    Paper,
     SlatePaper,
     Carbon,
     Linden,
     Fog,
     Stone,
     Rain,
-    Nord,
-    CatppuccinMocha,
-    GithubLight,
 }
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 41] = [
         Self::Lantern,
         Self::LanternLight,
         Self::Harbor,
@@ -182,16 +178,12 @@ impl Theme {
         Self::DawshaDaylightDark,
         Self::Midnight,
         Self::Graphite,
-        Self::Paper,
         Self::SlatePaper,
         Self::Carbon,
         Self::Linden,
         Self::Fog,
         Self::Stone,
         Self::Rain,
-        Self::Nord,
-        Self::CatppuccinMocha,
-        Self::GithubLight,
     ];
 
     /// The stable identifier saved in settings.
@@ -232,16 +224,12 @@ impl Theme {
             Self::DawshaDaylightDark => "dawsha-daylight-dark",
             Self::Midnight => "midnight",
             Self::Graphite => "graphite",
-            Self::Paper => "paper",
             Self::SlatePaper => "slate-paper",
             Self::Carbon => "carbon",
             Self::Linden => "linden",
             Self::Fog => "fog",
             Self::Stone => "stone",
             Self::Rain => "rain",
-            Self::Nord => "nord",
-            Self::CatppuccinMocha => "catppuccin-mocha",
-            Self::GithubLight => "github-light",
         }
     }
 
@@ -283,16 +271,12 @@ impl Theme {
             Self::DawshaDaylightDark => "Dawsha Daylight, dark terminal",
             Self::Midnight => "Midnight",
             Self::Graphite => "Graphite",
-            Self::Paper => "Paper",
             Self::SlatePaper => "Slate Paper",
             Self::Carbon => "Carbon",
             Self::Linden => "Linden",
             Self::Fog => "Fog",
             Self::Stone => "Stone",
             Self::Rain => "Rain",
-            Self::Nord => "Nord",
-            Self::CatppuccinMocha => "Catppuccin Mocha",
-            Self::GithubLight => "GitHub Light",
         }
     }
 
@@ -316,8 +300,6 @@ impl Theme {
                 | Self::CorkboardLight
                 | Self::DawshaDaylight
                 | Self::DawshaDaylightDark
-                | Self::Paper
-                | Self::GithubLight
                 | Self::Linden
                 | Self::Fog
                 | Self::Stone
@@ -359,20 +341,19 @@ impl Theme {
             "grid-dark" | "Dark" | "dark" => Self::GridDark,
             "dawsha-cards" => Self::DawshaCards,
             "graphite-cards" => Self::GraphiteCards,
-            "dawsha-daylight" | "Light" | "light" => Self::DawshaDaylight,
+            // Four themes that are gone open as the one closest to them.
+            "dawsha-daylight" | "Light" | "light" | "paper" | "github-light" => {
+                Self::DawshaDaylight
+            }
             "dawsha-daylight-dark" => Self::DawshaDaylightDark,
-            "midnight" => Self::Midnight,
+            "midnight" | "catppuccin-mocha" => Self::Midnight,
             "graphite" => Self::Graphite,
-            "paper" => Self::Paper,
-            "slate-paper" => Self::SlatePaper,
+            "slate-paper" | "nord" => Self::SlatePaper,
             "carbon" => Self::Carbon,
             "linden" => Self::Linden,
             "fog" => Self::Fog,
             "stone" => Self::Stone,
             "rain" => Self::Rain,
-            "nord" => Self::Nord,
-            "catppuccin-mocha" => Self::CatppuccinMocha,
-            "github-light" => Self::GithubLight,
             _ => return None,
         })
     }

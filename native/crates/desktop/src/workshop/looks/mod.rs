@@ -132,6 +132,10 @@ pub trait Style: Sync {
     fn art(&self, m: &mut Mason, x: f32) {
         today::art(m, x);
     }
+    /// How far before the back wall the project's sign hangs: clear of what stands against it.
+    fn sign_depth(&self) -> f32 {
+        0.6
+    }
     /// The low wall between an upper room and the corridor.
     fn low(&self, m: &mut Mason, from: f32, long: f32) {
         today::low(m, from, long);

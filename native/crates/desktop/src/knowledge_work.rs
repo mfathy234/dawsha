@@ -31,6 +31,8 @@ pub enum Action {
     Add(Draft, bool),
     Edit(i64, Draft),
     Keep(i64),
+    /// Keep every one of these that agents suggested.
+    KeepAll(Vec<i64>),
     Decline(i64),
     StillTrue(i64),
     Pin(i64, bool),
@@ -165,6 +167,11 @@ fn change(
         }
         Action::Edit(id, draft) => store.edit(project, root, *id, draft, mask, now),
         Action::Keep(id) => store.keep(project, *id, now),
+        // One that is refused does not hold back the rest.
+        Action::KeepAll(ids) => ids
+            .iter()
+            .map(|id| store.keep(project, *id, now))
+            .fold(Ok(()), Result::and),
         Action::Decline(id) => store.decline(project, *id, now),
         Action::StillTrue(id) => store.still_true(project, root, *id, now),
         Action::Pin(id, pinned) => store.pin(project, *id, *pinned, now),

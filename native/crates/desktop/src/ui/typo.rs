@@ -65,12 +65,8 @@ impl Role {
 
     /// Size and line height of a title written by hand on Notebook. The face is small for its size.
     fn handwritten(self) -> Option<(f32, f32)> {
-        use super::paper::Stuff;
-        let share = match super::paper::stuff()? {
-            Stuff::Paper => 1.0,
-            Stuff::Slate => 1.12,
-            Stuff::Cork => 0.86,
-        };
+        super::paper::pen()?;
+        let share = fonts::hand_share();
         let (size, line): (f32, f32) = match self {
             Role::Hero => (38.0, 40.0),
             Role::Display => (32.0, 32.0),

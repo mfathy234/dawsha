@@ -1,11 +1,12 @@
 //! Project pictures, decoded off the window's thread into handles that are drawn without
 //! touching the disk again.
 
+use crate::workshop::sign::Sign;
 use iced::widget::image::Handle;
 use resvg::{tiny_skia, usvg};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
 /// Enough for a 20 px tile on a 200% screen.
@@ -28,6 +29,8 @@ pub struct Picture {
     pub large: Handle,
     /// Its corners are see-through, so it sits on a white plate.
     pub plate: bool,
+    /// It in few and large dots, for the sign of its room in the workshop.
+    pub sign: Arc<Sign>,
 }
 
 type Seen = HashMap<String, (SystemTime, u64, Picture)>;
@@ -53,6 +56,7 @@ pub fn load(path: &str) -> Option<Picture> {
     let picture = Picture {
         path: path.to_string(),
         plate: see_through(&large),
+        sign: Arc::new(Sign::picture(&large, see_through(&large))),
         small: handle(small),
         large: handle(large),
     };

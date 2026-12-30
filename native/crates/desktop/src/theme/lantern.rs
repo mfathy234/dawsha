@@ -132,6 +132,8 @@ pub struct Prefs {
     pub notebook: Notebook,
     /// The frame round Chalkboard and Cork board.
     pub frame: bool,
+    /// The handwriting of the three.
+    pub pen: Pen,
 }
 
 /// What a terminal is written on while Notebook is the theme.
@@ -168,6 +170,44 @@ impl Writing {
     }
 }
 
+/// The handwriting of Notebook and the boards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Pen {
+    /// Each theme's own.
+    #[default]
+    Own,
+    /// Upright letters, the easiest to read.
+    Neat,
+    /// Round letters.
+    Round,
+    /// No handwriting: the interface font.
+    Printed,
+}
+
+impl Pen {
+    pub const ALL: [Pen; 4] = [Pen::Own, Pen::Neat, Pen::Round, Pen::Printed];
+
+    /// The identifier saved in settings.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Pen::Own => "own",
+            Pen::Neat => "neat",
+            Pen::Round => "round",
+            Pen::Printed => "printed",
+        }
+    }
+
+    /// The name Settings shows.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Pen::Own => "Theme's own",
+            Pen::Neat => "Neat",
+            Pen::Round => "Round",
+            Pen::Printed => "Printed",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Notebook {
     /// The coil down the window's left edge.
@@ -193,6 +233,7 @@ impl Default for Prefs {
             sisters: [Pick::default(); SISTERS],
             notebook: Notebook::default(),
             frame: true,
+            pen: Pen::Own,
         }
     }
 }
@@ -243,6 +284,7 @@ pub enum Change {
     Spiral(bool),
     Frame(bool),
     Writing(Writing),
+    Pen(Pen),
 }
 
 /// `prefs` after `change` to the colours of `member`; a colour the other row holds is refused.
@@ -251,6 +293,7 @@ pub fn changed(prefs: Prefs, member: Member, change: Change) -> Prefs {
     match change {
         Change::Glass(glass) => return Prefs { glass, ..prefs },
         Change::Frame(frame) => return Prefs { frame, ..prefs },
+        Change::Pen(pen) => return Prefs { pen, ..prefs },
         Change::Spiral(spiral) => {
             let notebook = Notebook { spiral, ..notebook };
             return Prefs { notebook, ..prefs };
@@ -337,6 +380,10 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> Prefs {
         sisters,
         notebook,
         frame: saved.and_then(|v| v.get("frame")).and_then(Value::as_bool) != Some(false),
+        pen: Pen::ALL
+            .into_iter()
+            .find(|pen| saved.and_then(|v| v.get("pen")).and_then(Value::as_str) == Some(pen.id()))
+            .unwrap_or_default(),
     }
 }
 
@@ -346,6 +393,9 @@ pub(crate) fn write(prefs: Prefs, obj: &mut Map<String, Value>) {
         json!({ "main": prefs.main.id(), "second": prefs.second.id(), "glass": prefs.glass });
     if let (false, Some(saved)) = (prefs.frame, lantern.as_object_mut()) {
         saved.insert("frame".into(), false.into());
+    }
+    if let (true, Some(saved)) = (prefs.pen != Pen::Own, lantern.as_object_mut()) {
+        saved.insert("pen".into(), prefs.pen.id().into());
     }
     for member in Member::ALL {
         let Some(at) = member.sister() else {

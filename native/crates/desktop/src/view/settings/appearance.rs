@@ -7,7 +7,7 @@ use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::news::{Place, Show};
 use crate::settings::{Accent, Theme};
-use crate::theme::lantern::{self, Change, Member, Tint, Writing};
+use crate::theme::lantern::{self, Change, Member, Pen, Tint, Writing};
 use crate::ui::{self, icons, Look, Role};
 use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
@@ -250,6 +250,9 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         )
         .icon(icons::DIM)],
     };
+    if stuff.is_some() {
+        items.push(pen_item(app, look));
+    }
     items.extend([
         tint_item(
             app,
@@ -269,6 +272,33 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         .icon(icons::CIRCLE_HALF),
     ]);
     items
+}
+
+/// The handwriting of Notebook and the boards.
+fn pen_item<'a>(app: &App, look: &Look) -> Item<'a> {
+    let own = app.settings.lantern.pen;
+    let set = |pen: Pen| send(SettingsMsg::Lantern(Change::Pen(pen)));
+    let at = Pen::ALL.iter().position(|pen| *pen == own).unwrap_or(0);
+    let step = |to: usize| Some(set(Pen::ALL[to % Pen::ALL.len()]));
+    let choices = Pen::ALL
+        .into_iter()
+        .map(|pen| ui::segment(pen.name(), own == pen, set(pen)))
+        .collect();
+    line(
+        look,
+        "Handwriting",
+        Some(
+            "What names, buttons and labels are written in. Terminals and code stay as they are."
+                .into(),
+        ),
+        ui::segmented(look, ui::segmented::SegStyle::Tinted, false, choices),
+        Keys {
+            activate: step(at + 1),
+            back: step(at + Pen::ALL.len() - 1),
+            next: step(at + 1),
+        },
+    )
+    .icon(icons::TOOL_EDIT)
 }
 
 /// Notebook's own two rows: its coil, and what its terminals are written on.

@@ -104,6 +104,40 @@ pub(in crate::view) fn joins(app: &App, width: f32) -> (bool, bool) {
     (at == 0, end > width - ui::tokens::R_CARD)
 }
 
+/// Whether a quiet ring goes round the open tab and its session: in the Lantern family some rows of tabs are nearly the
+/// colour of the session.
+pub(in crate::view) fn ringed(app: &App) -> bool {
+    app.settings.theme.is_lantern() && !app.settings.appearance.quiet()
+}
+
+/// The line round the open tab, on the themes that draw one, over a session in a grid area `width` wide.
+pub(in crate::view) fn open<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, Msg> {
+    let tabs = tabs(app, width);
+    let at = tabs.shown.iter().position(|&i| i == app.focused);
+    let (Some(at), Some(pane)) = (at, app.panes.get(app.focused)) else {
+        return iced::widget::Space::new().into();
+    };
+    if !look.paper() && !ringed(app) {
+        return iced::widget::Space::new().into();
+    }
+    let waits = pane.ended() || crate::view::pane_head::state_of(app, pane) == State::Needs;
+    let dim = crate::app::background::shown_dim(app);
+    let tab = ui::paper::OpenTab {
+        left: at as f32 * (tabs.rest + GAP),
+        width: tabs.front,
+        height: ui::tokens::H_XL,
+        radius: ui::tokens::R_TAB,
+        ground: ui::pane::ground(look, app.settings.appearance.quiet(), dim),
+        ink: match (waits, look.paper()) {
+            (true, true) => look.needs_ink,
+            (true, false) => look.needs_ring,
+            (false, true) => look.edge().0,
+            (false, false) => look.ring,
+        },
+    };
+    ui::paper::open_tab(look, tab)
+}
+
 fn state_ink(state: State) -> Ink {
     match state {
         State::Needs => Ink::Needs,

@@ -237,6 +237,8 @@ pub enum KnowledgeMsg {
     FormSave,
     FormCancel,
     Keep(i64),
+    /// Keep all the suggested facts the list shows.
+    KeepAll(Vec<i64>),
     /// Say no to a proposal. It does not ask: it waits in the bin.
     Decline(i64),
     StillTrue(i64),
@@ -748,6 +750,7 @@ pub(super) fn update(app: &mut App, message: KnowledgeMsg) -> Task<Msg> {
         KnowledgeMsg::FormSave => return save(app),
         KnowledgeMsg::AddLine(words) => return add_line(app, words),
         KnowledgeMsg::Keep(id) => return change(app, Action::Keep(id)),
+        KnowledgeMsg::KeepAll(ids) => return change(app, Action::KeepAll(ids)),
         KnowledgeMsg::Decline(id) => return change(app, Action::Decline(id)),
         KnowledgeMsg::StillTrue(id) => return change(app, Action::StillTrue(id)),
         KnowledgeMsg::Pin(id, on) => return change(app, Action::Pin(id, on)),

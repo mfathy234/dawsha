@@ -278,6 +278,10 @@ impl Style for Library {
     }
 
     /// A portrait in a brass frame.
+    fn sign_depth(&self) -> f32 {
+        4.3
+    }
+
     fn art(&self, m: &mut Mason, x: f32) {
         m.all(&[
             ([x, 15.0, 3.7, 12.0, 14.0, 0.8], BRASS),

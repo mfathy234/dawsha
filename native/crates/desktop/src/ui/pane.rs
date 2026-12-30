@@ -232,7 +232,7 @@ pub fn quiet_frame<'a, M: 'a>(
             ..container::Style::default()
         })
         .into();
-    super::paper::chalked(&look, framed, edge.pen(&look), R_QUIET)
+    super::paper::chalked(&look, framed, edge.pen(&look), edge.radius(R_QUIET))
 }
 
 /// The terminal's ground inside a quiet pane.
@@ -457,5 +457,5 @@ pub fn pane_frame<'a, M: 'a>(
             ..container::Style::default()
         });
     let framed = iced::widget::stack![face, ring].into();
-    super::paper::chalked(&look, framed, edge.pen(&look), R_CARD)
+    super::paper::chalked(&look, framed, edge.pen(&look), edge.radius(R_CARD))
 }

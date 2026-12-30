@@ -4,7 +4,7 @@
 use super::look::Look;
 use super::tokens::{R_CONTROL, R_PILL};
 use crate::settings::Settings;
-use crate::theme::lantern::{Member, Writing};
+use crate::theme::lantern::{Member, Pen, Writing};
 use iced::advanced::renderer::{Quad, Renderer as _};
 use iced::border::Radius;
 use iced::mouse;
@@ -14,8 +14,10 @@ use iced::{Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, 
 use std::cell::Cell;
 
 mod boards;
+mod tab;
 pub use boards::{chalked, hatched, mount, note, pins, struck, under, Pin};
 use boards::{lay_cork, pin_sheets, sunk};
+pub use tab::{open_tab, OpenTab};
 
 /// What the window is made of on a theme that looks like a thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,11 +58,12 @@ struct Sheet {
     /// The coil or the frame.
     bound: bool,
     writing: Option<Writing>,
+    pen: Pen,
 }
 
 thread_local! {
     static SHEET: Cell<Sheet> = const {
-        Cell::new(Sheet { stuff: None, bound: false, writing: None })
+        Cell::new(Sheet { stuff: None, bound: false, writing: None, pen: Pen::Own })
     };
 }
 
@@ -78,6 +81,7 @@ pub fn lay(settings: &Settings) {
             Some(Stuff::Slate | Stuff::Cork) => settings.lantern.frame,
         },
         writing: (stuff == Some(Stuff::Paper)).then_some(own.writing),
+        pen: settings.lantern.pen,
     });
 }
 
@@ -97,9 +101,18 @@ pub fn stuff() -> Option<Stuff> {
     SHEET.get().stuff
 }
 
-/// Whether titles are handwritten.
+/// Whether titles and labels are handwritten.
 pub fn on() -> bool {
-    stuff().is_some()
+    pen().is_some()
+}
+
+/// The pen the window is written with; none where it is printed.
+pub(super) fn pen() -> Option<(Stuff, Pen)> {
+    let sheet = SHEET.get();
+    sheet
+        .stuff
+        .zip(Some(sheet.pen))
+        .filter(|(_, pen)| *pen != Pen::Printed)
 }
 
 fn ruled() -> bool {
@@ -414,7 +427,7 @@ fn rules(top: f32, bottom: f32, at: f32) -> impl Iterator<Item = f32> {
 /// Rules `bounds`. The part under the sidebar moves with the sidebar's list.
 fn rule_page(renderer: &mut Renderer, bounds: Rectangle, light: bool, page: Page) {
     let inks = inks(light);
-    let (top, bottom) = (bounds.y + page.top, bounds.y + bounds.height);
+    let bottom = bounds.y + bounds.height;
     let line = |x: f32, y: f32, width: f32| Rectangle {
         x,
         y,
@@ -422,21 +435,12 @@ fn rule_page(renderer: &mut Renderer, bounds: Rectangle, light: bool, page: Page
         height: 1.0,
     };
     let at = bounds.y + page.first;
-    // Words elsewhere do not stand on the rules, so those are only where the list's rows do and between terminals.
+    // Words elsewhere do not stand on the rules, so those are only where the list's rows do.
     let (from, to) = (bounds.y + page.list.0, bottom - page.list.1);
     for y in rules(from, to, at - page.scrolled) {
         stroke(renderer, line(bounds.x, y, page.side), inks.rule);
     }
-    let right = bounds.x + page.side;
-    let between = rules(top, bottom, at).filter(|_| !page.sheet);
-    for y in between {
-        stroke(
-            renderer,
-            line(right, y, bounds.width - page.side),
-            inks.rule,
-        );
-    }
-    if page.side > 0.0 {
+    if page.side > 0.0 && to > from {
         let margin = Rectangle {
             x: bounds.x + MARGIN,
             y: from,

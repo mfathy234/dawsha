@@ -143,6 +143,9 @@ pub fn strip_tab<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let selected = ground.is_some();
+    // On Cork board the open tab is a sticky note, as every chosen thing is there.
+    let note = look.stuff == Some(crate::ui::paper::Stuff::Cork);
+    let ground = ground.map(|ground| if note { look.tab_fill } else { ground });
     let end = if close.is_some() { SP1 } else { SP3 };
     let label = super::press::press(
         container(content)
@@ -181,8 +184,8 @@ pub fn strip_tab<'a, M: Clone + 'a>(
             background: ground.map(Background::Color),
             border: Border {
                 radius: iced::border::Radius {
-                    top_left: R_TAB,
-                    top_right: R_TAB,
+                    top_left: if note { 2.0 } else { R_TAB },
+                    top_right: if note { 2.0 } else { R_TAB },
                     bottom_right: 0.0,
                     bottom_left: 0.0,
                 },

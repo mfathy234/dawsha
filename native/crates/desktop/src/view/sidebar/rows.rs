@@ -84,7 +84,7 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
             }
         },
         Row::QuietLabel(count) => column![
-            Space::new().height(Length::Fixed(14.0)),
+            Space::new().height(Length::Fixed(ui::paper::or(34.0, 14.0))),
             container(
                 row![
                     ui::line(look, not_open_role(), Ink::Text3, "Not open"),

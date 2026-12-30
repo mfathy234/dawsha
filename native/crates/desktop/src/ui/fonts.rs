@@ -132,12 +132,36 @@ pub fn printed_medium() -> Font {
 /// What small words are written with on Notebook, Chalkboard and Cork board. A family picked in Settings goes first.
 /// The marker of Cork board's titles is too thick for them, so its notes are written with a pen.
 fn pen() -> Option<Font> {
-    use super::paper::Stuff;
-    let stuff = super::paper::stuff().filter(|_| choice().ui.is_none())?;
-    Some(named(match stuff {
-        Stuff::Slate => "Gochi Hand",
-        Stuff::Paper | Stuff::Cork => "Patrick Hand",
+    let hand = super::paper::pen().filter(|_| choice().ui.is_none())?;
+    Some(named(match face(hand) {
+        // The marker is too heavy for small words.
+        MARKER => NEAT,
+        face => face,
     }))
+}
+
+const NEAT: &str = "Patrick Hand";
+const ROUND: &str = "Gochi Hand";
+const MARKER: &str = "Permanent Marker";
+
+/// The face titles are written in.
+fn face((stuff, pen): (super::paper::Stuff, crate::theme::lantern::Pen)) -> &'static str {
+    use super::paper::Stuff;
+    use crate::theme::lantern::Pen;
+    match (pen, stuff) {
+        (Pen::Neat, _) | (_, Stuff::Paper) if pen != Pen::Round => NEAT,
+        (Pen::Round, _) | (_, Stuff::Slate) => ROUND,
+        _ => MARKER,
+    }
+}
+
+/// How large that face is written for its size: some are small and some are heavy.
+pub fn hand_share() -> f32 {
+    match super::paper::pen().map(face) {
+        Some(ROUND) => 1.12,
+        Some(MARKER) => 0.86,
+        _ => 1.0,
+    }
 }
 
 /// `size` for words in [`ui`]: a pen writes smaller than print of the same size.
@@ -171,12 +195,7 @@ pub fn mono() -> Font {
 
 /// The handwritten titles of Notebook, Chalkboard and Cork board; each face has one weight.
 pub fn hand() -> Font {
-    use super::paper::Stuff;
-    match super::paper::stuff() {
-        Some(Stuff::Slate) => named("Gochi Hand"),
-        Some(Stuff::Cork) => named("Permanent Marker"),
-        _ => named("Patrick Hand"),
-    }
+    super::paper::pen().map_or_else(ui_semi, |hand| named(face(hand)))
 }
 
 /// How wide a cell of the handwritten terminal face is, against its size.

@@ -67,6 +67,7 @@ fn rooms(count: usize) -> Vec<Room> {
     let room = |at: usize| Room {
         name: format!("Room {at}"),
         color: 0x3f_6fb5 + at as u32 * 0x1f_0d07,
+        sign: Default::default(),
         desks: Vec::new(),
     };
     (0..count).map(room).collect()

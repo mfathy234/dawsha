@@ -25,7 +25,7 @@ fn exported_settings_are_previewed_and_round_trip() {
     let folder = temp_folder();
     let path = folder.join("settings.json");
     let expected = Settings {
-        theme: Theme::Nord,
+        theme: Theme::Midnight,
         notification_sound: true,
         ..Settings::default()
     };
@@ -80,7 +80,8 @@ fn missing_keys_keep_current_settings_when_the_preview_is_applied() {
     };
     let preview = read_import(&path, &current).expect("partial export validates");
     let applied = apply_import(&current, &preview).expect("import applies over current settings");
-    assert_eq!(applied.theme, Theme::Nord);
+    // That theme is gone; its file still opens, as the closest one.
+    assert_eq!(applied.theme, Theme::SlatePaper);
     assert!(applied.notification_sound);
     assert_eq!(applied.folder, current.folder);
 }

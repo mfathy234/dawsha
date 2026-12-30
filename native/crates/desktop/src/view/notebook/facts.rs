@@ -123,6 +123,17 @@ fn group_line(look: &Look, words: String) -> Element<'static, Msg> {
         .into()
 }
 
+/// The heading of the suggested facts with a button that keeps all of them.
+fn keep_all(look: &Look, head: Element<'static, Msg>, rows: &[&&Row]) -> Element<'static, Msg> {
+    let ids = rows.iter().map(|row| row.fact.id).collect();
+    let keep = ui::btn(look, Kind::Default, format!("Keep all {}", rows.len()))
+        .size(Size::Sm)
+        .on_press(know(KnowledgeMsg::KeepAll(ids)));
+    row![container(head).width(Length::Fill), keep]
+        .align_y(Vertical::Center)
+        .into()
+}
+
 fn bin(app: &App, look: &Look, view: &View, shown: Option<i64>) -> Column<'static, Msg> {
     let open = app.knowledge.bin_open;
     let toggle = ui::btn(look, Kind::Ghost, format!("Deleted · {}", view.bin.len()))
@@ -174,7 +185,13 @@ fn list(
             true => format!("{} · {}", group.words(), rows.len()),
             false => group.words().to_string(),
         };
-        list = list.push(group_line(look, words));
+        let head = group_line(look, words);
+        list = list.push(
+            match group == Group::Suggested && rows.len() > 1 && !quiet {
+                true => keep_all(look, head, &rows),
+                false => head,
+            },
+        );
         for row in rows.into_iter().take(left) {
             list = list.push(fact_row(look, row, shown == Some(row.fact.id), quiet));
             left -= 1;

@@ -67,7 +67,7 @@ pub(super) fn icon_of<'a>(app: &'a App, folder: &str) -> Option<&'a Picture> {
 }
 
 /// The tile of a project: its symbol, its picture, or else its letters.
-pub(in crate::view) fn face_of(app: &App, project: &Project) -> ProjectFace {
+pub(crate) fn face_of(app: &App, project: &Project) -> ProjectFace {
     let symbol = project
         .saved_text(SYMBOL_KEY)
         .and_then(ui::project_icon::symbol)
@@ -387,8 +387,9 @@ pub(super) fn ruled(app: &App) -> ui::paper::Page {
         top: if framed { 0.0 } else { ui::tokens::TOP_BAR },
         side: if alone { 0.0 } else { app.sidebar_width() },
         first: list_top(app) + HEAD,
-        // Without the list there is nothing to rule: the end is above the start.
-        list: if alone {
+        // Without the list there is nothing to rule, and lines behind the icons of the folded one would cut them: the
+        // end is above the start.
+        list: if alone || app.sidebar_folded() {
             (0.0, f32::MAX)
         } else {
             (list_top(app), under_list(app))

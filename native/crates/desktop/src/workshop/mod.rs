@@ -22,6 +22,7 @@ mod people;
 mod picture;
 pub mod review;
 mod scenery;
+pub mod sign;
 pub mod stage;
 #[cfg(test)]
 mod tests;

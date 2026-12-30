@@ -61,6 +61,7 @@ fn building_hash(view: &View) -> u64 {
     view.scenery.hash(&mut hasher);
     for room in &view.rooms {
         room.color.hash(&mut hasher);
+        room.sign.hash(&mut hasher);
     }
     view.rooms.len().hash(&mut hasher);
     hasher.finish()

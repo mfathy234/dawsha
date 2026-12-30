@@ -73,7 +73,8 @@ impl Row {
             Row::Project { quiet: true, .. } => 30.0,
             Row::Missing(_) => 32.0,
             Row::NoSessions(_) | Row::Hidden(_) => 28.0,
-            Row::QuietLabel(_) => 38.0,
+            // On ruled lines a line is left free over it.
+            Row::QuietLabel(_) => crate::ui::paper::or(60.0, 38.0),
             Row::Empty => 108.0,
         }
     }
