@@ -7,11 +7,25 @@ use iced::advanced::{clipboard, mouse, widget};
 use iced::{window, Event, Pixels, Point, Rectangle, Size, Vector};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
-struct Where(Option<f32>);
+/// How far the page is scrolled, and where in the window the group at a height of it begins.
+#[derive(Default)]
+struct Where {
+    at: f32,
+    scrolled: Option<f32>,
+    group: Option<(widget::Id, f32)>,
+}
 
 impl Operation<()> for Where {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<()>)) {
         operate(self);
+    }
+
+    fn container(&mut self, id: Option<&widget::Id>, bounds: Rectangle) {
+        let y = bounds.y - self.scrolled.unwrap_or(0.0);
+        let here = (y..y + bounds.height).contains(&self.at);
+        if let Some(id) = id.filter(|_| here && self.scrolled.is_some() && self.group.is_none()) {
+            self.group = Some((id.clone(), y));
+        }
     }
 
     fn scrollable(
@@ -23,7 +37,7 @@ impl Operation<()> for Where {
         _state: &mut dyn Scrollable,
     ) {
         if id == Some(&widget::Id::new("settings-page")) {
-            self.0 = Some(translation.y);
+            self.scrolled = Some(translation.y);
         }
     }
 
@@ -54,7 +68,7 @@ struct Page {
 
 impl Page {
     /// Draws the window once more, gives it `events`, and tells what they sent and where the page stands.
-    fn look(&mut self, events: &[Event], at: Point) -> (Vec<Msg>, Option<f32>) {
+    fn look(&mut self, events: &[Event], at: Point) -> (Vec<Msg>, Where) {
         let mut sent = Vec::new();
         let mut ui = UserInterface::build(
             dawsha_desktop::view::view(&self.app, self.id),
@@ -70,10 +84,13 @@ impl Page {
             &mut clipboard::Null,
             &mut sent,
         );
-        let mut found = Where(None);
+        let mut found = Where {
+            at: at.y,
+            ..Where::default()
+        };
         ui.operate(&self.renderer, &mut found);
         self.cache = ui.into_cache();
-        (sent, found.0)
+        (sent, found)
     }
 }
 
@@ -134,6 +151,7 @@ fn a_change_in_settings_leaves_the_page_where_it_was() {
                     let _ = dawsha_desktop::app::update(&mut page.app, message);
                 }
                 let (_, after) = page.look(&[], at);
+                let (before, after) = (before.group, after.group);
                 if before != after {
                     jumped.push(format!(
                         "{section:?} {merged} {before:?} -> {after:?} {words}"
@@ -142,12 +160,14 @@ fn a_change_in_settings_leaves_the_page_where_it_was() {
             }
             for framed in [true, false, true] {
                 let (_, before) = page.look(&[], Point::ORIGIN);
+                let before = before.scrolled;
                 page.app.settings.appearance.frame = if framed {
                     FrameStyle::Sidebar
                 } else {
                     FrameStyle::TopBar
                 };
                 let (_, after) = page.look(&[], Point::ORIGIN);
+                let after = after.scrolled;
                 if before != after {
                     jumped.push(format!(
                         "{section:?} {merged} framed {framed} {before:?} -> {after:?}"
@@ -157,8 +177,10 @@ fn a_change_in_settings_leaves_the_page_where_it_was() {
             page.look(&[wheel(60.0)], Point::new(700.0, 400.0));
             // A session that begins to wait brings the row over the page.
             let (_, before) = page.look(&[], Point::ORIGIN);
+            let before = before.scrolled;
             page.app.waiting = 1;
             let (_, after) = page.look(&[], Point::ORIGIN);
+            let after = after.scrolled;
             if before != after {
                 jumped.push(format!(
                     "{section:?} {merged} waiting {before:?} -> {after:?}"

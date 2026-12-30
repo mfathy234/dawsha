@@ -128,6 +128,8 @@ pub mod project_icon;
 pub mod qr_code;
 pub mod resize_grip;
 pub mod reveal;
+mod steady;
+pub use steady::steady;
 pub mod review;
 pub mod review_page;
 pub mod rings;
