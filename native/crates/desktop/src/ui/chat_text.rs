@@ -120,6 +120,11 @@ fn block<M: Clone + 'static>(ctx: &Ctx<'_, M>, item: &Block) -> Element<'static,
     match item {
         Block::Paragraph(inline) => paragraph(ctx, inline, ctx.scale, false),
         Block::Heading { level, inline } => {
+            if super::paper::on() {
+                let share = super::typo::Role::Name.metrics().0 / 20.0;
+                let size = [23.0, 21.0, 19.0][usize::from(*level).clamp(1, 3) - 1] * share;
+                return paragraph(ctx, inline, Scale { size, line: 28.0 }, true);
+            }
             let size = match level {
                 1 => 17.0,
                 2 => 15.5,
@@ -186,7 +191,7 @@ fn list<M: Clone + 'static>(ctx: &Ctx<'_, M>, found: &List) -> Element<'static, 
         let marker = iced::widget::text(marker)
             .size(ctx.scale.size)
             .line_height(LineHeight::Absolute(Pixels(ctx.scale.line)))
-            .font(fonts::ui())
+            .font(fonts::printed())
             .color(ctx.look.ink(ctx.ink));
         let mut inner = column![paragraph(ctx, &item.inline, ctx.scale, false)].spacing(2);
         for child in &item.children {
@@ -262,12 +267,23 @@ fn paragraph<M: Clone + 'static>(
     scale: Scale,
     heading: bool,
 ) -> Element<'static, M> {
-    let mut font = fonts::ui();
+    let mut font = fonts::printed();
     if heading {
-        font = fonts::ui_medium();
+        font = fonts::printed_medium();
+    }
+    let penned = heading && super::paper::on() && !rtl(inline);
+    if penned {
+        font = fonts::hand();
     }
     let mut out = Vec::new();
     gather(ctx, inline, scale, font, &mut out);
+    if penned {
+        let pen = ctx.look.accent_ink;
+        out = out
+            .into_iter()
+            .map(|s| s.color(pen).underline(true))
+            .collect();
+    }
     if rtl(inline) {
         // The fill behind code lands on the wrong words of a right-to-left line.
         for code in out.iter_mut().filter(|s| s.font == Some(fonts::mono())) {

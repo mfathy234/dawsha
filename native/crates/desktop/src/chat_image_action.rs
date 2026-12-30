@@ -42,7 +42,8 @@ pub fn run(
     project: Option<PathBuf>,
 ) -> Result<String, String> {
     if action == ChatImageAction::Copy {
-        return copy_to_clipboard(&bytes);
+        copy_to_clipboard(&bytes)?;
+        return Ok("Copied the transcript image.".into());
     }
     let folder = std::env::var_os("DAWSHA_PASTE_DIR")
         .map(PathBuf::from)
@@ -70,22 +71,19 @@ fn hex_digest(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn copy_to_clipboard(bytes: &[u8]) -> Result<String, String> {
-    let decoded = image::load_from_memory(bytes)
-        .map_err(|_| "Could not decode the transcript image for copying.".to_string())?
+/// Puts an encoded picture on the clipboard. Only a press or a key of the person reaches this.
+pub(crate) fn copy_to_clipboard(bytes: &[u8]) -> Result<(), String> {
+    const FAILED: &str = "Could not copy the picture.";
+    let picture = image::load_from_memory(bytes)
+        .map_err(|_| FAILED)?
         .to_rgba8();
-    let width = usize::try_from(decoded.width())
-        .map_err(|_| "The transcript image is too wide to copy.".to_string())?;
-    let height = usize::try_from(decoded.height())
-        .map_err(|_| "The transcript image is too tall to copy.".to_string())?;
+    let image = arboard::ImageData {
+        width: picture.width() as usize,
+        height: picture.height() as usize,
+        bytes: picture.into_raw().into(),
+    };
     arboard::Clipboard::new()
-        .and_then(|mut clipboard| {
-            clipboard.set_image(arboard::ImageData {
-                width,
-                height,
-                bytes: decoded.into_raw().into(),
-            })
-        })
-        .map_err(|error| format!("Could not copy the transcript image: {error}"))?;
-    Ok("Copied the transcript image.".into())
+        .and_then(|mut clipboard| clipboard.set_image(image))
+        .map_err(|_| FAILED)?;
+    Ok(())
 }

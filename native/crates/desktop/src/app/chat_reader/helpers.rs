@@ -1,7 +1,9 @@
 //! The session's own sub-agents: Claude's transcripts beside the session log, and the rollouts Codex spawned.
 
 use super::{ChatReader, Role};
-use dawsha_agents::inventory::{merge_helper, ChatInventory, InventoryHelper, InventoryParser};
+use dawsha_agents::inventory::{
+    merge_helper, merge_helpers, ChatInventory, InventoryHelper, InventoryParser,
+};
 use dawsha_agents::worker_logs::{WorkerRow, WorkerState};
 use dawsha_agents::workers::AgentKind;
 use dawsha_sessions::SessionHomes;
@@ -11,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const HELPERS_MAX: usize = 40;
+/// How much of a Codex log is read to find its first line.
+const HEAD_BYTES: u64 = 64 * 1024;
 /// The newest helpers a session is read with.
 const HELPERS_READ: usize = 1_000;
 const QUIET_MS: i64 = 15 * 60 * 1000;
@@ -88,72 +92,145 @@ fn helper(id: &str, label: &str, kind: &str, row: WorkerRow) -> InventoryHelper 
     }
 }
 
+type Stamp = (u64, SystemTime);
+
+/// The helpers' files as their folder lists them, with each one's size and time: the details, and the logs by id. A
+/// link is left out, so every file is in the folder itself.
+fn helper_files(entries: std::fs::ReadDir) -> (Vec<(String, Stamp)>, HashMap<String, Stamp>) {
+    let mut metas = Vec::new();
+    let mut logs = HashMap::new();
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name();
+        let Some(name) = name.to_str().and_then(|name| name.strip_prefix("agent-")) else {
+            continue;
+        };
+        let (id, details) = match name.strip_suffix(".meta.json") {
+            Some(id) => (id, true),
+            None => match name.strip_suffix(".jsonl") {
+                Some(id) => (id, false),
+                None => continue,
+            },
+        };
+        let Ok(data) = entry.metadata() else {
+            continue;
+        };
+        if !valid_id(id) || !data.is_file() {
+            continue;
+        }
+        let stamp = (data.len(), data.modified().unwrap_or(UNIX_EPOCH));
+        if details {
+            metas.push((id.to_string(), stamp));
+        } else {
+            logs.insert(id.to_string(), stamp);
+        }
+    }
+    (metas, logs)
+}
+
 /// One helper to read: its log, and what the list says about it.
 struct Asked {
     path: PathBuf,
     id: String,
     /// The folder or the title its row starts from.
     about: String,
+    /// The log's size and time in its folder's list, when it was listed.
+    listed: Option<(u64, SystemTime)>,
 }
 
 impl ChatReader {
     /// The helpers' rows, in the order asked, with what they used folded into the session's inventory. A helper
-    /// whose log is not read to its end yet has no row.
+    /// whose log is not read to its end yet has no row. Without `whole` only the rows are made: what hundreds of
+    /// helpers used is a lot to add up for who does not ask.
     fn helper_rows(
         &mut self,
         inventory: &mut ChatInventory,
         session: &str,
         agent: AgentKind,
         asked: &[Asked],
+        whole: bool,
     ) -> Result<Vec<Option<WorkerRow>>, String> {
-        let mut fold = std::mem::take(&mut self.helpers.fold);
-        if fold.session != session {
-            fold = Fold::default();
-            fold.session = session.to_string();
+        let stands = self.stands(inventory, agent, asked)?;
+        if whole {
+            self.add_up(inventory, session, asked, &stands);
         }
+        let rows = asked.iter().map(|each| {
+            let log = self.logs.get(&(each.path.clone(), Role::Helper))?;
+            let parser = log.row.as_ref().filter(|_| !log.cut)?;
+            let last = parser.last_time();
+            let alive = last == 0
+                || (now_ms().saturating_sub(last) < QUIET_MS && last >= self.helpers.begun_ms);
+            Some(parser.row(&each.id, &each.about, parser.first_time(), alive))
+        });
+        Ok(rows.collect())
+    }
+
+    /// Reads on in the helpers' logs, and says how far each was read and whether it rests.
+    fn stands(
+        &mut self,
+        inventory: &mut ChatInventory,
+        agent: AgentKind,
+        asked: &[Asked],
+    ) -> Result<Vec<(u64, bool)>, String> {
         let mut stands = Vec::with_capacity(asked.len());
         for each in asked {
+            let cwd = (agent == AgentKind::Codex).then(|| each.about.clone());
+            self.found_log(&each.id, (agent, each.path.clone(), cwd));
+            let known = self
+                .logs
+                .get_mut(&(each.path.clone(), Role::Helper))
+                .filter(|log| each.listed.is_some_and(|listed| log.unchanged(listed)));
+            if let Some(log) = known {
+                self.tick = self.tick.wrapping_add(1);
+                log.used = self.tick;
+                stands.push(log.stand());
+                continue;
+            }
             let log = self.track(&each.path, agent, Role::Helper)?;
             inventory.truncated |= log.cut;
             stands.push(log.stand());
         }
+        Ok(stands)
+    }
+
+    /// Adds what the helpers used to the session's inventory. The resting ones are added up once and kept.
+    fn add_up(
+        &mut self,
+        inventory: &mut ChatInventory,
+        session: &str,
+        asked: &[Asked],
+        stands: &[(u64, bool)],
+    ) {
+        let mut fold = std::mem::take(&mut self.helpers.fold);
         let moved = asked
             .iter()
-            .zip(&stands)
+            .zip(stands)
             .any(|(each, stand)| fold.logs.get(&each.path).is_some_and(|at| at != &stand.0));
-        if moved {
+        if moved || fold.session != session {
             fold = Fold::default();
             fold.session = session.to_string();
         }
-        let mut rows = Vec::with_capacity(asked.len());
-        for (each, (offset, resting)) in asked.iter().zip(stands) {
-            let Some(log) = self.logs.get(&(each.path.clone(), Role::Helper)) else {
-                rows.push(None);
+        let mut resting = Vec::new();
+        for (each, (offset, rests)) in asked.iter().zip(stands) {
+            if fold.logs.contains_key(&each.path) {
+                continue;
+            }
+            let log = self.logs.get(&(each.path.clone(), Role::Helper));
+            let Some(parser) = log.and_then(|log| log.inventory.as_ref()) else {
                 continue;
             };
-            if !fold.logs.contains_key(&each.path) {
-                if let Some(child) = log.inventory.as_ref().map(InventoryParser::snapshot) {
-                    if resting {
-                        merge_helper(&mut fold.inventory, child);
-                        fold.logs.insert(each.path.clone(), offset);
-                    } else {
-                        merge_helper(inventory, child);
-                    }
-                }
+            if *rests {
+                resting.push(parser);
+                fold.logs.insert(each.path.clone(), *offset);
+            } else {
+                merge_helper(inventory, parser.snapshot());
             }
-            let row = log.row.as_ref().filter(|_| !log.cut).map(|parser| {
-                let last = parser.last_time();
-                let alive = last == 0
-                    || (now_ms().saturating_sub(last) < QUIET_MS && last >= self.helpers.begun_ms);
-                parser.row(&each.id, &each.about, parser.first_time(), alive)
-            });
-            rows.push(row);
         }
+        let resting = resting.into_iter().map(InventoryParser::snapshot);
+        merge_helpers(&mut fold.inventory, resting);
         if !fold.logs.is_empty() {
             merge_helper(inventory, fold.inventory.clone());
         }
         self.helpers.fold = fold;
-        Ok(rows)
     }
 
     pub(super) fn claude_helpers(
@@ -161,6 +238,7 @@ impl ChatReader {
         inventory: &mut ChatInventory,
         session_log: &Path,
         session_id: &str,
+        whole: bool,
     ) -> Result<(), String> {
         // Only a helper with a log of its own says how it stands.
         inventory.helpers.clear();
@@ -175,25 +253,16 @@ impl ChatReader {
         };
         let entries = std::fs::read_dir(&folder)
             .map_err(|_| "The Claude helper folder could not be read.".to_string())?;
+        let (metas, logs) = helper_files(entries);
         let mut listed = Vec::new();
-        for entry in entries.filter_map(Result::ok) {
-            let name = entry.file_name();
-            let Some(id) = name
-                .to_str()
-                .and_then(|name| name.strip_prefix("agent-")?.strip_suffix(".meta.json"))
-                .filter(|id| valid_id(id))
-            else {
+        for (id, stamp) in metas {
+            let Some(log) = logs.get(&id).copied() else {
                 continue;
             };
-            let Some(details) = self.helper_meta(&entry.path(), &folder)? else {
+            let meta = folder.join(format!("agent-{id}.meta.json"));
+            let Some(details) = self.helper_meta(meta, stamp)? else {
                 continue;
             };
-            let Ok(log) = std::fs::canonicalize(folder.join(format!("agent-{id}.jsonl"))) else {
-                continue;
-            };
-            if !log.starts_with(&folder) || !log.is_file() {
-                continue;
-            }
             let text = |key: &str| {
                 details
                     .get(key)
@@ -201,13 +270,13 @@ impl ChatReader {
                     .filter(|value| !value.trim().is_empty())
             };
             let label = text("description").unwrap_or("Claude helper").to_string();
-            let modified = std::fs::metadata(&log).and_then(|log| log.modified());
             let asked = Asked {
-                path: log,
-                id: id.to_string(),
+                path: folder.join(format!("agent-{id}.jsonl")),
+                id,
                 about: label,
+                listed: Some(log),
             };
-            listed.push((modified.unwrap_or(UNIX_EPOCH), asked, details));
+            listed.push((log.1, asked, details));
         }
         // The newest first: they are what the panel shows while the rest is still to be read.
         listed.sort_by_key(|(modified, ..)| std::cmp::Reverse(*modified));
@@ -216,7 +285,7 @@ impl ChatReader {
             .into_iter()
             .map(|(_, asked, details)| (asked, details))
             .unzip();
-        let rows = self.helper_rows(inventory, session_id, AgentKind::Claude, &asked)?;
+        let rows = self.helper_rows(inventory, session_id, AgentKind::Claude, &asked, whole)?;
         let mut found = Vec::new();
         for ((asked, details), row) in asked.iter().zip(details).zip(rows) {
             let Some(row) = row else {
@@ -244,16 +313,12 @@ impl ChatReader {
         Ok(())
     }
 
-    fn helper_meta(&mut self, path: &Path, folder: &Path) -> Result<Option<Value>, String> {
-        let path = std::fs::canonicalize(path)
-            .map_err(|_| "A Claude helper file could not be resolved.".to_string())?;
-        if !path.starts_with(folder) || !path.is_file() {
-            return Ok(None);
-        }
-        let meta = std::fs::metadata(&path)
-            .map_err(|_| "A Claude helper file could not be inspected.".to_string())?;
-        let modified = meta.modified().unwrap_or(UNIX_EPOCH);
-        if meta.len() > 64 * 1024 {
+    fn helper_meta(
+        &mut self,
+        path: PathBuf,
+        (size, modified): (u64, SystemTime),
+    ) -> Result<Option<Value>, String> {
+        if size > 64 * 1024 {
             return Ok(None);
         }
         if let Some((_, known)) = self
@@ -279,6 +344,7 @@ impl ChatReader {
         sessions: &Path,
         parent_id: &str,
         now: Instant,
+        whole: bool,
     ) -> Result<(), String> {
         let stale = self
             .helpers
@@ -309,10 +375,11 @@ impl ChatReader {
                 path,
                 id: meta.id.clone(),
                 about: meta.cwd.clone(),
+                listed: None,
             });
             metas.push(meta);
         }
-        let rows = self.helper_rows(inventory, parent_id, AgentKind::Codex, &asked)?;
+        let rows = self.helper_rows(inventory, parent_id, AgentKind::Codex, &asked, whole)?;
         let mut found = Vec::new();
         for (meta, row) in metas.into_iter().zip(rows) {
             let Some(row) = row else {
@@ -333,12 +400,14 @@ impl ChatReader {
         if let Some(known) = self.helpers.rollouts.get(path) {
             return Ok(known.clone());
         }
-        let first = dawsha_timeline::log_tail::read_lines(path, 0, 64 * 1024)
+        let first = dawsha_timeline::log_tail::read_lines(path, 0, HEAD_BYTES)
             .map_err(|_| "A Codex helper log could not be read.".to_string())?;
-        let Some(line) = first.text.lines().next() else {
-            return Ok(None);
+        let found = match first.text.lines().next() {
+            Some(line) => codex_head(line),
+            // A first line too long to read stays that way; one still being written is asked again.
+            None if std::fs::metadata(path).is_ok_and(|log| log.len() >= HEAD_BYTES) => None,
+            None => return Ok(None),
         };
-        let found = codex_head(line);
         self.helpers
             .rollouts
             .insert(path.to_path_buf(), found.clone());
@@ -397,18 +466,97 @@ impl ChatReader {
         };
         self.left = super::tail::READ_BUDGET;
         let mut inventory = ChatInventory::default();
-        // In this chat keeps the totals of the session it shows; this pass must not throw them away.
-        let fold = std::mem::take(&mut self.helpers.fold);
         self.helpers.begun_ms = begun_ms;
         let read = match agent {
-            AgentKind::Claude => self.claude_helpers(&mut inventory, &path, session_id),
+            AgentKind::Claude => self.claude_helpers(&mut inventory, &path, session_id, false),
             AgentKind::Codex => {
                 let sessions = homes.codex.join("sessions");
-                self.codex_helpers(&mut inventory, &sessions, session_id, now)
+                self.codex_helpers(&mut inventory, &sessions, session_id, now, false)
             }
         };
-        self.helpers.fold = fold;
         self.helpers.begun_ms = 0;
         read.map(|()| inventory.helpers)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    const FOLDER: &str = "C:\\work";
+    const ID: &str = "12345678-1234-1234-1234-123456789abc";
+
+    fn line(at: usize, id: &str) -> String {
+        format!(
+            "{{\"type\":\"assistant\",\"timestamp\":\"2026-12-22T06:{:02}:{:02}Z\",\"message\":{{\"model\":\"sonnet\",\"usage\":{{\"output_tokens\":14}},\"content\":[{{\"type\":\"tool_use\",\"id\":\"{id}-{at}\",\"name\":\"Bash\",\"input\":{{\"command\":\"cargo test {at}\"}}}},{{\"type\":\"tool_use\",\"id\":\"r{id}-{at}\",\"name\":\"Edit\",\"input\":{{\"file_path\":\"C:\\\\work\\\\src\\\\{id}\\\\{at}.rs\",\"old_string\":\"a\",\"new_string\":\"b\"}}}}]}}}}\n",
+            at / 60 % 60,
+            at % 60
+        )
+    }
+
+    /// A session with `many` helpers that ended long ago.
+    fn session(name: &str, many: usize, lines: usize) -> (PathBuf, SessionHomes, PathBuf) {
+        let root = std::env::temp_dir().join(format!("dawsha-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let project = root
+            .join("projects")
+            .join(dawsha_agents::claude::project_slug(FOLDER));
+        let folder = project.join(ID).join("subagents");
+        std::fs::create_dir_all(&folder).expect("folder");
+        std::fs::write(project.join(format!("{ID}.jsonl")), line(0, "main")).expect("log");
+        for each in 0..many {
+            let log = folder.join(format!("agent-h{each}.jsonl"));
+            let text: String = (0..lines).map(|at| line(at, &format!("h{each}"))).collect();
+            std::fs::write(&log, text).expect("helper log");
+            std::fs::write(
+                folder.join(format!("agent-h{each}.meta.json")),
+                "{\"agentType\":\"Explore\",\"description\":\"Look\"}",
+            )
+            .expect("meta");
+            let old = SystemTime::now() - Duration::from_secs(3600);
+            let file = std::fs::File::options()
+                .append(true)
+                .open(&log)
+                .expect("open");
+            file.set_modified(old).expect("time");
+        }
+        let homes = SessionHomes {
+            claude_projects: std::fs::canonicalize(root.join("projects")).expect("projects"),
+            codex: root.join("codex"),
+            agy: root.join("agy"),
+        };
+        (root, homes, folder)
+    }
+
+    #[test]
+    fn the_news_of_the_helpers_reads_an_unchanged_log_once_and_sees_one_that_wakes() {
+        let (root, homes, folder) = session("helper-news", 3, 2);
+        let mut reader = ChatReader::default();
+        let mut news = || {
+            let now = Instant::now();
+            let found = reader
+                .helpers_of(&homes, "claude", ID, FOLDER, 0, now)
+                .expect("read");
+            let tokens: Vec<u64> = found.iter().map(|each| each.tokens).collect();
+            (tokens, reader.stats.parses)
+        };
+        assert_eq!(news(), (vec![28, 28, 28], 3));
+        assert_eq!(news().1, 3);
+        let mut log = std::fs::File::options()
+            .append(true)
+            .open(folder.join("agent-h1.jsonl"))
+            .expect("open");
+        std::io::Write::write_all(&mut log, line(9, "h1").as_bytes()).expect("append");
+        drop(log);
+        let (mut tokens, parses) = news();
+        tokens.sort_unstable();
+        assert_eq!((tokens, parses), (vec![28, 28, 42], 4));
+        // In this chat still gets what every helper did, after passes that left the totals out.
+        let all = reader
+            .inventory(&homes, "claude", ID, FOLDER, Instant::now())
+            .expect("read");
+        assert_eq!(all.files.len(), 1 + 2 + 3 + 2);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

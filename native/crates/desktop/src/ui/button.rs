@@ -65,6 +65,16 @@ pub(crate) fn paint(look: &Look, kind: Kind, status: iced::widget::button::Statu
     let p = look.p;
     let clear = Color::TRANSPARENT;
     let base = match kind {
+        // On Notebook the pen line carries it.
+        Kind::Default if look.paper() => Paint {
+            bg: match status {
+                Hovered => mix(p.text, p.surface, 6.0),
+                Pressed => mix(p.text, p.surface, 12.0),
+                _ => p.surface,
+            },
+            ink: p.text,
+            border: look.edge().0,
+        },
         // On a light theme the fill alone carries the button: an edge there reads as a box.
         Kind::Default if look.light => Paint {
             bg: mix(
@@ -201,7 +211,11 @@ pub fn button_style(
     kind: Kind,
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
-    style(paint(look, kind, status), corner(kind).into())
+    let mut style = style(paint(look, kind, status), look.corners(corner(kind)));
+    if look.paper() && style.border.width > 0.0 {
+        style.border.width = super::paper::PEN;
+    }
+    style
 }
 
 /// The style a round icon button draws in `status`; `on` marks a pressed-in toggle.
@@ -233,6 +247,7 @@ pub struct Btn<'a, M> {
     fill_start: bool,
     consent: Option<u64>,
     font: Option<iced::Font>,
+    role: Role,
     _life: std::marker::PhantomData<&'a ()>,
 }
 
@@ -252,6 +267,7 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
         fill_start: false,
         consent: None,
         font: None,
+        role: Role::Label,
         _life: std::marker::PhantomData,
     }
 }
@@ -343,6 +359,11 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
         self.consent = Some(hasher.finish());
         self
     }
+    /// Writes the label like the page names it stands among.
+    pub fn among_names(mut self) -> Self {
+        self.role = Role::Head;
+        self
+    }
     /// Uses a chosen typeface for the button label.
     pub fn font(mut self, font: iced::Font) -> Self {
         self.font = Some(font);
@@ -375,10 +396,11 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         if let Some(icon) = b.icon {
             content = content.push(super::icon_sized(icon, icon_size, ink_at_rest));
         }
-        content = content.push(
-            super::typo::plain(Role::Label, b.label)
-                .font(b.font.unwrap_or_else(|| Role::Label.metrics().2)),
-        );
+        let words = super::typo::plain(b.role, b.label);
+        content = content.push(match b.font {
+            Some(font) => words.font(font),
+            None => words,
+        });
         if b.fill_start && b.hint.is_some() {
             content = content.push(Space::new().width(Length::Fill));
         }

@@ -195,6 +195,8 @@ fn add(app: &mut App, caller: &Caller, words: &str) -> Result<(String, Task<Msg>
         return Err("The list is full. The person can delete or clear items.".into());
     }
     let id = next[0].id.clone();
+    // The workshop shows it: the worker writes a note and hangs it up.
+    *app.notes_by.entry(caller.session).or_insert(0) += 1;
     Ok((id, notebook::commit(app, next)))
 }
 

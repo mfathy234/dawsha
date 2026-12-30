@@ -222,7 +222,9 @@ pub fn cell<'a, M: Clone + 'a>(
         .take(200)
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
-    let base = line(look, Role::Secondary, ink, shown.clone());
+    // Data stays in print: a 1 is not an l there.
+    let base = line(look, Role::Secondary, ink, shown.clone())
+        .font(super::typo::font_for(&shown, super::fonts::printed()));
     let content: Element<'a, M> = if state.gone {
         let color = look.ink(ink);
         rich_text([span::<(), iced::Font>(shown)
@@ -233,7 +235,7 @@ pub fn cell<'a, M: Clone + 'a>(
     } else if kind == CellText::Null {
         base.font(iced::Font {
             style: iced::font::Style::Italic,
-            ..super::fonts::ui()
+            ..super::fonts::printed()
         })
         .into()
     } else {

@@ -28,7 +28,7 @@ fn words<'a>(
     strong: bool,
 ) -> iced::widget::Text<'a> {
     text(content.into())
-        .size(size)
+        .size(fonts::penned(size))
         .line_height(LineHeight::Absolute(Pixels(line)))
         .font(if strong {
             fonts::ui_semi()

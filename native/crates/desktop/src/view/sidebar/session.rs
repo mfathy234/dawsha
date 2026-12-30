@@ -123,13 +123,17 @@ pub(super) fn session<'a>(
     };
     // Both lines end before the buttons that show on hover.
     let tray = if hovered { 2.0 * ui::tokens::H_SM } else { 0.0 };
-    let words = container(column![title, second].spacing(2).width(Length::Fill))
-        .width(Length::Fill)
-        .padding(Padding {
-            right: tray,
-            ..Padding::ZERO
-        })
-        .clip(true);
+    let words = container(
+        column![title, second]
+            .spacing(ui::paper::or(12.0, 2.0))
+            .width(Length::Fill),
+    )
+    .width(Length::Fill)
+    .padding(Padding {
+        right: tray,
+        ..Padding::ZERO
+    })
+    .clip(true);
     let face = row![mark, words]
         .spacing(ui::tokens::SP3)
         .align_y(Alignment::Start)

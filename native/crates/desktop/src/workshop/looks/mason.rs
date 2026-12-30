@@ -119,6 +119,19 @@ impl Mason {
         self.at = before;
     }
 
+    /// Whatever `lay` puts down is `by` times as large.
+    pub fn larger(&mut self, by: f32, lay: impl FnOnce(&mut Self)) {
+        let before = self.at;
+        self.at = before.sized(by);
+        lay(self);
+        self.at = before;
+    }
+
+    /// Blocks that were laid for themselves.
+    pub fn put(&mut self, blocks: &Blocks) {
+        self.out.put_at(&self.at, blocks);
+    }
+
     /// A wheel seen from the front: its middle, how far it reaches, and its colour.
     pub fn wheel(&mut self, [x, y, z]: V3, reach: f32, color: u32) {
         let side = [-reach, -reach, -0.5, reach * 2.0, reach * 2.0, 1.0];

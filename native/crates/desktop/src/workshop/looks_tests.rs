@@ -46,6 +46,7 @@ fn every_look_leaves_the_way_to_every_desk_free() {
             let plan = Plan::styled(count, style(decor));
             let seen = reachable(&plan, (12, CORRIDOR as i32 - 4));
             assert!(!seen.is_empty(), "{decor:?}: the way in is blocked");
+            assert!(seen.contains(&(-100, 64)), "{decor:?}: the bell");
             for at in 0..count {
                 let way = plan.way_in(at, 0).expect("a way in");
                 let aisle = (way[1].0 as i32, way[1].1 as i32 + 8);

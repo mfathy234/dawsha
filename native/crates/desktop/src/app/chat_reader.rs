@@ -18,7 +18,7 @@ use dawsha_timeline::log_tail::{LogAgent, LogRequest};
 use dawsha_winsafe::agent_processes::ProcessSnapshot;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// More than the helpers one session is read with, so no log is dropped and read again on every pass.
 const LOGS_MAX: usize = 1_200;
@@ -26,6 +26,8 @@ const PRINTED_MAX: usize = 100;
 /// A helper's log that long without a word is taken as finished.
 const RESTED: Duration = Duration::from_secs(60);
 const GIT_EVERY: Duration = Duration::from_secs(10);
+/// How long a folder's list is taken at its word for a helper that rests.
+const LOOK_EVERY: Duration = Duration::from_secs(60);
 
 /// How much work the reads have done.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -57,6 +59,8 @@ struct Log {
     /// Whether part of the log is still to be read, or was left out.
     cut: bool,
     used: u64,
+    /// When the file itself was last asked, and not only its folder.
+    looked: Instant,
 }
 
 impl Log {
@@ -73,7 +77,16 @@ impl Log {
             printed: Vec::new(),
             cut: false,
             used: 0,
+            looked: Instant::now(),
         }
+    }
+
+    /// Whether the folder's list shows this log as it was when it was read to its end. A list can be late for a file
+    /// that is held open, so the file itself is still asked now and then.
+    fn unchanged(&self, listed: (u64, SystemTime)) -> bool {
+        self.stand().1
+            && self.looked.elapsed() < LOOK_EVERY
+            && self.cursor.is_some_and(|at| at.is_at(listed))
     }
 
     /// How far the log was read, and whether it is read to its end and has rested since.
@@ -109,6 +122,9 @@ struct Git {
     files: Vec<GeneratedFile>,
 }
 
+/// A helper's log, whose it is, and the folder it works in when that is known.
+pub(in crate::app) type FoundLog = (AgentKind, PathBuf, Option<String>);
+
 /// The reader's memory. One lives as long as the window.
 #[derive(Debug, Default)]
 pub struct ChatReader {
@@ -116,6 +132,8 @@ pub struct ChatReader {
     list: Option<fn() -> Result<ProcessSnapshot, String>>,
     stats: ReaderStats,
     logs: HashMap<(PathBuf, Role), Log>,
+    /// Where the log of each helper and worker was found, by its id.
+    found_logs: HashMap<String, FoundLog>,
     tick: u64,
     paths: HashMap<String, PathBuf>,
     git: HashMap<String, Git>,
@@ -147,6 +165,18 @@ fn agent_of(name: &str) -> Option<(AgentKind, LogAgent)> {
 }
 
 impl ChatReader {
+    /// Where the last reads found the log of this helper or worker.
+    pub(in crate::app) fn log_of(&self, id: &str) -> Option<FoundLog> {
+        self.found_logs.get(id).cloned()
+    }
+
+    fn found_log(&mut self, id: &str, log: FoundLog) {
+        if self.found_logs.len() >= LOGS_MAX && !self.found_logs.contains_key(id) {
+            self.found_logs.clear();
+        }
+        self.found_logs.insert(id.to_string(), log);
+    }
+
     /// The focused session's log, resolved and confined to its agent's folder.
     fn session_log(
         &mut self,
@@ -205,6 +235,7 @@ impl ChatReader {
             .entry(key)
             .or_insert_with(|| Log::new(agent, role));
         log.used = self.tick;
+        log.looked = Instant::now();
         // A worker's row needs only how it ended; the session and its helpers need everything.
         let whole = role != Role::Worker;
         let mut parsed = false;
@@ -272,11 +303,11 @@ impl ChatReader {
                 if !tasks.is_empty() {
                     inventory.plan = tasks;
                 }
-                self.claude_helpers(&mut inventory, &path, session_id)?;
+                self.claude_helpers(&mut inventory, &path, session_id, true)?;
             }
             AgentKind::Codex => {
                 let sessions = homes.codex.join("sessions");
-                self.codex_helpers(&mut inventory, &sessions, session_id, now)?;
+                self.codex_helpers(&mut inventory, &sessions, session_id, now, true)?;
             }
         }
         self.resolve_pulls(&mut inventory, folder);

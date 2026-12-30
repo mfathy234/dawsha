@@ -2,6 +2,7 @@
 //! the person types into it.
 
 use super::terminal::sized_line;
+use super::workshop_review;
 use crate::app::workshop::{screen as screen_of, WorkshopMsg};
 use crate::app::{App, Msg};
 use crate::frame::model::State;
@@ -111,14 +112,23 @@ fn glance<'a>(app: &App, look: &Look, worker: &Worker) -> Element<'a, Msg> {
 }
 
 /// The live terminal itself, at the size of the card.
-fn live<'a>(app: &'a App, look: &Look, worker: &Worker, p: Palette) -> Option<Element<'a, Msg>> {
+fn live<'a>(
+    app: &'a App,
+    look: &Look,
+    worker: &Worker,
+    rooms: &[Room],
+    p: Palette,
+) -> Option<Element<'a, Msg>> {
     let index = app.workshop_pane()?;
     let pane = app.panes.get(index)?;
     let (wide, high) = app.workshop_card();
     let open = ui::btn(look, Kind::Ghost, "Open session")
         .size(ui::Size::Sm)
         .on_press(send(WorkshopMsg::Open(worker.id)));
-    let end = row![open, close(look, "Close (Shift+Esc)")]
+    // In a review the row under the terminal leads on and back.
+    let review = app.workshop.review.is_some();
+    let end = row![open]
+        .push((!review).then(|| close(look, "Close (Shift+Esc)")))
         .spacing(SP2)
         .align_y(Vertical::Center);
     let head = bar(
@@ -132,11 +142,17 @@ fn live<'a>(app: &'a App, look: &Look, worker: &Worker, p: Palette) -> Option<El
     );
     let body = container(super::pane_terminal(app, pane, index, p));
     let body = body.height(high).clip(true);
-    let card = column![head, ui::seam(look), body];
+    let about = review.then(|| workshop_review::about(app, look, worker, rooms));
+    let card = column![head]
+        .push(about)
+        .push(ui::seam(look))
+        .push(body)
+        .push(workshop_review::foot(app, look));
     Some(ui::sessions::terminal_window(look, card, wide))
 }
 
-/// A helper has no terminal of its own: the things it did stand here as one would print them.
+/// A helper has no terminal of its own: what its log says stands here as one would print it, and until that is read,
+/// the things it did.
 fn helper_card<'a>(
     app: &App,
     look: &Look,
@@ -151,12 +167,21 @@ fn helper_card<'a>(
         text: format!("● {text}"),
         ..HistoryRow::default()
     };
-    let mut rows: Vec<HistoryRow> = helper.recent.iter().map(|did| print(did)).collect();
-    if rows.is_empty() {
-        rows.push(print("Just started"));
+    let mut plain: Vec<HistoryRow> = helper.recent.iter().map(|did| print(did)).collect();
+    if plain.is_empty() {
+        plain.push(print("Just started"));
     }
+    let who = Who {
+        session: worker.id,
+        helper: Some(helper.key),
+    };
+    // A log holds its text in reading order, whatever its agent prints to a screen.
+    let (kind, rows) = match app.helper_log.rows(who) {
+        Some(rows) => (Agent::Shell, rows),
+        None => (helper.kind, plain.as_slice()),
+    };
     let foot = "Helpers take orders only from their lead.";
-    let mut body = column![printed(app, look, helper.kind, &rows, foot)];
+    let mut body = column![printed(app, look, kind, rows, foot)];
     if open {
         let lead = StageMsg::Pick(Some(Who::lead(worker.id)));
         let lead = ui::btn(look, Kind::Default, "Open the lead's terminal")
@@ -184,13 +209,13 @@ pub(super) fn shown<'a>(app: &'a App, look: &Look, rooms: &[Room]) -> Option<Ele
     let lead = state.picked.filter(|who| who.helper.is_none());
     if lead.is_some_and(|who| !seated(who)) {
         let worker = crate::app::workshop::chosen(app)?;
-        return live(app, look, &worker, look.p).map(opaque);
+        return live(app, look, &worker, rooms, look.p).map(opaque);
     }
     let near = state.near.filter(|_| state.walking).and_then(find);
     let ((worker, helper), open) = picked.or(near.map(|found| (found, false)))?;
     let card = match helper {
         Some(helper) => helper_card(app, look, worker, helper, open),
-        None if open => live(app, look, worker, look.p)?,
+        None if open => live(app, look, worker, rooms, look.p)?,
         None => glance(app, look, worker),
     };
     // A press on the card is not one on the room behind it.

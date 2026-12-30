@@ -22,11 +22,7 @@ fn shadow(color: Color, y: f32, blur: f32) -> Shadow {
 pub fn card_style(look: &Look) -> container::Style {
     container::Style {
         background: Some(Background::Color(look.card_fill())),
-        border: Border {
-            color: look.line,
-            width: 1.0,
-            radius: R_CARD.into(),
-        },
+        border: look.outlined(R_CARD),
         shadow: card_shadow(look),
         ..container::Style::default()
     }
@@ -35,6 +31,7 @@ pub fn card_style(look: &Look) -> container::Style {
 /// Under a card: a soft shadow. A flat Lantern card has none.
 fn card_shadow(look: &Look) -> Shadow {
     match look.glass {
+        _ if look.paper() => look.pinned(),
         // A shadow is drawn at half its strength, so these are twice the drawn ones.
         Some(_) if look.light => shadow(alpha(look.shadow, 20.0), 8.0, 24.0),
         Some(_) => shadow(alpha(look.shadow, 56.0), 8.0, 24.0),
@@ -53,16 +50,24 @@ fn own_card_style(look: &Look) -> container::Style {
     }
 }
 
+/// The line round a menu or a dialog.
+fn floating_edge(look: &Look, radius: f32) -> Border {
+    if look.paper() {
+        return look.outlined(radius);
+    }
+    Border {
+        color: look.line_strong,
+        width: 1.0,
+        radius: radius.into(),
+    }
+}
+
 /// Level 2: menus, popups, toasts and tooltips.
 pub fn overlay_style(look: &Look, radius: f32) -> container::Style {
     container::Style {
         background: Some(Background::Color(look.p.pop)),
         text_color: Some(look.p.text),
-        border: Border {
-            color: look.line_strong,
-            width: 1.0,
-            radius: radius.into(),
-        },
+        border: floating_edge(look, radius),
         shadow: if look.light {
             shadow(alpha(look.shadow, 22.0), 14.0, 36.0)
         } else {
@@ -77,11 +82,7 @@ pub fn dialog_style(look: &Look) -> container::Style {
     container::Style {
         background: Some(Background::Color(look.p.pop)),
         text_color: Some(look.p.text),
-        border: Border {
-            color: look.line_strong,
-            width: 1.0,
-            radius: R_POP.into(),
-        },
+        border: floating_edge(look, R_POP),
         shadow: if look.light {
             shadow(alpha(look.shadow, 28.0), 24.0, 64.0)
         } else {
@@ -205,7 +206,7 @@ fn headed<'a, M: 'a>(
 ) -> container::Container<'a, M> {
     let look = *look;
     let mut head = row![
-        line(&look, Role::CardTitle, Ink::Text, title.into()),
+        line(&look, Role::Name, Ink::Text, title.into()),
         Space::new().width(Length::Fill)
     ]
     .spacing(SP2)

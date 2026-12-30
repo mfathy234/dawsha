@@ -320,9 +320,7 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
         "view.inbox" if app.layout == Layout::Inbox => layout(Layout::Grid),
         "view.inbox" => layout(Layout::Inbox),
         "view.session-panel" if app.side_tab_on_screen().is_some() => vec![Msg::TogglePanel],
-        "view.session-panel" => vec![Msg::Sessions(SessionsMsg::Tab(
-            app.settings.sessions.panel_tab,
-        ))],
+        "view.session-panel" => vec![Msg::Sessions(SessionsMsg::Tab(app.side_tab()))],
         "view.settings" => settings().into_iter().collect(),
         "app.theme" => settings()
             .into_iter()

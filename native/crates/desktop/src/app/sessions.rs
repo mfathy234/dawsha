@@ -195,7 +195,7 @@ pub(super) fn show_side(app: &mut App, tab: SideTab) -> Task<Msg> {
         }
         return Task::batch([open, show_side(app, tab)]);
     }
-    if app.settings.sessions.panel_tab != tab || app.panel.tab != PanelTab::Session {
+    if app.side_tab() != tab || app.panel.tab != PanelTab::Session {
         super::panel::invalidate_hidden_reads(app);
     }
     app.panel.tab = PanelTab::Session;
@@ -213,6 +213,13 @@ pub(super) fn show_side(app: &mut App, tab: SideTab) -> Task<Msg> {
         p.panel_tab = tab;
         p.panel_open |= !docks;
     });
+    let session = app
+        .panes
+        .get(app.focused)
+        .map(|pane| pane.snapshot.session.0);
+    if let Some(session) = session.filter(|_| app.side_tab() != tab) {
+        super::care::change(app, session, |mine| mine.side = Some(tab));
+    }
     super::db::beside::panel_opened(app);
     resize_all(app);
     Task::batch([switch, read_side(app, tab)])

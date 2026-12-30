@@ -513,7 +513,7 @@ impl Style for Market {
     fn in_the_way(&self, spot: &Spot, solid: &mut Vec<[f32; 4]>) {
         let (x, z) = (spot.x, spot.z);
         if spot.room.is_some() {
-            solid.push([x + 152.0, z + 12.0, x + 162.0, z + 20.0]);
+            solid.push([x + 150.0, z, x + 162.0, z + 20.0]);
         } else {
             solid.push([x + 68.0, z + 40.0, x + 114.0, z + 52.0]);
             solid.push([x + 57.0, z + 17.0, x + 58.4, z + 18.4]);

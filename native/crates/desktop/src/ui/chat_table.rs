@@ -114,9 +114,9 @@ fn line<M: Clone + 'static>(
 ) -> Element<'static, M> {
     let mut out = Row::new();
     let font = if head {
-        fonts::ui_medium()
+        fonts::printed_medium()
     } else {
-        fonts::ui()
+        fonts::printed()
     };
     for (column, cell) in cells.iter().enumerate() {
         let mut spans = Vec::new();

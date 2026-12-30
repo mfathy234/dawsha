@@ -4,7 +4,7 @@ use crate::app::turns::{place, MockupMsg, TriedMsg, TurnMsg};
 use crate::app::{App, Msg};
 use crate::markup::Which;
 use crate::pane::{Kind as Agent, Pane};
-use crate::tried::{Shot, Tried};
+use crate::tried::{Copied, Shot, Tried};
 use crate::ui::{self, icons, ChipSize, Ink, Kind, Look, Role, Tone};
 use dawsha_core::ids::SessionId;
 use iced::widget::{column, image, row, Column, Space};
@@ -57,7 +57,7 @@ pub(super) fn card<'a>(app: &'a App, pane: &Pane, look: &Look) -> Option<Element
     }
     for tried in list {
         let older = app.turns.tries.older_marks(session, tried);
-        body = body.push(item(look, session, tried, older));
+        body = body.push(item(app, look, session, tried, older));
         if let Some(offer) = &tried.suggested {
             body = body.push(suggestion(look, session, tried, &offer.shot));
         }
@@ -140,7 +140,19 @@ pub(super) fn kind_chip<'a>(look: &Look, tried: &Tried) -> Element<'a, Msg> {
     ui::chip(look, tone, words).size(ChipSize::Sm).into()
 }
 
+/// Copies a picture; a tick says it is done.
+pub(super) fn copy_button<'a>(app: &App, look: &Look, which: Copied) -> Element<'a, Msg> {
+    let (icon, tip) = if app.turns.tries.copied.as_ref() == Some(&which) {
+        (icons::CHECK, "Copied")
+    } else {
+        (icons::COPY, "Copy picture")
+    };
+    let copy = Some(send(TriedMsg::Copy(which)));
+    ui::icon_btn(look, icon, tip, ui::IconSize::Sm, false, copy)
+}
+
 fn item<'a>(
+    app: &App,
     look: &Look,
     session: SessionId,
     tried: &Tried,
@@ -165,7 +177,7 @@ fn item<'a>(
         .height(Length::Fixed(THUMB.1))
         .content_fit(ContentFit::Fill)
         .border_radius(ui::tokens::R_CONTROL);
-    ui::press::press(
+    let open = ui::press::press(
         row![
             picture,
             column![
@@ -188,8 +200,16 @@ fn item<'a>(
     .width(Length::Fill)
     .padding(0.0)
     .on_press(send(TriedMsg::Open(Some((session, tried.title.clone())))))
-    .lit(look)
-    .into()
+    .lit(look);
+    let which = Copied {
+        session,
+        title: tried.title.clone(),
+        before: false,
+    };
+    row![open, copy_button(app, look, which)]
+        .spacing(ui::tokens::SP1)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 /// A mockup the agent offers; it waits for the person.

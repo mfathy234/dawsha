@@ -27,9 +27,15 @@ pub enum Role {
     SectionTitle,
     /// 13/20 semibold: card heads and list-row titles.
     CardTitle,
+    /// 13/20 semibold: the name of a pane, a project or a card; handwritten and larger on Notebook.
+    Name,
     /// 13/20 regular: default text.
     Body,
-    /// 13/20 medium: buttons, nav, tabs and field labels.
+    /// 13/20 medium: the name of a part of a page; handwritten and larger on Notebook and the boards.
+    Head,
+    /// 13/20 regular: the name of a page in a side menu; handwritten and larger on Notebook and the boards.
+    Nav,
+    /// 13/20 medium: buttons, tabs and field labels.
     Label,
     /// 12/16 regular: second lines, help text and footers.
     Secondary,
@@ -44,6 +50,49 @@ pub enum Role {
 impl Role {
     /// Size, line height and font of this role.
     pub fn metrics(self) -> (f32, f32, Font) {
+        match self.handwritten() {
+            Some((size, line)) => (size, line, fonts::hand()),
+            None => {
+                let (size, line, font) = self.printed();
+                let size = match self {
+                    Role::Mono | Role::MonoSm => size,
+                    _ => fonts::penned(size),
+                };
+                (size, line, font)
+            }
+        }
+    }
+
+    /// Size and line height of a title written by hand on Notebook. The face is small for its size.
+    fn handwritten(self) -> Option<(f32, f32)> {
+        use super::paper::Stuff;
+        let share = match super::paper::stuff()? {
+            Stuff::Paper => 1.0,
+            Stuff::Slate => 1.12,
+            Stuff::Cork => 0.86,
+        };
+        let (size, line): (f32, f32) = match self {
+            Role::Hero => (38.0, 40.0),
+            Role::Display => (32.0, 32.0),
+            Role::PageTitle => (26.0, 28.0),
+            Role::DialogTitle => (21.0, 24.0),
+            Role::SectionTitle | Role::Name => (20.0, 20.0),
+            Role::CardTitle | Role::Head | Role::Nav => (18.0, 20.0),
+            _ => return None,
+        };
+        Some(((size * share).round(), line))
+    }
+
+    /// [`Role::metrics`] for `content`: Arabic keeps the printed size, as the handwriting has no Arabic letters.
+    fn metrics_of(self, content: &str) -> (f32, f32, Font) {
+        let (size, line, font) = self.metrics();
+        if super::paper::on() && content.chars().any(is_arabic) {
+            return (self.printed().0, line, fonts::arabic());
+        }
+        (size, line, font_for(content, font))
+    }
+
+    fn printed(self) -> (f32, f32, Font) {
         match self {
             Role::MetricXl => (40.0, 40.0, fonts::ui_semi()),
             Role::Hero => (32.0, 40.0, fonts::ui_semi()),
@@ -51,9 +100,9 @@ impl Role {
             Role::PageTitle => (20.0, 28.0, fonts::ui_semi()),
             Role::DialogTitle => (16.0, 24.0, fonts::ui_semi()),
             Role::SectionTitle => (14.0, 20.0, fonts::ui_semi()),
-            Role::CardTitle => (13.0, 20.0, fonts::ui_semi()),
-            Role::Body => (13.0, 20.0, fonts::ui()),
-            Role::Label => (13.0, 20.0, fonts::ui_medium()),
+            Role::CardTitle | Role::Name => (13.0, 20.0, fonts::ui_semi()),
+            Role::Body | Role::Nav => (13.0, 20.0, fonts::ui()),
+            Role::Label | Role::Head => (13.0, 20.0, fonts::ui_medium()),
             Role::Secondary => (12.0, 16.0, fonts::ui()),
             Role::Caption => (11.0, 14.0, fonts::ui_medium()),
             Role::Mono => (13.0, 20.0, fonts::mono()),
@@ -78,14 +127,18 @@ pub fn t<'a>(look: &Look, role: Role, content: impl IntoFragment<'a>) -> Text<'a
 
 /// Text in `role` and `ink`.
 pub fn tc<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a>) -> Text<'a> {
-    let (size, line, font) = role.metrics();
     let content = content.into_fragment();
-    let font = font_for(&content, font);
+    let (size, line, font) = role.metrics_of(&content);
+    // A section's title is written with the pen's own ink, or the chalk kept for titles.
+    let color = match (role, ink) {
+        (Role::SectionTitle, Ink::Text) if look.paper() => look.title_ink(),
+        _ => look.ink(ink),
+    };
     text(content)
         .size(size)
         .line_height(LineHeight::Absolute(Pixels(line)))
         .font(font)
-        .color(look.ink(ink))
+        .color(color)
 }
 
 /// The font `content` is drawn in: the Arabic face when it holds Arabic, otherwise `font`.
@@ -180,8 +233,8 @@ thread_local! {
 
 /// The width of `content` on one line in `role`, measured with the font it is drawn in.
 pub fn text_width(content: &str, role: Role, font: Option<Font>) -> f32 {
-    let (size, line, role_font) = role.metrics();
-    let font = font.unwrap_or_else(|| font_for(content, role_font));
+    let (size, line, own) = role.metrics_of(content);
+    let font = font.unwrap_or(own);
     let face = (size.to_bits(), line.to_bits(), font);
     let held = MEASURED.with_borrow(|held| held.widths.get(&face)?.get(content).copied());
     if let Some(width) = held {
@@ -235,10 +288,9 @@ pub fn fit_width(content: &str, width: f32, role: Role, font: Option<Font>) -> S
 /// One line in `color` that takes the width it is given and ends in an ellipsis when the words are longer.
 pub fn fitted<'a, M: 'a>(look: &Look, role: Role, color: Color, content: String) -> Element<'a, M> {
     let look = *look;
-    let (_, height, font) = role.metrics();
+    let height = role.metrics().1;
     iced::widget::responsive(move |size| {
-        let font = font_for(&content, font);
-        let shown = fit_width(&content, size.width, role, Some(font));
+        let shown = fit_width(&content, size.width, role, None);
         line(&look, role, Ink::Text, shown).color(color).into()
     })
     .width(Length::Fill)
@@ -253,8 +305,9 @@ pub fn line<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a
 
 /// One line in `role` that takes its colour from the control it sits in, so it eases with the control's state.
 pub fn plain<'a>(role: Role, content: impl IntoFragment<'a>) -> Text<'a> {
-    let (size, line, font) = role.metrics();
-    text(anchored(content))
+    let content = anchored(content);
+    let (size, line, font) = role.metrics_of(&content);
+    text(content)
         .size(size)
         .line_height(LineHeight::Absolute(Pixels(line)))
         .font(font)

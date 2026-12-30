@@ -20,6 +20,7 @@ pub(super) fn layers<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
     let mut layers = Vec::new();
     layers.extend(super::plan_dialog::layer(app, look));
     layers.extend(super::sessions::tried_gallery::dialog(app, look));
+    layers.extend(super::sessions::tried_full::layer(app, look));
     layers.extend(super::sessions::mockup::dialog(app, look));
     layers.extend(super::sessions::tried::removal(app, look));
     layers.extend(super::sessions::markup::layers(app, look));

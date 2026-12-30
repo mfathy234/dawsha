@@ -69,7 +69,7 @@ fn show_tab(app: &mut App) -> Task<Msg> {
     if app.panel.tab == PanelTab::Timeline {
         super::session_timeline::tick(app, Instant::now())
     } else {
-        super::sessions::read_side(app, app.settings.sessions.panel_tab)
+        super::sessions::read_side(app, app.side_tab())
     }
 }
 

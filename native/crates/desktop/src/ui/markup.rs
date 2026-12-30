@@ -63,7 +63,7 @@ impl<M> canvas::Program<M> for Pins<M> {
                 position: middle,
                 color: self.ink,
                 size: 11.0.into(),
-                font: super::fonts::ui(),
+                font: super::fonts::printed(),
                 align_x: alignment::Horizontal::Center.into(),
                 align_y: alignment::Vertical::Center,
                 ..Text::default()

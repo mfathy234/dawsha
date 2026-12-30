@@ -2,13 +2,39 @@
 
 use crate::file_touches::path_key;
 use crate::inventory::{merge_pull_state, ArtifactEntry, ChatInventory};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 const COMMANDS_MAX: usize = 100;
 const CALLS_MAX: usize = 20;
 
 /// Folds a helper's lists into `parent`, so one thing both used stays one row.
 pub fn merge_helper(parent: &mut ChatInventory, child: ChatInventory) {
+    merge_helpers(parent, [child]);
+}
+
+/// Adds many helpers at once: what the session already has is looked through once and not again for each.
+pub fn merge_helpers(
+    parent: &mut ChatInventory,
+    children: impl IntoIterator<Item = ChatInventory>,
+) {
+    let mut files: BTreeMap<String, usize> = parent
+        .files
+        .iter()
+        .enumerate()
+        .map(|(at, file)| (path_key(&file.path), at))
+        .collect();
+    let mut read: HashSet<String> = parent.files_read.iter().cloned().collect();
+    for child in children {
+        merge_one(parent, child, &mut files, &mut read);
+    }
+}
+
+fn merge_one(
+    parent: &mut ChatInventory,
+    child: ChatInventory,
+    index: &mut BTreeMap<String, usize>,
+    read: &mut HashSet<String>,
+) {
     parent.commands.count = parent.commands.count.saturating_add(child.commands.count);
     parent.commands.failed = parent.commands.failed.saturating_add(child.commands.failed);
     parent
@@ -50,10 +76,10 @@ pub fn merge_helper(parent: &mut ChatInventory, child: ChatInventory) {
             parent.skills.push(skill);
         }
     }
-    merge_files(parent, child.files);
+    merge_files(parent, child.files, index);
     merge_artifacts(&mut parent.artifacts, child.artifacts);
     for file in child.files_read {
-        if !parent.files_read.contains(&file) {
+        if read.insert(file.clone()) {
             parent.files_read.push(file);
         }
     }
@@ -83,13 +109,11 @@ pub fn merge_helper(parent: &mut ChatInventory, child: ChatInventory) {
         .sort_by(|left, right| left.name.cmp(&right.name));
 }
 
-fn merge_files(parent: &mut ChatInventory, files: Vec<crate::inventory::FileTouch>) {
-    let mut index: BTreeMap<String, usize> = parent
-        .files
-        .iter()
-        .enumerate()
-        .map(|(at, file)| (path_key(&file.path), at))
-        .collect();
+fn merge_files(
+    parent: &mut ChatInventory,
+    files: Vec<crate::inventory::FileTouch>,
+    index: &mut BTreeMap<String, usize>,
+) {
     for mut file in files {
         file.by_helper = true;
         let key = path_key(&file.path);

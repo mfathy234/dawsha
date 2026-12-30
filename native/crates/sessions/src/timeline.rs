@@ -7,7 +7,9 @@ use dawsha_agents::claude::{project_slug, session_id};
 use dawsha_agents::codex::rollout_id;
 use dawsha_agents::scan::list_files;
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 /// A locator for the timeline's log reader: it finds the log file a request names.
 pub fn log_locator(homes: SessionHomes) -> impl FnMut(&LogRequest) -> Option<PathBuf> + 'static {
@@ -46,9 +48,27 @@ fn locate_by_id(homes: &SessionHomes, agent: LogAgent, folder: &str, id: &str) -
     }
 }
 
+/// Where each Codex log was found. A log stays where it was made, and finding it lists every folder there is.
+fn found_rollouts() -> &'static Mutex<HashMap<(PathBuf, String), PathBuf>> {
+    static FOUND: OnceLock<Mutex<HashMap<(PathBuf, String), PathBuf>>> = OnceLock::new();
+    FOUND.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 fn find_rollout(root: &Path, id: &str) -> Option<PathBuf> {
-    list_files(root, 3, |name| rollout_id(name).as_deref() == Some(id))
+    let key = (root.to_path_buf(), id.to_string());
+    let known = {
+        let found = found_rollouts().lock().unwrap_or_else(|e| e.into_inner());
+        found.get(&key).cloned()
+    };
+    if let Some(path) = known.filter(|path| path.symlink_metadata().is_ok_and(|log| log.is_file()))
+    {
+        return Some(path);
+    }
+    let path = list_files(root, 3, |name| rollout_id(name).as_deref() == Some(id))
         .into_iter()
         .map(|(path, _, _)| path)
-        .next()
+        .next()?;
+    let mut found = found_rollouts().lock().unwrap_or_else(|e| e.into_inner());
+    found.insert(key, path.clone());
+    Some(path)
 }

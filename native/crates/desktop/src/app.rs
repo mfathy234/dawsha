@@ -211,6 +211,7 @@ pub mod when_done;
 mod windows;
 mod work;
 pub mod workshop;
+pub mod workshop_helper;
 mod worktree_flow;
 
 use std::sync::Arc;
@@ -687,7 +688,10 @@ pub struct App {
     /// Whether a pane Git status worker is running.
     pub pane_git_loading: std::collections::HashSet<String>,
     pub focused: usize,
+    /// The room the page has: the window without Notebook's coil or a board's frame.
     pub window: Size,
+    /// What the page was last measured for: the room the coil or frame takes, and how terminals are written.
+    pub(crate) paper: (iced::Padding, (bool, bool)),
     /// The project or worktree chosen in Files, held while the same session stays focused.
     pub files_choice: Option<(Option<SessionId>, String)>,
     /// Last cursor position, used for window-level drag gestures.
@@ -723,6 +727,8 @@ pub struct App {
     pub show_more: bool,
     /// The bar's pages: the open menu, and what is joining or leaving.
     pub pages_bar: page_bar::BarState,
+    /// How many notes and tasks each session added since the window opened.
+    pub notes_by: HashMap<dawsha_core::ids::SessionId, usize>,
     /// "Limits by agent" is open under the top bar.
     pub show_limits: bool,
     /// Whether the limits popover was opened from the sidebar's foot.
@@ -819,6 +825,8 @@ pub struct App {
     pub slow: slow::SlowState,
     /// The Workshop page.
     pub workshop: workshop::WorkshopState,
+    /// What the card of the helper on screen reads from its log.
+    pub helper_log: workshop_helper::HelperLog,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
     pub pane_menu: pane_menu::PaneMenu,
@@ -1329,6 +1337,8 @@ pub enum Msg {
     Slow(slow::SlowMsg),
     /// The Workshop page.
     Workshop(workshop::WorkshopMsg),
+    /// The log of the helper whose card is shown, as just read.
+    HelperRead(workshop_helper::Answer),
     Paste(Option<String>),
     /// The clipboard's image, saved for a paste into a terminal.
     PastedImage(SessionId, Result<Option<std::path::PathBuf>, String>),
@@ -2356,6 +2366,7 @@ impl App {
             pane_git_loading: std::collections::HashSet::new(),
             focused: 0,
             window: Size::new(1280.0, 800.0),
+            paper: Default::default(),
             files_choice: None,
             cursor_position: iced::Point::ORIGIN,
             term: Default::default(),
@@ -2377,6 +2388,7 @@ impl App {
             ask: AskState::default(),
             show_more: false,
             pages_bar: Default::default(),
+            notes_by: HashMap::new(),
             show_limits: false,
             limits_at_foot: false,
             agent_update: Default::default(),
@@ -2429,6 +2441,7 @@ impl App {
             chat_search: Default::default(),
             slow: Default::default(),
             workshop: Default::default(),
+            helper_log: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             pane_menu: pane_menu::PaneMenu::default(),
             sessions: sessions::SessionsState::default(),
@@ -2655,19 +2668,19 @@ impl App {
     }
 
     fn cell_sized(&self, size: f32) -> (f32, f32) {
-        let width_em = self
-            .settings
-            .code_font
-            .as_deref()
-            .and_then(|selected| {
+        let chosen = || {
+            self.settings.code_font.as_deref().and_then(|selected| {
                 self.font_families
                     .as_deref()?
                     .iter()
                     .find(|family| family.name.eq_ignore_ascii_case(selected))?
                     .advance_em
             })
+        };
+        let width_em = crate::ui::paper::terminal_advance()
+            .or_else(chosen)
             .unwrap_or(0.6);
-        (size * width_em, (size * 1.3).round())
+        (size * width_em, crate::ui::paper::terminal_row(size))
     }
 
     /// The width the sessions and the Side panel share.
@@ -3078,6 +3091,7 @@ fn routine(msg: &Msg) -> bool {
     matches!(
         msg,
         Msg::Tick
+            | Msg::HelperRead(..)
             | Msg::TaskbarPoll
             | Msg::AwayPoll(..)
             | Msg::AccountsUpdated(..)
@@ -3101,6 +3115,8 @@ fn cause_of(msg: &Msg) -> Cause {
         Msg::Tick | Msg::TaskbarPoll | Msg::AwayPoll(..) => Cause::Clock,
         // Links are underlined only under the pointer, so they can wait for the clock.
         Msg::FileLinksPaneLoaded(..) => Cause::Report,
+        // It marks the window itself, and only when the lines changed.
+        Msg::HelperRead(..) => Cause::Quiet,
         msg if routine(msg) => Cause::Report,
         Msg::PaneChat(_, inner) => cause_of(inner),
         Msg::ChatRead(..)
@@ -3114,7 +3130,9 @@ fn cause_of(msg: &Msg) -> Cause {
 /// Applies one message and marks the windows it changed.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let cause = cause_of(&msg);
+    crate::ui::paper::lay(&app.settings);
     let task = apply_message(app, msg);
+    windows::bind(app);
     tools::cleanup::keep_current(app);
     crate::redraw::settle(app, cause, std::time::Instant::now());
     task
@@ -3126,7 +3144,7 @@ fn apply_message(app: &mut App, msg: Msg) -> Task<Msg> {
         app.stirred = std::time::Instant::now();
     }
     if let Some(pointer) = crate::wake::pointer() {
-        app.cursor_position = pointer;
+        app.cursor_position = windows::on_page(app, pointer);
     }
     let (routed, msg, moved) = chat_panes::route(app, msg);
     let said = notes_history::said(app);
@@ -3225,6 +3243,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             return crate::cli::sessions_read(app, reply, resume, found);
         }
         Msg::CursorMoved(position) => {
+            let position = windows::on_page(app, position);
             sessions::resize_to(app, position.x);
             app.cursor_position = position;
             if let Some((start_y, start_height)) = app.files.bottom_panel_drag_start {
@@ -3424,6 +3443,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let todos = todo_feed_tick(app, std::time::Instant::now());
             companion_tick(app);
             cli_tasks.push(news::tick(app, std::time::Instant::now()));
+            cli_tasks.push(workshop_helper::tick(app, std::time::Instant::now()));
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let ops = ops::tick(app, now);
@@ -4584,6 +4604,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Commands(message) => return palette::update(app, message),
         Msg::Slow(message) => return slow::update(app, message),
         Msg::Workshop(message) => return workshop::update(app, message),
+        Msg::HelperRead(answer) => workshop_helper::read(app, answer),
         Msg::Key(event) => {
             app.modifiers = match &event {
                 keyboard::Event::KeyPressed { modifiers, .. }
@@ -4728,6 +4749,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.gutters.focused = None;
             care::finish_rename(app, true);
             drawer::blur(app);
+            workshop::pressed(app, i);
             press(app, i);
         }
         Msg::Release => pointer::release(app),

@@ -3,6 +3,7 @@
 //! The values are kept as read, so what cannot be understood stays in the file.
 
 use super::{clean_name, Mine, Note, Snooze, SnoozeKind, Tag, NOTE_MAX};
+use crate::sessions_prefs::SideTab;
 use crate::splits::{Split, MAX_SHAPES};
 use crate::when_done::{read_rule, rule_json};
 use serde_json::{json, Map, Value};
@@ -85,6 +86,7 @@ fn read_mine(pane: &Value) -> Mine {
         note: care.and_then(|c| c.get("note")).and_then(read_note),
         snooze: care.and_then(|c| c.get("snooze")).and_then(read_snooze),
         rule: care.and_then(|c| c.get("rule")).and_then(read_rule),
+        side: text(pane, "sideTab").and_then(SideTab::from_id),
     }
 }
 
@@ -164,6 +166,14 @@ fn write_pane(pane: &mut Map<String, Value>, mine: &Mine) {
         "pinned",
         mine.pinned.then_some(Value::Bool(true)),
         old.pinned,
+    );
+    // Work is only there while the Orchestrator has a run in the session.
+    let side = mine.side.filter(|side| *side != SideTab::Work);
+    put(
+        pane,
+        "sideTab",
+        side.map(|side| json!(side.id())),
+        old.side.is_some(),
     );
     let note = mine
         .note

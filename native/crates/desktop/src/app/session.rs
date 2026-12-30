@@ -5,7 +5,6 @@ use super::{App, Msg};
 use crate::chat_files::{FileTree, InventoryRead};
 use crate::pane::{Kind, Pane};
 use crate::panel::PanelOf;
-use crate::sessions_prefs::SideTab;
 use dawsha_agents::inventory::ChatInventory;
 use dawsha_agents::worker_logs::WorkerRow;
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
@@ -45,8 +44,8 @@ pub(super) fn follow_focus(app: &mut App) -> Task<Msg> {
     }
     super::panel::invalidate_hidden_reads(app);
     match app.side_tab_on_screen() {
-        Some(tab @ (SideTab::InChat | SideTab::Plan)) => super::sessions::read_side(app, tab),
-        _ => Task::none(),
+        Some(tab) => super::sessions::read_side(app, tab),
+        None => Task::none(),
     }
 }
 

@@ -16,6 +16,11 @@ pub const FILES: &[&[u8]] = &[
     include_bytes!("../../assets/fonts/dawsha-arabic-400.ttf"),
     include_bytes!("../../assets/fonts/dawsha-arabic-500.ttf"),
     include_bytes!("../../assets/fonts/dawsha-arabic-600.ttf"),
+    include_bytes!("../../assets/fonts/patrick-hand-400.ttf"),
+    include_bytes!("../../assets/fonts/gochi-hand-400.ttf"),
+    include_bytes!("../../assets/fonts/permanent-marker-400.ttf"),
+    include_bytes!("../../assets/fonts/dawsha-hand-mono-400.ttf"),
+    include_bytes!("../../assets/fonts/dawsha-hand-mono-700.ttf"),
 ];
 
 /// The optional family names selected in Settings.
@@ -106,25 +111,57 @@ fn named(name: &str) -> Font {
     Font::with_name(intern(name))
 }
 
-/// Interface text, regular weight, using the selected family or Geist.
+/// Interface text, regular weight: the pen of a handwritten theme, the selected family, or Geist.
 pub fn ui() -> Font {
+    pen().unwrap_or_else(printed)
+}
+
+/// Interface text in print on every theme: long texts that are read, data, and what leaves the window.
+pub fn printed() -> Font {
     named(choice().ui.unwrap_or("Geist"))
 }
 
-/// Interface text, medium weight, using the selected family or Geist.
-pub fn ui_medium() -> Font {
+/// [`printed`] in the medium weight.
+pub fn printed_medium() -> Font {
     Font {
         weight: Weight::Medium,
-        ..ui()
+        ..printed()
     }
+}
+
+/// What small words are written with on Notebook, Chalkboard and Cork board. A family picked in Settings goes first.
+/// The marker of Cork board's titles is too thick for them, so its notes are written with a pen.
+fn pen() -> Option<Font> {
+    use super::paper::Stuff;
+    let stuff = super::paper::stuff().filter(|_| choice().ui.is_none())?;
+    Some(named(match stuff {
+        Stuff::Slate => "Gochi Hand",
+        Stuff::Paper | Stuff::Cork => "Patrick Hand",
+    }))
+}
+
+/// `size` for words in [`ui`]: a pen writes smaller than print of the same size.
+pub fn penned(size: f32) -> f32 {
+    match pen() {
+        Some(_) => (size * PEN).round(),
+        None => size,
+    }
+}
+
+const PEN: f32 = 1.2;
+
+/// Interface text, medium weight, using the selected family or Geist.
+pub fn ui_medium() -> Font {
+    // A pen has one weight.
+    pen().unwrap_or_else(printed_medium)
 }
 
 /// Interface text, semibold weight, using the selected family or Geist.
 pub fn ui_semi() -> Font {
-    Font {
+    pen().unwrap_or(Font {
         weight: Weight::Semibold,
-        ..ui()
-    }
+        ..printed()
+    })
 }
 
 /// Code, paths and numbers using the selected family or JetBrains Mono.
@@ -132,8 +169,24 @@ pub fn mono() -> Font {
     named(choice().code.unwrap_or("JetBrains Mono"))
 }
 
-/// Terminal grid font: the selected family, else Dawsha 1's own.
+/// The handwritten titles of Notebook, Chalkboard and Cork board; each face has one weight.
+pub fn hand() -> Font {
+    use super::paper::Stuff;
+    match super::paper::stuff() {
+        Some(Stuff::Slate) => named("Gochi Hand"),
+        Some(Stuff::Cork) => named("Permanent Marker"),
+        _ => named("Patrick Hand"),
+    }
+}
+
+/// How wide a cell of the handwritten terminal face is, against its size.
+pub const HAND_ADVANCE: f32 = 0.62;
+
+/// Terminal grid font: Notebook's handwriting where it was asked for, the selected family, else Dawsha 1's own.
 pub fn terminal() -> Font {
+    if super::paper::handwritten() {
+        return named("Dawsha Hand Mono");
+    }
     named(
         choice()
             .code

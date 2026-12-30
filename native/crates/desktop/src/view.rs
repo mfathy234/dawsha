@@ -218,6 +218,7 @@ mod work_releases;
 mod work_releases_cards;
 mod workshop;
 mod workshop_peek;
+pub(crate) mod workshop_review;
 
 mod work_rows;
 mod work_sessions;
@@ -260,6 +261,7 @@ pub(crate) fn mini_screen(pane: &Pane) -> String {
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
 pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
+    crate::ui::paper::lay(&app.settings);
     let p = crate::theme::palette_of(&app.settings);
     crate::ui::focus::set_ring(crate::ui::Look::new(p).focus);
     let shown = if Some(window) == app.mini_window {
@@ -281,17 +283,17 @@ pub(crate) fn frame_row_filled(app: &App) -> bool {
         || (app.layout != Layout::Files && !top_bar::limits::usage(app).is_empty())
 }
 
-/// The page, with the Sidebar frame's slim row over it or over its tab row.
+/// The page, with the Sidebar frame's slim row over it or over its tab row. The same two layers whatever the frame and
+/// the row's height, so that a page keeps its place (how far it is scrolled, what is being typed) when they change.
 fn framed<'a>(app: &'a App, p: Palette, page: Element<'a, Msg>) -> Element<'a, Msg> {
-    if !app.settings.appearance.framed() {
-        return page;
-    }
-    let bar = top_bar::frame_bar(app, p);
-    if app.top_height() > 0.0 {
-        column![bar, page].width(Length::Fill).into()
+    let framed = app.settings.appearance.framed();
+    let (bar, under) = if framed {
+        (top_bar::frame_bar(app, p), app.top_height())
     } else {
-        stack![page, bar].width(Length::Fill).into()
-    }
+        (iced::widget::Space::new().into(), 0.0)
+    };
+    let page = container(page).padding(Padding::ZERO.top(under));
+    stack![page, bar].width(Length::Fill).into()
 }
 
 /// Everything drawn over the page, bottom first: menus, dialogs, pickers, notices and the palette.
@@ -667,9 +669,16 @@ pub(crate) fn beside_pip(app: &App, stage: iced::Rectangle) -> iced::Rectangle {
     if !pip_talks(app) {
         return stage;
     }
+    // The cards are placed on the page, the native page in the window.
+    let beside = |mut card: iced::Rectangle| {
+        card.x += crate::ui::paper::insets().left;
+        card.y += crate::ui::paper::insets().top;
+        card
+    };
     [pip_over::intro_room(app), pip_note::room(app)]
         .into_iter()
         .flatten()
+        .map(beside)
         .fold(stage, clear_of)
 }
 
@@ -817,14 +826,20 @@ fn main_view(app: &App) -> Element<'_, Msg> {
             .align_x(iced::alignment::Horizontal::Right)
             .into();
     }
+    // An empty place where the top bar is not, so the page under it is the same one in both frames.
     let content = if app.settings.appearance.framed() {
-        column![]
+        column![iced::widget::Space::new()]
     } else {
         column![top_bar(app, p)]
     };
     let scene = background::scene(app);
-    let page = crate::ui::ambient::ground(&crate::ui::Look::new(p), scene, content.push(body));
-    let mut layers = stack![free_places(app), page, going];
+    let look = crate::ui::Look::new(p);
+    let sheet = sidebar::ruled(app);
+    // A page that scrolls ends with its sheet, not on the cork under it.
+    let body = body.padding(Padding::ZERO.bottom(crate::ui::paper::under(&look, sheet)));
+    let page = crate::ui::ambient::ground(&look, scene, sheet, content.push(body));
+    let pins = board_pins(app, &look, sheet);
+    let mut layers = stack![free_places(app), page, pins, going];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
     // The connection form and a low chat's cards reach into Pip's corner, and so does what the hand holds in the walk.
     let walks = app.layout == Layout::Workshop && app.workshop.walking;
@@ -849,7 +864,87 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         .chain(std::iter::once(window_buttons(app, p)))
         .fold(layers, iced::widget::Stack::push);
     let dragging = app.panel.accounts.drag_source.is_some();
-    crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))
+    let page = crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel));
+    let page = row![crate::ui::paper::coil(&look, sheet), page];
+    crate::ui::paper::mount(&look, title_grip(app), page)
+}
+
+/// The top of a board's frame: a place to move the window by.
+fn title_grip(app: &App) -> Element<'_, Msg> {
+    let place = iced::widget::mouse_area(
+        iced::widget::Space::new()
+            .width(Length::Fill)
+            .height(Length::Fill),
+    );
+    if !app.title_bar.merged {
+        return place.into();
+    }
+    place
+        .on_press(Msg::Title(TitleMsg::Press))
+        .on_right_press(Msg::Title(TitleMsg::Menu))
+        .into()
+}
+
+/// How far over a pane's edge its pin is, clear of the marks in its header.
+const PIN_UP: f32 = 3.0;
+
+/// Cork board's pins over the open terminals, the projects and the docked panel. The red string runs from the session
+/// the person works in to the panel that shows it.
+fn board_pins<'a>(
+    app: &App,
+    look: &crate::ui::Look,
+    sheet: crate::ui::paper::Page,
+) -> Element<'a, Msg> {
+    use crate::ui::paper::Pin;
+    if look.stuff != Some(crate::ui::paper::Stuff::Cork) {
+        return iced::widget::Space::new().into();
+    }
+    let single = sheet.tabs > 0.0;
+    let origin = (sheet.side + GAP, app.top_height() + GAP);
+    let spots: Vec<(usize, iced::Point)> = if sheet.sheet {
+        Vec::new()
+    } else {
+        app.visible()
+            .into_iter()
+            .map(|(i, rect)| {
+                let y = if single { 0.0 } else { rect.y };
+                (
+                    i,
+                    iced::Point::new(origin.0 + rect.x + rect.w / 2.0, origin.1 + y - PIN_UP),
+                )
+            })
+            .collect()
+    };
+    let edge = app.window.width - sheet.panel;
+    let panel =
+        (sheet.panel > 0.0).then(|| iced::Point::new(edge + sheet.panel / 2.0, origin.1 - PIN_UP));
+    // It runs level in the gap over the pane to the panel's side, and not at all where another pane is in its way.
+    let string = app
+        .visible()
+        .into_iter()
+        .find(|(i, _)| *i == app.focused)
+        .zip(spots.iter().find(|(i, _)| *i == app.focused))
+        .filter(|_| sheet.panel > 0.0)
+        .filter(|((_, own), _)| {
+            single
+                || !app.visible().iter().any(|(_, other)| {
+                    other.x > own.x && other.y < own.y && other.y + other.h > own.y
+                })
+        })
+        .map(|(_, (_, at))| (*at, iced::Point::new(edge + 2.0, at.y)));
+    let list = (sheet.side > 0.0).then(|| Pin {
+        at: iced::Point::new(sheet.side / 2.0, sheet.top + 7.0),
+        blue: true,
+    });
+    let red = |at| Pin { at, blue: false };
+    let pins = spots
+        .iter()
+        .map(|(_, at)| red(*at))
+        .chain(panel.filter(|_| string.is_none()).map(red))
+        .chain(string.map(|(_, end)| red(end)))
+        .chain(list)
+        .collect();
+    crate::ui::paper::pins(pins, string)
 }
 
 /// The status notice on its way out.
@@ -1423,7 +1518,9 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
 
 /// The terminal itself, whatever else the pane shows in its place.
 fn pane_terminal<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
-    let focused = i == app.focused && !crate::app::db::beside::has_keys(app);
+    let focused = i == app.focused
+        && !crate::app::db::beside::has_keys(app)
+        && !crate::app::workshop::has_keys(app);
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)

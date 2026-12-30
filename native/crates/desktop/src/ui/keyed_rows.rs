@@ -13,6 +13,8 @@ pub struct KeyedRows<'a, M> {
     keys: Vec<u64>,
     rows: Vec<Element<'a, M>>,
     row_height: f32,
+    /// The colour of the rule under every row, on Notebook.
+    rule: Option<iced::Color>,
 }
 
 #[derive(Default)]
@@ -26,6 +28,7 @@ pub fn key(line: &str) -> u64 {
 
 pub fn keyed_rows<'a, M: 'a>(
     row_height: f32,
+    rule: Option<iced::Color>,
     rows: impl Iterator<Item = (u64, Element<'a, M>)>,
 ) -> Element<'a, M> {
     let (keys, rows) = rows.unzip();
@@ -33,6 +36,7 @@ pub fn keyed_rows<'a, M: 'a>(
         keys,
         rows,
         row_height,
+        rule,
     })
 }
 
@@ -197,6 +201,15 @@ impl<M> Widget<M, Theme, Renderer> for KeyedRows<'_, M> {
     ) {
         if !layout.bounds().intersects(viewport) {
             return;
+        }
+        if let Some(color) = self.rule {
+            super::paper::rule_rows(
+                renderer,
+                *viewport,
+                layout.bounds().y,
+                self.row_height,
+                color,
+            );
         }
         for ((row, state), layout) in self
             .rows

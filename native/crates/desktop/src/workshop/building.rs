@@ -1,9 +1,11 @@
-//! The building: two rows of rooms with a corridor between them, as many as there are projects at work.
+//! The building: two rows of rooms with a corridor between them, as many as there are projects at work, and the
+//! person's own office at its left end.
 
 use super::blocks::{mix, Blocks};
 use super::choice::Scenery;
 use super::facts::Room;
 use super::looks::{Lights, Mason, Style, Wall};
+use super::office::{self, OFFICE};
 use super::scenery::{round, Adrift, Sky};
 
 /// One room and the wall beside it.
@@ -15,7 +17,11 @@ pub const DEPTH: f32 = 148.0;
 pub const DESK_X: [f32; 2] = [54.0, 128.0];
 /// The free way between them.
 pub const AISLE: f32 = 88.0;
-pub const CORRIDOR: f32 = 72.0;
+pub const CORRIDOR: f32 = 70.0;
+/// How far from the wall behind it a worker sits at a desk.
+pub const SEAT: f32 = 5.0;
+/// How much nearer to the windows than drawn the cart stands, so there is a way past it.
+const ASIDE: f32 = 1.5;
 
 /// A place in the building for one room.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,6 +36,7 @@ pub struct Spot {
 /// Where everything stands.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Plan {
+    /// How wide the rooms are together. The office lies left of them, below 0.
     pub width: f32,
     pub spots: Vec<Spot>,
     pub cushion: (f32, f32),
@@ -78,8 +85,18 @@ impl Plan {
         plan
     }
 
+    /// How wide it is with the office, and where its middle is.
+    pub fn whole(&self) -> f32 {
+        self.width + OFFICE
+    }
+
+    pub fn middle(&self) -> f32 {
+        (self.width - OFFICE) / 2.0
+    }
+
     fn walls(&self) -> Vec<[f32; 4]> {
-        let mut solid = vec![[self.cart, 72.0, self.cart + 24.0, 82.0]];
+        let mut solid = office::SOLID.to_vec();
+        solid.push([self.cart, 76.0, self.cart + 24.0, 83.5]);
         for spot in &self.spots {
             let (x, z) = (spot.x, spot.z);
             if spot.room.is_some() {
@@ -99,8 +116,8 @@ impl Plan {
 
     /// Whether a person can stand here.
     pub fn is_free(&self, x: f32, z: f32) -> bool {
-        const GAP: f32 = 3.0;
-        x > 5.0
+        const GAP: f32 = 2.0;
+        x > 5.0 - OFFICE
             && x < self.width - 5.0
             && z > 5.0
             && z < DEPTH - 6.0
@@ -119,7 +136,7 @@ impl Plan {
     pub fn way_in(&self, room: usize, desk: usize) -> Option<[(f32, f32); 3]> {
         let spot = self.spots.iter().find(|spot| spot.room == Some(room))?;
         let aisle = spot.x + AISLE;
-        let seat = spot.z + 5.0;
+        let seat = spot.z + SEAT;
         Some([
             (aisle, CORRIDOR),
             (aisle, seat),
@@ -179,9 +196,13 @@ pub fn shell(plan: &Plan, rooms: &[Room], made: &Made<'_>) -> Shell {
         let room = spot.room.and_then(|at| rooms.get(at));
         room.map_or(style.lounge_wall(), |room| room.color)
     };
-    style.base(&mut mason, plan.width, made.round);
+    let from = [-OFFICE, 0.0, 0.0];
+    mason.at(from, [0.0; 3], |m| {
+        style.base(m, plan.whole(), made.round);
+        style.curb(m, plan.whole());
+    });
     style.corridor(&mut mason, plan.width);
-    style.cart(&mut mason, plan.cart);
+    mason.at([0.0, 0.0, ASIDE], [0.0; 3], |m| style.cart(m, plan.cart));
     style.cushion(&mut mason, plan.cushion.0, plan.cushion.1);
     let mut lights = Lights::default();
     for (at, spot) in (0u8..).zip(&plan.spots) {
@@ -198,10 +219,15 @@ pub fn shell(plan: &Plan, rooms: &[Room], made: &Made<'_>) -> Shell {
             style.lounge_lights(spot.x, spot.z, &mut lights);
         }
     }
-    style.curb(&mut mason, plan.width);
+    office::build(&mut mason, style, &mut lights);
     let mut shell = walls_around(mason, plan, made, &color);
     shell.lights = lights;
-    if let Some(land) = round(made.round, style.ground(), plan.width, made.day) {
+    if let Some(land) = round(
+        made.round,
+        style.ground(),
+        (-OFFICE, plan.whole()),
+        made.day,
+    ) {
         shell.solid.0.extend_from_slice(&land.blocks.0);
         shell.lights.lamps.extend(land.lights.lamps);
         shell.lights.glows.extend(land.lights.glows);
@@ -273,19 +299,20 @@ fn walls_around(mason: Mason, plan: &Plan, made: &Made<'_>, color: &dyn Fn(&Spot
     }
     let x = plan.width;
     front.b([-3.0, 40.0, DEPTH - 0.4, x + 6.0, 1.4, 3.8], paint.cap);
-    // The corridor's ends: a door at the right, a plain wall at the left.
-    front.b([-3.0, 0.0, 62.0, 3.0, 40.0, 24.0], paint.end);
+    // The corridor's end, with a door. The other end is the office.
     front.b([x, 0.0, 62.0, 3.0, 40.0, 24.0], paint.end);
     front.b([x - 0.6, 0.0, 66.0, 1.0, 30.0, 16.0], paint.door);
     front.b([x - 1.2, 14.0, 79.0, 0.8, 2.0, 1.4], paint.knob);
     style.roof(&mut front, x, made.day, made.open());
-    let left = outer(made, -3.0, (of(0), of(columns)), -1.0);
+    office::front(&mut front, style, made.day, made.open());
+    let mut left = Mason::new(style.wood());
+    office::end(&mut left, style, made.day);
     right.0.shrink_to_fit();
     Shell {
         solid: mason.out,
         glass: mason.glass,
         roof_glass: front.glass,
-        left,
+        left: left.out,
         right,
         front: front.out,
         ..Shell::default()

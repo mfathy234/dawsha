@@ -35,22 +35,22 @@ pub(super) fn title<'a>(
     room: f32,
 ) -> Element<'a, Msg> {
     if app.db.connections.is_empty() {
-        let name = ui::fit_width(name, room, Role::CardTitle, None);
+        let name = ui::fit_width(name, room, Role::Name, None);
         return ui::pane_title(look, focused, name).into();
     }
     let database = if ready { current_database(&app.db) } else { "" };
-    let wide = |text: &str| ui::text_width(text, Role::CardTitle, None);
+    let wide = |text: &str| ui::text_width(text, Role::Name, None);
     let room = room - 2.0 * SP2 - ICON_SM - SP2;
     let mut face = row![].spacing(SP2).align_y(Alignment::Center);
     if database.is_empty() {
-        let name = ui::fit_width(name, room, Role::CardTitle, None);
+        let name = ui::fit_width(name, room, Role::Name, None);
         face = face.push(ui::pane_title(look, focused, name));
     } else {
         // The database keeps its name for as long as the server keeps a third of the room.
         let room = room - wide("/") - 2.0 * SP2;
         let server = wide(name).min((room / 3.0).max(room - wide(database)));
-        let database = ui::fit_width(database, room - server, Role::CardTitle, None);
-        let name = ui::fit_width(name, server, Role::CardTitle, None);
+        let database = ui::fit_width(database, room - server, Role::Name, None);
+        let name = ui::fit_width(name, server, Role::Name, None);
         face = face
             .push(ui::pane_title(look, focused, name))
             .push(ui::t(look, Role::Body, "/"))

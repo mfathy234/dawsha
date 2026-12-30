@@ -194,3 +194,117 @@ pub(super) const CRYSTAL_LIGHT: Ground = Ground {
         light_terminal(0xf5f7fc, 0x1a2036, 0x353c54, 0x4a516a),
     )
 };
+
+/// Paper: panes are solid sheets, and the bars and the sidebar are the bare page with its rules.
+pub(super) const NOTEBOOK_DARK: Ground = Ground {
+    chrome: (0x14151d, 0.0, 0x14151d),
+    card: (0x191b25, 1.0, 0x191b25),
+    hair: 0.09,
+    hi: 0.0,
+    working: 0xf0c469,
+    working_key: 0xf0c469,
+    good: 0x7edba6,
+    ..night(
+        0x14151d,
+        0x191b25,
+        0x222533,
+        [0xeef0fb, 0xc3c7dc, 0xa0a5bf],
+        [0x272b3d, 0x101119, 0x14151d],
+        0xff9e9e,
+        dark_terminal(0x101119, 0xeef0fb, 0x272b3d, 0xa0a5bf, 0xf8f9ff),
+    )
+};
+
+pub(super) const NOTEBOOK_LIGHT: Ground = Ground {
+    chrome: (0xf6f7fb, 0.0, 0xf6f7fb),
+    card: (0xfdfdff, 1.0, 0xfdfdff),
+    well: 0xf3f4fa,
+    hair: 0.10,
+    hi: 0.0,
+    good: 0x1d6b3c,
+    ..day(
+        0xf6f7fb,
+        0xfdfdff,
+        0xffffff,
+        [0x17182b, 0x43465f, 0x5b5f7a],
+        [0xc9cfe2, 0xf6f7fb],
+        0xa01c2a,
+        light_terminal(0xfbfbfe, 0x17182b, 0x43465f, 0x5b5f7a),
+    )
+};
+
+/// Slate: a pane is only a line of chalk round the board itself.
+pub(super) const CHALKBOARD_DARK: Ground = Ground {
+    chrome: (0x1f2d28, 0.0, 0x1f2d28),
+    card: (0x1f2d28, 1.0, 0x1f2d28),
+    hair: 0.14,
+    hi: 0.0,
+    working: 0xffe48f,
+    working_key: 0xffe48f,
+    good: 0xa9e6b0,
+    ..night(
+        0x1f2d28,
+        0x1f2d28,
+        0x293a33,
+        [0xf4f2e8, 0xdcdccd, 0xbfc6b8],
+        [0x4d6056, 0x1f2d28, 0x1f2d28],
+        0xffa9a4,
+        dark_terminal(0x1f2d28, 0xf4f2e8, 0x364940, 0xbfc6b8, 0xffffff),
+    )
+};
+
+pub(super) const CHALKBOARD_LIGHT: Ground = Ground {
+    chrome: (0xfafbfb, 0.0, 0xfafbfb),
+    card: (0xfafbfb, 1.0, 0xfafbfb),
+    well: 0xfafbfb,
+    hair: 0.12,
+    hi: 0.0,
+    good: 0x0f6b3a,
+    ..day(
+        0xfafbfb,
+        0xfafbfb,
+        0xffffff,
+        [0x1c2126, 0x434b54, 0x59626c],
+        [0xd3d9de, 0xfafbfb],
+        0xb3261a,
+        light_terminal(0xfafbfb, 0x1c2126, 0x434b54, 0x59626c),
+    )
+};
+
+/// Cork: the base is the colour of the sheets, as words only ever stand on those.
+pub(super) const CORKBOARD_DARK: Ground = Ground {
+    chrome: (0x2a2622, 0.0, 0x2a2622),
+    card: (0x2a2622, 1.0, 0x2a2622),
+    hair: 0.10,
+    hi: 0.0,
+    working: 0xf1cd76,
+    working_key: 0xf1cd76,
+    good: 0x93dda6,
+    ..night(
+        0x2a2622,
+        0x2a2622,
+        0x38332d,
+        [0xf6efe2, 0xd6cbb9, 0xb9ac98],
+        [0x4a4238, 0x2a2622, 0x2a2622],
+        0xffa79d,
+        dark_terminal(0x2a2622, 0xf6efe2, 0x38332d, 0xb9ac98, 0xfffaf0),
+    )
+};
+
+pub(super) const CORKBOARD_LIGHT: Ground = Ground {
+    chrome: (0xfffdf7, 0.0, 0xfffdf7),
+    card: (0xfffdf7, 1.0, 0xfffdf7),
+    well: 0xfffdf7,
+    hair: 0.11,
+    hi: 0.0,
+    good: 0x20683a,
+    ..day(
+        0xfffdf7,
+        0xfffdf7,
+        0xffffff,
+        [0x241c14, 0x4d4236, 0x5f5345],
+        [0xe2dac9, 0xfffdf7],
+        0xa1271c,
+        light_terminal(0xfffdf7, 0x241c14, 0x4d4236, 0x5f5345),
+    )
+};

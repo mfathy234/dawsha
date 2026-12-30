@@ -49,7 +49,15 @@ fn the_colours_survive_a_save_and_bad_values_fall_back() {
                     second: None,
                 },
                 Pick::default(),
+                Pick::default(),
+                Pick::default(),
+                Pick::default(),
             ],
+            frame: false,
+            notebook: Notebook {
+                spiral: false,
+                writing: Writing::Hand,
+            },
         },
         ..Default::default()
     };

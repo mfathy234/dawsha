@@ -281,8 +281,8 @@ impl Land {
     }
 }
 
-/// What stands round a building `wide` across whose ground lies at `ground`, or nothing.
-pub fn round(scenery: Scenery, ground: f32, wide: f32, day: bool) -> Option<Round> {
+/// What stands round a building that starts at `left` and is `wide` across, whose ground lies at `ground`, or nothing.
+pub fn round(scenery: Scenery, ground: f32, (left, wide): (f32, f32), day: bool) -> Option<Round> {
     let mut land = Land {
         m: Mason::far(),
         adrift: Adrift::default(),
@@ -299,6 +299,15 @@ pub fn round(scenery: Scenery, ground: f32, wide: f32, day: bool) -> Option<Roun
         Scenery::Sea => sea::build(&mut land),
         Scenery::Space => space::build(&mut land),
     };
+    // It was laid round a building that starts at 0.
+    land.m.out.shift(left);
+    land.adrift.blocks.shift(left);
+    for lamp in &mut land.lights.lamps {
+        lamp.at[0] += left;
+    }
+    for glow in &mut land.lights.glows {
+        glow.at[0] += left;
+    }
     Some(Round {
         blocks: land.m.out,
         adrift: land.adrift,

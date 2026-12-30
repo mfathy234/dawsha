@@ -5,8 +5,9 @@ use super::sessions::SessionsMsg;
 use super::{change_settings, sidebar, App, Layout, Msg};
 use crate::frame::model::{project_color, sort_projects, State};
 use crate::pane::{Kind, Pane};
+use crate::view::workshop_review::{ABOUT, FOOT};
 use crate::workshop::facts::{rooms, Room, Who, Worker};
-use crate::workshop::{Decor, Light, Scenery, StageMsg};
+use crate::workshop::{Decor, Light, Review, Scenery, StageMsg};
 use dawsha_core::message::HistoryRow;
 use iced::keyboard::{self, Key};
 use iced::Task;
@@ -19,6 +20,11 @@ pub struct WorkshopState {
     /// Who stands before the person, inside.
     pub near: Option<Who>,
     pub resets: u32,
+    /// Who is called into the person's office. Only for show: no session is told.
+    pub review: Option<Review>,
+    /// Whether the keys go to the agent whose turn it is. Until the person asks for that they turn to the next one, so
+    /// no Enter answers a question by chance.
+    pub typing: bool,
     /// A key of the walk may still be held from before the terminal opened; its repeats are not for the agent.
     held: bool,
 }
@@ -29,6 +35,9 @@ pub const BAR: f32 = 44.0;
 const AROUND: (f32, f32) = (48.0, 100.0);
 const WIDEST: f32 = 900.0;
 const HIGHEST: f32 = 620.0;
+/// The same in a review, where the others stay in view.
+const REVIEW_WIDE: (f32, f32) = (520.0, 680.0);
+const REVIEW_HIGH: f32 = 420.0;
 
 impl App {
     /// The pane whose live terminal the card shows. Only while it does may keys go there, and they go to the focused
@@ -50,6 +59,11 @@ impl App {
     /// How wide the card is, and how high the terminal in it.
     pub fn workshop_card(&self) -> (f32, f32) {
         let area = self.grid_area();
+        if self.workshop.review.is_some() {
+            let wide = (area.w * 0.42).clamp(REVIEW_WIDE.0, REVIEW_WIDE.1);
+            let high = (area.h - AROUND.1 - BAR - ABOUT - FOOT).clamp(160.0, REVIEW_HIGH);
+            return (wide.min(area.w - AROUND.0), high);
+        }
         let wide = (area.w * 0.62).clamp(560.0, WIDEST);
         let high = (area.h - AROUND.1 - BAR).clamp(200.0, HIGHEST);
         (wide.min(area.w - AROUND.0), high)
@@ -85,12 +99,19 @@ pub enum WorkshopMsg {
 fn worker(app: &App, session: &crate::frame::model::Session, pane: &Pane) -> Worker {
     let id = pane.snapshot.session;
     let steps = app.todo_feed.get(&id);
+    let state = match &app.workshop.review {
+        Some(review) => review.state(session.id, session.state),
+        None => session.state,
+    };
     Worker {
         id: session.id,
         name: session.title.clone(),
         kind: pane.kind,
-        state: session.state,
+        state,
         limited: super::limit_switch::is_limited(app, id),
+        notes: app.notes_by.get(&id).copied().unwrap_or(0),
+        kept: app.pr_watch.typed.contains(&id)
+            || app.workshop.picked == Some(Who::lead(session.id)),
         done: steps.map_or(0, |steps| steps.done),
         total: steps.map_or(0, |steps| steps.total),
         helpers: super::news::at_work(app, session.id),
@@ -176,9 +197,95 @@ pub(super) fn settle(app: &mut App) {
         }
         return;
     }
+    if app.workshop.review.is_some() {
+        return keep(app);
+    }
     let lead = app.workshop.picked.is_some_and(|who| who.helper.is_none());
     if lead && app.workshop_pane().is_none() {
         app.workshop.picked = None;
+    }
+}
+
+/// The same while everybody is in the office: an agent that ended leaves the row, and when another session takes the
+/// keys all go back.
+fn keep(app: &mut App) {
+    let open: Vec<u64> = (0..app.panes.len())
+        .filter(|&at| !app.panes[at].ended() && app.awake(at))
+        .map(|at| app.panes[at].snapshot.session.0)
+        .collect();
+    let Some(review) = &mut app.workshop.review else {
+        return;
+    };
+    let was = review.now();
+    review.keep(|id| open.contains(&id));
+    let (now, left) = (review.now(), review.order.len());
+    if left == 0 {
+        release(app);
+    } else if now != was {
+        step_up(app);
+    } else if now.is_some() && app.workshop_pane().is_none() {
+        release(app);
+    }
+}
+
+/// Calls everybody into the office.
+fn call(app: &mut App) {
+    let (rooms, _) = building(app);
+    let Some(review) = Review::call(&rooms) else {
+        return;
+    };
+    let state = &mut app.workshop;
+    (state.walking, state.picked, state.typing) = (true, None, false);
+    state.review = Some(review);
+}
+
+/// Sends everybody back to their desks and shows the building from outside.
+fn release(app: &mut App) {
+    let state = &mut app.workshop;
+    (state.review, state.walking, state.picked) = (None, false, None);
+    state.typing = false;
+}
+
+/// Opens the terminal of the one whose turn it is. The keys stay with the review.
+fn step_up(app: &mut App) {
+    let state = &mut app.workshop;
+    let now = state.review.as_ref().and_then(Review::now);
+    (state.picked, state.typing) = (now.map(Who::lead), false);
+    opened(app);
+}
+
+/// What the person does while everybody is in the office.
+fn review(app: &mut App, said: StageMsg) {
+    let state = &mut app.workshop;
+    let Some(review) = &mut state.review else {
+        return;
+    };
+    let last = review.order.len().saturating_sub(1);
+    let turn = match (said, review.turn) {
+        (StageMsg::Leave, _) => return release(app),
+        (StageMsg::Type, Some(_)) => {
+            (state.typing, state.held) = (true, true);
+            return;
+        }
+        (StageMsg::Gathered, None) => 0,
+        (StageMsg::Turn(true), Some(at)) => (at + 1).min(last),
+        (StageMsg::Turn(false), Some(at)) => at.saturating_sub(1),
+        (StageMsg::Pick(Some(who)), Some(at)) => {
+            let place = review.order.iter().position(|id| *id == who.session);
+            place.unwrap_or(at)
+        }
+        _ => return,
+    };
+    if review.turn != Some(turn) {
+        review.turn = Some(turn);
+        step_up(app);
+    }
+}
+
+/// A press on the terminal of the one whose turn it is: the keys go there now.
+pub(super) fn pressed(app: &mut App, pane: usize) {
+    if app.workshop.review.is_some() && app.workshop_pane() == Some(pane) {
+        app.workshop.typing = true;
     }
 }
 
@@ -193,6 +300,17 @@ pub(super) fn update(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
 }
 
 fn walk(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
+    match message {
+        WorkshopMsg::Stage(StageMsg::Call) => {
+            call(app);
+            return Task::none();
+        }
+        WorkshopMsg::Stage(said) if app.workshop.review.is_some() => {
+            review(app, said);
+            return Task::none();
+        }
+        _ => {}
+    }
     let state = &mut app.workshop;
     match message {
         WorkshopMsg::Stage(StageMsg::Pick(picked)) => {
@@ -201,12 +319,12 @@ fn walk(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
         }
         WorkshopMsg::Stage(StageMsg::Near(near)) => state.near = near,
         WorkshopMsg::Stage(StageMsg::Leave) | WorkshopMsg::Walk(false) => {
-            (state.walking, state.picked) = (false, None);
+            release(app);
         }
         WorkshopMsg::Walk(true) => (state.walking, state.picked) = (true, None),
         WorkshopMsg::Reset => {
             state.resets += 1;
-            (state.walking, state.picked) = (false, None);
+            release(app);
         }
         WorkshopMsg::Open(session) => {
             let at = |pane: &Pane| pane.snapshot.session.0 == session;
@@ -217,7 +335,12 @@ fn walk(app: &mut App, message: WorkshopMsg) -> Task<Msg> {
             let shown = super::update(app, Msg::Sessions(SessionsMsg::Show));
             return Task::batch([shown, super::update(app, Msg::Focus(index))]);
         }
-        WorkshopMsg::Decor(_) | WorkshopMsg::Scenery(_) | WorkshopMsg::Light(_) => {}
+        WorkshopMsg::Stage(
+            StageMsg::Call | StageMsg::Gathered | StageMsg::Turn(_) | StageMsg::Type,
+        )
+        | WorkshopMsg::Decor(_)
+        | WorkshopMsg::Scenery(_)
+        | WorkshopMsg::Light(_) => {}
     }
     Task::none()
 }
@@ -246,21 +369,31 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> bool {
     else {
         return false;
     };
-    if app.workshop_pane().is_none() || app.show_settings || app.dialog_open() {
+    if !types(app) || app.show_settings || app.dialog_open() {
         return false;
     }
     app.workshop.held &= repeat;
     let escape = matches!(key, Key::Named(keyboard::key::Named::Escape));
     if escape && modifiers.shift() {
-        app.workshop.picked = None;
+        if app.workshop.review.is_some() {
+            app.workshop.typing = false;
+        } else {
+            app.workshop.picked = None;
+        }
         return true;
     }
     app.workshop.held
 }
 
+/// Whether the keys go to the terminal of the card.
+pub(super) fn types(app: &App) -> bool {
+    let free = app.workshop.review.is_none() || app.workshop.typing;
+    free && app.workshop_pane().is_some()
+}
+
 /// Whether the page is the one on screen with nothing over it, so the keys are the walk's.
 pub fn has_keys(app: &App) -> bool {
-    let here = app.layout == Layout::Workshop && app.workshop_pane().is_none();
+    let here = app.layout == Layout::Workshop && !types(app);
     here && !app.show_settings && !app.dialog_open()
 }
 
@@ -308,6 +441,46 @@ mod tests {
             _ => None,
         };
         sent.into_iter().filter_map(input).collect()
+    }
+
+    #[test]
+    fn keys_reach_nobody_in_a_review_until_the_person_types_to_them() {
+        let mut app = App::new(None, String::new(), crate::settings::Settings::default());
+        app.panes = vec![pane(1), pane(2)];
+        app.layout = Layout::Workshop;
+        let none = Modifiers::default();
+        let say = |app: &mut App, said| {
+            let _ = update(app, WorkshopMsg::Stage(said));
+        };
+        let now = |app: &App| app.workshop.review.as_ref().and_then(Review::now);
+
+        say(&mut app, StageMsg::Call);
+        press(&mut app, Named::Enter, none, false);
+        assert_eq!((now(&app), app.workshop_pane()), (None, None));
+        say(&mut app, StageMsg::Gathered);
+        assert_eq!((now(&app), app.workshop_pane()), (Some(1), Some(0)));
+        press(&mut app, Named::Enter, none, false);
+        assert_eq!(typed(&mut app), []);
+
+        say(&mut app, StageMsg::Type);
+        press(&mut app, Named::Enter, none, false);
+        assert_eq!(typed(&mut app), [(1, vec![13])]);
+        // The next one steps up, and the keys are the person's again.
+        say(&mut app, StageMsg::Turn(true));
+        press(&mut app, Named::Enter, none, false);
+        assert_eq!((now(&app), typed(&mut app)), (Some(2), vec![]));
+        say(&mut app, StageMsg::Type);
+        press(&mut app, Named::Escape, Modifiers::SHIFT, false);
+        press(&mut app, Named::Enter, none, false);
+        assert_eq!((now(&app), typed(&mut app)), (Some(2), vec![]));
+
+        // It ends: the other one is shown, and with the last everybody is gone.
+        app.panes.pop();
+        settle(&mut app);
+        assert_eq!(now(&app), Some(1));
+        app.panes.clear();
+        settle(&mut app);
+        assert!(app.workshop.review.is_none() && app.workshop.picked.is_none());
     }
 
     #[test]

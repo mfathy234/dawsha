@@ -316,7 +316,12 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         return Some(message);
     }
     if app.turns.tries.opened().is_some() {
-        let close = super::turns::TriedMsg::Open(None);
+        // A picture that fills the window goes back into its dialog first.
+        let close = if app.turns.tries.full.is_some() {
+            super::turns::TriedMsg::Full(None)
+        } else {
+            super::turns::TriedMsg::Open(None)
+        };
         return Some(Msg::Turn(super::turns::TurnMsg::Tried(close)));
     }
     let rewind = &app.turns.rewind;

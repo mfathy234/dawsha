@@ -190,4 +190,6 @@ pub struct Mine {
     pub snooze: Option<Snooze>,
     /// What runs when a turn finishes.
     pub rule: Option<crate::when_done::DoneRule>,
+    /// The tab its panel was left on.
+    pub side: Option<crate::sessions_prefs::SideTab>,
 }

@@ -233,7 +233,7 @@ pub(super) fn group<'a>(app: &App, pair: &Pair, area: Rect, p: Palette) -> Eleme
     let room = (area.w * 0.6 / 7.0).max(12.0) as usize;
     let head = row![
         ui::icon_ink(&look, icons::COMPARE, ui::tokens::ICON_MD, Ink::Accent),
-        ui::line(&look, Role::Label, Ink::Text, "Compare"),
+        ui::line(&look, Role::Head, Ink::Text, "Compare"),
         container(ui::line(
             &look,
             Role::Body,

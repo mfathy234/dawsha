@@ -109,6 +109,11 @@ impl SideTab {
         }
     }
 
+    /// The tab a saved word names; Work is never saved.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|tab| tab.id() == id)
+    }
+
     /// The one word under the tab's icon.
     pub fn short(self) -> &'static str {
         match self {
@@ -215,7 +220,7 @@ pub fn read(object: &Map<String, Value>) -> SessionsPrefs {
         panel_tab: panel
             .and_then(|p| p.get("tab"))
             .and_then(Value::as_str)
-            .and_then(|id| SideTab::ALL.into_iter().find(|tab| tab.id() == id))
+            .and_then(SideTab::from_id)
             .unwrap_or_default(),
         chat_order: order(panel.and_then(|p| p.get("inventoryOrder"))),
         chat_folded: folded(panel.and_then(|p| p.get("inventoryFolded"))),

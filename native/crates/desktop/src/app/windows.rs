@@ -9,7 +9,7 @@ use crate::settings::{MiniBounds, Settings};
 use dawsha_core::ids::SessionId;
 use dawsha_system::{close_action, CloseAction, CloseBehavior};
 use iced::window;
-use iced::{Point, Task};
+use iced::{Point, Size, Task};
 use std::time::Duration;
 
 /// How long the Mini window rests before its place is written.
@@ -267,7 +267,11 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             if app.main_minimized {
                 return Task::none();
             }
-            app.window = size;
+            let around = app.paper.0;
+            app.window = Size::new(
+                (size.width - around.left - around.right).max(1.0),
+                (size.height - around.top - around.bottom).max(1.0),
+            );
             resize_all(app);
             super::title_bar::resized(app, id)
         }
@@ -549,3 +553,22 @@ fn set_mini_checked(open: bool) {
 
 #[cfg(not(windows))]
 fn set_mini_checked(_open: bool) {}
+
+/// Gives the page the room inside Notebook's coil or a board's frame, and measures the terminals again when that or their rows changed.
+pub(super) fn bind(app: &mut App) {
+    crate::ui::paper::lay(&app.settings);
+    let paper = (crate::ui::paper::insets(), crate::ui::paper::measure());
+    if app.paper == paper {
+        return;
+    }
+    let (old, new) = (app.paper.0, paper.0);
+    app.window.width += old.left + old.right - new.left - new.right;
+    app.window.height += old.top + old.bottom - new.top - new.bottom;
+    app.paper = paper;
+    resize_all(app);
+}
+
+/// A place in the window as a place on the page inside it.
+pub(super) fn on_page(app: &App, at: Point) -> Point {
+    Point::new(at.x - app.paper.0.left, at.y - app.paper.0.top)
+}

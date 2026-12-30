@@ -147,27 +147,27 @@ pub fn segmented<'a, M: Clone + 'a>(
         SegStyle::Accent => super::slide::Mark::Pill {
             fill: look.p.accent,
             edge: Color::TRANSPARENT,
-            radius: R_PILL,
+            radius: look.corners(R_PILL),
         },
         SegStyle::Tinted => super::slide::Mark::Pill {
             fill: look.accent_soft,
             edge: Color::TRANSPARENT,
-            radius: R_PILL,
+            radius: look.corners(R_PILL),
         },
         SegStyle::Quiet => super::slide::Mark::Pill {
             fill: look.p.pop,
             edge: look.sel_ring,
-            radius: R_PILL,
+            radius: look.corners(R_PILL),
         },
         SegStyle::Inset => super::slide::Mark::Pill {
             fill: look.tab_fill,
             edge: Color::TRANSPARENT,
-            radius: R_BADGE,
+            radius: look.corners(R_BADGE),
         },
         SegStyle::Soft => super::slide::Mark::Pill {
             fill: look.tab_fill,
             edge: Color::TRANSPARENT,
-            radius: R_PILL,
+            radius: look.corners(R_PILL),
         },
     };
     container(super::slide::slide(track, chosen, pill))

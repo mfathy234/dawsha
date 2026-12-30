@@ -19,6 +19,8 @@ pub const HELD_MAX: usize = 12;
 const FILE_MAX: u64 = 20 * 1024 * 1024;
 const SIDE_MAX: u32 = 10_000;
 const FULL: u32 = 1600;
+/// A picture the person can zoom into keeps more.
+const LARGE: u32 = 2560;
 /// The row's picture at twice its size on screen.
 const THUMB: (u32, u32) = (192, 120);
 
@@ -27,8 +29,20 @@ const THUMB: (u32, u32) = (192, 120);
 pub struct Shot {
     pub thumb: Handle,
     pub full: Handle,
-    /// How tall the larger one is for its width.
+    /// The larger one's size.
+    pub size: iced::Size,
+    /// How tall it is for its width.
     pub ratio: f32,
+}
+
+impl Shot {
+    /// The larger picture as a file's bytes.
+    pub fn encoded(&self) -> Option<bytes::Bytes> {
+        match &self.full {
+            Handle::Bytes(_, bytes) => Some(bytes.clone()),
+            _ => None,
+        }
+    }
 }
 
 /// One thing the agent tried.
@@ -84,8 +98,28 @@ pub struct Tries {
     pub compare: Option<CompareView>,
     /// What the person is being asked about removing: one title, or all of the session's.
     pub removing: Option<(SessionId, Option<String>)>,
+    /// The open one fills the window.
+    pub full: Option<Full>,
+    /// The picture last copied, while its button says so.
+    pub copied: Option<Copied>,
     /// The marks drawn on pictures.
     pub marking: Marking,
+}
+
+/// How a picture that fills the window is seen.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Full {
+    /// The picture from before the change.
+    pub before: bool,
+    pub lens: crate::ui::zoomed::Lens,
+}
+
+/// Which picture of which tried thing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copied {
+    pub session: SessionId,
+    pub title: String,
+    pub before: bool,
 }
 
 /// The compare dialog of one check.
@@ -209,6 +243,8 @@ impl Tries {
         };
         if let Some(title) = self.of(session).get(at).map(|t| t.title.clone()) {
             self.open = Some((session, title));
+            // The next picture shows all of itself first.
+            self.full = self.full.map(|_| Full::default());
         }
     }
 
@@ -362,8 +398,9 @@ pub(crate) fn allowed(path: &str, folder: &Path, temp: &Path) -> Result<PathBuf,
 
 /// Both sizes of the picture `path` names. Reads the disk: call it off the window's thread.
 pub(crate) fn shot(path: &str, folder: &Path, temp: &Path) -> Result<Shot, String> {
-    let picture = picture(path, folder, temp)?;
+    let picture = picture_of(path, folder, temp, LARGE)?;
     let small = thumb(&picture);
+    let size = iced::Size::new(picture.width() as f32, picture.height() as f32);
     let ratio = picture.height() as f32 / picture.width().max(1) as f32;
     let mut full = Cursor::new(Vec::new());
     picture
@@ -375,12 +412,17 @@ pub(crate) fn shot(path: &str, folder: &Path, temp: &Path) -> Result<Shot, Strin
     Ok(Shot {
         thumb: small,
         full: Handle::from_bytes(full.into_inner()),
+        size,
         ratio,
     })
 }
 
 /// The picture `path` names, shrunk to what a dialog shows. Reads the disk: call it off the window's thread.
 pub(crate) fn picture(path: &str, folder: &Path, temp: &Path) -> Result<DynamicImage, String> {
+    picture_of(path, folder, temp, FULL)
+}
+
+fn picture_of(path: &str, folder: &Path, temp: &Path, most: u32) -> Result<DynamicImage, String> {
     let file = allowed(path, folder, temp)?;
     let bad = || "The picture could not be read. Use a PNG, JPEG or WebP picture.".to_string();
     let about = std::fs::metadata(&file).map_err(|_| bad())?;
@@ -406,8 +448,8 @@ pub(crate) fn picture(path: &str, folder: &Path, temp: &Path) -> Result<DynamicI
     limits.max_image_height = Some(SIDE_MAX);
     reader.limits(limits);
     let picture = reader.decode().map_err(|_| bad())?;
-    Ok(if picture.width().max(picture.height()) > FULL {
-        picture.thumbnail(FULL, FULL)
+    Ok(if picture.width().max(picture.height()) > most {
+        picture.thumbnail(most, most)
     } else {
         picture
     })
@@ -465,6 +507,7 @@ mod tests {
             after: Shot {
                 thumb: picture.clone(),
                 full: picture,
+                size: iced::Size::new(1.0, 1.0),
                 ratio: 1.0,
             },
             picture: String::new(),

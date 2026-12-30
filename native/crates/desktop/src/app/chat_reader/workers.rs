@@ -347,6 +347,12 @@ impl ChatReader {
             let started = millis(session.started)
                 .ok_or_else(|| "A worker start time could not be read.".to_string())?;
             self.left = super::tail::READ_BUDGET;
+            let found = (
+                link.child_agent,
+                session.path.clone(),
+                Some(session.cwd.clone()),
+            );
+            self.found_log(&link.child_id, found);
             let log = self.track(&session.path, link.child_agent, Role::Worker)?;
             if let Some(parser) = &log.row {
                 rows.push(parser.row(&link.child_id, &session.cwd, started, alive));

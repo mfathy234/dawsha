@@ -9,6 +9,8 @@ pub enum Doing {
     #[default]
     Stands,
     Types,
+    /// In a huddle: leans in, and now and then says something with its hands.
+    Talks,
     /// One hand up.
     Asks,
     Sleeps,
@@ -199,6 +201,11 @@ fn eyes(out: &mut Blocks, at: &Place, kind: Kind, shut: bool) {
     }
 }
 
+/// Whose turn it is in a huddle: each has a clock of its own.
+fn speaks(time: f32) -> bool {
+    (time * 0.9).sin() > 0.35
+}
+
 /// The headset of a worker at work.
 fn headset(out: &mut Blocks, at: &Place, kind: Kind) {
     let (half, top) = match kind {
@@ -228,6 +235,11 @@ fn arms(out: &mut Blocks, at: &Place, limbs: &Limbs, pose: &Pose, step: f32) {
             z = 2.4;
             let down = (pose.time * 17.0 + side * 1.3).sin() > 0.0;
             y += if down { 0.8 } else { -0.3 };
+        } else if pose.doing == Doing::Talks {
+            z = 1.8;
+            if speaks(pose.time) {
+                y += 1.6 + (pose.time * 9.0 + side * 1.6).sin() * 1.3;
+            }
         } else if pose.doing == Doing::Asks && right {
             y += 6.0 + (pose.time * 7.0).sin() * 0.9;
             x += 1.4;
@@ -263,6 +275,13 @@ pub fn person(out: &mut Blocks, at: Place, kind: Kind, pose: &Pose) {
         trunk = trunk.leaning(0.1);
     } else if pose.doing == Doing::Types {
         trunk = trunk.nodding(0.1);
+    } else if pose.doing == Doing::Talks {
+        let nod = if speaks(pose.time) {
+            (pose.time * 8.0).sin() * 0.05
+        } else {
+            0.0
+        };
+        trunk = trunk.nodding(0.16 + nod);
     }
     body(out, &trunk, kind);
     eyes(out, &trunk, kind, sleeps || pose.blinks);
@@ -283,6 +302,25 @@ pub fn person(out: &mut Blocks, at: Place, kind: Kind, pose: &Pose) {
     }
     if pose.cup {
         cup(out, &at.moved(9.0, 6.0, 3.0));
+    }
+}
+
+/// The laptop somebody works on while they stand: low enough to leave their face free.
+pub fn laptop(out: &mut Blocks, at: &Place) {
+    const METAL: u32 = 0x6b_747d;
+    out.solid(at, [-4.0, 1.2, 6.0, 8.0, 0.6, 4.6], METAL);
+    let lid = at.moved(0.0, 1.7, 10.6).nodding(0.55);
+    out.solid(&lid, [-4.0, 0.0, -0.5, 8.0, 4.6, 0.6], METAL);
+    out.lit(&lid, [-3.5, 0.5, -0.62, 7.0, 3.7, 0.12], 0x18_302a);
+    let rows = [
+        (5.4, 0x5f_e0b0),
+        (4.1, 0x8f_b7ff),
+        (6.2, 0xf2_c14e),
+        (3.6, 0x5f_e0b0),
+    ];
+    for (row, (long, color)) in (0u8..).zip(rows) {
+        let up = 1.0 + f32::from(row) * 0.8;
+        out.lit(&lid, [-3.2, up, -0.7, long, 0.4, 0.1], color);
     }
 }
 

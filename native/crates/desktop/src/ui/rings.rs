@@ -45,7 +45,7 @@ struct Ring {
 /// A ring filled to `percent`.
 pub fn ring<'a, M: 'a>(look: &Look, percent: u8, stage: Stage) -> Element<'a, M> {
     let arc = match stage {
-        Stage::Ok => look.p.accent,
+        Stage::Ok => look.bar_ink(),
         Stage::Warn => look.p.needs,
         Stage::Danger => look.p.err,
     };

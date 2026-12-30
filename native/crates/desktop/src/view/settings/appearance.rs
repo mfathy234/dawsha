@@ -7,7 +7,7 @@ use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::news::{Place, Show};
 use crate::settings::{Accent, Theme};
-use crate::theme::lantern::{self, Change, Member, Tint};
+use crate::theme::lantern::{self, Change, Member, Tint, Writing};
 use crate::ui::{self, icons, Look, Role};
 use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
@@ -229,8 +229,18 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     } else {
         "Layers let the light through. Off gives plain, solid layers."
     };
-    vec![
-        toggle(
+    let stuff = Member::of(app.settings.theme).stuff();
+    let mut items = match stuff {
+        Some(ui::paper::Stuff::Paper) => notebook_items(app, look),
+        Some(_) => vec![toggle(
+            look,
+            "Frame",
+            Some("The board's frame around the window.".into()),
+            prefs.frame,
+            Some(send(SettingsMsg::Lantern(Change::Frame(!prefs.frame)))),
+        )
+        .icon(icons::DIM)],
+        None => vec![toggle(
             look,
             "Glass",
             Some(glass_hint.into()),
@@ -238,7 +248,9 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             (!ui::focus::high_contrast())
                 .then(|| send(SettingsMsg::Lantern(Change::Glass(!prefs.glass)))),
         )
-        .icon(icons::DIM),
+        .icon(icons::DIM)],
+    };
+    items.extend([
         tint_item(
             app,
             look,
@@ -255,6 +267,44 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             false,
         )
         .icon(icons::CIRCLE_HALF),
+    ]);
+    items
+}
+
+/// Notebook's own two rows: its coil, and what its terminals are written on.
+fn notebook_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let own = app.settings.lantern.notebook;
+    let set = |writing: Writing| send(SettingsMsg::Lantern(Change::Writing(writing)));
+    let at = Writing::ALL
+        .iter()
+        .position(|writing| *writing == own.writing)
+        .unwrap_or(0);
+    let step = |to: usize| Some(set(Writing::ALL[to % Writing::ALL.len()]));
+    let choices = Writing::ALL
+        .into_iter()
+        .map(|writing| ui::segment(writing.name(), own.writing == writing, set(writing)))
+        .collect();
+    vec![
+        toggle(
+            look,
+            "Spiral binding",
+            Some("The coil down the left edge of the window.".into()),
+            own.spiral,
+            Some(send(SettingsMsg::Lantern(Change::Spiral(!own.spiral)))),
+        )
+        .icon(icons::BOOK),
+        line(
+            look,
+            "Terminal paper",
+            Some("Lined paper gives each row more room, so fewer rows fit.".into()),
+            ui::segmented(look, ui::segmented::SegStyle::Tinted, false, choices),
+            Keys {
+                activate: step(at + 1),
+                back: step(at + Writing::ALL.len() - 1),
+                next: step(at + 1),
+            },
+        )
+        .icon(icons::CODE),
     ]
 }
 

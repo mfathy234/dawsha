@@ -104,6 +104,13 @@ features = [
     "HtmlCanvasElement",
 ]
 
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+]
+
 [target.'cfg(target_os = "linux")'.dependencies.mundy]
 version = "0.2"
 optional = true

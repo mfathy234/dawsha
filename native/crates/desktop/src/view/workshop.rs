@@ -5,9 +5,9 @@ use crate::app::workshop::{building, has_keys, WorkshopMsg};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
 use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP5};
-use crate::ui::{self, Choice, Ink, Kind, Look, Role};
+use crate::ui::{self, icons, Choice, Ink, Kind, Look, Role};
 use crate::workshop::facts::summary;
-use crate::workshop::{stage, Decor, Light, Room, Scenery, View, Who};
+use crate::workshop::{stage, Decor, Light, Room, Scenery, StageMsg, View, Who};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, row, stack};
 use iced::{Element, Length, Padding};
@@ -39,18 +39,27 @@ fn head<'a>(app: &App, look: &Look, rooms: &[Room], left: usize) -> Element<'a, 
     let walking = app.workshop.walking;
     let walk = ui::btn(
         look,
-        Kind::Primary,
+        Kind::Default,
         if walking { "Leave" } else { "Walk inside" },
     )
     .size(ui::Size::Md)
     .on_press(send(WorkshopMsg::Walk(!walking)));
+    let call = ui::btn(look, Kind::Primary, "Call everyone")
+        .icon(icons::DESK_BELL)
+        .size(ui::Size::Md)
+        .on_press(send(WorkshopMsg::Stage(StageMsg::Call)));
+    let back = ui::btn(look, Kind::Default, "Send everyone back")
+        .size(ui::Size::Md)
+        .on_press(send(WorkshopMsg::Stage(StageMsg::Leave)));
     let mut actions = row![ui::btn(look, Kind::Ghost, "Reset view")
         .size(ui::Size::Md)
         .on_press(send(WorkshopMsg::Reset))]
     .spacing(SP2)
     .align_y(Vertical::Center);
-    if !rooms.is_empty() {
-        actions = actions.push(walk);
+    if app.workshop.review.is_some() {
+        actions = actions.push(back);
+    } else if !rooms.is_empty() {
+        actions = actions.push(walk).push(call);
     }
     row![container(words).width(Length::Fill).clip(true), actions]
         .spacing(SP3)
@@ -125,6 +134,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
             None => 0.0,
         },
         keys: has_keys(app),
+        review: app.workshop.review.clone(),
         resets: app.workshop.resets,
     };
     let mut layers = stack![].width(Length::Fill).height(Length::Fill);

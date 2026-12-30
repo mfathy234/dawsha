@@ -55,7 +55,7 @@ pub(super) fn tab<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         .map(|p| ui::Choice::new(p.folder.clone(), ui::ltr(&p.name)))
         .collect();
     let pick = row![
-        ui::line(look, Role::Label, Ink::Text, "Project"),
+        ui::line(look, Role::Head, Ink::Text, "Project"),
         ui::select_field(
             look,
             choices,

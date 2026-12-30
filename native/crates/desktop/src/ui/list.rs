@@ -201,7 +201,8 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
             }
             Lead::Element(element) => content = content.push(element),
         }
-        let role = if r.strong {
+        // Words in a face of their own keep the printed size.
+        let role = if r.strong && r.font.is_none() {
             Role::CardTitle
         } else {
             Role::Label
@@ -563,13 +564,18 @@ pub fn menu_tab<'a, M: Clone + 'a>(
     } else {
         look.p.text2
     };
+    let role = if super::paper::on() {
+        Role::Nav
+    } else {
+        Role::Label
+    };
     let face = row![
         super::icon_sized(icon, ICON_MD, ink),
-        line(&look, Role::Label, Ink::Text2, label).color(ink),
+        line(&look, role, Ink::Text2, label).color(ink),
     ]
     .spacing(SP2)
     .align_y(Vertical::Center);
-    super::press::press(
+    let tab: Element<'a, M> = super::press::press(
         container(face)
             .height(Length::Fill)
             .align_y(Vertical::Center),
@@ -580,19 +586,28 @@ pub fn menu_tab<'a, M: Clone + 'a>(
     .on_press(on_press)
     .style(move |_, status| iced::widget::button::Style {
         background: Some(Background::Color(match status {
-            _ if chosen => look.accent_soft,
+            _ if chosen => look.marked_fill(look.accent_soft),
             iced::widget::button::Status::Hovered => look.hover,
             iced::widget::button::Status::Pressed => look.press,
             _ => Color::TRANSPARENT,
         })),
         text_color: look.p.text,
-        border: Border {
-            radius: R_PILL.into(),
-            ..Border::default()
+        border: if chosen {
+            look.chosen()
+        } else {
+            Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            }
         },
         ..iced::widget::button::Style::default()
     })
-    .into()
+    .into();
+    if chosen {
+        look.marked_row(tab, H_LG)
+    } else {
+        tab
+    }
 }
 
 /// A settings panel: rows in one card.

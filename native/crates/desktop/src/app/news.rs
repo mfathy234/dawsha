@@ -446,6 +446,13 @@ pub(super) fn at_work(app: &App, session: u64) -> Vec<Helper> {
     found.iter().map(helper).collect()
 }
 
+/// The id a helper has in the logs, from the short key of the workshop.
+pub(super) fn helper_id(app: &App, session: u64, key: u64) -> Option<String> {
+    let mut found = app.news.helpers.get(&session)?.iter();
+    let each = found.find(|each| crate::workshop::facts::key_of(&each.id) == key)?;
+    Some(each.id.clone())
+}
+
 fn running(app: &App) -> usize {
     let helpers = app.news.helpers.values().flatten();
     helpers

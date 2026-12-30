@@ -420,7 +420,10 @@ fn example(app: &mut App, kind: &str) -> Task<Msg> {
     let lock = "lock".to_owned();
     match kind {
         "sessions" => {
-            app.settings.sessions.panel_tab = crate::sessions_prefs::SideTab::Work;
+            let focused = app.focused;
+            if let Some(pane) = app.panes.get_mut(focused) {
+                pane.mine.side = Some(crate::sessions_prefs::SideTab::Work);
+            }
             app.panel.open = true;
         }
         "morning" => app.orch.morning = Some(run),

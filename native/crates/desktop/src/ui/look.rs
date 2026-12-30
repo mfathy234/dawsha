@@ -120,6 +120,10 @@ pub struct Look {
     pub second_key: Color,
     /// The translucent layers, on Lantern while glass and light are on.
     pub glass: Option<Glass>,
+    /// Notebook's pen line; see [`Look::edge`].
+    pub outline: Option<Color>,
+    /// What a theme that looks like a thing is made of.
+    pub stuff: Option<super::paper::Stuff>,
 }
 
 impl Look {
@@ -199,6 +203,8 @@ impl Look {
             key: p.accent,
             second_key: p.needs,
             glass: None,
+            outline: None,
+            stuff: None,
         };
         let look = match p.lantern {
             Some(lantern) => look.lanterned(lantern),
@@ -214,7 +220,15 @@ impl Look {
     /// The Lantern themes: the two chosen colours as drawn, hairline edges and neutral washes.
     fn lanterned(self, l: Lantern) -> Self {
         let p = self.p;
+        // Notebook marks things as a highlighter does, so its tints are stronger.
+        let stuff = l.member.stuff();
+        let (marked, lit) = match (stuff, self.light) {
+            (Some(super::paper::Stuff::Paper), false) => (38.0, 48.0),
+            _ => (18.0, 26.0),
+        };
         let look = Self {
+            outline: l.outline,
+            stuff,
             glass: l.glass,
             key: l.key,
             second_key: l.second_key,
@@ -233,8 +247,8 @@ impl Look {
             pane_ring: alpha(l.wash, if self.light { 20.0 } else { 14.0 }),
             needs_ring: p.needs,
             accent_ink: l.accent_ink,
-            accent_soft: look.soft(l.key, 18.0),
-            accent_soft_hover: look.soft(l.key, 26.0),
+            accent_soft: look.soft(l.key, marked),
+            accent_soft_hover: look.soft(l.key, lit),
             needs_ink: l.second_ink,
             needs_soft: look.soft(l.second_key, 16.0),
             danger_soft: look.soft(p.err, 14.0),
@@ -244,6 +258,25 @@ impl Look {
             on_danger_fill: if self.light { WHITE } else { p.well },
             shadow: if self.light { rgb(40, 60, 50) } else { BLACK },
             ..look
+        }
+        .marked()
+    }
+
+    /// On Cork board what is chosen is marked in yellow, like the notes.
+    fn marked(self) -> Self {
+        if self.stuff != Some(super::paper::Stuff::Cork) {
+            return self;
+        }
+        let (mark, lit) = if self.light {
+            (rgb(255, 240, 168), rgb(255, 230, 130))
+        } else {
+            (rgb(87, 73, 28), rgb(104, 88, 36))
+        };
+        Self {
+            tab_fill: mark,
+            accent_soft: mark,
+            accent_soft_hover: lit,
+            ..self
         }
     }
 
@@ -286,6 +319,9 @@ impl Look {
 
     /// The fill of the side panel: the chrome layer on glass, a card otherwise.
     pub fn panel_fill(&self) -> Color {
+        if self.paper() {
+            return self.p.surface;
+        }
         self.glass.map_or(self.p.surface, |glass| glass.chrome)
     }
 
@@ -298,6 +334,7 @@ impl Look {
     fn contrasted(self) -> Self {
         let edge = mix(self.p.text, self.p.surface, 60.0);
         Self {
+            outline: self.outline.map(|_| edge),
             line: edge,
             line_strong: edge,
             ring: edge,

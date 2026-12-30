@@ -55,6 +55,10 @@ pub struct Worker {
     /// The steps of its to-do list.
     pub done: usize,
     pub total: usize,
+    /// Notes it added since Dawsha was opened.
+    pub notes: usize,
+    /// Whether the person is busy with it: its terminal is open here, or words they typed wait in it.
+    pub kept: bool,
     /// Helpers at work for it now, who share its room.
     pub helpers: Vec<Helper>,
 }

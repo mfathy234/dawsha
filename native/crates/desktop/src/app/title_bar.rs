@@ -48,6 +48,7 @@ fn wanted(settings: &crate::settings::Settings) -> Option<Buttons> {
     settings.merged_title_bar.then_some(Buttons {
         width: BUTTON as u16,
         height: height(settings.appearance.framed()) as u16,
+        inset: crate::ui::paper::insets().right as u16,
     })
 }
 

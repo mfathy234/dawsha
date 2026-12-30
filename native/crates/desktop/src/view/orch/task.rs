@@ -208,7 +208,7 @@ fn files<'a>(look: &Look, paths: &[String]) -> Element<'a, Msg> {
 fn steps<'a>(look: &Look, task: &Task) -> Element<'a, Msg> {
     let mut list = Column::new()
         .spacing(SP2)
-        .push(ui::tc(look, Role::Label, Ink::Text, "Steps"));
+        .push(ui::tc(look, Role::Head, Ink::Text, "Steps"));
     let working = matches!(task.state, TaskState::Working | TaskState::Checking);
     let current = task.steps.iter().position(|s| !s.done);
     for (at, step) in task.steps.iter().enumerate().take(LISTED) {
@@ -249,7 +249,7 @@ fn steps<'a>(look: &Look, task: &Task) -> Element<'a, Msg> {
 fn checks<'a>(look: &Look, run: &Run, task: &Task) -> Element<'a, Msg> {
     let ran = !task.checks.is_empty();
     let head = row![
-        ui::tc(look, Role::Label, Ink::Text, "Done means").width(Length::Fill),
+        ui::tc(look, Role::Head, Ink::Text, "Done means").width(Length::Fill),
         ui::tc(
             look,
             Role::Secondary,

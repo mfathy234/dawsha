@@ -4,6 +4,7 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::care::CareMsg;
+use dawsha_desktop::app::sessions::SessionsMsg;
 use dawsha_desktop::app::sidebar::SidebarMsg;
 use dawsha_desktop::app::{apply, update, App, Msg};
 use dawsha_desktop::settings::{self, Settings};
@@ -57,8 +58,12 @@ fn a_rename_survives_a_restart_of_the_window() {
     );
     act(&mut first, CareMsg::RenameSave);
     assert_eq!(first.panes[0].name, "فواتير refactor");
+    let checks = dawsha_desktop::sessions_prefs::SideTab::Checks;
+    drop(update(&mut first, Msg::Sessions(SessionsMsg::Tab(checks))));
 
     let (saved, warnings) = settings::parse(&settings::to_json(&first.settings));
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(window(saved).panes[0].name, "فواتير refactor");
+    let second = window(saved);
+    assert_eq!(second.panes[0].name, "فواتير refactor");
+    assert_eq!(second.side_tab(), checks);
 }

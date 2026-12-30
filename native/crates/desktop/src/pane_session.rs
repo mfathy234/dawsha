@@ -197,7 +197,9 @@ fn holders_of(
     let asked: Vec<(String, Vec<u32>)> = unknown
         .take(HOLDERS_ASKED)
         .filter_map(|one| {
-            let (path, _) = paths.iter().find(|(_, kept)| kept.id == one.id)?;
+            let (path, _) = paths
+                .iter()
+                .find(|(_, kept)| kept.as_ref().is_ok_and(|kept| kept.id == one.id))?;
             let pids = dawsha_winsafe::file_holders(path)?;
             (!pids.is_empty()).then(|| (one.id.clone(), pids))
         })
@@ -444,14 +446,39 @@ pub fn read_claude_files_with(dir: &Path, running: impl Fn(u32) -> bool) -> Vec<
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
-    entries
+    let mut known = known_files().lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = HashSet::new();
+    let files = entries
         .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("json"))
-        .filter_map(|path| fs::read_to_string(path).ok())
-        .filter_map(|text| parse_claude_file(&text))
+        .map(|entry| (entry.path(), entry.metadata()))
+        .filter(|(path, _)| path.extension().and_then(|e| e.to_str()) == Some("json"))
+        .filter_map(|(path, data)| {
+            seen.insert(path.clone());
+            let data = data.ok()?;
+            let stamp = (data.len(), data.modified().ok()?);
+            if let Some((_, file)) = known.get(&path).filter(|(at, _)| *at == stamp) {
+                return file.clone();
+            }
+            let file = parse_claude_file(&fs::read_to_string(&path).ok()?);
+            // A link says nothing about when the file behind it changed.
+            if data.is_file() {
+                known.insert(path, (stamp, file.clone()));
+            }
+            file
+        })
         .filter(|file| running(file.pid))
-        .collect()
+        .collect();
+    known.retain(|path, _| path.parent() != Some(dir) || seen.contains(path));
+    files
+}
+
+type KnownFiles = HashMap<PathBuf, ((u64, SystemTime), Option<ClaudeFile>)>;
+
+/// What each Claude Code session file said at the size and time it had then. They pile up by the hundred and hardly
+/// ever change, so a scan opens only the ones that did.
+fn known_files() -> &'static Mutex<KnownFiles> {
+    static KNOWN: OnceLock<Mutex<KnownFiles>> = OnceLock::new();
+    KNOWN.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Parses one Claude Code session file; None when it lacks a pid or a folder.
@@ -503,7 +530,17 @@ fn proc_start_ms(value: &Value) -> Option<i64> {
     }
 }
 
-type RolloutCache = HashMap<PathBuf, Rollout>;
+/// What each log's start said. A start that said nothing is kept with the log's size then: it is read again only while
+/// a longer log could still say more.
+pub type RolloutCache = HashMap<PathBuf, Result<Rollout, u64>>;
+
+fn remembered(cache: &RolloutCache, path: &Path, size: u64) -> Option<Option<Rollout>> {
+    match cache.get(path)? {
+        Ok(rollout) => Some(Some(rollout.clone())),
+        Err(at) if *at == size || *at >= META_LINE_BYTES => Some(None),
+        Err(_) => None,
+    }
+}
 
 /// Rollout facts that never change once written, kept between two scans so a 2-second scan does not reopen every file.
 fn shared_cache() -> &'static Mutex<RolloutCache> {
@@ -531,16 +568,17 @@ pub fn read_codex_rollouts(home: &Path, now_ms: i64, cache: &mut RolloutCache) -
         .filter(|(_, modified, _)| recent(*modified, now_ms))
         .filter_map(|(path, _, size)| {
             seen.insert(path.clone());
-            if let Some(known) = cache.get(&path) {
-                return Some(known.clone());
+            if let Some(known) = remembered(cache, &path, size) {
+                return known;
             }
             let head = read_range(&path, 0, META_LINE_BYTES.min(size)).ok()?;
-            let rollout = codex_rollout(head.lines().next()?)?;
-            cache.insert(path, rollout.clone());
-            Some(rollout)
+            let rollout = head.lines().next().and_then(codex_rollout);
+            cache.insert(path, rollout.clone().ok_or(size));
+            rollout
         })
         .collect();
-    cache.retain(|path, _| seen.contains(path));
+    // The other agent's logs are in here too, and are not this pass's to forget.
+    cache.retain(|path, _| !path.starts_with(home) || seen.contains(path));
     rollouts
 }
 
@@ -577,15 +615,15 @@ pub fn read_agy_rollouts(home: &Path, now_ms: i64, cache: &mut RolloutCache) -> 
                 .join("logs")
                 .join("transcript.jsonl");
             seen.insert(path.clone());
-            if let Some(known) = cache.get(&path) {
+            if let Some(Ok(known)) = cache.get(&path) {
                 return Some(known.clone());
             }
             let rollout = agy_rollout(&path, entry, now_ms)?;
-            cache.insert(path, rollout.clone());
+            cache.insert(path, Ok(rollout.clone()));
             Some(rollout)
         })
         .collect();
-    cache.retain(|path, _| seen.contains(path));
+    cache.retain(|path, _| !path.starts_with(home) || seen.contains(path));
     rollouts
 }
 

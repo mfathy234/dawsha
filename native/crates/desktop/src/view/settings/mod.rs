@@ -331,7 +331,7 @@ fn body<'a>(app: &'a App, p: Palette) -> Column<'a, Msg> {
     let marked = !query.is_empty() && !search::heading_matches(query, app.settings_section);
     let mut column = column![].spacing(ui::tokens::SP7);
     let mut position = 0;
-    for block in blocks(app, p) {
+    for (place, block) in blocks(app, p).into_iter().enumerate() {
         match block {
             Block::Free(element) => column = column.push(element),
             Block::Stops(presses) => position += presses.len(),
@@ -364,7 +364,10 @@ fn body<'a>(app: &'a App, p: Palette) -> Column<'a, Msg> {
                 }
                 if !rows.is_empty() {
                     let card = ui::panel(&look, rows);
-                    column = column.push(ui::pref_group(&look, title, hint, card));
+                    let group = container(ui::pref_group(&look, title, hint, card));
+                    // Named, so the page can stay where it is when a group over this one grows.
+                    let name = format!("group:{:?}:{place}:{title}", app.settings_section);
+                    column = column.push(group.id(iced::widget::Id::from(name)));
                 }
             }
         }
@@ -419,6 +422,7 @@ pub(super) fn settings_page(app: &App, p: Palette) -> Element<'_, Msg> {
             .into()
     };
     let scroll = ui::settings_scroll(&look, scroll_id(), centred(section));
+    let scroll = ui::steady(scroll_id(), scroll);
     // Over the scroll area, so it is seen wherever the page stands.
     let failed = app.settings_screen.error.as_ref().map(|error| {
         let callout = ui::callout(&look, ui::Severity::Error, error.clone(), None);

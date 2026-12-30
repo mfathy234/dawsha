@@ -19,9 +19,13 @@ const LIST_ROOM: f32 = 200.0;
 /// What the open sidebar holds besides the rows of pages and the list.
 fn around_list(app: &App) -> f32 {
     let head = SP2 + HEAD_ROW + NEW_PILL + 1.0 + NAV_ROW + 1.0 + SP1;
+    head + super::HEAD + 1.0 + super::FOOT + foot(app)
+}
+
+/// The rows under the list in the Sidebar frame: Settings, and the account when one is known.
+pub(super) fn foot(app: &App) -> f32 {
     let account = usize::from(top_bar::account_name(app).is_some());
-    let foot = 1.0 + 2.0 * SP1 + (1 + account) as f32 * NAV_ROW;
-    head + super::HEAD + 1.0 + super::FOOT + foot
+    1.0 + 2.0 * SP1 + (1 + account) as f32 * NAV_ROW
 }
 
 /// What the rail holds besides the marks of pages: its other marks, the dividers and the gaps between.

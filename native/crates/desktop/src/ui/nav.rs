@@ -24,6 +24,15 @@ pub struct NavEntry<M> {
     pub count: usize,
 }
 
+/// The role of a page's name; the open page's is handwritten on Notebook.
+pub fn word(current: bool) -> Role {
+    if current && super::paper::on() {
+        Role::Name
+    } else {
+        Role::Label
+    }
+}
+
 /// The most room a page's number takes, with the gap before it.
 pub const COUNT_ROOM: f32 = 30.0;
 
@@ -57,7 +66,7 @@ pub fn nav<'a, M: Clone + 'a>(
             (!current && entry.count > 0).then(|| page_count(&look, Tone::Neutral, entry.count));
         let counted = count.is_some();
         let lead: Element<'a, M> = if words {
-            plain(Role::Label, entry.label).into()
+            plain(word(current), entry.label).into()
         } else {
             super::icon_sized(entry.icon, ICON_MD, ink)
         };
@@ -108,11 +117,25 @@ pub fn nav<'a, M: Clone + 'a>(
     if let Some(after) = after {
         strip = strip.push(after);
     }
-    let pill = super::slide::Mark::Pill {
-        // Soft, so the solid accent is left to the page's main button.
-        fill: look.accent_soft,
-        edge: Color::TRANSPARENT,
-        radius: R_PILL,
+    use super::paper::Stuff;
+    let pill = match look.stuff {
+        Some(Stuff::Slate) => super::slide::Mark::Line {
+            color: look.accent_ink,
+        },
+        stuff => super::slide::Mark::Pill {
+            // Soft, so the solid accent is left to the page's main button.
+            fill: look.accent_soft,
+            edge: match stuff {
+                Some(Stuff::Paper) => look.edge().0,
+                _ => Color::TRANSPARENT,
+            },
+            // A note stuck on Cork board's bar has corners.
+            radius: if stuff == Some(Stuff::Cork) {
+                2.0.into()
+            } else {
+                look.corners(R_PILL)
+            },
+        },
     };
     let strip = super::slide::slide(strip, chosen, pill);
     container(strip)

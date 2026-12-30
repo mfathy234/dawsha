@@ -137,7 +137,7 @@ fn element(out: &mut String, item: &Item, colors: &Colors) {
             "<text x=\"{:.1}\" y=\"{:.1}\" font-family=\"{}, {}\" font-size=\"{WORDS_SIZE}\" font-weight=\"500\" fill=\"{color}\">{}</text>",
             at[0],
             at[1],
-            family(fonts::ui()),
+            family(fonts::printed()),
             family(fonts::arabic()),
             escape(s)
         ),

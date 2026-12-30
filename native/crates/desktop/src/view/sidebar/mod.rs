@@ -323,6 +323,7 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
         ui::btn(&look, ui::Kind::Ghost, "Add project")
             .icon(icons::PLUS)
             .size(ui::Size::Sm)
+            .among_names()
             .on_press(Msg::PickFolder),
         ui::btn(
             &look,
@@ -334,6 +335,7 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
             "Manage"
         )
         .size(ui::Size::Sm)
+        .among_names()
         .on_press(if manage {
             Msg::Sessions(crate::app::sessions::SessionsMsg::Open)
         } else {
@@ -363,6 +365,50 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
         content
     };
     ui::frame::column_surface(&look, ui::tokens::SIDEBAR, content)
+}
+
+/// Where the parts of the page are, for the themes that draw a page under them: Notebook's rules, on which the list's
+/// rows stand, and Cork board's sheets.
+pub(super) fn ruled(app: &App) -> ui::paper::Page {
+    use crate::app::Layout;
+    let framed = app.settings.appearance.framed();
+    let alone = app.show_settings || (app.layout == Layout::Files && !framed);
+    let terminals = !app.show_settings
+        && app.recording_replay.is_none()
+        && app.orch.open.is_none()
+        && app.orch.morning.is_none()
+        && matches!(
+            app.layout,
+            Layout::Grid | Layout::Focus | Layout::Panel | Layout::Chat
+        )
+        && app.panes.iter().any(|pane| pane.mine.snooze.is_none());
+    let shown = app.visible();
+    ui::paper::Page {
+        top: if framed { 0.0 } else { ui::tokens::TOP_BAR },
+        side: if alone { 0.0 } else { app.sidebar_width() },
+        first: list_top(app) + HEAD,
+        // Without the list there is nothing to rule: the end is above the start.
+        list: if alone {
+            (0.0, f32::MAX)
+        } else {
+            (list_top(app), under_list(app))
+        },
+        scrolled: if alone || app.sidebar_folded() {
+            0.0
+        } else {
+            app.sidebar.scroll
+        },
+        sheet: !terminals,
+        tabs: match shown.first() {
+            Some((_, rect)) if terminals && crate::app::sessions::single(app.layout) => rect.y,
+            _ => 0.0,
+        },
+        panel: if app.drawer_shown() && !alone && app.recording_replay.is_none() {
+            ui::tokens::SIDE_PANEL
+        } else {
+            0.0
+        },
+    }
 }
 
 fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
@@ -412,6 +458,16 @@ pub(super) fn list_top(app: &App) -> f32 {
     } else {
         ui::tokens::TOP_BAR
     }
+}
+
+/// How much room is under the list of projects.
+fn under_list(app: &App) -> f32 {
+    let rows = if app.settings.appearance.framed() {
+        frame::foot(app)
+    } else {
+        0.0
+    };
+    1.0 + FOOT + rows
 }
 
 /// Where a menu opened from row `at` hangs: just under the row.

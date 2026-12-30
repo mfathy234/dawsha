@@ -73,7 +73,11 @@ pub fn composer<'a, M: Clone + 'a>(
         })
         .style(move |_| container::Style {
             background: Some(Background::Color(look.p.surface)),
-            border: iced::border::rounded(R_CARD),
+            border: if look.paper() {
+                look.outlined(R_CARD)
+            } else {
+                iced::border::rounded(R_CARD)
+            },
             shadow: super::card::card_style(&look).shadow,
             ..container::Style::default()
         })

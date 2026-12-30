@@ -233,7 +233,7 @@ pub fn side_card<'a, M: Clone + 'a>(
     tabs: Element<'a, M>,
     body: Element<'a, M>,
 ) -> Element<'a, M> {
-    let (surface, ring) = (look.p.surface, look.ring);
+    let (surface, edge) = (look.p.surface, look.ringed(R_CARD));
     let col = iced::widget::column![
         container(head)
             .height(Length::Fixed(44.0))
@@ -257,20 +257,24 @@ pub fn side_card<'a, M: Clone + 'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(1)
-        .style(move |_| filled(surface, R_CARD, Some(ring)))
+        .style(move |_| container::Style {
+            border: edge,
+            ..filled(surface, R_CARD, None)
+        })
         .into()
 }
 
 /// A card surface for the folded panel's rail and the board's peek.
 pub fn plain_card<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    let (surface, ring, ink) = (look.p.surface, look.ring, look.p.term_fg);
+    let (surface, edge, ink) = (look.p.surface, look.ringed(R_CARD), look.p.term_fg);
     container(content)
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(1)
         .style(move |_| container::Style {
             text_color: Some(ink),
-            ..filled(surface, R_CARD, Some(ring))
+            border: edge,
+            ..filled(surface, R_CARD, None)
         })
         .into()
 }

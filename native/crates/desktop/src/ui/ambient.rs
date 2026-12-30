@@ -263,15 +263,20 @@ fn picture_of(key: Key) -> Handle {
 pub fn ground<'a, M: 'a>(
     look: &Look,
     scene: Scene,
+    page: super::paper::Page,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
     // The same two layers on every theme, so that choosing Lantern never rebuilds the page over them.
     let under = if look.lit() {
-        light(look, scene, 0.0)
+        Element::new(Ambient {
+            thing: thing(look, Some(page)),
+            ..Ambient::of(look, scene, 0.0)
+        })
     } else {
         Element::new(Ambient {
             picture: None,
             radius: 0.0,
+            thing: None,
         })
     };
     let page = stack![under, content.into()]
@@ -285,17 +290,34 @@ pub fn ground<'a, M: 'a>(
 
 /// The light of `scene` alone, filling its area, its corners rounded by `radius`.
 pub fn light<'a, M: 'a>(look: &Look, scene: Scene, radius: f32) -> Element<'a, M> {
-    let key = Key::of(look, scene);
-    Element::new(Ambient {
-        picture: Some((key, picture_of(key))),
-        radius,
+    Element::new(Ambient::of(look, scene, radius))
+}
+
+fn thing(look: &Look, page: Option<super::paper::Page>) -> Option<super::paper::Ground> {
+    look.stuff.map(|stuff| super::paper::Ground {
+        stuff,
+        light: look.light,
+        page,
     })
+}
+
+impl Ambient {
+    fn of(look: &Look, scene: Scene, radius: f32) -> Ambient {
+        let key = Key::of(look, scene);
+        Ambient {
+            picture: Some((key, picture_of(key))),
+            radius,
+            thing: thing(look, None),
+        }
+    }
 }
 
 struct Ambient {
     radius: f32,
     /// The picture to show; nothing on a theme without the light.
     picture: Option<(Key, Handle)>,
+    /// What lies over it on a theme that looks like a thing.
+    thing: Option<super::paper::Ground>,
 }
 
 #[derive(Default)]
@@ -397,7 +419,7 @@ impl<M> Widget<M, Theme, Renderer> for Ambient {
         _style: &renderer::Style,
         layout: Layout<'_>,
         _cursor: mouse::Cursor,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
@@ -417,6 +439,9 @@ impl<M> Widget<M, Theme, Renderer> for Ambient {
                 paint(shown, fade.interpolate(0.0, 1.0, Instant::now()));
             }
             _ => paint(shown, 1.0),
+        }
+        if let Some(thing) = self.thing {
+            thing.draw(renderer, bounds, *viewport, self.radius);
         }
     }
 }

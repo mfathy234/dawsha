@@ -119,6 +119,12 @@ pub enum Theme {
     FoldLight,
     Crystal,
     CrystalLight,
+    Notebook,
+    NotebookLight,
+    Chalkboard,
+    ChalkboardLight,
+    Corkboard,
+    CorkboardLight,
     GridDark,
     DawshaCards,
     GraphiteCards,
@@ -140,7 +146,7 @@ pub enum Theme {
 
 impl Theme {
     /// Every theme in the appearance picker, in display order.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 45] = [
         Self::Lantern,
         Self::LanternLight,
         Self::Harbor,
@@ -163,6 +169,12 @@ impl Theme {
         Self::FoldLight,
         Self::Crystal,
         Self::CrystalLight,
+        Self::Notebook,
+        Self::NotebookLight,
+        Self::Chalkboard,
+        Self::ChalkboardLight,
+        Self::Corkboard,
+        Self::CorkboardLight,
         Self::GridDark,
         Self::DawshaCards,
         Self::GraphiteCards,
@@ -207,6 +219,12 @@ impl Theme {
             Self::FoldLight => "fold-light",
             Self::Crystal => "crystal",
             Self::CrystalLight => "crystal-light",
+            Self::Notebook => "notebook",
+            Self::NotebookLight => "notebook-light",
+            Self::Chalkboard => "chalkboard",
+            Self::ChalkboardLight => "chalkboard-light",
+            Self::Corkboard => "cork-board",
+            Self::CorkboardLight => "cork-board-light",
             Self::GridDark => "grid-dark",
             Self::DawshaCards => "dawsha-cards",
             Self::GraphiteCards => "graphite-cards",
@@ -252,6 +270,12 @@ impl Theme {
             Self::FoldLight => "Fold Light",
             Self::Crystal => "Crystal",
             Self::CrystalLight => "Crystal Light",
+            Self::Notebook => "Notebook",
+            Self::NotebookLight => "Notebook Light",
+            Self::Chalkboard => "Chalkboard",
+            Self::ChalkboardLight => "Chalkboard Light",
+            Self::Corkboard => "Cork board",
+            Self::CorkboardLight => "Cork board Light",
             Self::GridDark => "Dawsha",
             Self::DawshaCards => "Dawsha Cards",
             Self::GraphiteCards => "Graphite Cards",
@@ -287,6 +311,9 @@ impl Theme {
                 | Self::GlacierLight
                 | Self::FoldLight
                 | Self::CrystalLight
+                | Self::NotebookLight
+                | Self::ChalkboardLight
+                | Self::CorkboardLight
                 | Self::DawshaDaylight
                 | Self::DawshaDaylightDark
                 | Self::Paper
@@ -323,6 +350,12 @@ impl Theme {
             "fold-light" => Self::FoldLight,
             "crystal" => Self::Crystal,
             "crystal-light" => Self::CrystalLight,
+            "notebook" => Self::Notebook,
+            "notebook-light" => Self::NotebookLight,
+            "chalkboard" => Self::Chalkboard,
+            "chalkboard-light" => Self::ChalkboardLight,
+            "cork-board" => Self::Corkboard,
+            "cork-board-light" => Self::CorkboardLight,
             "grid-dark" | "Dark" | "dark" => Self::GridDark,
             "dawsha-cards" => Self::DawshaCards,
             "graphite-cards" => Self::GraphiteCards,
@@ -370,6 +403,12 @@ impl Theme {
                 | Self::FoldLight
                 | Self::Crystal
                 | Self::CrystalLight
+                | Self::Notebook
+                | Self::NotebookLight
+                | Self::Chalkboard
+                | Self::ChalkboardLight
+                | Self::Corkboard
+                | Self::CorkboardLight
         )
     }
 

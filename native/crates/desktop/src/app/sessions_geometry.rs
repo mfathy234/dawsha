@@ -10,8 +10,13 @@ use crate::theme::{GAP, PANE_PAD};
 
 impl App {
     /// The tab the panel shows: Work has nothing to show without the Orchestrator, so In this chat stands in for it.
-    pub(crate) fn side_tab(&self) -> SideTab {
-        match self.settings.sessions.panel_tab {
+    /// Every session keeps the one it was left on.
+    pub fn side_tab(&self) -> SideTab {
+        let tab = match self.panes.get(self.focused) {
+            Some(pane) => pane.mine.side.unwrap_or_default(),
+            None => self.settings.sessions.panel_tab,
+        };
+        match tab {
             SideTab::Work
                 if self.orch_run_here().is_none() && !self.settings.orchestrator.enabled =>
             {

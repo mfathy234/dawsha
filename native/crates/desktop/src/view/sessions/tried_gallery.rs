@@ -1,10 +1,10 @@
 //! One tried thing shown large, before and after, with the way to the others.
 
-use super::tried::{mockup_button, remove_button, send};
+use super::tried::{copy_button, mockup_button, remove_button, send};
 use crate::app::turns::{MarkupMsg, TriedMsg, TurnMsg};
 use crate::app::{App, Msg};
 use crate::markup::Which;
-use crate::tried::{Shot, Tried};
+use crate::tried::{Copied, Shot, Tried};
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
 use dawsha_core::ids::SessionId;
 use iced::widget::{column, container, image, row, Column, Row, Space};
@@ -12,7 +12,7 @@ use iced::{Alignment, ContentFit, Element, Length};
 
 const WIDE: f32 = 1040.0;
 /// The dialog without its picture and the strip.
-const AROUND: f32 = 430.0;
+const AROUND: f32 = 438.0;
 /// What went wrong and what the agent did; the same height for every picture, so the buttons stay where they are.
 const DETAILS_TALL: f32 = 128.0;
 const PICTURE_LEAST: f32 = 120.0;
@@ -35,7 +35,8 @@ pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'
     let strip_shown = count > 1 && room - STRIP_TALL >= PICTURE_LEAST;
     let strip_tall = if strip_shown { STRIP_TALL } else { 0.0 };
     let tall = (room - strip_tall).clamp(PICTURE_LEAST, PICTURE_MOST);
-    let mut body = column![pictures(look, tried, at, count, tall)].spacing(ui::tokens::SP4);
+    let mut body =
+        column![pictures(app, look, session, (at, count), tall)].spacing(ui::tokens::SP4);
     if strip_shown {
         body = body.push(strip(look, session, app.turns.tries.of(session), at));
     }
@@ -80,13 +81,33 @@ fn head<'a>(look: &Look, tried: &Tried, at: usize, count: usize) -> Element<'a, 
     .into()
 }
 
-fn large<'a>(look: &Look, label: &'static str, shot: &Shot, tall: f32) -> Element<'a, Msg> {
+fn large<'a>(
+    look: &Look,
+    label: &'static str,
+    shot: &Shot,
+    tall: f32,
+    (before, copy): (bool, Element<'a, Msg>),
+) -> Element<'a, Msg> {
     let picture = image(shot.full.clone())
         .width(Length::Fill)
         .height(Length::Fixed(tall))
         .content_fit(ContentFit::ScaleDown);
+    let full = || send(TriedMsg::Full(Some(before)));
+    let picture = iced::widget::mouse_area(picture)
+        .interaction(iced::mouse::Interaction::ZoomIn)
+        .on_press(full());
+    let fill = ui::icon_btn(
+        look,
+        icons::MAXIMIZE,
+        "Full screen (F)",
+        IconSize::Sm,
+        false,
+        Some(full()),
+    );
     column![
-        ui::line(look, Role::Label, Ink::Text, label),
+        row![ui::line(look, Role::Label, Ink::Text, label), copy, fill]
+            .spacing(ui::tokens::SP1)
+            .align_y(Alignment::Center),
         ui::card::slab(look, picture).padding(ui::tokens::SP2),
     ]
     .spacing(ui::tokens::SP2)
@@ -95,17 +116,32 @@ fn large<'a>(look: &Look, label: &'static str, shot: &Shot, tall: f32) -> Elemen
 }
 
 fn pictures<'a>(
+    app: &App,
     look: &Look,
-    tried: &Tried,
-    at: usize,
-    count: usize,
+    session: SessionId,
+    (at, count): (usize, usize),
     tall: f32,
 ) -> Element<'a, Msg> {
-    let after = large(look, "After", &tried.after, tall);
+    let Some((_, tried)) = app.turns.tries.opened() else {
+        return Space::new().into();
+    };
+    let copy = |before| {
+        let title = tried.title.clone();
+        let which = Copied {
+            session,
+            title,
+            before,
+        };
+        copy_button(app, look, which)
+    };
+    let after = large(look, "After", &tried.after, tall, (false, copy(false)));
     let pair: Element<'a, Msg> = match &tried.before {
-        Some(before) => row![large(look, "Before", before, tall), after]
-            .spacing(ui::tokens::SP4)
-            .into(),
+        Some(before) => row![
+            large(look, "Before", before, tall, (true, copy(true))),
+            after
+        ]
+        .spacing(ui::tokens::SP4)
+        .into(),
         None => after,
     };
     if count < 2 {
@@ -163,7 +199,7 @@ fn details<'a>(look: &Look, tried: &Tried) -> Element<'a, Msg> {
     }
     // Shown once the agent has tried it again.
     if !tried.told && !tried.asked.is_empty() {
-        details = details.push(ui::line(look, Role::Label, Ink::Text, "You asked for"));
+        details = details.push(ui::line(look, Role::Head, Ink::Text, "You asked for"));
         for comment in &tried.asked {
             let words = format!("{}. {}", comment.number, comment.text);
             details = details.push(ui::tc(look, Role::Body, Ink::Text2, words));
@@ -179,7 +215,7 @@ fn details<'a>(look: &Look, tried: &Tried) -> Element<'a, Msg> {
             .align_y(Alignment::Center)
             .into()
         });
-        let head = ui::line(look, Role::Label, Ink::Text, "What the agent did");
+        let head = ui::line(look, Role::Head, Ink::Text, "What the agent did");
         details = details.push(head);
         details = details.push(Column::with_children(steps).spacing(ui::tokens::SP1));
     }

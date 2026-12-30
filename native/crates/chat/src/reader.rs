@@ -24,6 +24,8 @@ pub(crate) struct LogReader {
     pub(crate) rows: u64,
     pub(crate) codex: codex::State,
     pub(crate) agy: agy::State,
+    /// The log is a helper's own: its records are all marked as a side chain, and its calls keep the tool's name.
+    pub(crate) helper: bool,
 }
 
 impl LogReader {
