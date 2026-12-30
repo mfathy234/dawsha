@@ -85,7 +85,7 @@ pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
                     .width(Length::Fill)
                     .into(),
                 _ => {
-                    let slanted = ui::fonts::slanted().filter(|_| done && label.is_ascii());
+                    let slanted = ui::fonts::slanted_for(&label).filter(|_| done);
                     let words = ui::tc(look, Role::Body, ink, label).width(Length::Fill);
                     match slanted {
                         Some(font) => words.font(font).into(),

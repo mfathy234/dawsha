@@ -213,10 +213,9 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
     room -= plan.as_ref().map_or(0.0, |(_, width)| *width);
     let name = ui::fit_width(&shown_name, room.max(16.0), Role::Label, slanted);
     let words = ui::line(&own, Role::Label, ink, name.clone());
-    face = face.push(match slanted {
-        // Arabic has no slanted letters.
-        Some(font) if name.is_ascii() => words.font(font),
-        _ => words,
+    face = face.push(match slanted.and_then(|_| ui::fonts::slanted_for(&name)) {
+        Some(font) => words.font(font),
+        None => words,
     });
     if let Some(word) = word {
         let of = pane.snapshot.session.0;

@@ -321,7 +321,7 @@ pub fn check_maybe<'a, M: 'a>(
     let mark = checkbox(checked)
         .label(label.into())
         .on_toggle_maybe(toggle.map(|toggle| move |on| toggle(on)))
-        .size(14)
+        .size(if look.pixel() { 18.0 } else { 14.0 })
         .spacing(SP2)
         .text_size(size)
         .text_line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
@@ -351,8 +351,8 @@ pub fn check_maybe<'a, M: 'a>(
                         None if checked => look.p.accent,
                         None => look.line_strong,
                     },
-                    width: 1.0,
-                    radius: R_MICRO.into(),
+                    width: if look.pixel() { look.edge().1 } else { 1.0 },
+                    radius: if look.sharp() { 0.0 } else { R_MICRO }.into(),
                 },
                 text_color: Some(look.p.text),
             }

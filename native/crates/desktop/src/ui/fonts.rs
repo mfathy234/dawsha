@@ -234,6 +234,11 @@ fn pixel(role: super::typo::Role) -> Option<(f32, f32, Font)> {
     Some((17.0, line, named(PIXEL)))
 }
 
+/// The slanted face for `words` on Front page; Arabic has no slanted letters.
+pub fn slanted_for(words: &str) -> Option<Font> {
+    slanted().filter(|_| words.chars().all(|c| c < '\u{370}'))
+}
+
 /// The slanted face of Front page.
 pub fn slanted() -> Option<Font> {
     use super::paper::Stuff;

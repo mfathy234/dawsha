@@ -7,7 +7,7 @@ use crate::ui::look::{alpha, Look};
 use iced::advanced::image::{FilterMethod, Handle, Image, Renderer as _};
 use iced::mouse;
 use iced::widget::canvas::{self, Frame, Path};
-use iced::widget::{container, stack, Canvas, Space};
+use iced::widget::{container, row, stack, Canvas, Space};
 use iced::{Background, Border, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
 use std::cell::RefCell;
 
@@ -411,35 +411,16 @@ impl<M> canvas::Program<M> for Dots {
 
 /// Pixel's small arrow before what is chosen.
 pub fn arrow<'a, M: 'a>(color: Color) -> Element<'a, M> {
-    Canvas::new(Arrow(color)).width(ARROW).height(12.0).into()
+    // Boxes and not a drawing: they always stand on whole pixels.
+    let step =
+        |height: f32| container(Space::new().width(3.0).height(height)).style(move |_| flat(color));
+    row![step(12.0), step(8.0), step(4.0)]
+        .align_y(iced::alignment::Vertical::Center)
+        .into()
 }
 
 /// How wide it is.
 pub const ARROW: f32 = 9.0;
-
-struct Arrow(Color);
-
-impl<M> canvas::Program<M> for Arrow {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &(),
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        for at in 0_u8..3 {
-            let step = f32::from(at) * 2.0;
-            let size = Size::new(3.0, 12.0 - 2.0 * step);
-            let left = f32::from(at) * 3.0;
-            frame.fill_rectangle(Point::new(left, step), size, self.0);
-        }
-        vec![frame.into_geometry()]
-    }
-}
 
 /// How a bar is drawn on these two themes.
 #[derive(Debug, Clone, Copy, PartialEq)]

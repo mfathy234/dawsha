@@ -10,6 +10,22 @@ use iced::{Background, Border, Color, Element, Length, Padding};
 /// The height of the Board's header.
 pub const BOARD_HEAD: f32 = 54.0;
 
+/// The fill and the line of the open one of a few words.
+fn open_box(look: &Look, fill: Color) -> (Color, Color, Border) {
+    let (fill, ink) = look.open_colors((fill, look.p.text));
+    let edge = look.open_edge();
+    let border = Border {
+        color: edge,
+        width: if edge.a > 0.0 {
+            super::paper::line_width()
+        } else {
+            0.0
+        },
+        radius: R_CONTROL.into(),
+    };
+    (fill, ink, border)
+}
+
 /// The header's tabs, as tall as the header, the open one on a soft fill. A tab is its words, its count and its message.
 pub fn board_tabs<'a, M: Clone + 'a>(
     look: &Look,
@@ -18,18 +34,23 @@ pub fn board_tabs<'a, M: Clone + 'a>(
     let look = *look;
     let mut strip = row![].spacing(SP1);
     for (label, count, selected, press) in tabs {
-        let ink = if selected { Ink::Text } else { Ink::Text3 };
-        let mut content = row![line(&look, Role::Label, ink, label)]
-            .spacing(6)
-            .align_y(Vertical::Center);
+        let (fill, on, edge) = open_box(&look, look.tab_fill);
+        let quiet = look.p.text3;
+        let mut content = row![
+            line(&look, Role::Label, Ink::Text, label).color(if selected { on } else { quiet })
+        ]
+        .spacing(6)
+        .align_y(Vertical::Center);
         if let Some(count) = count {
-            content = content.push(line(&look, Role::Secondary, Ink::Text3, count.to_string()));
+            let words = line(&look, Role::Secondary, Ink::Text3, count.to_string());
+            content = content.push(if selected && look.sharp() {
+                words.color(on)
+            } else {
+                words
+            });
         }
-        let ground = if selected {
-            look.tab_fill
-        } else {
-            Color::TRANSPARENT
-        };
+        let ground = if selected { fill } else { Color::TRANSPARENT };
+        let edge = if selected { edge } else { Border::default() };
         let face = container(
             container(content)
                 .height(Length::Fixed(H_LG))
@@ -37,10 +58,7 @@ pub fn board_tabs<'a, M: Clone + 'a>(
                 .padding(Padding::from([0.0, SP3]))
                 .style(move |_| container::Style {
                     background: Some(Background::Color(ground)),
-                    border: Border {
-                        radius: R_CONTROL.into(),
-                        ..Border::default()
-                    },
+                    border: edge,
                     ..container::Style::default()
                 }),
         )
@@ -65,8 +83,9 @@ pub fn flat_choices<'a, M: Clone + 'a>(
     let look = *look;
     let mut strip = row![].spacing(SP_H);
     for (label, selected, press) in options {
-        let ink = if selected { Ink::Text } else { Ink::Text3 };
-        let face = container(line(&look, Role::Body, ink, label))
+        let (fill, on, edge) = open_box(&look, look.hover);
+        let ink = if selected { on } else { look.p.text3 };
+        let face = container(line(&look, Role::Body, Ink::Text, label).color(ink))
             .height(Length::Fill)
             .align_y(Vertical::Center);
         strip = strip.push(
@@ -75,12 +94,21 @@ pub fn flat_choices<'a, M: Clone + 'a>(
                 .padding(Padding::from([0.0, SP3]))
                 .on_press(press)
                 .style(move |_, status| iced::widget::button::Style {
-                    background: (selected || status == iced::widget::button::Status::Hovered)
-                        .then_some(Background::Color(look.hover)),
+                    background: match (selected, status) {
+                        (true, _) => Some(Background::Color(fill)),
+                        (_, iced::widget::button::Status::Hovered) => {
+                            Some(Background::Color(look.hover))
+                        }
+                        _ => None,
+                    },
                     text_color: look.p.text,
-                    border: Border {
-                        radius: R_CONTROL.into(),
-                        ..Border::default()
+                    border: if selected {
+                        edge
+                    } else {
+                        Border {
+                            radius: R_CONTROL.into(),
+                            ..Border::default()
+                        }
                     },
                     ..iced::widget::button::Style::default()
                 }),

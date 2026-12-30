@@ -324,7 +324,7 @@ pub fn branch_link<'a, M: Clone + 'a>(
 
 /// Quiet words of a pane's header, slanted on Front page.
 fn slanted_words<'a>(words: String) -> iced::widget::Text<'a> {
-    let font = super::fonts::slanted().filter(|_| words.is_ascii());
+    let font = super::fonts::slanted_for(&words);
     let words = super::typo::plain(Role::Secondary, words);
     match font {
         Some(font) => words.font(font),
