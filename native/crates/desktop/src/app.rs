@@ -4714,6 +4714,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             );
         }
         Msg::SnapCaptured(session, chat, result) => match result {
+            Ok(_)
+                if !app
+                    .panes
+                    .iter()
+                    .any(|pane| pane.snapshot.session == session && !pane.ended()) =>
+            {
+                app.status = "The session for that picture is no longer here.".into()
+            }
             Ok(path) if chat => self::chat::snap_captured(app, session, path),
             Ok(path) if !chat => paste::image_saved(app, session, Ok(Some(path))),
             Ok(_) => {
