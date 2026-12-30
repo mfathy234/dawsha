@@ -17,6 +17,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 - **White office:** every agent wears a larger badge with the logo of Claude, Codex or Antigravity, so you can tell them apart from across the room.
 - **White office:** hands have separate fingers.
+- **Workshop:** the toy hammer is a wooden bat now. Press R to change between it, the slipper and the pistol.
 - **White office:** nobody wears a headscarf any more. A session whose person did gets another look.
 - **Notebook:** rows of the lined terminal are closer together, so about 30% more fits on the screen. The text keeps its size.
 
