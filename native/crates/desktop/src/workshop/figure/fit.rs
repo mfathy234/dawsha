@@ -3,7 +3,7 @@
 use super::super::blocks::mix;
 use super::super::math::V3;
 use super::body::{arm, joint, leg, Spec, JOINTS};
-use super::calc::{between, table};
+use super::calc::table;
 use super::mesh::Bind;
 
 pub struct Fit<'a> {
