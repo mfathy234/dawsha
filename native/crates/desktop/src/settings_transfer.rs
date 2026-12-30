@@ -41,6 +41,7 @@ pub(crate) const KEYS: &[&str] = &[
     "notifyLongCommands",
     "notifyTodoDone",
     "notifyTodoStuck",
+    "tidyFinishedSessions",
     "catchUp",
     "startHidden",
     "recordSessions",

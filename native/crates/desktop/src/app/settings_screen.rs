@@ -158,6 +158,8 @@ pub enum SettingsMsg {
     TodoStuck(bool),
     /// Whether pull requests of open sessions are checked.
     WatchPulls(bool),
+    /// Whether quiet sessions with an ended pull request are grouped in Finished.
+    TidyFinished(bool),
     SharedFile(bool),
     /// Whether installed builds look for new versions by themselves.
     AutoUpdateCheck(bool),
@@ -251,6 +253,9 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         SettingsMsg::TodoDone(on) => super::change_settings(app, |s| s.notify_todo_done = on),
         SettingsMsg::TodoStuck(on) => super::change_settings(app, |s| s.notify_todo_stuck = on),
         SettingsMsg::WatchPulls(on) => super::change_settings(app, |s| s.watch_pull_requests = on),
+        SettingsMsg::TidyFinished(on) => {
+            super::change_settings(app, |s| s.tidy_finished_sessions = on)
+        }
         SettingsMsg::SharedFile(on) => super::change_settings(app, |s| s.warn_shared_file = on),
         SettingsMsg::AutoUpdateCheck(on) => {
             super::change_settings(app, |s| s.auto_update_check = on)

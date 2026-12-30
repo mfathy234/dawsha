@@ -92,6 +92,14 @@ fn looks<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             Some(send(SettingsMsg::TagColours(!s.color_sessions_by_tag))),
         )
         .icon(icons::TAG),
+        toggle(
+            look,
+            "Tidy finished sessions",
+            Some("When the pull request is merged or closed and nothing happened for an hour, the session moves to Finished in the sidebar. Nothing is deleted.".into()),
+            s.tidy_finished_sessions,
+            Some(send(SettingsMsg::TidyFinished(!s.tidy_finished_sessions))),
+        )
+        .icon(icons::HISTORY),
         behaviour::recap(app, look),
     ]
 }
