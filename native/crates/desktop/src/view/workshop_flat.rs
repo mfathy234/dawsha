@@ -13,7 +13,7 @@ use crate::ui::tokens::{R_CONTROL, SP1, SP2, SP3, SP4};
 use crate::ui::{self, Ink, Kind, Look, Role};
 use crate::workshop::{Helper, Room, Who, Worker};
 use dawsha_core::message::HistoryRow;
-use dawsha_orchestrator::model::Role as Part;
+use dawsha_orchestrator::factory::Role as Part;
 use dawsha_orchestrator::{Run, TaskState};
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
