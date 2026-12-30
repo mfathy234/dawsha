@@ -24,6 +24,7 @@ pub struct RaceRecord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RaceEntry {
     pub agent: String,
+    pub kind: RaceAgent,
     pub branch: String,
     pub folder: String,
     pub state: RaceState,
@@ -46,10 +47,53 @@ pub enum RaceState {
     Finished,
 }
 
+/// An agent that can take part in a race.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RaceAgent {
+    Claude,
+    Codex,
+    Antigravity,
+}
+
+impl RaceAgent {
+    /// The pane kind used by Dawsha's normal agent launcher.
+    pub fn pane_kind(self) -> crate::pane::Kind {
+        match self {
+            Self::Claude => crate::pane::Kind::Claude,
+            Self::Codex => crate::pane::Kind::Codex,
+            Self::Antigravity => crate::pane::Kind::Antigravity,
+        }
+    }
+}
+
 /// A requested agent slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentSlot {
     pub name: String,
+    pub kind: RaceAgent,
+}
+
+/// A launch request for a future caller to pass to the existing launcher.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RaceLaunchRequest {
+    pub kind: RaceAgent,
+    pub folder: String,
+    pub task: String,
+}
+
+/// Builds one launch request without starting a program or sending the task.
+pub fn launch_request(record: &RaceRecord, index: usize) -> Result<RaceLaunchRequest, String> {
+    let Some(entry) = record.entries.get(index) else {
+        return Err("That agent is not in this race.".into());
+    };
+    if entry.state != RaceState::Starting || entry.folder.is_empty() {
+        return Err("That agent is not ready to start.".into());
+    }
+    Ok(RaceLaunchRequest {
+        kind: entry.kind,
+        folder: entry.folder.clone(),
+        task: record.task.clone(),
+    })
 }
 
 /// A cleanup row reports the folder and the guarded result of a dry run.
@@ -182,6 +226,7 @@ pub fn create_saved_race(
             .zip(&planned)
             .map(|(slot, (_, folder, branch))| RaceEntry {
                 agent: slot.name.clone(),
+                kind: slot.kind,
                 branch: branch.clone(),
                 folder: folder.clone(),
                 state: RaceState::Starting,
@@ -265,6 +310,7 @@ fn from_creation(
 fn failed(slot: &AgentSlot, branch: String, reason: &str) -> RaceEntry {
     RaceEntry {
         agent: slot.name.clone(),
+        kind: slot.kind,
         branch,
         folder: String::new(),
         state: RaceState::Failed,
@@ -289,6 +335,7 @@ fn local_folder(folder: &str) -> bool {
 fn entry(slot: &AgentSlot, tree: SessionWorktree) -> RaceEntry {
     RaceEntry {
         agent: slot.name.clone(),
+        kind: slot.kind,
         branch: tree.branch,
         folder: tree.path,
         state: RaceState::Starting,
@@ -474,8 +521,14 @@ mod tests {
 
     #[test]
     fn a_failed_worktree_does_not_stop_later_slots() {
-        let failed_slot = AgentSlot { name: "A".into() };
-        let good_slot = AgentSlot { name: "B".into() };
+        let failed_slot = AgentSlot {
+            name: "A".into(),
+            kind: RaceAgent::Claude,
+        };
+        let good_slot = AgentSlot {
+            name: "B".into(),
+            kind: RaceAgent::Codex,
+        };
         let failed = from_creation(
             &failed_slot,
             "preset/task-a".into(),
@@ -493,6 +546,7 @@ mod tests {
         assert_eq!(failed.state, RaceState::Failed);
         assert_eq!(failed.failure.as_deref(), Some("setup failed"));
         assert_eq!(good.state, RaceState::Starting);
+        assert_eq!(good.kind.pane_kind(), crate::pane::Kind::Codex);
     }
 
     #[test]
@@ -534,6 +588,7 @@ mod tests {
         fs::write(tree.join("base.txt"), "changed").expect("dirty file");
         let entry = RaceEntry {
             agent: "A".into(),
+            kind: RaceAgent::Claude,
             branch: "race/test".into(),
             folder: tree.to_string_lossy().into_owned(),
             state: RaceState::Finished,
