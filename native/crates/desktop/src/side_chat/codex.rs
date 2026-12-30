@@ -1,5 +1,7 @@
+//! Turns every MCP server off for a Codex side chat, and finds the session such a copy wrote.
+
 use super::{load_markers, save_markers, CopyMarker};
-use crate::agent_program::AgentProgram;
+use crate::agent_program::{find, AgentProgram};
 use crate::missions_ui::locator::Search;
 use crate::pane::Kind;
 use serde_json::Value;
@@ -137,7 +139,7 @@ fn check_codex_mcp(
         folder,
         "The conversation folder is not a local folder that is still there.",
     )?;
-    if project_has_mcp_config(folder) {
+    if project_has_mcp_config(folder, home) {
         return Err(PROJECT_MCP_MESSAGE.into());
     }
     check_local_path(
@@ -185,34 +187,29 @@ fn check_local_path(path: &Path, message: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn project_has_mcp_config(folder: &Path) -> bool {
-    let Ok(folder) = folder.canonicalize() else {
+/// Looks in the folder and in those above it, up to the project's top folder. When git cannot name that one, it goes
+/// on to the top of the drive. It stops at the home folder, whose settings the list of Codex does show.
+fn project_has_mcp_config(folder: &Path, home: &Path) -> bool {
+    // Asked with the path as it was given: git does not read the long form that `canonicalize` makes.
+    let root = dawsha_git::repo_root(&folder.to_string_lossy());
+    let (Ok(folder), Ok(home)) = (folder.canonicalize(), home.canonicalize()) else {
         return true;
     };
-    let root = dawsha_git::repo_root(&folder.to_string_lossy())
-        .and_then(|root| PathBuf::from(root).canonicalize().ok())
-        .filter(|root| {
-            dawsha_core::local_path::is_local(root) && dawsha_core::local_path::stays_local(root)
-        });
-    let mut current = folder.as_path();
-    loop {
-        let config = current.join(".codex").join("config.toml");
-        if config_has_mcp_servers(&config) {
+    let root = root
+        .map(PathBuf::from)
+        .filter(|root| dawsha_core::local_path::is_local(root))
+        .filter(|root| dawsha_core::local_path::stays_local(root))
+        .and_then(|root| root.canonicalize().ok());
+    for current in folder.ancestors() {
+        if current == home {
+            return false;
+        }
+        if config_has_mcp_servers(&current.join(".codex").join("config.toml")) {
             return true;
         }
-        if root.as_deref().is_none_or(|root| current == root) {
-            break;
+        if root.as_deref() == Some(current) {
+            return false;
         }
-        let Some(parent) = current.parent() else {
-            break;
-        };
-        if root
-            .as_deref()
-            .is_some_and(|root| !parent.starts_with(root))
-        {
-            break;
-        }
-        current = parent;
     }
     false
 }
@@ -240,7 +237,7 @@ fn config_has_mcp_servers(config: &Path) -> bool {
             };
             document
                 .get("mcp_servers")
-                .is_some_and(toml_edit::Item::is_table)
+                .is_some_and(|item| !item.is_none())
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             std::fs::symlink_metadata(config).is_ok()
@@ -313,7 +310,7 @@ fn wait_codex_list(child: &mut Child, limit: Duration) -> Result<ExitStatus, Str
     }
 }
 
-fn read_process_output(mut reader: impl Read) -> std::io::Result<Vec<u8>> {
+fn read_process_output(reader: impl Read) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     reader
         .take(MAX_CODEX_OUTPUT / 2 + 1)
@@ -349,91 +346,6 @@ fn end_tree(child: &mut Child) {
     }
     let _ = child.kill();
     let _ = child.try_wait();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::missions_ui::locator::Search;
-    use crate::pane::Kind;
-    use crate::side_chat::{command_at, SideChatRequest};
-
-    fn temp_folder(label: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "dawsha-side-codex-{label}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ))
-    }
-
-    #[test]
-    fn project_mcp_config_blocks_side_chat() {
-        let folder = temp_folder("config");
-        let config_dir = folder.join(".codex");
-        std::fs::create_dir_all(&config_dir).expect("made-up config folder");
-        std::fs::write(
-            config_dir.join("config.toml"),
-            "[mcp_servers.demo]\nenabled=true\n",
-        )
-        .expect("made-up config");
-        assert!(project_has_mcp_config(&folder));
-        let _ = std::fs::remove_dir_all(folder);
-    }
-
-    #[test]
-    fn project_without_mcp_config_allows_check() {
-        let folder = temp_folder("empty");
-        std::fs::create_dir_all(&folder).expect("made-up folder");
-        assert!(!project_has_mcp_config(&folder));
-        let _ = std::fs::remove_dir_all(folder);
-    }
-
-    #[test]
-    fn checked_server_switch_is_before_fork() {
-        let folder = temp_folder("fork");
-        std::fs::create_dir_all(&folder).expect("made-up folder");
-        let request = SideChatRequest {
-            kind: Kind::Codex,
-            session_id: Some("12345678-1234-1234-1234-123456789abc".into()),
-            begun: true,
-            folder: folder.to_string_lossy().into_owned(),
-            account: None,
-            model: None,
-        };
-        let checked = CodexMcpOff {
-            args: codex_mcp_disable_args(r#"[{"name":"local_mcp","enabled":true}]"#)
-                .expect("enabled server switch"),
-        };
-        let search = Search {
-            windows: false,
-            path_dirs: Vec::new(),
-            claude_dirs: Vec::new(),
-            agy_dirs: Vec::new(),
-        };
-        let command = command_at(
-            &request,
-            Some("C:/codex.exe"),
-            &search,
-            &folder.join("markers.json"),
-            Some(&checked),
-        )
-        .expect("Codex command");
-        let switch = command
-            .args
-            .iter()
-            .position(|arg| arg == "mcp_servers.local_mcp.enabled=false")
-            .expect("MCP switch");
-        let fork = command
-            .args
-            .iter()
-            .position(|arg| arg == "fork")
-            .expect("fork");
-        assert!(switch < fork);
-        let _ = std::fs::remove_dir_all(folder);
-    }
 }
 
 /// Finds the earliest Codex fork from a source that began after this copy was launched.
@@ -545,5 +457,93 @@ fn collect_rollouts(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
         {
             found.push(path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::missions_ui::locator::Search;
+    use crate::pane::Kind;
+    use crate::side_chat::{command_at, SideChatRequest};
+
+    fn temp_folder(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "dawsha-side-codex-{label}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn project_mcp_config_blocks_side_chat() {
+        let folder = temp_folder("config");
+        let config_dir = folder.join(".codex");
+        std::fs::create_dir_all(&config_dir).expect("made-up config folder");
+        std::fs::write(
+            config_dir.join("config.toml"),
+            "[mcp_servers.demo]\nenabled=true\n",
+        )
+        .expect("made-up config");
+        let inside = folder.join("src");
+        std::fs::create_dir_all(&inside).expect("made-up folder inside");
+        assert!(project_has_mcp_config(&folder, &std::env::temp_dir()));
+        assert!(project_has_mcp_config(&inside, &std::env::temp_dir()));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn project_without_mcp_config_allows_check() {
+        let folder = temp_folder("empty");
+        std::fs::create_dir_all(&folder).expect("made-up folder");
+        assert!(!project_has_mcp_config(&folder, &std::env::temp_dir()));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn checked_server_switch_is_before_fork() {
+        let folder = temp_folder("fork");
+        std::fs::create_dir_all(&folder).expect("made-up folder");
+        let request = SideChatRequest {
+            kind: Kind::Codex,
+            session_id: Some("12345678-1234-1234-1234-123456789abc".into()),
+            begun: true,
+            folder: folder.to_string_lossy().into_owned(),
+            account: None,
+            model: None,
+        };
+        let checked = CodexMcpOff {
+            args: codex_mcp_disable_args(r#"[{"name":"local_mcp","enabled":true}]"#)
+                .expect("enabled server switch"),
+        };
+        let search = Search {
+            windows: false,
+            path_dirs: Vec::new(),
+            claude_dirs: Vec::new(),
+            agy_dirs: Vec::new(),
+        };
+        let command = command_at(
+            &request,
+            Some("C:/codex.exe"),
+            &search,
+            &folder.join("markers.json"),
+            Some(&checked),
+        )
+        .expect("Codex command");
+        let switch = command
+            .args
+            .iter()
+            .position(|arg| arg == "mcp_servers.local_mcp.enabled=false")
+            .expect("MCP switch");
+        let fork = command
+            .args
+            .iter()
+            .position(|arg| arg == "fork")
+            .expect("fork");
+        assert!(switch < fork);
+        let _ = std::fs::remove_dir_all(folder);
     }
 }
