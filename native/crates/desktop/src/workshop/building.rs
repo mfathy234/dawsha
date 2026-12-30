@@ -6,6 +6,7 @@ use super::choice::Scenery;
 use super::facts::Room;
 use super::looks::{Lights, Mason, Style, Wall};
 use super::office::{self, OFFICE};
+use super::planning;
 use super::scenery::{round, Adrift, Sky};
 use super::sign::Sign;
 
@@ -30,8 +31,10 @@ pub struct Spot {
     pub x: f32,
     pub z: f32,
     pub upper: bool,
-    /// Which room of the list stands here; None is the lounge.
+    /// Which room of the list stands here; None is the lounge or a planning room.
     pub room: Option<usize>,
+    /// Which planning room stands here.
+    pub board: Option<usize>,
 }
 
 /// Where everything stands.
@@ -54,14 +57,21 @@ impl Plan {
     }
 
     /// The plan with what stands in the way in this look.
+    #[cfg(test)]
     pub fn styled(rooms: usize, style: &dyn Style) -> Self {
-        let columns = rooms.div_ceil(2).max(1);
+        Self::with_boards(rooms, 0, style)
+    }
+
+    /// The same with `boards` planning rooms. They come first, in the upper row, where a long wall is free.
+    pub fn with_boards(rooms: usize, boards: usize, style: &dyn Style) -> Self {
+        let columns = (rooms + boards).div_ceil(2).max(boards).max(1);
         let spots: Vec<Spot> = (0..columns * 2)
             .map(|at| Spot {
                 x: 2.0 + ROOM * (at % columns) as f32,
                 z: if at < columns { 0.0 } else { LOWER },
                 upper: at < columns,
-                room: (at < rooms).then_some(at),
+                room: at.checked_sub(boards).filter(|room| *room < rooms),
+                board: (at < boards).then_some(at),
             })
             .collect();
         let width = ROOM * columns as f32;
@@ -81,7 +91,12 @@ impl Plan {
         };
         plan.solid = plan.walls();
         for spot in &plan.spots {
-            style.in_the_way(spot, &mut plan.solid);
+            // A planning room has no sofa: what a look puts in a lounge is not in its way.
+            let seen = Spot {
+                room: spot.room.or(spot.board.map(|_| usize::MAX)),
+                ..*spot
+            };
+            style.in_the_way(&seen, &mut plan.solid);
         }
         plan
     }
@@ -102,6 +117,8 @@ impl Plan {
             let (x, z) = (spot.x, spot.z);
             if spot.room.is_some() {
                 solid.extend(DESK_X.map(|d| [x + d - 34.0, z, x + d + 22.0, z + 22.0]));
+            } else if spot.board.is_some() {
+                solid.extend(planning::solid(x, z));
             } else {
                 solid.push([x + 60.0, z + 20.0, x + 122.0, z + 36.0]);
             }
@@ -220,7 +237,7 @@ pub fn shell(plan: &Plan, rooms: &[Room], made: &Made<'_>) -> Shell {
             .and_then(|at| rooms.get(at))
             .map(|room| (&*room.sign, room.name.as_str()));
         room(&mut mason, style, spot, &wall, sign, f32::from(at));
-        if spot.room.is_none() {
+        if spot.room.is_none() && spot.board.is_none() {
             style.lounge_lights(spot.x, spot.z, &mut lights);
         }
     }
@@ -258,6 +275,7 @@ fn room(
         style.back(m, wall);
         match sign {
             Some((sign, name)) => style.sign(m, sign, name, x, wall.day),
+            None if spot.board.is_some() => {}
             None => style.art(m, x + 148.0),
         }
         style.low(m, x - 2.0, 79.0);
@@ -279,6 +297,8 @@ fn room(
             style.chair(m, at, z, rug);
             style.things(m, at, z, desk < AISLE);
         }
+    } else if spot.board.is_some() {
+        planning::furnish(m, style, x, z);
     } else {
         style.rug(m, x + 91.0, z, style.lounge_rug());
         style.lounge(m, x, z);

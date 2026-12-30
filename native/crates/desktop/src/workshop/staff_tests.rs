@@ -43,6 +43,8 @@ fn view(decor: Decor) -> View {
         keys: true,
         review: None,
         resets: 0,
+        plans: Vec::new(),
+        stand: None,
     }
 }
 
@@ -91,6 +93,8 @@ fn people_are_drawn_whole_and_on_the_floor_and_no_other_look_draws_any() {
             darts: &world.darts,
             calm: false,
             lively: false,
+            plans: &view.plans,
+            planners: &world.planners,
         };
         let frame = moment.frame(&sight, 1);
         if decor != Decor::Office {

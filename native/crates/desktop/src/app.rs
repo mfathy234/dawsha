@@ -212,6 +212,7 @@ mod windows;
 mod work;
 pub mod workshop;
 pub mod workshop_helper;
+pub mod workshop_plan;
 mod worktree_flow;
 
 use std::sync::Arc;

@@ -7,11 +7,14 @@ use super::cat::Cat;
 use super::crew::Crew;
 use super::darts::Darts;
 use super::facts::Who;
+use super::figure::pose::Act;
 use super::labels::{self, Label, Lens};
 use super::looks::style;
 use super::math::V3;
 use super::office::BELL;
-use super::staff::Staff;
+use super::planners::{Does, Figure, Planners};
+use super::planning;
+use super::staff::{Guest, Staff};
 use super::stage::View;
 use super::weapon::Weapon;
 use iced::Point;
@@ -32,6 +35,9 @@ const CAT_REACH: f32 = 60.0;
 /// The bell counts from the other side of the desk.
 const RING: (f32, f32) = (62.0, 0.4);
 const BELL_REACH: f32 = 30.0;
+/// A board counts from across its room, and after anybody who stands as near.
+const READS: (f32, f32) = (62.0, 0.5);
+const BEHIND: f32 = 40.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Near {
@@ -39,6 +45,8 @@ pub enum Near {
     Cat,
     /// The bell on the person's own desk.
     Bell,
+    /// The board of a planning room: before it the mouse is the person's, for the panel beside the picture.
+    Board,
 }
 
 pub struct World {
@@ -54,6 +62,8 @@ pub struct World {
     pub weapon: Weapon,
     pub darts: Darts,
     pub time: f32,
+    /// Who is in the planning rooms.
+    pub planners: Planners,
 }
 
 /// Changes when the walls have to be built again.
@@ -68,7 +78,30 @@ fn building_hash(view: &View) -> u64 {
         room.sign.hash(&mut hasher);
     }
     view.rooms.len().hash(&mut hasher);
+    for board in &view.plans {
+        board.key.hash(&mut hasher);
+    }
     hasher.finish()
+}
+
+/// How somebody of a planning room holds itself as a person of the white office.
+fn guest(one: &Figure) -> Guest {
+    let (act, reach) = match one.does {
+        _ if one.walks => (Act::Walk, 0.0),
+        Does::Stands => (Act::Stand, 0.0),
+        Does::Types => (Act::Bench, 0.0),
+        Does::Talks => (Act::Talk, 0.0),
+        Does::Asks => (Act::Ask, 0.0),
+        Does::Reaches(high) => (Act::Reach, high),
+    };
+    Guest {
+        who: one.who,
+        kind: one.kind,
+        helper: !one.lead,
+        act,
+        at: (one.x, one.z),
+        reach,
+    }
 }
 
 /// What the building of this view is made of.
@@ -82,9 +115,11 @@ fn made(view: &View) -> Made<'static> {
 
 impl World {
     pub fn new(view: &View) -> Self {
-        let plan = Plan::styled(view.rooms.len(), style(view.decor));
+        let look = style(view.decor);
+        let plan = Plan::with_boards(view.rooms.len(), view.plans.len(), look);
         let shell = shell(&plan, &view.rooms, &made(view));
         Self {
+            planners: Planners::default(),
             hash: building_hash(view),
             still: Arc::new(shell.solid.clone()),
             crew: Crew::of(style(view.decor).people()),
@@ -106,10 +141,16 @@ impl World {
             return;
         }
         let dt = if view.still { 0.0 } else { dt };
+        let guests: Vec<Guest> = view
+            .plans
+            .iter()
+            .flat_map(|board| self.planners.people(board))
+            .map(|one| guest(&one))
+            .collect();
         self.staff.follow(
             &view.rooms,
             &self.plan,
-            &self.crew,
+            (&self.crew, &guests),
             (self.time, dt),
             view.still,
         );
@@ -121,7 +162,7 @@ impl World {
             return;
         }
         self.crew.tall = style(view.decor).people();
-        let plan = Plan::styled(view.rooms.len(), style(view.decor));
+        let plan = Plan::with_boards(view.rooms.len(), view.plans.len(), style(view.decor));
         self.shell = shell(&plan, &view.rooms, &made(view));
         self.still = Arc::new(self.shell.solid.clone());
         self.hash = hash;
@@ -186,10 +227,16 @@ impl World {
         let cat = self.before((self.cat.x, self.cat.z), (CAT_TALK, CAT_BEFORE));
         let cat = cat.map(|far| (far, Near::Cat));
         let bell = self.before(BELL, RING).map(|far| (far, Near::Bell));
+        let boards = self.plan.spots.iter().filter(|spot| spot.board.is_some());
+        let board = boards
+            .filter_map(|spot| self.before(planning::middle(spot.x, spot.z), READS))
+            .map(|far| (far + BEHIND, Near::Board))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
         worker
             .into_iter()
             .chain(cat)
             .chain(bell)
+            .chain(board)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, near)| near)
     }
@@ -201,6 +248,13 @@ impl World {
                 labels::hint(lens, "Pet Mar3y", at)
             }
             Near::Bell => labels::hint(lens, "Call everyone", [BELL.0, 24.0, BELL.1]),
+            Near::Board => {
+                let boards = self.plan.spots.iter().filter(|spot| spot.board.is_some());
+                let (x, z) = boards
+                    .map(|spot| planning::middle(spot.x, spot.z))
+                    .find(|at| self.before(*at, READS).is_some())?;
+                labels::hint(lens, "Use the mouse", [x, 6.0, z])
+            }
             Near::Worker(who) => {
                 let all = self.crew.everybody(&view.rooms, &self.plan);
                 let (_, [x, _, z]) = all.into_iter().find(|(one, _)| *one == who)?;
@@ -220,6 +274,25 @@ impl World {
                 labels::hint(lens, &format!("Look at {name}"), [x, high, z])
             }
         }
+    }
+
+    /// What the cards on the boards say, each where it hangs.
+    pub fn card_words(&self, view: &View) -> Vec<labels::CardWords> {
+        let mut all = Vec::new();
+        for board in &view.plans {
+            for card in &board.cards {
+                if let Some(([x, y, z], _)) = self.planners.hangs(board, card) {
+                    all.push(labels::CardWords {
+                        words: card.title.clone(),
+                        note: card.note.clone(),
+                        at: [x, y, z + 0.4],
+                        asks: card.asks,
+                        key: card.key,
+                    });
+                }
+            }
+        }
+        all
     }
 
     /// Who is under a click.

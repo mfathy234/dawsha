@@ -22,6 +22,9 @@ impl Moment<'_> {
 
     /// Above 0 while it says something with its hands.
     fn speaks(&self) -> f32 {
+        if let Some(says) = self.around.says {
+            return says.clamp(0.0, 1.0);
+        }
         smooth(0.25, 0.5, (self.t * 0.9 + self.around.beat * 3.0).sin())
     }
 }
@@ -351,4 +354,37 @@ pub fn rest(out: &mut Turns, now: &Moment) {
         hand_on_thigh(out, now, side);
     }
     look(out, now, 0.6);
+}
+
+/// Seated, both arms up over the head and the back hollow, as after a long piece of work.
+pub fn stretch(out: &mut Turns, now: &Moment) {
+    let (t, beat, s) = (now.t, now.around.beat, now.body.scale);
+    sit(out, now.body, 1.45, 1.35 + now.around.tuck, 0.1);
+    let pull = (t * 1.2 + beat).sin();
+    set(out, joint::SPINE, -0.12 + now.breath(), 0.0, 0.04 * pull);
+    set(out, joint::NECK, -0.10, 0.0, 0.0);
+    set(out, joint::HEAD, -0.14, 0.0, 0.02 * pull);
+    let shoulder = now.body.shoulder - now.body.rest[joint::PELVIS][1] + out.root[1];
+    for side in [1.0_f32, -1.0] {
+        let target = [
+            side * (0.15 + 0.02 * pull) * s,
+            shoulder + (0.47 + 0.02 * pull * side) * s,
+            -0.05 * s,
+        ];
+        let held = reach(now.body, out, side, target, [side, -0.2, -0.35]);
+        palm(out, held, side, [0.0, 0.0, 1.0], -0.25);
+        set(out, arm(side).fingers, 0.0, 0.0, -side * 0.08);
+    }
+}
+
+/// Standing before a board with the right hand up at a card.
+pub fn reach_up(out: &mut Turns, now: &Moment) {
+    let s = now.body.scale;
+    stand(out, now, 0.03);
+    let high = now.around.reach.min(now.body.shoulder + 0.45 * s);
+    let target = [-now.body.reach, high, 0.55 * s];
+    let held = reach(now.body, out, -1.0, target, [-0.7, -1.0, -0.25]);
+    palm(out, held, -1.0, [0.0, 0.0, 1.0], 0.0);
+    set(out, joint::R_FINGERS, 0.0, 0.0, 0.10);
+    more(out, joint::HEAD, -0.08, 0.0);
 }

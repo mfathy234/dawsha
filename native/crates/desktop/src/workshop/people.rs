@@ -14,6 +14,8 @@ pub enum Doing {
     /// One hand up.
     Asks,
     Sleeps,
+    /// Seated, with the arms over the head: the work is done.
+    Stretches,
 }
 
 /// One moment of a figure.
@@ -25,6 +27,8 @@ pub struct Pose {
     pub blinks: bool,
     /// Its own clock, in seconds.
     pub time: f32,
+    /// How much it speaks now, when it talks by turns with the one beside it.
+    pub says: Option<f32>,
 }
 
 const CLOUD: [(f32, f32); 9] = [

@@ -120,6 +120,9 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let empty = rooms.is_empty();
     let shown = shown(app, &look, &rooms);
     let picked = app.workshop.picked.filter(|who| is_in(&rooms, *who));
+    let (plans, more) = crate::app::workshop_plan::boards(app);
+    let panel = super::workshop_plan::panel(app, &look, &plans, more);
+    let stands = app.workshop.stands;
     let view = View {
         rooms,
         day: app.settings.workshop.light.is_day(look.light),
@@ -136,6 +139,8 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         keys: has_keys(app),
         review: app.workshop.review.clone(),
         resets: app.workshop.resets,
+        plans,
+        stand: app.workshop.stand.map(|(run, close)| (stands, run, close)),
     };
     let mut layers = stack![].width(Length::Fill).height(Length::Fill);
     layers = layers.push(stage(view, |said| send(WorkshopMsg::Stage(said))));
@@ -166,7 +171,8 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
                 .padding(SP4),
         );
     }
-    column![head, choices, layers]
+    let picture = row![layers].push(panel).spacing(SP2);
+    column![head, choices, picture]
         .padding(SP2)
         .spacing(SP2)
         .into()

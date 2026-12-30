@@ -15,6 +15,9 @@ mod figure;
 mod gpu;
 mod gpu_figures;
 mod labels;
+mod leisure;
+#[cfg(test)]
+mod life_tests;
 mod looks;
 #[cfg(test)]
 mod looks_tests;
@@ -23,6 +26,9 @@ mod office;
 mod people;
 mod persons;
 mod picture;
+mod planners;
+pub mod planning;
+mod planning_draw;
 pub mod review;
 mod scenery;
 pub mod sign;
