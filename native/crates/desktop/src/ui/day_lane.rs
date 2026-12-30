@@ -15,7 +15,7 @@ const DOT: f32 = 10.0;
 /// The colour of a stretch; without a state, of the time that is on record and holds nothing.
 pub fn color(look: &Look, stretch: Option<Stretch>) -> Color {
     match stretch {
-        Some(Stretch::Working) => look.p.working,
+        Some(Stretch::Working) => look.work_beside_needs(),
         Some(Stretch::Needs) => look.p.needs,
         Some(Stretch::Finished) => look.p.done,
         Some(Stretch::Resting) => look.line_strong,

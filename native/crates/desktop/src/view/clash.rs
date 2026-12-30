@@ -10,7 +10,7 @@ use crate::ui::tokens::{SP2, SP3, SP4, SP6};
 use crate::ui::{self, Ink, Kind, Look, Role, Tone};
 use dawsha_timeline::clash::line_words;
 use dawsha_timeline::clash_rows::{Row, RowMark};
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
 const WIDTH: f32 = 960.0;
@@ -124,11 +124,9 @@ fn side_column<'a>(app: &App, look: &Look, side: &Side, seen: usize) -> Element<
         let dark = look.p.bg.r + look.p.bg.g + look.p.bg.b < 1.5;
         let size = Role::MonoSm.metrics().0;
         let line = ui::code_layout::line_height(size);
-        let height = side.rows.len().min(seen) as f32 * line + SP2 * 2.0;
+        let height = side.rows.len().min(seen) as f32 * line + ui::diff::CARD_PAD * 2.0;
         let lines = side.rows.iter().map(drawn).collect();
-        container(ui::diff::inline(look, dark, size, lines, None, None))
-            .height(Length::Fixed(height))
-            .into()
+        ui::diff::card(look, dark, size, lines, height)
     };
     column![ui::t(look, Role::Label, head), body]
         .spacing(SP2)
