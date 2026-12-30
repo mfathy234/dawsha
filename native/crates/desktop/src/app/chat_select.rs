@@ -37,6 +37,7 @@ pub(super) fn update(app: &mut App, message: SelectMsg) -> Task<Msg> {
                         .entry(session)
                         .or_insert_with(|| crate::quotes::QuoteList::new(session));
                     quotes.add(quote);
+                    app.chat.quote_comment_focused = true;
                     let index = quotes.items.len().saturating_sub(1);
                     return operation::focus(Id::new(format!(
                         "chat-quote-comment-{}-{index}",

@@ -60,6 +60,14 @@ pub enum ComposeMsg {
     RemoveQuote(usize),
     /// Return from a quote comment to the message text.
     QuoteCommentSubmit,
+    /// Open or close the parked message list.
+    ParkedList(bool),
+    /// Restore one parked message by id.
+    ParkedBring(String),
+    /// Ask before removing a parked message.
+    ParkedRemoveAsk(String),
+    /// Confirm or cancel removing the parked message.
+    ParkedRemove(bool),
     /// Park the current draft or bring back the newest parked one.
     Park,
 }
@@ -136,8 +144,23 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
             }
         }
         ComposeMsg::QuoteCommentSubmit => {
+            app.chat.quote_comment_focused = false;
             if let Some(session) = app.chat.active_session() {
                 return iced::widget::operation::focus(super::composer_id(session));
+            }
+        }
+        ComposeMsg::ParkedList(open) => {
+            app.chat.parked_open = open;
+            app.chat.parked_remove = None;
+        }
+        ComposeMsg::ParkedBring(id) => return super::chat_park::bring(app, &id),
+        ComposeMsg::ParkedRemoveAsk(id) => app.chat.parked_remove = Some(id),
+        ComposeMsg::ParkedRemove(yes) => {
+            let id = app.chat.parked_remove.take();
+            if yes {
+                if let Some(id) = id {
+                    super::chat_park::remove(app, &id);
+                }
             }
         }
         ComposeMsg::CancelPending(id) => app.chat.compose.pending.retain(|p| p.id != id),

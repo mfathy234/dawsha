@@ -379,21 +379,35 @@ pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
 
 /// Keeps a captured picture with the session that requested it.
 pub(super) fn snap_captured(app: &mut App, session: SessionId, path: PathBuf) -> Task<Msg> {
-    if !app
+    let Some(pane) = app
         .panes
         .iter()
-        .any(|pane| pane.snapshot.session == session)
-    {
+        .find(|pane| pane.snapshot.session == session)
+    else {
         app.status = "The session for that picture is no longer here.".into();
         return snap_notice(app, app.status.clone(), Some(session));
-    }
-    if !dawsha_core::local_path::is_local(&path) || !path.is_file() {
-        app.status = "The captured picture is no longer available.".into();
+    };
+    let Some(folder) = pane.launch.as_ref().map(|launch| launch.cwd.clone()) else {
+        app.status = "The project folder is not ready for image attachments.".into();
         return snap_notice(app, app.status.clone(), Some(session));
-    }
-    let attachment = crate::chat::ChatAttachment {
-        path: plain_path(&path),
-        image: None,
+    };
+    crate::work::perform(
+        async move { check_image_attachment(&folder, &path) },
+        move |result| Msg::SnapChatImagePicked(session, result),
+    )
+}
+
+pub(super) fn snap_image_picked(
+    app: &mut App,
+    session: SessionId,
+    result: Result<crate::chat::ChatAttachment, String>,
+) -> Task<Msg> {
+    let attachment = match result {
+        Ok(attachment) => attachment,
+        Err(_) => {
+            app.status = "This window does not allow pictures.".into();
+            return snap_notice(app, app.status.clone(), Some(session));
+        }
     };
     if app.chat.active_session() == Some(session) {
         if app.chat.attachments.len() >= ATTACHMENTS_MAX {
