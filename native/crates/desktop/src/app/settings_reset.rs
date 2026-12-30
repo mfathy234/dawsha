@@ -97,6 +97,7 @@ const SESSIONS: &[Part] = &[
 
 const TERMINAL: &[Part] = &[
     part!("Shell drawer height": more.shell_drawer_height),
+    part!("Spacing": terminal_text.rows),
     part!("Limit line length": terminal_text.limit_line_length),
     part!("Reading view": terminal_text.reading_on_scroll),
     part!("Show images in the terminal": terminal_text.images),

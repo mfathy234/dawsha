@@ -5,6 +5,7 @@
 use super::look::Look;
 use super::tokens::{R_CONTROL, R_PILL};
 use crate::settings::Settings;
+use crate::settings_terminal::RowSpace;
 use crate::theme::lantern::{Member, Pen, Writing};
 use iced::advanced::renderer::{Quad, Renderer as _};
 use iced::border::Radius;
@@ -60,8 +61,6 @@ pub const BINDING: f32 = 40.0;
 pub const PEN: f32 = 1.3;
 /// Where the margin line stands in the sidebar.
 const MARGIN: f32 = 9.0;
-/// A lined terminal row's height against its text size.
-const ROW: f32 = 1.43;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct Sheet {
@@ -70,11 +69,18 @@ struct Sheet {
     bound: bool,
     writing: Option<Writing>,
     pen: Pen,
+    rows: RowSpace,
 }
 
 thread_local! {
     static SHEET: Cell<Sheet> = const {
-        Cell::new(Sheet { stuff: None, bound: false, writing: None, pen: Pen::Own })
+        Cell::new(Sheet {
+            stuff: None,
+            bound: false,
+            writing: None,
+            pen: Pen::Own,
+            rows: RowSpace::Normal,
+        })
     };
 }
 
@@ -93,6 +99,7 @@ pub fn lay(settings: &Settings) {
         },
         writing: (stuff == Some(Stuff::Paper)).then_some(own.writing),
         pen: settings.lantern.pen,
+        rows: settings.terminal_text.rows,
     });
     iced_wgpu::shape::replace(shape_of(stuff));
 }
@@ -165,7 +172,7 @@ fn lined() -> bool {
 
 /// The height of a terminal row whose text is `size` high.
 pub fn terminal_row(size: f32) -> f32 {
-    (size * if lined() { ROW } else { 1.3 }).round()
+    (size * SHEET.get().rows.height(lined())).round()
 }
 
 /// How much of its size a terminal cell is wide where the handwritten face is used.
@@ -174,8 +181,8 @@ pub fn terminal_advance() -> Option<f32> {
 }
 
 /// Everything that sets how many cells a terminal has; when it changes, terminals are measured again.
-pub fn measure() -> (bool, bool) {
-    (lined(), handwritten())
+pub fn measure() -> (bool, bool, RowSpace) {
+    (lined(), handwritten(), SHEET.get().rows)
 }
 
 /// The height a row of the sidebar's list takes on ruled lines, where it would take `own` with its `gap`.
@@ -633,6 +640,13 @@ mod tests {
         lay(&settings);
         assert_eq!(insets().left, BINDING);
         assert_eq!(terminal_row(13.0), 19.0);
+        settings.terminal_text.rows = RowSpace::Roomy;
+        let before = measure();
+        lay(&settings);
+        assert_eq!(terminal_row(13.0), 24.0);
+        assert_ne!(measure(), before, "terminals are measured again");
+        settings.terminal_text.rows = RowSpace::Normal;
+        lay(&settings);
         assert_eq!(list_row(52.0, 2.0), 62.0);
         assert_eq!(list_row(32.0, 2.0), 30.0);
         settings.lantern.notebook.spiral = false;

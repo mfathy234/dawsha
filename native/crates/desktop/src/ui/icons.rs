@@ -577,6 +577,11 @@ pub const NETWORK: Icon = line(
     r#"<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>"#,
 );
 /// A letter: what text looks like.
+/// Two lines and the room between them.
+pub const ROWS: Icon = line(
+    16,
+    r#"<path d="M4 4h16M4 20h16M12 8v8M9.5 10.5L12 8l2.5 2.5M9.5 13.5L12 16l2.5-2.5"/>"#,
+);
 pub const TEXT: Icon = line(16, r#"<path d="M5 7V5h14v2M12 5v14M9 19h6"/>"#);
 /// A speaker.
 pub const SOUND: Icon = line(

@@ -20,6 +20,7 @@ pub(crate) const KEYS: &[&str] = &[
     "accounts",
     "warnUsageLimits",
     "limitLineLength",
+    "terminalSpacing",
     "fontLigatures",
     "showTerminalImages",
     "readingOnScroll",
