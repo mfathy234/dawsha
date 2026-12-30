@@ -86,6 +86,7 @@ fn context<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
     if plan.view_button {
         group = group.push(if plan.view_word {
             ui::btn(look, Kind::Ghost, "View")
+                .among_names()
                 .size(Size::Sm)
                 .trailing(icons::CHEVRON_DOWN)
                 .on_press(Msg::ToggleViewMenu)

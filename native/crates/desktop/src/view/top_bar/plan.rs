@@ -103,7 +103,7 @@ fn new_width(plan: &Plan) -> f32 {
 
 fn view_button_width(word: bool) -> f32 {
     if word {
-        ui::text_width("View", Role::Label, None) + 2.0 * SP3 + 20.0
+        ui::text_width("View", Role::Head, None) + 2.0 * SP3 + 20.0
     } else {
         H_MD
     }

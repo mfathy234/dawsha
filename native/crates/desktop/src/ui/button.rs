@@ -247,6 +247,7 @@ pub struct Btn<'a, M> {
     fill_start: bool,
     consent: Option<u64>,
     font: Option<iced::Font>,
+    role: Role,
     _life: std::marker::PhantomData<&'a ()>,
 }
 
@@ -266,6 +267,7 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
         fill_start: false,
         consent: None,
         font: None,
+        role: Role::Label,
         _life: std::marker::PhantomData,
     }
 }
@@ -357,6 +359,11 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
         self.consent = Some(hasher.finish());
         self
     }
+    /// Writes the label like the page names it stands among.
+    pub fn among_names(mut self) -> Self {
+        self.role = Role::Head;
+        self
+    }
     /// Uses a chosen typeface for the button label.
     pub fn font(mut self, font: iced::Font) -> Self {
         self.font = Some(font);
@@ -390,8 +397,7 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
             content = content.push(super::icon_sized(icon, icon_size, ink_at_rest));
         }
         content = content.push(
-            super::typo::plain(Role::Label, b.label)
-                .font(b.font.unwrap_or_else(|| Role::Label.metrics().2)),
+            super::typo::plain(b.role, b.label).font(b.font.unwrap_or_else(|| b.role.metrics().2)),
         );
         if b.fill_start && b.hint.is_some() {
             content = content.push(Space::new().width(Length::Fill));

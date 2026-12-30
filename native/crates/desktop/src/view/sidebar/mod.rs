@@ -323,6 +323,7 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
         ui::btn(&look, ui::Kind::Ghost, "Add project")
             .icon(icons::PLUS)
             .size(ui::Size::Sm)
+            .among_names()
             .on_press(Msg::PickFolder),
         ui::btn(
             &look,
@@ -334,6 +335,7 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
             "Manage"
         )
         .size(ui::Size::Sm)
+        .among_names()
         .on_press(if manage {
             Msg::Sessions(crate::app::sessions::SessionsMsg::Open)
         } else {

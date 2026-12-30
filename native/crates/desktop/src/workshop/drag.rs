@@ -6,6 +6,8 @@ use iced::{mouse, Point, Vector};
 const FAR: f32 = 6.0;
 
 pub struct Drag {
+    /// The button that is down.
+    pub button: mouse::Button,
     /// Where it was pressed.
     pub from: Point,
     last: Point,
@@ -17,8 +19,9 @@ pub struct Drag {
 }
 
 impl Drag {
-    pub fn new(from: Point) -> Self {
+    pub fn new(from: Point, button: mouse::Button) -> Self {
         Self {
+            button,
             from,
             last: from,
             gone: Vector::ZERO,

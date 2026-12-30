@@ -4,7 +4,7 @@ use super::camera::{Keys, Sight};
 use super::drag::Drag;
 use super::facts::{Room, Who};
 use super::gpu::{Frame, Picture};
-use super::labels::{self, Label, Lens};
+use super::labels::{self, Label, Lens, Look};
 use super::looks::style;
 use super::picture::Moment;
 use super::review::Review;
@@ -16,7 +16,7 @@ use iced::keyboard::key::{Code, Physical};
 use iced::keyboard::{self, Key};
 use iced::widget::shader::{self, Shader};
 use iced::window::{self, RedrawRequest};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme};
+use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -27,6 +27,8 @@ const CALM: Duration = Duration::from_millis(33);
 const AWAY: Duration = Duration::from_millis(125);
 /// How long somebody stands before the person until it counts, in seconds.
 const LINGERS: f32 = 0.2;
+/// How long after a turn of the head the pictures go on without a pause.
+const TURNS: Duration = Duration::from_millis(250);
 
 /// What the person did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +78,12 @@ struct State {
     stamp: u64,
     keys: Keys,
     drag: Option<Drag>,
+    /// Inside, the pointer is kept in the middle and the mouse turns the head.
+    kept: Option<Drag>,
+    /// The person went to another window: the mouse is theirs until they click here again.
+    free: bool,
+    /// When the head last turned.
+    looked: Option<Instant>,
     /// How far the names have gone up to make room, and whether one is still on its way.
     lifts: labels::Lifts,
     eases: bool,
@@ -104,6 +112,9 @@ impl Drop for State {
         // The page may be left in the middle of a look around.
         if self.drag.is_some() {
             iced_winit::hold_pointer(false);
+        }
+        if self.kept.is_some() {
+            iced_winit::keep_pointer(None);
         }
     }
 }
@@ -149,6 +160,7 @@ impl State {
             self.keys = Keys::default();
             self.drag = None;
             iced_winit::hold_pointer(false);
+            self.free = false;
             if view.walking {
                 world.camera.enter(&world.plan);
             }
@@ -178,6 +190,25 @@ impl State {
         }
     }
 
+    /// Takes the pointer for the walk, or gives it back for a card, a dialog or the way out.
+    fn keep(&mut self, view: &View, bounds: Rectangle) {
+        let walks = view.walking && view.keys && view.review.is_none();
+        let middle = bounds.center();
+        if walks && view.picked.is_none() && !self.free && !self.away {
+            iced_winit::keep_pointer(Some((middle.x, middle.y)));
+            self.kept
+                .get_or_insert_with(|| Drag::new(middle, mouse::Button::Left));
+            self.drag = None;
+        } else if self.kept.take().is_some() {
+            iced_winit::keep_pointer(None);
+        }
+    }
+
+    /// Whether the head turned a moment ago.
+    fn looks(&self) -> bool {
+        self.looked.is_some_and(|at| at.elapsed() < TURNS)
+    }
+
     /// Moves everything on to `now` and makes the picture. Says when the next one is wanted.
     fn advance(&mut self, view: &View, bounds: Rectangle, now: Instant) -> Option<Duration> {
         let dt = self.last.map_or(0.0, |last| {
@@ -187,11 +218,12 @@ impl State {
         let dt = if self.rested { 0.0 } else { dt };
         self.last = Some(now);
         self.follow(view, bounds.size());
+        self.keep(view, bounds);
         // The button came up over something else.
         if view.walking && self.drag.as_mut().is_some_and(Drag::lost) {
             self.drag = None;
         }
-        let keys = self.keys;
+        let (keys, looks) = (self.keys, self.looks());
         let world = self.world.as_mut()?;
         let workers = || view.rooms.iter().flat_map(|room| &room.desks);
         let busy = workers().any(|w| {
@@ -240,6 +272,7 @@ impl State {
             || world.camera.flies()
             || world.camera.walks()
             || self.drag.is_some()
+            || looks
             || self.eases
             || played
             || turned
@@ -400,6 +433,35 @@ impl<M> Stage<'_, M> {
         }
     }
 
+    /// Whether a click takes the mouse for the walk again.
+    fn asks(&self) -> bool {
+        self.view.walking && self.view.picked.is_none() && self.view.review.is_none()
+    }
+
+    /// What a click at `at` does: it opens a name, hits, pets Mar3y or rings the bell.
+    fn click(&self, state: &mut State, at: Point, bounds: Rectangle, shell: &mut Sent<'_, M>) {
+        // The names are placed from the corner of the picture.
+        let here = at - iced::Vector::new(bounds.x, bounds.y);
+        let mut names = state.labels.iter().rev();
+        let named = names.find_map(|label| label.named(here));
+        let named = named.filter(|_| !self.view.walking).map(Near::Worker);
+        let under = || {
+            let world = state.world.as_ref()?;
+            let aspect = bounds.width / bounds.height.max(1.0);
+            let sight = world.camera.sight(&world.plan, aspect, self.view.still);
+            world.under(&self.view, &state.lens(world, &sight, bounds), at)
+        };
+        let who = named.or_else(under);
+        // Inside, a click is a blow, but for Mar3y and an open card.
+        let hits = self.view.walking && self.view.picked.is_none();
+        let hits = hits && self.view.review.is_none();
+        if hits && !matches!(who, Some(Near::Cat | Near::Bell)) {
+            state.swing();
+        } else if let Some(said) = state.meet(who, self.view.picked) {
+            shell.publish((self.on)(said));
+        }
+    }
+
     fn mouse(
         &self,
         state: &mut State,
@@ -409,15 +471,30 @@ impl<M> Stage<'_, M> {
         shell: &mut Sent<'_, M>,
     ) {
         match event {
-            mouse::Event::ButtonPressed(mouse::Button::Left) => {
-                if let Some(at) = cursor.position_over(bounds) {
-                    state.drag = Some(Drag::new(at));
+            mouse::Event::ButtonPressed(button) if state.kept.is_some() => {
+                if *button == mouse::Button::Left {
+                    self.click(state, bounds.center(), bounds, shell);
+                    shell.request_redraw();
+                }
+                shell.capture_event();
+            }
+            mouse::Event::ButtonPressed(button @ (mouse::Button::Left | mouse::Button::Right)) => {
+                let at = cursor.position_over(bounds);
+                if let Some(at) = at.filter(|_| state.drag.is_none()) {
+                    if state.free && self.asks() {
+                        state.free = false;
+                        shell.capture_event();
+                        shell.request_redraw();
+                        return;
+                    }
+                    state.drag = Some(Drag::new(at, *button));
                     iced_winit::hold_pointer(self.view.walking && self.view.review.is_none());
                     shell.capture_event();
                 }
             }
             mouse::Event::CursorMoved { .. } => {
-                let Some(drag) = &mut state.drag else {
+                let turns = state.kept.is_some();
+                let Some(drag) = state.kept.as_mut().or(state.drag.as_mut()) else {
                     return;
                 };
                 let by = drag.follow(cursor);
@@ -433,39 +510,23 @@ impl<M> Stage<'_, M> {
                     }
                     // A mouse tells of far more moves than the screen has pictures; the next one shows them all.
                     let running = state.last.is_some_and(|at| at.elapsed() < SMOOTH * 4);
+                    let running = running && (!turns || state.looks());
+                    if turns {
+                        state.looked = Some(Instant::now());
+                    }
                     if !running {
                         shell.request_redraw();
                     }
                 }
             }
-            mouse::Event::ButtonReleased(mouse::Button::Left) => {
-                let Some(drag) = state.drag.take() else {
+            mouse::Event::ButtonReleased(button) => {
+                let Some(drag) = state.drag.take_if(|drag| drag.button == *button) else {
                     return;
                 };
                 iced_winit::hold_pointer(false);
                 shell.request_redraw();
-                if drag.on() {
-                    return;
-                }
-                // The names are placed from the corner of the picture.
-                let here = drag.from - iced::Vector::new(bounds.x, bounds.y);
-                let mut names = state.labels.iter().rev();
-                let named = names.find_map(|label| label.named(here));
-                let named = named.filter(|_| !self.view.walking).map(Near::Worker);
-                let under = || {
-                    let world = state.world.as_ref()?;
-                    let aspect = bounds.width / bounds.height.max(1.0);
-                    let sight = world.camera.sight(&world.plan, aspect, self.view.still);
-                    world.under(&self.view, &state.lens(world, &sight, bounds), drag.from)
-                };
-                let who = named.or_else(under);
-                // Inside, a click is a blow, but for Mar3y and an open card.
-                let hits = self.view.walking && self.view.picked.is_none();
-                let hits = hits && self.view.review.is_none();
-                if hits && !matches!(who, Some(Near::Cat | Near::Bell)) {
-                    state.swing();
-                } else if let Some(said) = state.meet(who, self.view.picked) {
-                    shell.publish((self.on)(said));
+                if !drag.on() && drag.button == mouse::Button::Left {
+                    self.click(state, drag.from, bounds, shell);
                 }
             }
             mouse::Event::WheelScrolled { delta } => {
@@ -559,7 +620,8 @@ impl<M> Widget<M, Theme, Renderer> for Stage<'_, M> {
                 }
             }
             Event::Window(window::Event::Unfocused) => {
-                state.away = true;
+                (state.away, state.free) = (true, self.view.walking);
+                state.keep(&self.view, bounds);
                 state.keys = Keys::default();
                 state.drag = None;
                 iced_winit::hold_pointer(false);
@@ -592,7 +654,7 @@ impl<M> Widget<M, Theme, Renderer> for Stage<'_, M> {
         let inside = self.view.walking && self.view.review.is_none();
         if self.view.review.is_some() {
             mouse::Interaction::default()
-        } else if state.drag.is_some() && inside {
+        } else if state.kept.is_some() || (state.drag.is_some() && inside) {
             mouse::Interaction::Hidden
         } else if state.drag.as_ref().is_some_and(Drag::on) {
             mouse::Interaction::Grabbing
@@ -639,7 +701,15 @@ impl<M> Widget<M, Theme, Renderer> for Stage<'_, M> {
             labels::draw(renderer, &state.labels, here);
             if self.view.walking && self.view.keys {
                 let called = self.view.review.is_some();
-                labels::keys(renderer, here, called, self.view.card);
+                let look = match state.kept {
+                    Some(_) => Look::Mouse,
+                    None if state.free && self.asks() => Look::Asks,
+                    None => Look::Drag,
+                };
+                labels::keys(renderer, here, called, self.view.card, look);
+                if state.kept.is_some() {
+                    labels::aim(renderer, here);
+                }
             }
         });
     }

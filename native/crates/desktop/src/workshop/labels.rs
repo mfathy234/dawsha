@@ -51,6 +51,14 @@ const KEYS: [(&str, &str); 8] = [
     ("Shift", "run"),
     ("Esc", "leave"),
 ];
+/// How the person looks around inside: the mouse turns the head, it does once they click, or they drag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    Mouse,
+    Asks,
+    Drag,
+}
+
 const CALLED: [(&str, &str); 2] = [
     ("\u{2190} \u{2192}", "who is next"),
     ("Esc", "send everyone back"),
@@ -453,7 +461,7 @@ pub fn no_card(renderer: &mut Renderer, ink: Color, area: Rectangle) {
 }
 
 /// The keys of the walk along the lower edge, or those of the review, beside a card that takes `card` at the right.
-pub fn keys(renderer: &mut Renderer, area: Rectangle, called: bool, card: f32) {
+pub fn keys(renderer: &mut Renderer, area: Rectangle, called: bool, card: f32, look: Look) {
     const BETWEEN: f32 = 16.0;
     const GAP: f32 = 5.0;
     let wide = |words: &str, role| text_width(words, role, None).ceil();
@@ -470,6 +478,12 @@ pub fn keys(renderer: &mut Renderer, area: Rectangle, called: bool, card: f32) {
         (&KEYS, area.width)
     };
     let mut shown = all.to_vec();
+    match look {
+        _ if called => {}
+        Look::Mouse => shown[1].0 = "Mouse",
+        Look::Asks => shown = vec![("Click", "look around"), ("Esc", "leave")],
+        Look::Drag => {}
+    }
     while shown.len() > 2 && long(&shown) > free - BETWEEN {
         shown.remove(shown.len() - 2);
     }
@@ -495,6 +509,18 @@ pub fn keys(renderer: &mut Renderer, area: Rectangle, called: bool, card: f32) {
             write(renderer, does, Role::Body, PAPER, Point::new(x, y), area);
             x += wide(does, Role::Body) + BETWEEN;
         }
+    });
+}
+
+/// The middle of the picture, where a blow goes while the pointer is not shown.
+pub fn aim(renderer: &mut Renderer, area: Rectangle) {
+    let dot = |size: f32| {
+        let corner = area.center() - iced::Vector::new(size / 2.0, size / 2.0);
+        Rectangle::new(corner, Size::new(size, size))
+    };
+    renderer.with_layer(area, |renderer| {
+        plate(renderer, dot(7.0), DARK);
+        plate(renderer, dot(4.0), Color::WHITE);
     });
 }
 
