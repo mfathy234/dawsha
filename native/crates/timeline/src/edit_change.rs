@@ -27,9 +27,19 @@ pub struct EditChange {
     pub whole: bool,
     /// The file was deleted.
     pub deleted: bool,
+    /// The text that was taken out: one entry for each piece, then those of removals that wrote nothing.
+    pub replaced: Vec<String>,
 }
 
-fn capped(change: EditChange) -> Option<EditChange> {
+fn capped(mut change: EditChange) -> Option<EditChange> {
+    let old: usize = change
+        .replaced
+        .iter()
+        .map(|text| text.chars().count())
+        .sum();
+    if old > CHANGE_MAX_CHARS {
+        change.replaced = Vec::new();
+    }
     let size: usize = change
         .pieces
         .iter()
@@ -64,7 +74,7 @@ pub fn change_from_edit(name: &str, input: &Value) -> Option<EditChange> {
             return capped(EditChange {
                 pieces,
                 whole: true,
-                deleted: false,
+                ..EditChange::default()
             });
         }
     }
@@ -73,24 +83,31 @@ pub fn change_from_edit(name: &str, input: &Value) -> Option<EditChange> {
         Some(items) => items.iter().filter(|item| item.is_object()).collect(),
         None => vec![input],
     };
-    let pieces = sources
-        .into_iter()
-        .filter_map(|source| {
-            let text = first_string(
-                source,
-                &["new_string", "newString", "new_str", "new_source"],
-            );
-            (!text.is_empty()).then(|| EditPiece {
+    let mut pieces = Vec::new();
+    let mut replaced = Vec::new();
+    let mut removals = Vec::new();
+    for source in sources {
+        let text = first_string(
+            source,
+            &["new_string", "newString", "new_str", "new_source"],
+        );
+        let old = first_string(source, &["old_string", "oldString", "old_str"]);
+        if !text.is_empty() {
+            pieces.push(EditPiece {
                 text: text.to_string(),
                 all,
                 ..EditPiece::default()
-            })
-        })
-        .collect();
+            });
+            replaced.push(old.to_string());
+        } else if !old.is_empty() {
+            removals.push(old.to_string());
+        }
+    }
+    replaced.extend(removals);
     capped(EditChange {
         pieces,
-        whole: false,
-        deleted: false,
+        replaced,
+        ..EditChange::default()
     })
 }
 
@@ -104,6 +121,7 @@ enum Mode {
 #[derive(Default)]
 struct Run {
     lines: Vec<String>,
+    removed: Vec<String>,
     before: Vec<String>,
 }
 
@@ -112,6 +130,8 @@ struct PatchReader {
     out: Vec<Option<EditChange>>,
     mode: Option<Mode>,
     pieces: Vec<EditPiece>,
+    replaced: Vec<String>,
+    removals: Vec<String>,
     added: Vec<String>,
     context: Vec<String>,
     run: Option<Run>,
@@ -123,13 +143,19 @@ impl PatchReader {
         let from = self.context.len().saturating_sub(CONTEXT_LINES);
         Run {
             lines: Vec::new(),
+            removed: Vec::new(),
             before: self.context[from..].to_vec(),
         }
     }
 
     fn close_run(&mut self) {
         if let Some(run) = self.run.take() {
-            if !run.lines.is_empty() {
+            if run.lines.is_empty() {
+                if !run.removed.is_empty() {
+                    self.removals.push(run.removed.join("\n"));
+                }
+            } else {
+                self.replaced.push(run.removed.join("\n"));
                 self.pieces.push(EditPiece {
                     text: run.lines.join("\n"),
                     before: Some(run.before.join("\n")),
@@ -156,23 +182,28 @@ impl PatchReader {
                 self.out.push(capped(EditChange {
                     pieces,
                     whole: true,
-                    deleted: false,
+                    ..EditChange::default()
                 }));
             }
             Some(Mode::Delete) => self.out.push(Some(EditChange {
-                pieces: Vec::new(),
-                whole: false,
                 deleted: true,
+                ..EditChange::default()
             })),
-            Some(Mode::Update) => self.out.push(capped(EditChange {
-                pieces: std::mem::take(&mut self.pieces),
-                whole: false,
-                deleted: false,
-            })),
+            Some(Mode::Update) => {
+                let mut replaced = std::mem::take(&mut self.replaced);
+                replaced.append(&mut self.removals);
+                self.out.push(capped(EditChange {
+                    pieces: std::mem::take(&mut self.pieces),
+                    replaced,
+                    ..EditChange::default()
+                }));
+            }
             None => {}
         }
         self.mode = None;
         self.pieces.clear();
+        self.replaced.clear();
+        self.removals.clear();
         self.added.clear();
         self.context.clear();
     }
@@ -231,6 +262,9 @@ impl PatchReader {
             }
             if self.run.is_none() {
                 self.run = Some(self.start_run());
+            }
+            if let (Some(run), Some(removed)) = (self.run.as_mut(), line.get(1..)) {
+                run.removed.push(removed.to_string());
             }
         } else {
             let text = line.strip_prefix(' ').unwrap_or(line).to_string();

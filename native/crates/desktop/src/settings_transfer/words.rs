@@ -76,6 +76,7 @@ fn setting_label(key: &str) -> &str {
         "sidebarHideEmpty" => "Hide empty projects",
         "sidebarCollapsed" => "Folded sidebar",
         "colorSessionsByTag" => "Tag colours",
+        "warnSharedFile" => "Two agents, one file",
         "fontSize" => "Terminal font size",
         "uiFont" => "Interface font",
         "codeFont" => "Code font",

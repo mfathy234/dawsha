@@ -31,6 +31,7 @@ mod chat_picker;
 mod chat_strip;
 mod chat_thread;
 mod chat_turns;
+mod clash;
 mod clips;
 pub(crate) mod companion;
 mod compare;
@@ -546,6 +547,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(chat_head::dialogs(app, p));
     slots.push(merge_back::layer(app, p));
     slots.push(compare::layer(app, p));
+    slots.push(clash::layer(app, p));
     slots.push(group(rewind::layers(app, p)));
     slots.push(nudge_toast(app, p).and_then(|toast| notice(app, toast)));
     slots.push(reopen_toast(app, p).and_then(|toast| notice(app, toast)));

@@ -2,11 +2,13 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
-## [2.1.3] - Unreleased
+## [2.2.0] - Unreleased
 
 ### Added
 
 - **Spacing** in Settings, Terminal: Compact, Normal or Roomy rows, in every theme. Roomy gives lined paper the rows it had in 2.1.2.
+- **Flat Workshop:** the same rooms and agents on a plain page, with Allow, Deny, tasks and helpers. Choose it with View, 3D or Flat. It shows every open session, and a PC that cannot draw the 3D view gets it by itself.
+- **Two agents, one file:** when two sessions change the same file in the same folder, both say so, in red only when they touch the same lines. Press the warning to see both changes or ask the other agent to wait. Turn it off in Settings, Sessions.
 
 ### Changed
 

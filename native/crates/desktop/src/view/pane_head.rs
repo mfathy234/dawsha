@@ -2,7 +2,7 @@
 //! pane's buttons. What does not fit the pane's width falls away, or moves into the "…" menu.
 
 use super::pane_words::{branch_of, git_line, note};
-use super::{home_marks, pr_watch};
+use super::{clash, home_marks, pr_watch};
 use crate::app::carry::{CarryMsg, Thing};
 use crate::app::sidebar::{pane_state, Menu, SidebarMsg};
 use crate::app::tabs::TabsMsg;
@@ -153,6 +153,9 @@ pub(super) fn pane_header<'a>(
     };
 
     let chip_width = |words: &str| ui::text_width(words, Role::Caption, None) + 24.0;
+    if let Some((chip, width)) = clash::chip(app, pane, &look, rect.width) {
+        add(chip, width, &mut used);
+    }
     if fit.pull_request {
         if let Some((words, chip)) = pr_watch::header_chip(app, pane, &look) {
             add(chip, chip_width(&words) + CHIP_ICON, &mut used);
@@ -510,6 +513,7 @@ pub(super) fn menu_extras(app: &App, i: usize) -> Vec<(String, Option<Msg>)> {
     let maximized = crate::app::sessions::single(app.layout);
     let fit = fit(rect.1.w, agent, maximized);
     let mut items = Vec::new();
+    items.extend(clash::menu_item(app, pane, rect.1.w));
     if agent && !fit.switch {
         if app.chat.shown(app.panes[i].snapshot.session) {
             let back = Msg::Dock(crate::app::DockMsg::ShowTerminal);

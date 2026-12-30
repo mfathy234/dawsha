@@ -214,6 +214,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.whats_new.is_some() {
         return Some(Msg::WhatsNew(None));
     }
+    if app.clash.open.is_some() {
+        return Some(Msg::Clash(super::clash::ClashMsg::Close));
+    }
     if app.lantern_offer.is_some() {
         return Some(Msg::LanternOffer(super::lantern_offer::OfferMsg::Dismiss));
     }

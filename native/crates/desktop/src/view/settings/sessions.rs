@@ -97,6 +97,7 @@ fn looks<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
 
 fn safety<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let on = app.settings.confirm_close;
+    let shared = app.settings.warn_shared_file;
     vec![
         toggle(
             look,
@@ -107,6 +108,14 @@ fn safety<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         )
         .icon(icons::CIRCLE_ALERT),
         behaviour::carry_on(app, look),
+        toggle(
+            look,
+            "Two agents, one file",
+            Some("A note on two sessions that change the same file in the same folder.".into()),
+            shared,
+            Some(send(SettingsMsg::SharedFile(!shared))),
+        )
+        .icon(icons::CIRCLE_ALERT),
     ]
 }
 
