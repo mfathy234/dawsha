@@ -2,7 +2,7 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
-## [Unreleased]
+## [2.1.1] - 2026-12-30
 
 ### Added
 
