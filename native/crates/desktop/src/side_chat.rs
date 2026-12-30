@@ -316,6 +316,30 @@ mod tests {
     }
 
     #[test]
+    fn codex_copy_requires_a_completed_mcp_check() {
+        let markers = std::env::temp_dir().join(format!(
+            "dawsha-side-chat-codex-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let request = SideChatRequest {
+            kind: Kind::Codex,
+            session_id: Some("12345678-1234-1234-1234-123456789abc".into()),
+            begun: true,
+            folder: std::env::temp_dir().to_string_lossy().into_owned(),
+            account: None,
+            model: None,
+        };
+        let error = command_at(&request, Some("codex.exe"), &search(), &markers, None)
+            .expect_err("Codex must pass the MCP check before a copy starts");
+        assert!(error.contains("Codex MCP servers must be checked"));
+        assert!(!markers.exists());
+    }
+
+    #[test]
     fn codex_mcp_args_disable_only_safe_enabled_names() {
         let output =
             r#"[{"name":"local_mcp","enabled":true},{"name":"off-server","enabled":false}]"#;
