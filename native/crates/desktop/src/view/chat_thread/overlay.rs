@@ -111,6 +111,10 @@ pub(super) fn selection_bar<'a>(app: &'a App, look: &Look) -> Option<Element<'a,
     let at = select
         .at
         .filter(|_| select.range().is_some() && select.menu.is_none())?;
+    let (width, _) = super::super::chat::pane_size(app)?;
+    let bar_width = 144.0;
+    let left = at.x.min((width - bar_width).max(0.0)).max(0.0);
+    let top = at.y + ui::tokens::H_MD;
     let bar = row![
         ui::btn(look, ui::Kind::Ghost, "Quote")
             .size(ui::Size::Sm)
@@ -122,7 +126,7 @@ pub(super) fn selection_bar<'a>(app: &'a App, look: &Look) -> Option<Element<'a,
     .spacing(ui::tokens::SP1);
     Some(
         container(bar)
-            .padding(iced::Padding::ZERO.top(at.y + ui::tokens::H_MD).left(at.x))
+            .padding(iced::Padding::ZERO.top(top).left(left))
             .into(),
     )
 }

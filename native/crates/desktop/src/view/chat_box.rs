@@ -157,7 +157,11 @@ fn quote_rows<'a>(
 ) -> Element<'a, Msg> {
     let mut list = Column::new().spacing(ui::tokens::SP1);
     for (index, item) in quotes.items.iter().enumerate() {
-        let excerpt = ui::fit_line(look, Role::Secondary, Ink::Text2, item.quote.clone());
+        let excerpt = ui::tip_on(
+            look,
+            ui::fit_line(look, Role::Secondary, Ink::Text2, item.quote.clone()),
+            item.quote.clone(),
+        );
         let comment_id =
             iced::widget::Id::new(format!("chat-quote-comment-{}-{index}", quotes.session.0));
         let comment = ui::field(look, "Add a comment", item.comment.clone())
