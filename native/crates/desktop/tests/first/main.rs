@@ -94,4 +94,5 @@ mod files_trash;
 mod files_tree;
 mod files_ui;
 mod focus_safety;
+mod own_account;
 mod settings_stay;

@@ -164,7 +164,8 @@ fn out(app: &App, kind: &str, now: i64) -> bool {
     let session = app
         .panes
         .iter()
-        .filter(|pane| pane.kind == kind_named(kind))
+        // A session on its own account says nothing about the main one.
+        .filter(|pane| pane.kind == kind_named(kind) && pane.account.is_none())
         .any(|pane| limit_until(app, pane.snapshot.session, now).is_some());
     let full = |percent: f64, resets_at: Option<i64>| {
         percent >= 100.0 && resets_at.is_none_or(|at| at > now)

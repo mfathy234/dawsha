@@ -375,6 +375,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.confirm_bridge.is_some() {
         return Some(Msg::CancelBridge);
     }
+    if app.own.moving.is_some() {
+        return Some(Msg::Own(super::own_account::OwnMsg::Cancel));
+    }
     if app.panel.accounts.confirm.is_some() {
         return Some(Msg::CancelAccount);
     }

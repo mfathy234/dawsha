@@ -45,6 +45,8 @@ struct Fit {
     origin: bool,
     /// The project's name.
     project: bool,
+    /// The account's name; without it a dot in its colour.
+    account: bool,
 }
 
 fn fit(width: f32, agent: bool, maximized: bool) -> Fit {
@@ -61,6 +63,7 @@ fn fit(width: f32, agent: bool, maximized: bool) -> Fit {
         fresh: width > 720.0,
         origin: width > 560.0,
         project: width > 520.0,
+        account: width >= 440.0,
     }
 }
 
@@ -166,6 +169,9 @@ pub(super) fn pane_header<'a>(
             format!("Side {words} of a comparison"),
         );
         add(chip, chip_width(words), &mut used);
+    }
+    if let Some((badge, width)) = super::own_account::badge(app, &look, pane, fit.account) {
+        add(badge, width, &mut used);
     }
     let noted = note(pane, fit.long_note);
     // An ended pane's note already says so, and its header has no room to say it twice.

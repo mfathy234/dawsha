@@ -839,6 +839,8 @@ pub struct Settings {
     pub http: dawsha_http::agent::AgentSettings,
     /// Review comments on changed lines (Dawsha 1's `reviewDrafts`).
     pub review_drafts: Vec<crate::review_drafts::ReviewDraft>,
+    /// Which saved account a Claude conversation runs on, oldest first, for those not on the main one.
+    pub conversation_accounts: Vec<(String, String)>,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
     /// Compared pairs that started in their own worktrees, so their bar survives a restart.
@@ -905,6 +907,13 @@ pub struct MiniBounds {
 pub const RECENT_CAP: usize = 8;
 
 impl Settings {
+    /// The saved account a Claude conversation runs on; None for the main one.
+    pub fn account_of(&self, conversation: &str) -> Option<&str> {
+        let mut kept = self.conversation_accounts.iter();
+        let found = kept.find(|(id, _)| id == conversation);
+        found.map(|(_, account)| account.as_str())
+    }
+
     /// The added projects' folders: recently used first, then the rest in sidebar order.
     pub fn project_folders(&self) -> Vec<String> {
         let added = self.sidebar.projects.iter().map(|project| &project.folder);
@@ -1023,6 +1032,7 @@ impl Default for Settings {
             orchestrator: Default::default(),
             limit_switch: Default::default(),
             http: Default::default(),
+            conversation_accounts: Vec::new(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
             rewind_mark: None,
@@ -1656,6 +1666,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("agentOpened must be an object".into()),
         }
     }
+    if let Some(v) = obj.get("conversationAccounts") {
+        match serde_json::from_value::<Vec<(String, String)>>(v.clone()) {
+            Ok(entries) => settings.conversation_accounts = entries,
+            Err(_) => warnings.push("conversationAccounts must be a list of pairs".into()),
+        }
+    }
     if let Some(v) = obj.get("nativeCompares") {
         match v.as_array() {
             Some(entries) => {
@@ -1962,6 +1978,7 @@ pub fn to_json(settings: &Settings) -> String {
     val["workshopLight"] = settings.workshop.light.id().into();
     val["limitSwitch"] = settings.limit_switch.to_json();
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
+    val["conversationAccounts"] = json!(settings.conversation_accounts);
     val["triedProjects"] = settings.tried_projects.iter().cloned().collect();
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);

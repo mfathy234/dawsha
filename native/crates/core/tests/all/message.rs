@@ -64,6 +64,28 @@ fn all() -> Vec<Message> {
             rows: 24,
             cwd: "C:\\work\\مشروع".into(),
         },
+        Message::SpawnAs {
+            request: Some(0),
+            program: "cmd.exe".into(),
+            args: vec!["/k".into(), "claude".into()],
+            cols: 80,
+            rows: 24,
+            cwd: "C:\\work\\مشروع".into(),
+            claude_home: "C:\\homes\\0123456789abcdef".into(),
+        },
+        Message::SpawnAs {
+            request: None,
+            program: "claude".into(),
+            args: vec![],
+            cols: 80,
+            rows: 24,
+            cwd: String::new(),
+            claude_home: "C:\\homes\\0123456789abcdef".into(),
+        },
+        Message::ClaudeHome {
+            session: SessionId(7),
+            folder: "C:\\homes\\0123456789abcdef".into(),
+        },
         Message::SpawnAskResult {
             request: 42,
             session: Some(SessionId(7)),

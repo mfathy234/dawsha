@@ -376,7 +376,7 @@ pub(super) fn person_typed(app: &mut App, session: SessionId, bytes: &[u8]) {
 /// Another account has its own limits, so nothing keeps waiting for the old one's.
 pub(super) fn account_switched(app: &mut App) {
     for pane in &app.panes {
-        if pane.kind != crate::pane::Kind::Claude {
+        if pane.kind != crate::pane::Kind::Claude || pane.account.is_some() {
             continue;
         }
         app.carry_on.limits.cancel(pane.snapshot.session);

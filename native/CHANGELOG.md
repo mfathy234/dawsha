@@ -16,12 +16,17 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **A toy pistol in the Workshop:** press R for it, beside the hammer and the slipper. Its foam darts hit an agent across the room, or stick to the wall. Only for show, and never at Mar3y.
 - **Notes in the Workshop:** when an agent adds a note or a task, it writes a sticky note that flies up and hangs under its shelf.
 - **A helper's card** in the Workshop reads like a terminal: what it says, each command or file, and the start of the result.
+- **A Claude account for one session:** choose an **Account** in **New session** or **New chat**, and that session runs on it while your others stay on the main account. Two sessions can work on two accounts at the same time. You sign in once per account, in its first session; this sign-in is separate from the one used for switching.
+- **Each Claude session shows its account** in its header, in the account's colour, with the email, plan and limits when you point at it. A session that needs a sign-in, or is signed in as someone else, says so.
+- **Move one session** to another account from its **…** menu, under **Account…**. Dawsha asks first, because the other account gets the history. The conversation goes on in a copy and the original stays where it was.
 
 ### Changed
 
 - **Looking around** in the Workshop: once you are inside, just move the mouse, with no button held. Click hits, Esc leaves. From outside, drag with the left or the right button. It is smooth and no longer ends at the edge of the screen. Walking starts and stops softly, and you go in again where you last stood.
 - An agent stays at its desk while you type to it or have its terminal open, and goes for tea only after two minutes without work. It is back at its desk within a second or two.
 - Names in the Workshop no longer cover each other.
+- Switching accounts leaves sessions on their own account alone, and a limit on such a session no longer counts for the main account.
+- An account cannot be removed while a session runs on it. Removing it also removes its sign-in for sessions; your conversations stay.
 
 ### Fixed
 
@@ -29,6 +34,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Settings** keeps its place: when a theme brings or takes away settings above the one you press, when you change the window's frame, and when a session starts to need you.
 - **The tea cart** in the Workshop no longer blocks the corridor.
 - The view inside the Workshop no longer keeps turning after you switch to another window with the mouse button down.
+- A session shows **Needs you** when Claude asks what to do with a conversation that belongs to another account. It showed **Idle**.
 
 ## [2.1.0] - 2026-12-29
 

@@ -5,7 +5,7 @@ use super::LAUNCHERS;
 use crate::agent_program;
 use crate::app::App;
 use crate::pane::Kind;
-use crate::worktree_setup::Opening;
+use crate::worktree_setup::{Account, Opening};
 use dawsha_core::message::Message;
 
 pub(super) fn start(app: &mut App, index: usize) {
@@ -50,7 +50,7 @@ pub(super) fn spawn_request(
     spawn(app, index, extra, cwd, request, None, Opening::default())
 }
 
-/// As [`spawn_request`], without the full access flag when `capped`, whatever the settings say.
+/// As [`spawn_request`] on a chosen Claude account, without the full access flag when `capped`, whatever the settings say.
 pub(super) fn spawn_capped(
     app: &mut App,
     index: usize,
@@ -58,9 +58,11 @@ pub(super) fn spawn_capped(
     cwd: String,
     request: Option<u64>,
     capped: bool,
+    account: Account,
 ) -> Option<String> {
     let opening = Opening {
         capped,
+        account,
         ..Opening::default()
     };
     spawn(app, index, extra, cwd, request, None, opening)
@@ -95,6 +97,24 @@ fn spawn(
     opening: Opening,
 ) -> Option<String> {
     let (kind, var, default) = LAUNCHERS.get(index).copied()?;
+    // Settled before anything else: a session never starts on another account than the one meant.
+    let claude_home = match (kind == Kind::Claude)
+        .then(|| super::own_account::folder_for(app, &opening.account, &extra))
+        .transpose()
+    {
+        Ok(home) => home.flatten(),
+        Err(why) => {
+            app.status = why;
+            return None;
+        }
+    };
+    // Claude does not ask by itself. First, so that no flag takes it for one of its values.
+    let signs_in = claude_home
+        .as_deref()
+        .is_some_and(super::own_account::signs_in);
+    if signs_in {
+        extra.insert(0, "/login".into());
+    }
     if kind == Kind::Codex {
         super::chat_memory::keep_local(app, &mut extra);
     }
@@ -156,10 +176,21 @@ fn spawn(
         .collect::<Vec<_>>()
         .join(" ");
     if request.is_none() {
-        super::quiet::starting(app, kind, opening.chat);
+        // The sign-in is on the terminal, which a chat would hide.
+        let chat = if signs_in { Some(false) } else { opening.chat };
+        super::quiet::starting(app, kind, chat);
     }
-    app.send(match request {
-        Some(request) => Message::SpawnAsk {
+    app.send(match (claude_home, request) {
+        (Some(claude_home), request) => Message::SpawnAs {
+            request,
+            program,
+            args,
+            cols,
+            rows,
+            cwd,
+            claude_home,
+        },
+        (None, Some(request)) => Message::SpawnAsk {
             request,
             program,
             args,
@@ -167,7 +198,7 @@ fn spawn(
             rows,
             cwd,
         },
-        None => Message::Spawn {
+        (None, None) => Message::Spawn {
             program,
             args,
             cols,
@@ -234,7 +265,7 @@ mod tests {
         let once = Opening {
             chat: None,
             full_access: true,
-            capped: false,
+            ..Opening::default()
         };
         let ticked = spawn(&mut app, claude, Vec::new(), cwd.clone(), None, None, once);
         let next = spawn_launcher(&mut app, claude, Vec::new(), cwd);

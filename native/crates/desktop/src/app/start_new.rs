@@ -24,6 +24,8 @@ pub struct NewDialog {
     /// Terminal or Chat picked for the current agent; None follows the settings.
     pub chat: Option<bool>,
     pub worktree: bool,
+    /// The saved account a Claude session gets of its own; None for the main one.
+    pub account: Option<String>,
     /// The local files a new worktree of a project would not get, by project id.
     pub suggestion: Option<(String, Vec<String>)>,
     pub problem: Option<String>,
@@ -38,6 +40,7 @@ pub enum NewMsg {
     Agent(Kind),
     Chat(bool),
     Worktree(bool),
+    Account(Option<String>),
     /// Starts in the project at this place of the filtered list.
     Start(usize),
     Resume,
@@ -197,6 +200,7 @@ fn start(app: &mut App, at: usize) -> Task<Msg> {
     let kind = agent_of(dialog, &project);
     let worktree = dialog.worktree;
     let chat = dialog.chat;
+    let account = super::own_account::picked(dialog.account.clone());
     let Some(index) = LAUNCHERS.iter().position(|(known, ..)| *known == kind) else {
         return Task::none();
     };
@@ -222,6 +226,7 @@ fn start(app: &mut App, at: usize) -> Task<Msg> {
         kind,
         chat,
         full_access: false,
+        account,
         prompt: None,
         model: None,
     };
@@ -272,6 +277,11 @@ pub(super) fn update(app: &mut App, message: NewMsg) -> Task<Msg> {
         NewMsg::Worktree(on) => {
             if let Some(dialog) = app.start.new.as_mut() {
                 dialog.worktree = on;
+            }
+        }
+        NewMsg::Account(account) => {
+            if let Some(dialog) = app.start.new.as_mut() {
+                dialog.account = account;
             }
         }
         NewMsg::Start(at) => return start(app, at),

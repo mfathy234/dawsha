@@ -11,7 +11,8 @@ use crate::term_state::{Cache, Open, Summary, Want};
 use crate::theme::PANE_PAD;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::{
-    window_features, HistoryRow, Message, FEATURES, FEATURE_CLEAR_HISTORY, FEATURE_COLORS, PASTES,
+    window_features, HistoryRow, Message, FEATURES, FEATURE_ACCOUNTS, FEATURE_CLEAR_HISTORY,
+    FEATURE_COLORS, PASTES,
 };
 use iced::widget::operation;
 use iced::Task;
@@ -100,6 +101,7 @@ pub(super) fn sync(app: &mut App) {
         app.term.rich = false;
         app.term.pastes = false;
         app.term.colors = false;
+        app.own.can = false;
         app.term.colors_told = None;
         return;
     }
@@ -176,6 +178,7 @@ pub(super) fn take(app: &mut App, message: Message, tasks: &mut Vec<Task<Msg>>) 
             app.term.can_clear = generation & FEATURE_CLEAR_HISTORY != 0;
             app.term.pastes = generation & PASTES != 0;
             app.term.colors = generation & FEATURE_COLORS != 0;
+            app.own.can = generation & FEATURE_ACCOUNTS != 0;
         }
         Message::Image {
             session,

@@ -120,6 +120,7 @@ mod notify;
 mod ops;
 mod orch_ui;
 pub mod orchestrator;
+pub mod own_account;
 pub mod page_bar;
 pub mod pages;
 pub mod palette;
@@ -795,6 +796,8 @@ pub struct App {
     pub session_scan_running: bool,
     /// Launch details of panes whose first snapshot has not arrived yet.
     launches: HashMap<SessionId, Launch>,
+    /// Sessions on a Claude account of their own.
+    pub own: own_account::State,
     /// Sessions waiting for the user at the last scan (shown in the tray tooltip).
     pub waiting: usize,
     /// Whether the status bridge is installed, read when Settings opens.
@@ -1687,6 +1690,8 @@ pub enum Msg {
     /// An account read or change finished.
     AccountsUpdated(u64, Result<AccountsUpdate, String>),
     /// Save the login Claude Code is using as a new account.
+    /// A session's own Claude account.
+    Own(own_account::OwnMsg),
     SaveAccount,
     /// Save the account rotation preferences.
     AccountSettingsChanged(dawsha_accounts::AccountSettings),
@@ -2419,6 +2424,7 @@ impl App {
             last_session_scan: None,
             session_scan_running: false,
             launches: HashMap::new(),
+            own: Default::default(),
             waiting: 0,
             bridge: None,
             layout: saved_layout,
@@ -3457,6 +3463,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let pane_git = git_status::tick(app, now);
             let chat = chat::refresh(app, now);
             let file_links = file_links_tick(app);
+            cli_tasks.push(own_account::tick(app, now));
             let account_tasks = accounts_tick(app, now);
             let warning_task = other_limits_tick(app, now);
             cli_tasks.extend(account_tasks);
@@ -3637,6 +3644,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             return follow_up;
         }
+        Msg::Own(message) => return own_account::update(app, message),
         Msg::SaveAccount => {
             let _ = accounts_act(app, AccountOp::Save);
         }

@@ -20,6 +20,8 @@ pub enum Sub {
     Move,
     Tag,
     Terminal,
+    /// The Claude account the session runs on.
+    Account,
 }
 
 #[derive(Debug, Default)]
@@ -187,6 +189,9 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
         icons::DATABASE,
         run(Msg::Databases(super::DbMsg::Beside(super::BesideMsg::Open))),
     ));
+    if pane.kind == Kind::Claude && super::own_account::offered(app) {
+        push(item("Account…", icons::PERSON, sub(Sub::Account)));
+    }
     let find = item("Find…", icons::SEARCH, act(PaneMenuMsg::Find(session)));
     push(keyed(app, find, "pane.find"));
     let replay = act(PaneMenuMsg::Replay(session));

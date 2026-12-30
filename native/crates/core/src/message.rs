@@ -119,6 +119,23 @@ pub enum Message {
         rows: u16,
         cwd: String,
     },
+    /// Window to supervisor: start a session on its own Claude account, whose config folder is `claude_home`. With a
+    /// request it is answered like `SpawnAsk`. Only a supervisor that answered with `FEATURE_ACCOUNTS` may be sent this.
+    SpawnAs {
+        request: Option<u64>,
+        program: String,
+        args: Vec<String>,
+        cols: u16,
+        rows: u16,
+        cwd: String,
+        claude_home: String,
+    },
+    /// Supervisor to window: the Claude config folder of a session that has its own account. Only a window that asked
+    /// with `FEATURE_ACCOUNTS` may be sent this.
+    ClaudeHome {
+        session: SessionId,
+        folder: String,
+    },
     /// Supervisor to window: the session started for an Ask agent request, or `None` on failure.
     SpawnAskResult {
         request: u64,
@@ -259,6 +276,8 @@ const FEATURE_IMAGES: u64 = 1 << 62;
 pub const FEATURE_CLEAR_HISTORY: u64 = 1 << 61;
 /// Set in a supervisor's `Welcome` answer when it takes `TerminalColors`.
 pub const FEATURE_COLORS: u64 = 1 << 60;
+/// Set by both sides: the supervisor takes `SpawnAs`, the window reads `ClaudeHome`.
+pub const FEATURE_ACCOUNTS: u64 = 1 << 59;
 /// How much of the mouse a program reads, from nothing to every movement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum MouseMode {
@@ -305,7 +324,11 @@ pub const HISTORY_ROW_LIMIT: usize = 5_000;
 pub fn window_features(images: bool, cell_w: u16, cell_h: u16) -> Message {
     let images = if images { FEATURE_IMAGES } else { 0 };
     Message::Welcome {
-        generation: FEATURES | images | u64::from(cell_w) << 16 | u64::from(cell_h),
+        generation: FEATURES
+            | FEATURE_ACCOUNTS
+            | images
+            | u64::from(cell_w) << 16
+            | u64::from(cell_h),
     }
 }
 
@@ -529,6 +552,33 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u16(*rows);
             w.str(cwd);
         }
+        Message::SpawnAs {
+            request,
+            program,
+            args,
+            cols,
+            rows,
+            cwd,
+            claude_home,
+        } => {
+            w.u8(41);
+            w.bool(request.is_some());
+            w.u64(request.unwrap_or(0));
+            w.str(program);
+            w.u32(u32::try_from(args.len()).unwrap_or(u32::MAX));
+            for arg in args {
+                w.str(arg);
+            }
+            w.u16(*cols);
+            w.u16(*rows);
+            w.str(cwd);
+            w.str(claude_home);
+        }
+        Message::ClaudeHome { session, folder } => {
+            w.u8(42);
+            w.u64(session.0);
+            w.str(folder);
+        }
         Message::SpawnAskResult { request, session } => {
             w.u8(23);
             w.u64(*request);
@@ -689,6 +739,18 @@ pub fn encode(message: &Message) -> Vec<u8> {
         }
     }
     w.finish()
+}
+
+fn read_args(r: &mut Reader) -> Result<Vec<String>, MessageError> {
+    let count = r.u32()?;
+    if count > 1_000_000 {
+        return Err(WireError::BadValue.into());
+    }
+    let mut args = Vec::with_capacity((count as usize).min(PREALLOC));
+    for _ in 0..count {
+        args.push(r.str()?.to_string());
+    }
+    Ok(args)
 }
 
 /// Decodes a `Message` from a big-endian binary format.
@@ -909,23 +971,32 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
         22 => {
             let request = r.u64()?;
             let program = r.str()?.to_string();
-            let count = r.u32()?;
-            if count > 1_000_000 {
-                return Err(WireError::BadValue.into());
-            }
-            let mut args = Vec::with_capacity((count as usize).min(PREALLOC));
-            for _ in 0..count {
-                args.push(r.str()?.to_string());
-            }
             Message::SpawnAsk {
                 request,
                 program,
-                args,
+                args: read_args(&mut r)?,
                 cols: r.u16()?,
                 rows: r.u16()?,
                 cwd: r.str()?.to_string(),
             }
         }
+        41 => {
+            let asked = r.bool()?;
+            let request = r.u64()?;
+            Message::SpawnAs {
+                request: asked.then_some(request),
+                program: r.str()?.to_string(),
+                args: read_args(&mut r)?,
+                cols: r.u16()?,
+                rows: r.u16()?,
+                cwd: r.str()?.to_string(),
+                claude_home: r.str()?.to_string(),
+            }
+        }
+        42 => Message::ClaudeHome {
+            session: SessionId(r.u64()?),
+            folder: r.str()?.to_string(),
+        },
         23 => {
             let request = r.u64()?;
             let session = if r.bool()? {

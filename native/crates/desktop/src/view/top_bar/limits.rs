@@ -81,13 +81,16 @@ fn whole(percent: f64) -> u8 {
 
 /// The agents with limits to show; none while nothing was read.
 pub(in crate::view) fn usage(app: &App) -> Vec<Usage> {
+    usage_on(app, None)
+}
+
+/// As [`usage`], with a Claude account's own limits in place of the main account's.
+pub(in crate::view) fn usage_on(app: &App, account: Option<&str>) -> Vec<Usage> {
     let mut all = Vec::new();
-    let claude = app
-        .panel
-        .accounts
-        .view
-        .as_ref()
-        .and_then(|view| view.rows.iter().find(|row| row.active));
+    let claude = app.panel.accounts.view.as_ref().and_then(|view| {
+        let mut rows = view.rows.iter();
+        rows.find(|row| account.map_or(row.active, |id| row.id == id))
+    });
     if let Some(row) = claude {
         all.push(Usage {
             agent: Agent::Claude,
@@ -220,4 +223,40 @@ pub(super) fn account_button<'a>(look: &Look, face: &Face, open: bool) -> iced::
     let initials = ui::chip::initials(&face.name);
     let button = ui::account_pill(look, initials, tint, open, Msg::ToggleLimits);
     ui::tip_on(look, button, format!("Claude account: {}", face.name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts_view::{AccountRow, AccountsView, LimitBar};
+
+    #[test]
+    fn a_session_on_its_own_account_is_shown_that_accounts_limits() {
+        let row = |id: &str, active, percent| AccountRow {
+            id: id.into(),
+            name: id.into(),
+            label: id.into(),
+            email: format!("{id}@example.test"),
+            plan: None,
+            organization: None,
+            age: None,
+            color: "blue".into(),
+            active,
+            enabled: true,
+            needs_login: false,
+            limits: vec![LimitBar {
+                label: "Weekly".into(),
+                percent,
+                reset: String::new(),
+                resets_at: None,
+            }],
+        };
+        let mut app = App::new(None, String::new(), crate::settings::Settings::default());
+        app.panel.accounts.view = Some(AccountsView {
+            rows: vec![row("work", true, 27.0), row("home", false, 66.0)],
+            ..AccountsView::default()
+        });
+        let used = |account| usage_on(&app, account)[0].windows[0].percent;
+        assert_eq!((used(None), used(Some("home"))), (27, 66));
+    }
 }

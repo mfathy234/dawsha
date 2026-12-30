@@ -25,6 +25,17 @@ pub const INHERITED_SESSION_VARS: &[&str] = &[
     "DAWSHA_CLI",
 ];
 
+/// Tells Claude Code which config folder, and so which account, a session uses.
+pub const CLAUDE_HOME_VAR: &str = "CLAUDE_CONFIG_DIR";
+
+/// Logins Claude Code would use instead of the one in its config folder. They are dropped from a session that has its
+/// own account.
+pub const CLAUDE_LOGIN_VARS: &[&str] = &[
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+];
+
 /// The pane id of a session: its number in decimal.
 pub fn pane_id(session: SessionId) -> String {
     session.0.to_string()

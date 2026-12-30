@@ -212,6 +212,9 @@ fn perform<C: Cipher, H: HttpSend>(
         AccountsJob::Read => crate::services::read_accounts(service, now),
         AccountsJob::Change(op) => change_accounts(service, op, now),
     }?;
+    if let AccountsJob::Change(op) = job {
+        crate::services::forget_home(locations, op, &mut reply);
+    }
     reply.view.agent_accounts = crate::services::read_agent_accounts(locations);
     Ok(reply)
 }

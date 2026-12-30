@@ -141,16 +141,18 @@ fn saved<'a>(app: &App, look: &Look, stops: &Stops) -> Vec<Block<'a>> {
     ]
     .align_y(iced::Alignment::Center);
     blocks.push(Block::Free(toolbar.into()));
-    let state = CardState {
+    let mut state = CardState {
         busy,
         pending_add: view.pending_add,
         fetch_limits: app.settings.account_settings.fetch_limits,
         editing: accounts.editing_id.as_deref(),
         draft: &accounts.editing_label,
         menu: accounts.account_menu.as_deref(),
+        own: None,
     };
     let mut cards = column![].spacing(ui::tokens::SP3);
-    for index in 0..view.rows.len() {
+    for (index, row) in view.rows.iter().enumerate() {
+        state.own = crate::view::own_account::card_line(app, &row.id);
         cards = cards.push(account_card(&view.rows, index, &state, *look, stops));
     }
     blocks.push(Block::Free(cards.into()));

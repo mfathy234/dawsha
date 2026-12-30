@@ -11,6 +11,7 @@ use super::panes::resize_all;
 use super::{position, sessions, App, Layout, Msg, LAUNCHERS};
 use crate::pane::{name_panes, Pane};
 use crate::restore::{self, Live, Loaded, Saved, SavedPane, FAILURES_MAX};
+use crate::worktree_setup::Account;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::{Cursor, Snapshot};
@@ -355,7 +356,8 @@ fn spawn(app: &mut App, place: usize, pane: SavedPane, folder: String, args: Vec
         .position(|(kind, _, _)| *kind == pane.kind)
         .and_then(|index| {
             let capped = pane.handed || pane.capped;
-            spawn_capped(app, index, args, folder, Some(request), capped)
+            let account = Account::Same(pane.account.clone());
+            spawn_capped(app, index, args, folder, Some(request), capped, account)
         });
     // A launch that never reached its arguments must not leave the project to the next one.
     app.knowledge.restoring = None;
@@ -384,6 +386,7 @@ fn placeholder(app: &mut App, place: usize, saved: SavedPane) {
     let mut pane = Pane::new(snapshot, saved.kind);
     pane.exit = Some(None);
     pane.missing = Some(saved.folder.clone());
+    pane.account.clone_from(&saved.account);
     let tab = saved.tab;
     let chat = saved.chat.then_some(saved.kind);
     let before = saved.session;
@@ -632,6 +635,7 @@ fn relocate(app: &mut App, old: String, folder: String) {
                 place: None,
                 handed: pane.handed,
                 capped: pane.capped,
+                account: pane.account.clone(),
             };
             (pane.snapshot.session, place, saved)
         })

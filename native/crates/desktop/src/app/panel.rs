@@ -205,6 +205,12 @@ pub(super) fn accounts_act(app: &mut App, op: AccountOp) -> Option<u64> {
     if app.panel.accounts.busy {
         return None;
     }
+    if let AccountOp::Remove(id) = &op {
+        if let Some(why) = super::own_account::in_use(app, id) {
+            app.panel.accounts.error = Some(why);
+            return None;
+        }
+    }
     submit_account(app, AccountsJob::Change(op))
 }
 
@@ -370,6 +376,13 @@ fn agent_entry(entry: &dawsha_accounts::LimitEntry) -> AgentLimitEntry {
 
 /// Asks the user to confirm a switch or removal; nothing changes until they confirm.
 pub(super) fn ask_account(app: &mut App, confirm: Confirm) {
+    if let AccountOp::Remove(id) = &confirm.op {
+        if let Some(why) = super::own_account::in_use(app, id) {
+            app.panel.accounts.account_menu = None;
+            app.panel.accounts.error = Some(why);
+            return;
+        }
+    }
     let tabs = matches!(confirm.op, AccountOp::Switch(_))
         .then(|| app.settings.account_settings.open_tabs == dawsha_accounts::OpenTabs::Ask)
         .filter(|ask| *ask)

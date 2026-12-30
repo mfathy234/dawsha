@@ -65,6 +65,22 @@ pub struct AccountsLocations {
     pub agy_accounts: Option<PathBuf>,
 }
 
+impl AccountsLocations {
+    /// The folder of the vault and of the accounts' own config folders.
+    pub fn accounts_dir(&self) -> PathBuf {
+        self.user_data.join(ACCOUNTS_DIR)
+    }
+}
+
+/// After an account was removed, its own config folder and sign-in go too. The conversations stay.
+pub(crate) fn forget_home(loc: &AccountsLocations, op: &AccountOp, update: &mut AccountsUpdate) {
+    let AccountOp::Remove(id) = op else { return };
+    let home = dawsha_accounts::homes::home_dir(&loc.accounts_dir(), id);
+    if let Err(why) = home.and_then(|home| dawsha_accounts::homes::remove(&home)) {
+        update.message = Some(format!("The account was removed. {why}"));
+    }
+}
+
 /// Reads only the provider identities from these explicit agent config paths.
 pub fn read_agent_accounts(loc: &AccountsLocations) -> crate::agent_accounts::AgentAccounts {
     agent_accounts::read(&AgentAccountPaths {
@@ -301,6 +317,7 @@ pub fn run_account<H: HttpSend>(
 ) -> Result<AccountsUpdate, String> {
     let mut service = open_accounts(loc, http, Arc::new(move || now));
     let mut update = change_accounts(&mut service, op, now)?;
+    forget_home(loc, op, &mut update);
     update.view = with_agent_accounts(update.view, loc);
     Ok(update)
 }
@@ -414,10 +431,7 @@ pub fn open_accounts<H: HttpSend>(
     now: Clock,
 ) -> AccountsService<Keystore, H> {
     let deps = AccountsServiceDeps {
-        vault: AccountVault::new(
-            &loc.user_data.join(ACCOUNTS_DIR),
-            Keystore::open(&loc.user_data),
-        ),
+        vault: AccountVault::new(&loc.accounts_dir(), Keystore::open(&loc.user_data)),
         store: Box::new(FileCredentialStore::new(&loc.login.credentials)),
         paths: loc.login.clone(),
         unsupported: None,

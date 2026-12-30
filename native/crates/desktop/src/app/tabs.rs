@@ -7,6 +7,7 @@ use crate::app::pane_menu::{PaneMenu, Sub};
 use crate::app::sidebar::Menu;
 use crate::care::Kept;
 use crate::pane::Pane;
+use crate::worktree_setup::Account;
 use dawsha_agents::scan::{resume_args, Agent};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
@@ -271,12 +272,14 @@ fn ask_session(
     extra: Vec<String>,
     folder: String,
     join: Join,
+    account: Account,
 ) -> bool {
     app.tabs.requests += 1;
     let request = REQUESTS + app.tabs.requests;
     let capped = join.member.as_ref().is_some_and(|member| member.capped);
     app.tabs.asked.push((request, join));
-    super::launch::spawn_capped(app, launcher, extra, folder, Some(request), capped).is_some()
+    let request = Some(request);
+    super::launch::spawn_capped(app, launcher, extra, folder, request, capped, account).is_some()
 }
 
 /// Starts a launcher as a new tab of the pane holding pane `i`, in that pane's folder.
@@ -288,8 +291,9 @@ pub(super) fn add_tab(app: &mut App, i: usize, launcher: usize) -> bool {
         group: Some(group_of(pane)),
         ..Join::default()
     };
+    let account = Account::Same(pane.account.clone());
     let folder = folder_of(app, i);
-    ask_session(app, launcher, Vec::new(), folder, join)
+    ask_session(app, launcher, Vec::new(), folder, join, account)
 }
 
 /// Starts launcher `index` in `cwd` as a hidden agent of a chat.
@@ -300,11 +304,13 @@ pub(super) fn join_chat(
     cwd: String,
     member: super::chat_switch::Joining,
 ) -> bool {
+    let of = member.replace.unwrap_or(member.owner);
+    let account = Account::Same(super::own_account::of(app, of));
     let join = Join {
         member: Some(member),
         ..Join::default()
     };
-    ask_session(app, index, extra, cwd, join)
+    ask_session(app, index, extra, cwd, join, account)
 }
 
 /// The first of the batch numbers for one saved layout's panes.
@@ -327,7 +333,7 @@ pub(super) fn start_tab(
         front,
         ..Join::default()
     };
-    ask_session(app, launcher, extra, folder, join);
+    ask_session(app, launcher, extra, folder, join, Account::Kept);
 }
 
 /// The supervisor said which session answered a request.
@@ -554,7 +560,7 @@ fn resume(app: &mut App, closed: &Kept, folder: &str, join: Join) -> Option<usiz
     match super::resume::checked_folder(folder) {
         Ok(folder) => {
             let extra = resume_args(agent, &closed.session);
-            ask_session(app, launcher, extra, folder, join);
+            ask_session(app, launcher, extra, folder, join, Account::Kept);
         }
         Err(error) => app.status = error,
     }

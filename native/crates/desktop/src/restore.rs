@@ -44,6 +44,8 @@ pub struct SavedPane {
     /// As the pane's flags of the same names; a value that cannot be read counts as set.
     pub handed: bool,
     pub capped: bool,
+    /// The saved Claude account it ran on by itself.
+    pub account: Option<String>,
 }
 
 /// A shell drawer of a pane. Each session is named with its start time, so a reused id is not taken.
@@ -153,6 +155,7 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
                     of_run: pane["ofRun"].as_bool() == Some(true),
                     handed: held(&pane["handed"]),
                     capped: held(&pane["capped"]),
+                    account: small(&pane["account"]).filter(|_| kind == Kind::Claude),
                     tab: pane["place"]
                         .as_u64()
                         .and_then(|at| usize::try_from(at).ok())
@@ -220,6 +223,7 @@ pub fn encode(saved: &Saved) -> String {
                 "ofRun": pane.of_run,
                 "handed": pane.handed,
                 "capped": pane.capped,
+                "account": pane.account,
                 "place": pane.tab.map(|(at, _)| at),
                 "front": pane.tab.map(|(_, front)| front),
                 "rank": pane.rank,
@@ -349,7 +353,10 @@ pub fn arguments(panes: &[SavedPane], live: &[Live]) -> Vec<Vec<String>> {
                 };
                 resume_args(agent, id)
             }
-            (Kind::Claude, None) if continued.insert(folder_key(&pane.folder)) => {
+            // The latest conversation of the folder can be another account's.
+            (Kind::Claude, None)
+                if pane.account.is_none() && continued.insert(folder_key(&pane.folder)) =>
+            {
                 vec!["--continue".into()]
             }
             _ => Vec::new(),

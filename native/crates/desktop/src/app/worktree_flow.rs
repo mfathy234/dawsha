@@ -393,6 +393,11 @@ pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
             Some(index) => {
                 let session = app.panes[index].snapshot.session;
                 taken.push(session);
+                // Typed now, it would land in the sign-in; the wait begins after it.
+                if super::own_account::signing_in(app, &app.panes[index]) {
+                    app.pending_prompts.push(item);
+                    continue;
+                }
                 let seen = *item.seen.get_or_insert(now);
                 let waited = now.duration_since(seen);
                 if waited >= PROMPT_GIVE_UP && !ready_for_text(&app.panes[index]) {

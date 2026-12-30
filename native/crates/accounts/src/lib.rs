@@ -3,6 +3,7 @@
 pub mod agents;
 pub mod cipher;
 pub mod claude_config;
+pub mod homes;
 pub mod login;
 pub mod rotation;
 pub mod service;

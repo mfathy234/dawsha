@@ -205,6 +205,7 @@ pub(crate) fn refuses(app: &mut App, message: &Message) -> bool {
     let (cwd, request) = match message {
         Message::Spawn { cwd, .. } => (cwd, None),
         Message::SpawnAsk { cwd, request, .. } => (cwd, Some(*request)),
+        Message::SpawnAs { cwd, request, .. } => (cwd, *request),
         _ => return false,
     };
     if !app.tools.cleanup.queued(cwd) {
