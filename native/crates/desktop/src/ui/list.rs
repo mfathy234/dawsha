@@ -449,13 +449,18 @@ pub fn row_mark<'a, M: 'a>(
     (first, last): (bool, bool),
 ) -> Element<'a, M> {
     let look = *look;
-    let corner = |end: bool| if end { R_CARD } else { 0.0 };
     let radius = if focused {
         R_TILE.into()
     } else {
-        iced::border::Radius::default()
-            .top(corner(first))
-            .bottom(corner(last))
+        // The card's own, which some themes cut or draw by hand.
+        let card = look.corners(R_CARD);
+        let corner = |end: bool, radius: f32| if end { radius } else { 0.0 };
+        iced::border::Radius {
+            top_left: corner(first, card.top_left),
+            top_right: corner(first, card.top_right),
+            bottom_right: corner(last, card.bottom_right),
+            bottom_left: corner(last, card.bottom_left),
+        }
     };
     container(content)
         .width(Length::Fill)

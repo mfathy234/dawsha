@@ -200,7 +200,8 @@ fn sheets(bounds: Rectangle, page: Page) -> [Option<Rectangle>; 4] {
             between(
                 main + 4.0,
                 top + 4.0,
-                right - page.panel - 8.0,
+                // It ends where the session under it does.
+                right - page.panel - if page.panel > 0.0 { 16.0 } else { 8.0 },
                 top + 8.0 + page.tabs,
             ),
         ),

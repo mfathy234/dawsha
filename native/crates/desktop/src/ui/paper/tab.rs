@@ -38,7 +38,7 @@ struct Drawn {
 /// How far the picture of the line reaches over the session, to open the session's own line there.
 fn over(chalk: bool, pen: f32) -> f32 {
     if chalk {
-        CHALK * 2.0
+        CHALK * 3.0
     } else {
         pen.ceil()
     }

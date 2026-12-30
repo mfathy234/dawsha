@@ -908,10 +908,15 @@ fn board_pins<'a>(
         app.visible()
             .into_iter()
             .map(|(i, rect)| {
-                let y = if single { 0.0 } else { rect.y };
+                // Over a row of tabs it stands at the far end, where it covers no name.
+                let (x, y) = if single {
+                    (rect.w - 24.0, 0.0)
+                } else {
+                    (rect.w / 2.0, rect.y)
+                };
                 (
                     i,
-                    iced::Point::new(origin.0 + rect.x + rect.w / 2.0, origin.1 + y - PIN_UP),
+                    iced::Point::new(origin.0 + rect.x + x, origin.1 + y - PIN_UP),
                 )
             })
             .collect()

@@ -278,11 +278,18 @@ fn lantern_items<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
 fn pen_item<'a>(app: &App, look: &Look) -> Item<'a> {
     let own = app.settings.lantern.pen;
     let set = |pen: Pen| send(SettingsMsg::Lantern(Change::Pen(pen)));
-    let at = Pen::ALL.iter().position(|pen| *pen == own).unwrap_or(0);
-    let step = |to: usize| Some(set(Pen::ALL[to % Pen::ALL.len()]));
-    let choices = Pen::ALL
+    // Notebook's own handwriting is the neat one.
+    let paper = look.stuff == Some(ui::paper::Stuff::Paper);
+    let pens: Vec<Pen> = Pen::ALL
         .into_iter()
-        .map(|pen| ui::segment(pen.name(), own == pen, set(pen)))
+        .filter(|pen| !paper || *pen != Pen::Neat)
+        .collect();
+    let at = pens.iter().position(|pen| *pen == own).unwrap_or(0);
+    let step = |to: usize| Some(set(pens[to % pens.len()]));
+    let choices = pens
+        .iter()
+        .enumerate()
+        .map(|(spot, pen)| ui::segment(pen.name(), spot == at, set(*pen)))
         .collect();
     line(
         look,
@@ -294,7 +301,7 @@ fn pen_item<'a>(app: &App, look: &Look) -> Item<'a> {
         ui::segmented(look, ui::segmented::SegStyle::Tinted, false, choices),
         Keys {
             activate: step(at + 1),
-            back: step(at + Pen::ALL.len() - 1),
+            back: step(at + pens.len() - 1),
             next: step(at + 1),
         },
     )

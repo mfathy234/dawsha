@@ -129,6 +129,8 @@ fn keep_all(look: &Look, head: Element<'static, Msg>, rows: &[&&Row]) -> Element
     let keep = ui::btn(look, Kind::Default, format!("Keep all {}", rows.len()))
         .size(Size::Sm)
         .on_press(know(KnowledgeMsg::KeepAll(ids)));
+    // The heading stands a little low in its line; the button stands level with it.
+    let keep = container(keep).padding(Padding::ZERO.top(SP1));
     row![container(head).width(Length::Fill), keep]
         .align_y(Vertical::Center)
         .into()
