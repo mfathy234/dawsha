@@ -880,6 +880,9 @@ fn title_grip(app: &App) -> Element<'_, Msg> {
         .into()
 }
 
+/// How far over a pane's edge its pin is, clear of the marks in its header.
+const PIN_UP: f32 = 3.0;
+
 /// Cork board's pins over the open terminals, the projects and the docked panel. The red string runs from the session
 /// the person works in to the panel that shows it.
 fn board_pins<'a>(
@@ -902,17 +905,28 @@ fn board_pins<'a>(
                 let y = if single { 0.0 } else { rect.y };
                 (
                     i,
-                    iced::Point::new(origin.0 + rect.x + rect.w / 2.0, origin.1 + y),
+                    iced::Point::new(origin.0 + rect.x + rect.w / 2.0, origin.1 + y - PIN_UP),
                 )
             })
             .collect()
     };
-    let panel = (sheet.panel > 0.0)
-        .then(|| iced::Point::new(app.window.width - sheet.panel / 2.0, origin.1));
-    let from = spots
-        .iter()
+    let edge = app.window.width - sheet.panel;
+    let panel =
+        (sheet.panel > 0.0).then(|| iced::Point::new(edge + sheet.panel / 2.0, origin.1 - PIN_UP));
+    // It runs level in the gap over the pane to the panel's side, and not at all where another pane is in its way.
+    let string = app
+        .visible()
+        .into_iter()
         .find(|(i, _)| *i == app.focused)
-        .map(|(_, at)| *at);
+        .zip(spots.iter().find(|(i, _)| *i == app.focused))
+        .filter(|_| sheet.panel > 0.0)
+        .filter(|((_, own), _)| {
+            single
+                || !app.visible().iter().any(|(_, other)| {
+                    other.x > own.x && other.y < own.y && other.y + other.h > own.y
+                })
+        })
+        .map(|(_, (_, at))| (*at, iced::Point::new(edge + 2.0, at.y)));
     let list = (sheet.side > 0.0).then(|| Pin {
         at: iced::Point::new(sheet.side / 2.0, sheet.top + 7.0),
         blue: true,
@@ -921,10 +935,11 @@ fn board_pins<'a>(
     let pins = spots
         .iter()
         .map(|(_, at)| red(*at))
-        .chain(panel.map(red))
+        .chain(panel.filter(|_| string.is_none()).map(red))
+        .chain(string.map(|(_, end)| red(end)))
         .chain(list)
         .collect();
-    crate::ui::paper::pins(pins, from.zip(panel))
+    crate::ui::paper::pins(pins, string)
 }
 
 /// The status notice on its way out.

@@ -22,6 +22,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Fixed
 
+- **In this chat** keeps the tab you left it on for each session, also after a restart. Before, a tab picked in one session was open in all of them.
 - **Settings** keeps its place: when a theme brings or takes away settings above the one you press, when you change the window's frame, and when a session starts to need you.
 - **The tea cart** in the Workshop no longer blocks the corridor.
 - The view inside the Workshop no longer keeps turning after you switch to another window with the mouse button down.

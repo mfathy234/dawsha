@@ -419,7 +419,7 @@ impl<M> Widget<M, Theme, Renderer> for Ambient {
         _style: &renderer::Style,
         layout: Layout<'_>,
         _cursor: mouse::Cursor,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
@@ -441,7 +441,7 @@ impl<M> Widget<M, Theme, Renderer> for Ambient {
             _ => paint(shown, 1.0),
         }
         if let Some(thing) = self.thing {
-            thing.draw(renderer, bounds);
+            thing.draw(renderer, bounds, *viewport, self.radius);
         }
     }
 }

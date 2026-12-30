@@ -308,9 +308,9 @@ pub(super) fn pane_header<'a>(
         )
     };
     let room = (rect.width - used).max(0.0);
-    let shown = ui::fit_width(&title, room, Role::CardTitle, None);
+    let shown = ui::fit_width(&title, room, Role::Name, None);
     // The agent's name takes only what the session's name leaves, so it gives way first.
-    let left = room - ui::text_width(&shown, Role::CardTitle, None) - SP2;
+    let left = room - ui::text_width(&shown, Role::Name, None) - SP2;
     let model = app.chat.model_name_of(pane.snapshot.session);
     let local = model.as_deref().filter(|_| pane.local);
     let agent = local.unwrap_or(short_name(pane.kind));

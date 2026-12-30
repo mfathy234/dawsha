@@ -247,7 +247,7 @@ pub(super) const CHALKBOARD_DARK: Ground = Ground {
         0x1f2d28,
         0x293a33,
         [0xf4f2e8, 0xdcdccd, 0xbfc6b8],
-        [0x4d6056, 0x1c2924, 0x1f2d28],
+        [0x4d6056, 0x1f2d28, 0x1f2d28],
         0xffa9a4,
         dark_terminal(0x1f2d28, 0xf4f2e8, 0x364940, 0xbfc6b8, 0xffffff),
     )
@@ -256,7 +256,7 @@ pub(super) const CHALKBOARD_DARK: Ground = Ground {
 pub(super) const CHALKBOARD_LIGHT: Ground = Ground {
     chrome: (0xfafbfb, 0.0, 0xfafbfb),
     card: (0xfafbfb, 1.0, 0xfafbfb),
-    well: 0xf2f5f7,
+    well: 0xfafbfb,
     hair: 0.12,
     hi: 0.0,
     good: 0x0f6b3a,
@@ -285,7 +285,7 @@ pub(super) const CORKBOARD_DARK: Ground = Ground {
         0x2a2622,
         0x38332d,
         [0xf6efe2, 0xd6cbb9, 0xb9ac98],
-        [0x4a4238, 0x24201c, 0x2a2622],
+        [0x4a4238, 0x2a2622, 0x2a2622],
         0xffa79d,
         dark_terminal(0x2a2622, 0xf6efe2, 0x38332d, 0xb9ac98, 0xfffaf0),
     )
@@ -294,7 +294,7 @@ pub(super) const CORKBOARD_DARK: Ground = Ground {
 pub(super) const CORKBOARD_LIGHT: Ground = Ground {
     chrome: (0xfffdf7, 0.0, 0xfffdf7),
     card: (0xfffdf7, 1.0, 0xfffdf7),
-    well: 0xf7f3e9,
+    well: 0xfffdf7,
     hair: 0.11,
     hi: 0.0,
     good: 0x20683a,

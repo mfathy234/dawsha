@@ -15,7 +15,7 @@ use std::cell::Cell;
 
 mod boards;
 pub use boards::{chalked, hatched, mount, note, pins, struck, Pin};
-use boards::{cork_page, sunk};
+use boards::{lay_cork, pin_sheets, sunk};
 
 /// What the window is made of on a theme that looks like a thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,17 +359,32 @@ pub(super) struct Ground {
 }
 
 impl Ground {
-    /// In a layer of its own: a picture lies over everything else of its layer.
-    pub fn draw(self, renderer: &mut Renderer, bounds: Rectangle) {
-        renderer.with_layer(bounds, |renderer| self.paint(renderer, bounds));
+    /// In layers of its own, as a picture lies over everything else of its layer. A layer is not cut where the one
+    /// around it is, so what is scrolled out of `viewport` is cut here.
+    pub fn draw(
+        self,
+        renderer: &mut Renderer,
+        bounds: Rectangle,
+        viewport: Rectangle,
+        radius: f32,
+    ) {
+        let Some(seen) = bounds.intersection(&viewport) else {
+            return;
+        };
+        if self.stuff == Stuff::Cork {
+            renderer.with_layer(seen, |renderer| {
+                lay_cork(renderer, bounds, self.light, radius);
+            });
+        }
+        renderer.with_layer(seen, |renderer| self.paint(renderer, bounds));
     }
 
     fn paint(self, renderer: &mut Renderer, bounds: Rectangle) {
         match (self.stuff, self.page) {
             (Stuff::Paper, Some(page)) => rule_page(renderer, bounds, self.light, page),
             (Stuff::Paper, None) => rule_card(renderer, bounds, self.light),
-            (Stuff::Cork, page) => cork_page(renderer, bounds, self.light, page),
-            (Stuff::Slate, _) => {}
+            (Stuff::Cork, Some(page)) => pin_sheets(renderer, bounds, self.light, page),
+            (Stuff::Cork, None) | (Stuff::Slate, _) => {}
         }
         if self.page.is_some() && self.stuff != Stuff::Paper {
             sunk(renderer, bounds);

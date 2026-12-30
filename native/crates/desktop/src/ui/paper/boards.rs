@@ -131,44 +131,37 @@ fn cork_tile(light: bool) -> Handle {
     })
 }
 
-/// Cork over `bounds` and the sheets of `page` pinned on it.
-pub(super) fn cork_page(
-    renderer: &mut Renderer,
-    bounds: Rectangle,
-    light: bool,
-    page: Option<Page>,
-) {
+/// Cork over `bounds`, its corners rounded by `radius`.
+pub(super) fn lay_cork(renderer: &mut Renderer, bounds: Rectangle, light: bool, radius: f32) {
     let handle = cork_tile(light);
     let side = TILE as f32;
     let (across, down) = (
         (bounds.width / side).ceil().max(0.0) as usize,
         (bounds.height / side).ceil().max(0.0) as usize,
     );
-    renderer.with_layer(bounds, |renderer| {
-        for at in 0..across * down {
-            let place = Rectangle {
-                x: bounds.x + (at % across) as f32 * side,
-                y: bounds.y + (at / across) as f32 * side,
-                width: side,
-                height: side,
-            };
-            let tile = Image::new(handle.clone()).filter_method(FilterMethod::Nearest);
-            renderer.draw_image(tile, place, bounds);
-        }
-    });
-    let Some(page) = page else { return };
+    for at in 0..across * down {
+        let place = Rectangle {
+            x: bounds.x + (at % across) as f32 * side,
+            y: bounds.y + (at / across) as f32 * side,
+            width: side,
+            height: side,
+        };
+        let mut tile = Image::new(handle.clone()).filter_method(FilterMethod::Nearest);
+        tile.border_radius = radius.into();
+        renderer.draw_image(tile, place, bounds);
+    }
+}
+
+/// The sheets of `page` pinned on the cork.
+pub(super) fn pin_sheets(renderer: &mut Renderer, bounds: Rectangle, light: bool, page: Page) {
     let paper = of(if light { 0xfffdf7 } else { 0x2a2622 });
     let list = of(if light { 0xf6ecd8 } else { 0x302a23 });
-    renderer.with_layer(bounds, |renderer| {
-        for (place, color) in sheets(bounds, page)
-            .into_iter()
-            .zip([paper, list, paper, paper])
-        {
-            if let Some(place) = place {
-                pinned(renderer, place, color, light);
-            }
+    let colors = [paper, list, paper, paper];
+    for (place, color) in sheets(bounds, page).into_iter().zip(colors) {
+        if let Some(place) = place {
+            pinned(renderer, place, color, light);
         }
-    });
+    }
 }
 
 /// The sheets of a page on the cork: the top bar, the sidebar, the whole page where its words stand on it, and the
@@ -401,8 +394,12 @@ impl<M> canvas::Program<M> for Hatched {
             frame.fill(&corner, alpha(color, 7.0));
             let lean = size.height * 0.53;
             let mut x = 5.0;
-            while x + lean < size.width - 2.0 {
-                let line = Path::line(Point::new(x, size.height - 3.0), Point::new(x + lean, 3.0));
+            let (low, right) = (size.height - 3.0, size.width - 5.0);
+            // The last strokes end at the row's side instead of its top.
+            while x < right {
+                let part = ((right - x) / lean).min(1.0);
+                let end = Point::new(x + lean * part, low - (low - 3.0) * part);
+                let line = Path::line(Point::new(x, low), end);
                 frame.stroke(&line, drawn_with(alpha(color, 9.0), 3.0));
                 x += STEP;
             }
@@ -460,7 +457,7 @@ impl<M> canvas::Program<M> for Pins {
             }
             if let Some((from, to)) = self.string {
                 let hang = |down: f32| {
-                    let middle = Point::new(from.x.midpoint(to.x), from.y.max(to.y) + 10.0 + down);
+                    let middle = Point::new(from.x.midpoint(to.x), from.y.max(to.y) + 5.0 + down);
                     Path::new(|p| {
                         p.move_to(Point::new(from.x, from.y + down));
                         p.quadratic_curve_to(middle, Point::new(to.x, to.y + down));

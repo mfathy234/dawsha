@@ -186,3 +186,21 @@ fn a_press_in_another_pane_takes_the_last_sessions_chat_off_the_panel() {
     );
     assert_eq!(app.panel.session.inventory_error, None);
 }
+
+#[test]
+fn every_session_keeps_the_tab_it_was_left_on() {
+    use dawsha_desktop::app::sessions::SessionsMsg;
+    use dawsha_desktop::sessions_prefs::SideTab;
+    let mut app = window();
+    app.panes.push(claude_pane(1, "one"));
+    app.panes.push(claude_pane(2, "two"));
+    let pick = |app: &mut App, tab| drop(update(app, Msg::Sessions(SessionsMsg::Tab(tab))));
+    pick(&mut app, SideTab::Checks);
+    drop(update(&mut app, Msg::Focus(1)));
+    assert_eq!(app.side_tab(), SideTab::InChat, "it was never moved here");
+    pick(&mut app, SideTab::Http);
+    drop(update(&mut app, Msg::Focus(0)));
+    assert_eq!(app.side_tab(), SideTab::Checks);
+    drop(update(&mut app, Msg::Focus(1)));
+    assert_eq!(app.side_tab(), SideTab::Http);
+}
