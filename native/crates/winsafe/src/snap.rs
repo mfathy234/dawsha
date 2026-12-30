@@ -198,13 +198,15 @@ impl Hotkey {
     }
 }
 
-/// Captures the foreground application window after privacy and ownership checks.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn owned_by_dawsha(window: windows::Win32::Foundation::HWND) -> Result<bool, String> {
     use windows::Win32::System::Threading::{
         GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetShellWindow, GetWindowThreadProcessId, IsIconic,
     };
     let mut pid = 0;
     // SAFETY: Windows writes the process id to this local value.
@@ -267,43 +269,31 @@ fn owned_by_dawsha(window: windows::Win32::Foundation::HWND) -> Result<bool, Str
 }
 
 #[cfg(windows)]
+#[derive(Clone, Copy)]
+struct CaptureBounds {
+    width: u32,
+    height: u32,
+    frame_width: u32,
+    frame_height: u32,
+    crop_left: u32,
+    crop_top: u32,
+    bytes: usize,
+}
+
+#[cfg(windows)]
 #[allow(unsafe_code)]
-pub fn foreground_picture() -> Result<WindowPicture, String> {
-    use std::ffi::c_void;
+fn capture_bounds(window: windows::Win32::Foundation::HWND) -> Result<CaptureBounds, String> {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
-    use windows::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, GetDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER,
-        BI_RGB, DIB_RGB_COLORS, HBITMAP,
-    };
-    use windows::Win32::Storage::Xps::PrintWindow;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindowDisplayAffinity,
-        GetWindowRect, IsIconic, PW_RENDERFULLCONTENT,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
-    // SAFETY: Windows returns the foreground handle without reading window text.
-    let window = unsafe { GetForegroundWindow() };
-    if window.0.is_null() {
-        return Err("There is no window to capture.".into());
-    }
-    if owned_by_dawsha(window)? {
-        return Err("Choose a window outside Dawsha.".into());
-    }
-    let mut affinity = 0u32;
-    // SAFETY: Windows writes the display-affinity value to this local integer.
-    unsafe { GetWindowDisplayAffinity(window, &mut affinity) }
-        .map_err(|_| "Windows could not check capture permission.".to_owned())?;
-    if affinity != 0 {
-        return Err("This window does not allow capture.".into());
-    }
-    let mut rect = RECT::default();
-    // SAFETY: DWM writes the documented extended frame rectangle to this local value.
+    let mut frame = RECT::default();
+    // SAFETY: DWM writes the extended frame rectangle into this local value.
     unsafe {
         DwmGetWindowAttribute(
             window,
             DWMWA_EXTENDED_FRAME_BOUNDS,
-            (&mut rect as *mut RECT).cast(),
+            (&mut frame as *mut RECT).cast(),
             std::mem::size_of::<RECT>() as u32,
         )
     }
@@ -311,8 +301,8 @@ pub fn foreground_picture() -> Result<WindowPicture, String> {
     let mut outer = RECT::default();
     unsafe { GetWindowRect(window, &mut outer) }
         .map_err(|_| "Windows could not read the window size.".to_owned())?;
-    let frame_width = rect.right - rect.left;
-    let frame_height = rect.bottom - rect.top;
+    let frame_width = frame.right - frame.left;
+    let frame_height = frame.bottom - frame.top;
     let outer_width = outer.right - outer.left;
     let outer_height = outer.bottom - outer.top;
     if frame_width <= 0 || frame_height <= 0 || outer_width <= 0 || outer_height <= 0 {
@@ -326,9 +316,9 @@ pub fn foreground_picture() -> Result<WindowPicture, String> {
         u32::try_from(frame_width).map_err(|_| "The window is too large to capture.".to_owned())?;
     let frame_height = u32::try_from(frame_height)
         .map_err(|_| "The window is too large to capture.".to_owned())?;
-    let crop_left = u32::try_from(rect.left - outer.left)
+    let crop_left = u32::try_from(frame.left - outer.left)
         .map_err(|_| "The window has no size to capture.".to_owned())?;
-    let crop_top = u32::try_from(rect.top - outer.top)
+    let crop_top = u32::try_from(frame.top - outer.top)
         .map_err(|_| "The window has no size to capture.".to_owned())?;
     let bytes = usize::try_from(width)
         .ok()
@@ -336,6 +326,74 @@ pub fn foreground_picture() -> Result<WindowPicture, String> {
         .and_then(|n| n.checked_mul(4))
         .filter(|n| *n <= 256 * 1024 * 1024)
         .ok_or_else(|| "The window is too large to capture.".to_owned())?;
+    Ok(CaptureBounds {
+        width,
+        height,
+        frame_width,
+        frame_height,
+        crop_left,
+        crop_top,
+        bytes,
+    })
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn may_capture(window: windows::Win32::Foundation::HWND) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowDisplayAffinity;
+
+    let mut affinity = 0u32;
+    // SAFETY: Windows writes the display-affinity value into this local integer.
+    unsafe { GetWindowDisplayAffinity(window, &mut affinity) }
+        .map_err(|_| "Windows could not check capture permission.".to_owned())?;
+    if affinity != 0 {
+        return Err("This window does not allow capture.".into());
+    }
+    Ok(())
+}
+
+/// Captures the foreground application window after privacy and ownership checks.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn foreground_picture() -> Result<WindowPicture, String> {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    // SAFETY: Windows returns the foreground handle without reading window text.
+    let window = unsafe { GetForegroundWindow() };
+    if window.0.is_null() {
+        return Err("There is no window to capture.".into());
+    }
+    if owned_by_dawsha(window)? {
+        return Err("Choose a window outside Dawsha.".into());
+    }
+    may_capture(window)?;
+    let bounds = capture_bounds(window)?;
+    draw_window(window, bounds)
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn draw_window(
+    window: windows::Win32::Foundation::HWND,
+    bounds: CaptureBounds,
+) -> Result<WindowPicture, String> {
+    use std::ffi::c_void;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, GetDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER,
+        BI_RGB, DIB_RGB_COLORS, HBITMAP,
+    };
+    use windows::Win32::Storage::Xps::PrintWindow;
+    use windows::Win32::UI::WindowsAndMessaging::PW_RENDERFULLCONTENT;
+
+    let CaptureBounds {
+        width,
+        height,
+        frame_width,
+        frame_height,
+        crop_left,
+        crop_top,
+        bytes,
+    } = bounds;
     // SAFETY: each owned device context and bitmap is released by its Drop implementation.
     let screen = ScreenDc(unsafe { GetDC(None) });
     if (screen.0).0.is_null() {
