@@ -151,6 +151,12 @@ pub(crate) struct Run<'a> {
     pub most: (u64, u64),
 }
 
+fn own_variable(name: &std::ffi::OsString) -> bool {
+    name.to_string_lossy()
+        .to_ascii_uppercase()
+        .starts_with("DAWSHA_")
+}
+
 pub(crate) fn run_process(run: Run<'_>) -> Result<ProcessOutput, String> {
     let Run {
         program,
@@ -166,7 +172,6 @@ pub(crate) fn run_process(run: Run<'_>) -> Result<ProcessOutput, String> {
     command
         .args(args)
         .current_dir(folder)
-        .env_clear()
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {
@@ -176,7 +181,7 @@ pub(crate) fn run_process(run: Run<'_>) -> Result<ProcessOutput, String> {
         .stderr(Stdio::piped());
     // The child inherits this window's variables, except the ones that tie a program to a pane or a session.
     let own = std::env::vars_os().map(|(name, _)| name);
-    for name in own.filter(|name| name.to_string_lossy().starts_with("DAWSHA_")) {
+    for name in own.filter(own_variable) {
         command.env_remove(name);
     }
     for name in INHERITED_SESSION_VARS {
@@ -545,39 +550,27 @@ fn classified_reason(message: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
 
-    /// Started by hand only: asks the real Claude Code, in the folder of DAWSHA_ONCE_FOLDER, about its conversation.
+    /// The test run itself has `DAWSHA_…` variables (.cargo/config.toml), so they must be gone in the child.
+    #[cfg(windows)]
     #[test]
-    #[ignore = "needs a signed-in Claude Code and a conversation"]
-    fn asks_a_real_copy_twice() {
-        let folder = std::env::var("DAWSHA_ONCE_FOLDER").expect("folder");
-        let source = std::env::var("DAWSHA_ONCE_SESSION").expect("session");
-        let program = std::env::var("DAWSHA_ONCE_PROGRAM").expect("program");
-        let model = Some("claude-haiku-5-5");
-        let new = "0a1b2c3d-1111-4222-8333-444455556666";
-        let ask_with = |args, prompt: &str| {
-            let question = Question {
-                kind: Kind::Claude,
-                program: program.clone(),
-                args,
-                folder: folder.clone(),
-                claude_home: None,
-                prompt: prompt.into(),
-                limit: Duration::from_secs(90),
-            };
-            ask(&question, &AtomicBool::new(false)).expect("answer")
-        };
-        let first = ask_with(
-            claude_args(Some((&source, new)), model).expect("args"),
-            "Which word was I asked to remember? Answer with the word only.",
-        );
-        println!("{first:?}");
-        assert_eq!(first.session_id.as_deref(), Some(new));
-        let second = ask_with(
-            claude_again(new, model).expect("args"),
-            "Create the file made.txt with the word. If you cannot, say so.",
-        );
-        println!("{second:?}");
-        assert!(!Path::new(&folder).join("made.txt").exists());
+    fn a_hidden_process_gets_the_environment_without_our_own_variables() {
+        assert!(std::env::vars_os().any(|(name, _)| own_variable(&name)));
+        let output = run_process(Run {
+            program: "cmd.exe",
+            args: &["/d".into(), "/c".into(), "set".into()],
+            folder: &std::env::temp_dir(),
+            claude_home: Some("C:\\made-up\\.claude"),
+            input: None,
+            limit: Duration::from_secs(20),
+            cancel: None,
+            most: (1024 * 1024, 1024),
+        })
+        .expect("run");
+        let text = String::from_utf8_lossy(&output.stdout).to_ascii_uppercase();
+        let has = |name: &str| text.lines().any(|line| line.starts_with(name));
+        assert!(has("PATH=") && has("SYSTEMROOT="));
+        assert!(!has("DAWSHA_"));
+        assert!(has("CLAUDE_CONFIG_DIR=C:\\MADE-UP\\.CLAUDE"));
     }
 
     const ID: &str = "12345678-1234-1234-1234-123456789abc";
