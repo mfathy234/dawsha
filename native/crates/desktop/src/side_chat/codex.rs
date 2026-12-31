@@ -390,6 +390,26 @@ mod tests {
     use crate::pane::Kind;
     use crate::side_chat::{command_at, SideChatRequest};
 
+    #[test]
+    fn one_shot_codex_args_require_read_only_sandbox() {
+        let checked = CodexMcpOff {
+            args: vec!["-c".into(), "mcp_servers.demo.enabled=false".into()],
+        };
+        let args = crate::agent_once::codex_args(
+            Some("12345678-1234-1234-1234-123456789abc"),
+            None,
+            None,
+            &checked,
+        )
+        .expect("Codex args");
+        assert!(args
+            .windows(2)
+            .any(|pair| pair == ["--sandbox", "read-only"]));
+        assert!(args.windows(2).any(|pair| pair == ["--disable", "plugins"]));
+        assert_eq!(args.last().map(String::as_str), Some("-"));
+        assert!(crate::agent_once::codex_args(None, Some("bad"), None, &checked).is_err());
+    }
+
     fn temp_folder(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
             "dawsha-side-codex-{label}-{}-{}",

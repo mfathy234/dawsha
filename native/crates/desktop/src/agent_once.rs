@@ -385,3 +385,86 @@ fn agent_reason(message: &str) -> String {
         clipped
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "12345678-1234-1234-1234-123456789abc";
+
+    #[test]
+    fn reads_claude_result_object_and_array() {
+        let item = serde_json::json!({
+            "type": "result",
+            "is_error": false,
+            "result": "answer",
+            "session_id": ID,
+            "total_cost_usd": 0.01
+        });
+        let object = read_claude_answer(&item.to_string()).expect("Claude object");
+        assert_eq!(object.text, "answer");
+        assert_eq!(object.session_id.as_deref(), Some(ID));
+        assert_eq!(object.cost, Some(0.01));
+        let array = serde_json::json!([{"type":"other"}, item]);
+        assert_eq!(
+            read_claude_answer(&array.to_string())
+                .expect("Claude array")
+                .text,
+            "answer"
+        );
+        let error = serde_json::json!({"type":"result","is_error":true,"result":"rate limit"});
+        assert_eq!(
+            read_claude_answer(&error.to_string()).unwrap_err(),
+            "The agent's limit is reached."
+        );
+        let empty = serde_json::json!({"type":"result","is_error":false,"result":"  "});
+        assert_eq!(
+            read_claude_answer(&empty.to_string()).unwrap_err(),
+            "The agent stopped without an answer."
+        );
+    }
+
+    #[test]
+    fn reads_codex_messages_errors_and_empty_streams() {
+        let output = format!(
+            "{{\"type\":\"thread.started\",\"thread_id\":\"{ID}\"}}\n{{\"type\":\"item.completed\",\"item\":{{\"type\":\"agent_message\",\"text\":\"first\"}}}}\nnoise\n{{\"type\":\"item.completed\",\"item\":{{\"type\":\"agent_message\",\"text\":\"second\"}}}}"
+        );
+        let answer = read_codex_answer(&output).expect("Codex messages");
+        assert_eq!(answer.text, "first\n\nsecond");
+        assert_eq!(answer.session_id.as_deref(), Some(ID));
+        assert_eq!(
+            read_codex_answer("not json").unwrap_err(),
+            "The agent stopped without an answer."
+        );
+        let error = r#"{"type":"error","message":"login required"}"#;
+        assert_eq!(
+            read_codex_answer(error).unwrap_err(),
+            "The agent is not signed in."
+        );
+        let long = format!(
+            "{{\"type\":\"turn.failed\",\"error\":{{\"message\":\"{}\"}}}}",
+            "x".repeat(260)
+        );
+        assert_eq!(read_codex_answer(&long).unwrap_err().chars().count(), 200);
+    }
+
+    #[test]
+    fn claude_args_always_keep_read_only_flags() {
+        let args = claude_args(
+            Some((ID, "22345678-1234-1234-1234-123456789abc")),
+            Some("sonnet"),
+        )
+        .expect("Claude args");
+        for required in [
+            "-p",
+            "--tools",
+            "Read,Glob,Grep",
+            "--restricted",
+            "--strict-mcp-config",
+            "--fork-session",
+        ] {
+            assert!(args.iter().any(|arg| arg == required), "missing {required}");
+        }
+        assert!(claude_args(Some(("bad", ID)), None).is_err());
+    }
+}
