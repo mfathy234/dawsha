@@ -4,7 +4,7 @@ use super::{Report, Signal};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSMenu, NSView};
+use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSMenu, NSView};
 use objc2_core_foundation::CGRect;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 
@@ -41,11 +41,31 @@ define_class!(
             menu.removeAllItems();
         }
 
-        /// macOS offers a Command key to every view. The page gets it only while it has the keyboard; what it leaves
-        /// goes to the edit commands and then to the window's own shortcuts.
+        /// macOS offers a Command key to every view. The page gets it only while it has the keyboard.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            self.offer_key(event)
+            // SAFETY: the superclass's own method.
+            self.holds_keyboard() && unsafe { msg_send![super(self), performKeyEquivalent: event] }
+        }
+
+        /// A Command key comes here once the page has left it: first the edit commands, then the window's own shortcuts.
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            if !self.edited(event) {
+                // SAFETY: the superclass's own method. It hands on a key that the page has already left.
+                unsafe { msg_send![super(self), keyDown: event] }
+            }
+        }
+
+        /// WebKit asks the views around the page whether they know a command, to learn if a key is still free. The view
+        /// under the page says yes to all of them and does nothing, so only the window is asked. This is WebKit's own
+        /// method; without it, Command+C and the like would be lost in the page.
+        #[unsafe(method(_web_superDoCommandBySelector:))]
+        fn ask_around(&self, command: Sel) {
+            if let Some(window) = self.window() {
+                // SAFETY: every responder has this method, and WebKit gives it a command's name.
+                unsafe { msg_send![&*window, doCommandBySelector: command] }
+            }
         }
 
         /// The window hears of the modifier keys too, or it would think Command is still held.
@@ -61,7 +81,9 @@ define_class!(
 /// The edit command of a Command key. An app with an Edit menu gets these from it; Dawsha has none.
 fn edit_command(event: &NSEvent) -> Option<Sel> {
     let flags = event.modifierFlags();
-    if flags.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option) {
+    if !flags.contains(NSEventModifierFlags::Command)
+        || flags.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option)
+    {
         return None;
     }
     let key = event.charactersIgnoringModifiers()?.to_string();
@@ -93,27 +115,12 @@ impl PageView {
         unsafe { msg_send![super(this), initWithFrame: CGRect::ZERO, configuration: configuration] }
     }
 
+    /// Runs the edit command of a Command key; false for any other key.
     #[allow(unsafe_code)]
-    fn offer_key(&self, event: &NSEvent) -> bool {
-        if !self.holds_keyboard() {
-            return false;
-        }
-        // SAFETY: the superclass's own method.
-        let used: bool = unsafe { msg_send![super(self), performKeyEquivalent: event] };
-        if used
-            || !event
-                .modifierFlags()
-                .contains(NSEventModifierFlags::Command)
-        {
-            return used;
-        }
-        if let Some(command) = edit_command(event) {
-            let app = NSApplication::sharedApplication(self.mtm());
-            // SAFETY: these actions take the sender and return nothing.
-            return unsafe { app.sendAction_to_from(command, None, Some(self)) };
-        }
-        self.ivars().parent.keyDown(event);
-        true
+    fn edited(&self, event: &NSEvent) -> bool {
+        // SAFETY: these actions take the sender and return nothing.
+        edit_command(event)
+            .is_some_and(|command| unsafe { self.tryToPerform_with(command, Some(self)) })
     }
 
     /// Whether the page, or a view inside it, has the keyboard.

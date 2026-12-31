@@ -60,8 +60,10 @@ setTimeout(() => { document.title = 'answer ' + confirm('Sure?') }, 100)</script
         Click(f64, f64),
         /// A key and its code.
         Key(&'static str, u16),
+        /// The same with Command.
+        Command(&'static str, u16),
     }
-    use Do::{Click, Key, Op};
+    use Do::{Click, Command, Key, Op};
 
     /// Our own window, as AppKit knows it.
     fn native() -> Retained<NSWindow> {
@@ -102,16 +104,20 @@ setTimeout(() => { document.title = 'answer ' + confirm('Sure?') }, 100)</script
         }
     }
 
-    fn press(key: &str, code: u16) {
+    fn press(key: &str, code: u16, flags: NSEventModifierFlags) {
         let window = native();
         let text = NSString::from_str(key);
         let held = window.firstResponder().expect("a view with the keyboard");
         for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
             let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
-                kind, NSPoint::new(0.0, 0.0), NSEventModifierFlags::empty(), 0.0, window.windowNumber(), None, &text, &text, false, code,
+                kind, NSPoint::new(0.0, 0.0), flags, 0.0, window.windowNumber(), None, &text, &text, false, code,
             )
             .expect("an event");
             match kind {
+                // macOS offers a Command key to the views first.
+                NSEventType::KeyDown
+                    if flags.contains(NSEventModifierFlags::Command)
+                        && window.performKeyEquivalent(&event) => {}
                 NSEventType::KeyDown => held.keyDown(&event),
                 _ => held.keyUp(&event),
             }
@@ -201,6 +207,9 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
         clicked: bool,
         since: Instant,
     }
+
+    /// The keys that came to the app's own window.
+    static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
     type Check = fn(&[BrowserEvent], &str) -> bool;
 
@@ -361,6 +370,28 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
                 |events, _| events.contains(&BrowserEvent::Title("typed oldn".into())),
             ),
             (
+                "Command+A is left by the page",
+                vec![Command("a", 0), Op(Operation::Screenshot(6))],
+                |events, _| {
+                    events
+                        .iter()
+                        .any(|event| matches!(event, BrowserEvent::Captured(6, Ok(_))))
+                },
+            ),
+            (
+                "and selects, so a key types over it",
+                vec![Key("m", 46)],
+                |events, _| events.contains(&BrowserEvent::Title("typed m".into())),
+            ),
+            ("Command+Z undoes it", vec![Command("z", 6)], |events, _| {
+                events.contains(&BrowserEvent::Title("typed old".into()))
+            }),
+            (
+                "the app hears only the Command key that nobody used",
+                vec![Command("p", 35)],
+                |_, _| *HEARD.lock().expect("keys") == ["p"],
+            ),
+            (
                 "a pick waits for a click",
                 vec![Op(Operation::Pick(7)), Op(Operation::Screenshot(4))],
                 |events, _| {
@@ -431,7 +462,8 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
                     match thing {
                         Op(operation) => operate(1, operation).expect(name),
                         Click(x, y) => click(x, y),
-                        Key(key, code) => press(key, code),
+                        Key(key, code) => press(key, code, NSEventModifierFlags::empty()),
+                        Command(key, code) => press(key, code, NSEventModifierFlags::Command),
                     }
                 }
             } else {
@@ -527,7 +559,14 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
             self.begin();
         }
 
-        fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
+        fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+            if let WindowEvent::KeyboardInput { event, .. } = event {
+                if event.state.is_pressed() {
+                    let key = event.logical_key.to_text().unwrap_or_default();
+                    HEARD.lock().expect("keys").push(key.to_owned());
+                }
+            }
+        }
 
         fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
             self.look(event_loop);
