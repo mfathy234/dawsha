@@ -1,13 +1,12 @@
-//! Turns every MCP server off for a Codex side chat, and finds the session such a copy wrote.
+//! Turns every MCP server off for a Codex side chat.
 
-use super::{load_markers, save_markers, valid_session_id, CopyMarker};
 use crate::agent_program::{find, AgentProgram};
 use crate::missions_ui::locator::Search;
 use crate::pane::Kind;
 use serde_json::Value;
-use std::io::{BufRead, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 const CODEX_CHECK_LIMIT: Duration = Duration::from_secs(10);
 const MAX_CODEX_OUTPUT: u64 = 1024 * 1024;
@@ -269,124 +268,13 @@ fn run_codex_list(
         .map_err(|_| "Codex returned an unreadable MCP server list.".into())
 }
 
-/// Finds the earliest Codex fork from a source that began after this copy was launched.
-pub fn codex_copy_id(
-    home: &Path,
-    source_id: &str,
-    folder: &str,
-    launched: SystemTime,
-) -> Option<String> {
-    if !dawsha_core::local_path::is_local(home)
-        || !dawsha_core::local_path::stays_local(home)
-        || !valid_session_id(source_id)
-    {
-        return None;
-    }
-    let launched_ms = i64::try_from(
-        launched
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .ok()?
-            .as_millis(),
-    )
-    .ok()?;
-    let mut found = Vec::new();
-    collect_rollouts(&home.join("sessions"), 4, &mut found);
-    found
-        .into_iter()
-        .filter_map(|path| copy_meta(&path, source_id, folder, launched, launched_ms))
-        .min_by_key(|(begun, _)| *begun)
-        .map(|(_, id)| id)
-}
-
-fn copy_meta(
-    path: &Path,
-    source_id: &str,
-    folder: &str,
-    launched: SystemTime,
-    launched_ms: i64,
-) -> Option<(i64, String)> {
-    if !dawsha_core::local_path::is_local(path) || !dawsha_core::local_path::stays_local(path) {
-        return None;
-    }
-    let metadata = std::fs::metadata(path).ok()?;
-    if metadata.modified().ok()? <= launched {
-        return None;
-    }
-    let mut first_line = Vec::new();
-    std::io::BufReader::new(std::fs::File::open(path).ok()?)
-        .take(256 * 1024)
-        .read_until(b'\n', &mut first_line)
-        .ok()?;
-    let first = String::from_utf8(first_line).ok()?;
-    let meta = dawsha_agents::codex::parse_meta(&first)?;
-    let raw: Value = serde_json::from_str(&first).ok()?;
-    let timestamp = raw.get("payload")?.get("timestamp")?.as_str()?;
-    let begun = chrono::DateTime::parse_from_rfc3339(timestamp)
-        .ok()?
-        .timestamp_millis();
-    (begun > launched_ms
-        && meta.forked_from_id.as_deref() == Some(source_id)
-        && dawsha_agents::codex::same_folder(&meta.cwd, folder))
-    .then_some((begun, meta.session_id))
-}
-
-/// Saves the Codex fork started at `launched` once its session file appears.
-pub fn save_codex_copy(
-    home: &Path,
-    source_id: &str,
-    folder: &str,
-    launched: SystemTime,
-    markers_file: &Path,
-) -> Result<Option<String>, String> {
-    let Some(copy_session_id) = codex_copy_id(home, source_id, folder, launched) else {
-        return Ok(None);
-    };
-    let mut markers = load_markers(markers_file)?;
-    if !markers
-        .iter()
-        .any(|marker| marker.copy_session_id == copy_session_id)
-    {
-        markers.push(CopyMarker {
-            source_session_id: source_id.to_string(),
-            copy_session_id: copy_session_id.clone(),
-        });
-        save_markers(markers_file, &markers)?;
-    }
-    Ok(Some(copy_session_id))
-}
-
-fn collect_rollouts(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
-    if depth == 0 || !folder.is_dir() {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !dawsha_core::local_path::is_local(&path) || !dawsha_core::local_path::stays_local(&path)
-        {
-            continue;
-        }
-        if path.is_dir() && !path.is_symlink() {
-            collect_rollouts(&path, depth - 1, found);
-        } else if path.is_file()
-            && path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| dawsha_agents::codex::rollout_id(name).is_some())
-        {
-            found.push(path);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::missions_ui::locator::Search;
     use crate::pane::Kind;
     use crate::side_chat::{command_at, SideChatRequest};
+    use std::time::SystemTime;
 
     #[test]
     fn one_shot_codex_args_require_read_only_sandbox() {

@@ -35,8 +35,8 @@ pub struct CopyMarker {
 pub mod codex;
 pub mod markers;
 pub use codex::{
-    check_codex_mcp_background, check_codex_mcp_for, codex_copy_id, codex_mcp_all_disabled,
-    codex_mcp_disable_args, save_codex_copy, CodexMcpOff,
+    check_codex_mcp_background, check_codex_mcp_for, codex_mcp_all_disabled,
+    codex_mcp_disable_args, CodexMcpOff,
 };
 pub use markers::{is_copy, load_markers, marker_path, save_markers};
 
@@ -199,7 +199,6 @@ mod tests {
     use super::*;
     use crate::missions_ui::locator::Search;
     use std::path::PathBuf;
-    use std::time::SystemTime;
 
     fn search() -> Search {
         Search {
@@ -337,60 +336,5 @@ mod tests {
         assert!(codex_mcp_disable_args(r#"[{"name":"odd.name","enabled":true}]"#).is_err());
         assert!(codex_mcp_all_disabled(r#"[{"name":"local_mcp","enabled":true}]"#).is_err());
         assert!(codex_mcp_all_disabled(r#"[{"name":"local_mcp","enabled":false}]"#).is_ok());
-    }
-
-    #[test]
-    fn codex_copy_discovery_ignores_a_persons_earlier_fork() {
-        use std::fs;
-        let root = std::env::temp_dir().join(format!(
-            "dawsha-side-copy-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        let sessions = root.join("sessions").join("2026").join("12").join("31");
-        fs::create_dir_all(&sessions).expect("made-up sessions folder");
-        let source = "12345678-1234-1234-1234-123456789abc";
-        let own = "22345678-1234-1234-1234-123456789abc";
-        let person = "32345678-1234-1234-1234-123456789abc";
-        let later = "42345678-1234-1234-1234-123456789abc";
-        let launched = SystemTime::now();
-        let launch_time = chrono::DateTime::<chrono::Utc>::from(launched);
-        let write_rollout = |id: &str, timestamp: &str| {
-            let path = sessions.join(format!("rollout-2026-12-31-{id}.jsonl"));
-            fs::write(
-                path,
-                serde_json::json!({
-                    "type": "session_meta",
-                    "payload": {
-                        "id": id,
-                        "cwd": "C:\\made-up\\work",
-                        "timestamp": timestamp,
-                        "forked_from_id": source
-                    }
-                })
-                .to_string(),
-            )
-            .expect("made-up rollout");
-        };
-        write_rollout(
-            person,
-            &(launch_time - chrono::Duration::seconds(1)).to_rfc3339(),
-        );
-        write_rollout(
-            own,
-            &(launch_time + chrono::Duration::seconds(1)).to_rfc3339(),
-        );
-        write_rollout(
-            later,
-            &(launch_time + chrono::Duration::seconds(2)).to_rfc3339(),
-        );
-        assert_eq!(
-            codex_copy_id(&root, source, "C:/made-up/work", launched).as_deref(),
-            Some(own)
-        );
-        let _ = fs::remove_dir_all(root);
     }
 }
