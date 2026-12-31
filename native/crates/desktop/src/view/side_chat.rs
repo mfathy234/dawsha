@@ -30,7 +30,20 @@ pub(super) fn panel<'a>(app: &'a App, session: SessionId, look: &Look) -> Option
                 );
             }
         } else {
-            turns = turns.push(ui::t(look, Role::Secondary, "Working…"));
+            turns = turns.push(
+                row![
+                    ui::t(look, Role::Secondary, "Working…"),
+                    ui::btn(look, Kind::Ghost, "Stop")
+                        .on_press(Msg::SideChat(SideChatMsg::Stop(session)))
+                ]
+                .spacing(ui::tokens::SP1),
+            );
+        }
+        if let Some(Err(_)) = &turn.answer {
+            turns = turns.push(
+                ui::btn(look, Kind::Ghost, "Try again")
+                    .on_press(Msg::SideChat(SideChatMsg::Retry(session, index))),
+            );
         }
     }
     if side.turns.is_empty() {
