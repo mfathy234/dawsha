@@ -189,6 +189,23 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
         icons::DATABASE,
         run(Msg::Databases(super::DbMsg::Beside(super::BesideMsg::Open))),
     ));
+    let side = item(
+        "Ask on the side",
+        icons::READING,
+        Msg::SideChat(super::side_chat::SideChatMsg::Open(
+            dawsha_core::ids::SessionId(session),
+            String::new(),
+        )),
+    );
+    let side = match pane.kind {
+        Kind::Antigravity => off(side, "Antigravity cannot copy a conversation"),
+        Kind::Shell => off(side, "A shell has no conversation"),
+        _ if pane.launch.is_none() || pane.agent_session.is_none() => {
+            off(side, "This session has not started yet")
+        }
+        _ => side,
+    };
+    push(side);
     if pane.kind == Kind::Claude && super::own_account::offered(app) {
         push(item("Account…", icons::PERSON, sub(Sub::Account)));
     }

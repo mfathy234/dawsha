@@ -182,6 +182,7 @@ mod services_table;
 mod services_toolbar;
 mod session_timeline;
 mod sessions;
+mod side_chat;
 mod slow;
 mod start_chat;
 mod start_guide;
@@ -1582,6 +1583,13 @@ fn pane_view<'a>(
     let header = pane_head::pane_header(app, pane, i, rect, p);
     let look = crate::ui::Look::new(p);
     let mut body = pane_body(app, pane, i, p);
+    if let Some(panel) = side_chat::panel(app, pane.snapshot.session, &look) {
+        body = if rect.width < 760.0 {
+            panel
+        } else {
+            row![body, panel].spacing(crate::ui::tokens::SP1).into()
+        };
+    }
     if let Some(bar) = pane_tabs::bar(app, i, rect, &look) {
         body = column![bar, body].into();
     }
