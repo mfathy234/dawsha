@@ -34,7 +34,7 @@ pub(super) fn open(
     from_board: bool,
 ) -> Task<Msg> {
     keep_drafts(app);
-    app.delivery.guide = crate::app::delivery_guide::GuideState::default();
+    app.delivery.guide.leave();
     let mut pane = DetailPane::loading(folder, number, provider);
     pane.from_board = from_board;
     let text = match app
@@ -76,7 +76,7 @@ fn keep_drafts(app: &mut App) {
 
 pub(super) fn close(app: &mut App) {
     keep_drafts(app);
-    app.delivery.guide = crate::app::delivery_guide::GuideState::default();
+    app.delivery.guide.leave();
     if app
         .delivery
         .detail

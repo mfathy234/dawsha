@@ -206,6 +206,10 @@ pub(super) fn update(app: &mut App, message: SideChatMsg) -> Task<Msg> {
             }
         }
         SideChatMsg::Answered(session, asked, result) => {
+            // The resume list leaves the copy out from now on, not only after a restart.
+            if let Ok(markers) = crate::side_chat::load_markers(&crate::side_chat::marker_path()) {
+                app.side_chats.markers = markers;
+            }
             let Some(side) = app.side_chats.open.get_mut(&session) else {
                 return Task::none();
             };
@@ -239,7 +243,7 @@ fn add_answer(app: &mut App, session: SessionId, index: usize) {
         return;
     };
     let answer = crate::side_chat::add_to_session_text(&answer);
-    if app.chat.active_session() == Some(session) {
+    if app.chat.active_session() == Some(session) && app.chat.shown(session) {
         let text = joined(&app.chat.draft, &answer);
         app.chat.set_draft(&text);
         return;

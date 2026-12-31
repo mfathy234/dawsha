@@ -75,6 +75,14 @@ impl GuideState {
             .as_ref()
             .is_some_and(|saved| saved.head_sha != head_sha)
     }
+
+    /// Forgets the guide of the pull request being left, and stops an agent that still writes one.
+    pub(super) fn leave(&mut self) {
+        if let Some(writing) = &self.writing {
+            writing.cancel.store(true, Ordering::Relaxed);
+        }
+        *self = Self::default();
+    }
 }
 
 fn wrap(message: GuideMsg) -> Msg {

@@ -178,7 +178,7 @@ fn actions<'a>(look: &Look, id: &str, index: usize, entry: &RaceEntry) -> Elemen
     let changes = ui::btn(look, Kind::Ghost, "Changes")
         .size(ui::Size::Sm)
         .on_press(Msg::Race(RaceMsg::Changes(entry.folder.clone())));
-    row![changes, open, keep]
+    row![changes, open, right(KEEP, keep)]
         .spacing(ui::tokens::SP1)
         .align_y(Alignment::Center)
         .into()
@@ -195,7 +195,9 @@ fn fact<'a>(look: &Look, text: String, width: f32, ink: Ink) -> Element<'a, Msg>
 const WIDE: [f32; 5] = [112.0, 40.0, 88.0, 64.0, 56.0];
 const SLIM: [f32; 5] = [112.0, 28.0, 80.0, 56.0, 52.0];
 /// What the buttons of a row take.
-const BUTTONS: f32 = 256.0;
+const BUTTONS: f32 = 264.0;
+/// The last of them, so the others stand in line when one says "Kept".
+const KEEP: f32 = 116.0;
 
 fn right<'a>(width: f32, content: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
     container(content).align_right(Length::Fixed(width)).into()

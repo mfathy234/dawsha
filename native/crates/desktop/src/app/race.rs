@@ -30,7 +30,8 @@ pub struct CleanupDialog {
 #[derive(Debug, Clone)]
 pub enum RaceMsg {
     Loaded(Vec<RaceRecord>),
-    Made(Result<RaceRecord, String>),
+    /// The race of a project folder, whose setup command its copies run first.
+    Made(String, Result<RaceRecord, String>),
     Compare(String),
     CloseCompare,
     RefreshStats,
@@ -143,7 +144,7 @@ fn entry_matches_pane(entry: &RaceEntry, pane: &crate::pane::Pane) -> bool {
 pub fn update(app: &mut App, message: RaceMsg) -> Task<Msg> {
     match message {
         RaceMsg::Loaded(records) => loaded(app, records),
-        RaceMsg::Made(result) => return made_new(app, result),
+        RaceMsg::Made(project, result) => return made_new(app, &project, result),
         RaceMsg::Compare(id) => {
             app.races.compare = Some(id.clone());
             return stats(app, id);
@@ -412,13 +413,14 @@ pub fn start_from_new(app: &mut App) -> Task<Msg> {
         dialog.race_busy = true;
         dialog.race_error = None;
     }
+    let project = folder.clone();
     crate::work::perform(
         async move { crate::race::create_saved_race(id, &folder, &task, &slots, "HEAD") },
-        |result| Msg::Race(RaceMsg::Made(result)),
+        move |result| Msg::Race(RaceMsg::Made(project, result)),
     )
 }
 
-pub fn made_new(app: &mut App, result: Result<RaceRecord, String>) -> Task<Msg> {
+pub fn made_new(app: &mut App, project: &str, result: Result<RaceRecord, String>) -> Task<Msg> {
     let record = match result {
         Ok(record) => record,
         Err(reason) => {
@@ -476,7 +478,7 @@ pub fn made_new(app: &mut App, result: Result<RaceRecord, String>) -> Task<Msg> 
         });
         let launch = Launch {
             index,
-            folder: entry.folder.clone(),
+            folder: project.to_string(),
             kind: entry.kind,
             chat,
             full_access: false,
