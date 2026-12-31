@@ -1,11 +1,13 @@
 //! Read-only guide data for a pull request review.
 
 use crate::delivery_detail::DetailView;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod ask;
+mod store;
 pub use ask::prompt;
+pub use store::{load as load_saved, save as save_saved, Saved};
 
 const STEPS_MAX: usize = 12;
 const TITLE_MAX: usize = 120;
@@ -15,7 +17,7 @@ const FILES_MAX: usize = 32;
 const JSON_BYTES_MAX: usize = 64 * 1024;
 
 /// One line range to read in a changed file.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct GuideFile {
     pub path: String,
@@ -26,7 +28,7 @@ pub struct GuideFile {
 }
 
 /// One ordered part of a review.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct GuideStep {
     pub title: String,
