@@ -1,4 +1,4 @@
-//! Dawsha's app icon (the same artwork as Dawsha 1) for the window title bar and the tray.
+//! Dawsha's app icon (assets/logo.svg as pixels) for the window title bar and the tray.
 
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 

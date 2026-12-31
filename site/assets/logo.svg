@@ -1,8 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Dawsha logo: a terminal inside a speech bubble">
-  <rect x="8" y="8" width="240" height="240" rx="58" fill="#0c0e12"/>
-  <path d="M51 62h154a25 25 0 0 1 25 25v84a25 25 0 0 1-25 25h-74l-38 30v-30H51a25 25 0 0 1-25-25V87a25 25 0 0 1 25-25Z" fill="#34d399"/>
-  <path d="m61 114 27 19-27 19m56 1h34" fill="none" stroke="#06281c" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="166" y="108" width="33" height="10" rx="5" fill="#06281c"/>
-  <rect x="166" y="128" width="33" height="10" rx="5" fill="#06281c"/>
-  <rect x="166" y="148" width="33" height="10" rx="5" fill="#06281c"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Dawsha logo: four panes in one window, one of them an amber speech bubble">
+  <defs>
+    <linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1c1f22"/><stop offset="1" stop-color="#0b0d0e"/></linearGradient>
+    <linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".5"/><stop offset=".25" stop-color="#fff" stop-opacity=".1"/><stop offset=".75" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity=".32"/></linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3ff0ae"/><stop offset="1" stop-color="#0f9f6b"/></linearGradient>
+    <linearGradient id="e" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#b6ffe0" stop-opacity=".95"/><stop offset=".5" stop-color="#6ee7b7" stop-opacity=".35"/><stop offset="1" stop-color="#6ee7b7" stop-opacity=".6"/></linearGradient>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffd76a"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+    <filter id="s" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#000" flood-opacity=".45"/></filter>
+  </defs>
+  <path d="M128 8C247.5 8 248 8.5 248 128S247.5 248 128 248 8 247.5 8 128 8.5 8 128 8Z" fill="url(#t)"/>
+  <g transform="translate(33.28 33.28) scale(0.74)" stroke-width="1.6">
+    <g fill="url(#g)" fill-opacity=".45" stroke="url(#e)" stroke-linejoin="round"><path d="M56 32H120V120H32V56A24 24 0 0 1 56 32Z" filter="url(#s)"/><path d="M32 136H120V224H56A24 24 0 0 1 32 200Z" filter="url(#s)"/><path d="M136 136H224A88 88 0 0 1 136 224Z" filter="url(#s)"/></g>
+    <path d="M136 120V76A44 44 0 1 1 180 120Z" fill="url(#a)" stroke="#fff1c4" stroke-opacity=".7" filter="url(#s)"/>
+  </g>
+  <path d="M128 8C247.5 8 248 8.5 248 128S247.5 248 128 248 8 247.5 8 128 8.5 8 128 8Z" fill="none" stroke="url(#r)" stroke-width="1.6"/>
 </svg>

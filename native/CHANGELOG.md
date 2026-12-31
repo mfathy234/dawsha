@@ -2,6 +2,12 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [Unreleased]
+
+### Changed
+
+- **New logo:** four panes in one window, one of them an amber speech bubble: the session that needs you. It is on the app, the taskbar, the tray, the installer and the website.
+
 ## [2.2.0] - 2026-12-31
 
 ### Added
