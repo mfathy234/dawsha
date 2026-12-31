@@ -92,3 +92,19 @@ fn a_development_build_never_touches_the_registry() {
     assert!(!state.supported && !state.enabled);
     assert!(registry.writes.borrow().is_empty());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_development_build_never_makes_a_login_item() {
+    use dawsha_desktop::startup::run_mac;
+    let root = std::env::temp_dir().join(format!("dawsha-startup-{}", std::process::id()));
+    let state = run_mac(&root, None, Some(true)).expect("no-op");
+    assert!(!state.supported && !state.enabled);
+    assert!(!root.exists());
+    let app = std::path::Path::new("/Applications/Dawsha.app");
+    let state = run_mac(&root, Some(app), Some(true));
+    let read = run_mac(&root, Some(app), None);
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(state.is_ok_and(|state| state.supported && state.enabled));
+    assert!(read.is_ok_and(|state| state.enabled));
+}

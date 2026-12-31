@@ -1,7 +1,19 @@
 //! Environment setup for macOS app bundles.
 
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+
+/// PATH as the login shell told it, before the folders added here.
+static TERMINAL_PATH: OnceLock<String> = OnceLock::new();
+
+/// The PATH a new terminal has. The process's own PATH can hold folders that the person's shell does not search.
+pub fn terminal_path() -> String {
+    TERMINAL_PATH
+        .get()
+        .cloned()
+        .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default())
+}
 
 fn parse_path(output: &str) -> Option<&str> {
     let (_, rest) = output.split_once("__DAWSHA_PATH_START__\n")?;
@@ -95,10 +107,9 @@ pub fn init(desktop: bool) {
     let output = output
         .as_ref()
         .and_then(|value| std::str::from_utf8(&value.stdout).ok());
-    std::env::set_var(
-        "PATH",
-        merge_path(output.and_then(parse_path), &existing, home.as_deref()),
-    );
+    let shell = output.and_then(parse_path);
+    let _ = TERMINAL_PATH.set(shell.unwrap_or(&existing).to_string());
+    std::env::set_var("PATH", merge_path(shell, &existing, home.as_deref()));
 }
 
 #[cfg(test)]

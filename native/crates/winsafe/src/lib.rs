@@ -8,6 +8,8 @@ pub mod file_holders;
 pub mod frame;
 pub mod leftovers;
 pub mod listening_tcp;
+#[cfg(target_os = "macos")]
+pub mod macos_notice;
 #[cfg(windows)]
 pub mod pipe;
 pub mod presence;

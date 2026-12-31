@@ -1,4 +1,4 @@
-//! Start with Windows for the native preview: its own Run entry and Task Manager approval, so Dawsha 1's
+//! Start with Windows, or open at login on macOS, for the native preview. On Windows: its own Run entry and Task Manager approval, so Dawsha 1's
 //! startup entry is never changed. The logic follows `dawsha_system`'s login item, which is fixed to the Dawsha 1 name.
 
 use dawsha_system::{startup_command, StartupRegistry};
@@ -20,6 +20,30 @@ pub fn is_supported(windows: bool, executable: &Path) -> bool {
 pub struct StartupState {
     pub supported: bool,
     pub enabled: bool,
+}
+
+/// `run` for a Mac: the login item lives in `agents`. Without an installed `app` nothing is read or written.
+#[cfg(target_os = "macos")]
+pub fn run_mac(
+    agents: &Path,
+    app: Option<&Path>,
+    change: Option<bool>,
+) -> Result<StartupState, String> {
+    use dawsha_system::launch_agent;
+    let Some(app) = app.and_then(Path::to_str) else {
+        return Ok(StartupState {
+            supported: false,
+            enabled: false,
+        });
+    };
+    let enabled = match change {
+        Some(enabled) => launch_agent::write(agents, RUN_VALUE_NAME, app, enabled)?,
+        None => launch_agent::read(agents, RUN_VALUE_NAME, app)?,
+    };
+    Ok(StartupState {
+        supported: true,
+        enabled,
+    })
 }
 
 /// Reads, or changes when `change` is Some, the start-with-Windows state. Unsupported builds never touch the registry.

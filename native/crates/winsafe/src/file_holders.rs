@@ -1,5 +1,5 @@
-//! Names the processes that hold a file open now, through the Restart Manager (RmRegisterResources, RmGetList). Nothing is
-//! ever restarted or closed here.
+//! Names the processes that hold a file open now, through the Restart Manager (RmRegisterResources, RmGetList), or
+//! `lsof` on macOS. Nothing is ever restarted or closed here.
 
 /// The ids of the processes that have `path` open. None when Windows could not tell.
 #[cfg(windows)]
@@ -7,10 +7,32 @@ pub fn file_holders(path: &std::path::Path) -> Option<Vec<u32>> {
     windows_holders::read(path)
 }
 
-/// Outside Windows nothing is known about who holds a file.
-#[cfg(not(windows))]
-pub fn file_holders(_path: &std::path::Path) -> Option<Vec<u32>> {
-    None
+/// The ids of this user's processes that have `path` open. None when `lsof` could not be asked.
+#[cfg(unix)]
+pub fn file_holders(path: &std::path::Path) -> Option<Vec<u32>> {
+    // It also fails when nobody holds the file, so its exit code is no answer.
+    crate::unix_processes::output("/usr/sbin/lsof", &["-nPw", "-Fp", "--", path.to_str()?])
+        .map(|listed| parse_lsof(&listed))
+}
+
+/// Reads `lsof -Fp` lines: `p` and a pid for each process, and lines about its files.
+#[cfg(unix)]
+fn parse_lsof(listed: &str) -> Vec<u32> {
+    listed
+        .lines()
+        .filter_map(|line| line.strip_prefix('p')?.parse().ok())
+        .collect()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::parse_lsof;
+
+    #[test]
+    fn only_the_processes_are_read() {
+        assert_eq!(parse_lsof("p10\nf3\nf4\np11\nf5\npx\n"), [10, 11]);
+        assert!(parse_lsof("").is_empty());
+    }
 }
 
 #[cfg(windows)]

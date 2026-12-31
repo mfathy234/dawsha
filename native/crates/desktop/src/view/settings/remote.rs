@@ -54,7 +54,11 @@ fn install_words(app: &App) -> Option<String> {
     let install = &app.remote_install;
     if install.running.is_some() {
         Some(format!(
-            "Installing with winget. Windows may ask for permission. {}",
+            "{} {}",
+            crate::system_words::on(
+                "Installing with winget. Windows may ask for permission.",
+                "Installing with Homebrew. This can take a few minutes.",
+            ),
             install.progress
         ))
     } else if let Some(error) = &install.error {
@@ -126,13 +130,15 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         || app.remote_phase == RemotePhase::Off
             && crate::tunnel::is_missing()
             && !app.remote_install.installed;
-    // winget is Windows' own; on a Mac the words say how to install it.
-    if offer && !installing && !cfg!(target_os = "macos") {
+    // winget is Windows' own; on a Mac without Homebrew the words say how to install it.
+    let available = crate::remote_install::is_available();
+    if offer && !installing && available {
         actions.insert(0, install_button(look));
     }
     let actions = iced::widget::Row::with_children(actions).spacing(ui::tokens::SP2);
-    let how = (offer && cfg!(target_os = "macos"))
-        .then(|| "Install it with Homebrew: brew install cloudflared".to_owned());
+    let how = (offer && !available).then(|| {
+        "Install Homebrew from brew.sh and come back, or install cloudflared yourself from developers.cloudflare.com.".to_owned()
+    });
     let words = install_words(app)
         .or(how)
         .map_or(detail.clone(), |extra| format!("{detail} {extra}"));

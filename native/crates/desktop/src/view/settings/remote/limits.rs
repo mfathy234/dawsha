@@ -248,7 +248,10 @@ fn question<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
             column![
                 muted(
                     look,
-                    "Windows Package Manager (winget) will download cloudflared, published by Cloudflare, from the winget source; the installer comes from github.com/cloudflare/cloudflared. Windows may ask for permission. The command, run from your home folder, is:"
+                    crate::system_words::on(
+                        "Windows Package Manager (winget) will download cloudflared, published by Cloudflare, from the winget source; the installer comes from github.com/cloudflare/cloudflared. Windows may ask for permission. The command, run from your home folder, is:",
+                        "Homebrew will download and install cloudflared, Cloudflare's tunnel program. It may update Homebrew first. The command, run from your home folder, is:",
+                    )
                 ),
                 ui::tc(look, Role::Mono, Ink::Text, crate::remote_install::command_line())
             ],

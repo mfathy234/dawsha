@@ -183,7 +183,15 @@ fn connect_or_start(args: &[String], cwd: &str) -> dawsha_cli::Reply {
             }
         }
         Err(_) => {
-            let native = match std::env::current_exe() {
+            // The terminal command is a link on macOS, and the app is beside the program it points at.
+            let own = std::env::current_exe().and_then(|path| {
+                if cfg!(windows) {
+                    Ok(path)
+                } else {
+                    path.canonicalize()
+                }
+            });
+            let native = match own {
                 Ok(path) => path.with_file_name(if cfg!(windows) {
                     "dawsha-native.exe"
                 } else {

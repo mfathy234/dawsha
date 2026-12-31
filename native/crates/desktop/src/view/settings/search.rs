@@ -107,7 +107,7 @@ pub(super) fn matches(query: &str, text: &str) -> bool {
 /// The words a Mac shows instead of the ones in [`index`].
 fn mac_index(section: SettingsSection) -> &'static str {
     match section {
-        SettingsSection::General => on("", "Start hidden in the menu bar Keep the Mac awake"),
+        SettingsSection::General => on("", "Open at login Dock Keep the Mac awake"),
         SettingsSection::Terminal => on("", "login shell zsh"),
         SettingsSection::Agents => on("", "Models on this Mac"),
         SettingsSection::Import => on("", "Another Mac"),

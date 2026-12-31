@@ -55,6 +55,13 @@ fn bundle(exe: &Path) -> Option<&Path> {
         .filter(|path| path.extension().is_some_and(|ext| ext == "app"))
 }
 
+/// The bundle a login item or a terminal command may point at. None for a development build, and for a copy that macOS
+/// runs from a passing folder because it was opened where it was downloaded.
+pub fn installed_app(exe: &Path) -> Option<&Path> {
+    let passing = |part: &std::ffi::OsStr| part == "target" || part == "AppTranslocation";
+    bundle(exe).filter(|_| !exe.components().any(|part| passing(part.as_os_str())))
+}
+
 /// Checks whether a staging folder can be made beside the bundle.
 pub fn bundle_writable(exe: &Path) -> bool {
     let Some(parent) = bundle(exe).and_then(Path::parent) else {
@@ -164,4 +171,28 @@ pub fn start(installer: &Path, version: &str, reopen: bool) -> Result<(), String
         let _ = fs::remove_dir_all(stage);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::installed_app;
+    use std::path::Path;
+
+    #[test]
+    fn only_a_bundle_that_stays_where_it_is_counts_as_installed() {
+        let app = |exe: &'static str| installed_app(Path::new(exe));
+        assert_eq!(
+            app("/Applications/Dawsha.app/Contents/MacOS/dawsha-native"),
+            Some(Path::new("/Applications/Dawsha.app"))
+        );
+        assert_eq!(app("/usr/local/bin/dawsha-native"), None);
+        assert_eq!(
+            app("/w/target/dist/mac-arm64/Dawsha.app/Contents/MacOS/dawsha-native"),
+            None
+        );
+        assert_eq!(
+            app("/private/var/folders/x/T/AppTranslocation/1-2/d/Dawsha.app/Contents/MacOS/dawsha-native"),
+            None
+        );
+    }
 }

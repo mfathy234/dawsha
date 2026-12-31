@@ -31,7 +31,7 @@ fn closing<'a>(app: &App, look: &Look) -> Item<'a> {
             CloseBehavior::Tray,
         ));
     }
-    let hint = if current == CloseBehavior::Tray {
+    let hint = if current == CloseBehavior::Tray && app.tray_ready {
         crate::system_words::on(
             "Agents keep running in the background. Open Dawsha again from its tray icon.",
             "Agents keep running in the background. Open Dawsha again from its menu bar icon.",
@@ -66,14 +66,12 @@ fn startup<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             )
             .icon(icons::POWER)
             .also("Start Dawsha when you sign in")];
-            if app.settings.close_behavior == CloseBehavior::Tray {
+            // A Mac has no menu bar icon to open a hidden window from.
+            if app.settings.close_behavior == CloseBehavior::Tray && !cfg!(target_os = "macos") {
                 rows.push(
                     toggle(
                         look,
-                        crate::system_words::on(
-                            "Start hidden in the tray",
-                            "Start hidden in the menu bar",
-                        ),
+                        "Start hidden in the tray",
                         Some("Keep the window out of the way when Dawsha opens at sign-in.".into()),
                         app.settings.start_hidden,
                         enabled.then_some(Msg::SetStartHidden(!app.settings.start_hidden)),
@@ -178,8 +176,10 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         .icon(icons::MINI_WINDOW),
     );
     closing.push(behaviour::keep_awake(app, look));
-    let snap_hint = crate::system_words::on("Press the shortcut in any program to put a picture of its window in your message. It is not sent, and it stays on this PC.", "Press the shortcut in any program to put a picture of its window in your message. It is not sent, and it stays on this Mac.");
-    closing.push(
+    // Pictures of other programs' windows are not available on macOS yet.
+    let snaps = !cfg!(target_os = "macos");
+    let snap_hint = "Press the shortcut in any program to put a picture of its window in your message. It is not sent, and it stays on this PC.";
+    closing.extend(snaps.then(|| {
         toggle(
             look,
             "Snap a window",
@@ -187,9 +187,9 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             s.snap_window,
             Some(send(SettingsMsg::SnapWindow(!s.snap_window))),
         )
-        .icon(icons::CAMERA),
-    );
-    closing.extend(s.snap_window.then(|| snap_shortcut(app, look)));
+        .icon(icons::CAMERA)
+    }));
+    closing.extend((snaps && s.snap_window).then(|| snap_shortcut(app, look)));
     let all = s.show_all_ports;
     vec![
         Block::Group("Startup & background", "", closing),

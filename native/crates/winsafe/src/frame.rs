@@ -30,7 +30,13 @@ pub fn double_click_time() -> std::time::Duration {
     std::time::Duration::from_millis(u64::from(ms))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn double_click_time() -> std::time::Duration {
+    std::time::Duration::try_from_secs_f64(objc2_app_kit::NSEvent::doubleClickInterval())
+        .unwrap_or(std::time::Duration::from_millis(500))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn double_click_time() -> std::time::Duration {
     std::time::Duration::from_millis(500)
 }

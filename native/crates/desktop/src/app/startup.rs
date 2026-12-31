@@ -1,4 +1,4 @@
-//! Start with Windows in the Settings card: reading and changing the native preview's Run entry off the window's thread.
+//! Start with Windows, or open at login on macOS, in the Settings card: reading and changing the native preview's entry off the window's thread.
 
 use super::{App, Msg};
 use crate::startup::StartupState;
@@ -52,7 +52,25 @@ fn startup_task(change: Option<bool>, hidden: Option<bool>) -> Task<Msg> {
     )
 }
 
-#[cfg(not(windows))]
+/// The window cannot start hidden on a Mac, which has no menu bar icon to open it from.
+#[cfg(target_os = "macos")]
+fn startup_task(change: Option<bool>, _hidden: Option<bool>) -> Task<Msg> {
+    crate::work::perform(
+        async move {
+            let failed = || "The macOS login settings could not be read.".to_string();
+            let home = std::env::var_os("HOME").ok_or_else(failed)?;
+            let exe = std::env::current_exe().map_err(|_| failed())?;
+            // A portable copy never registers anything with macOS.
+            let app = crate::mac_install::installed_app(&exe)
+                .filter(|_| dawsha_core::portable::root().is_none());
+            let agents = std::path::Path::new(&home).join("Library/LaunchAgents");
+            crate::startup::run_mac(&agents, app, change)
+        },
+        Msg::StartupLoaded,
+    )
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn startup_task(_change: Option<bool>, _hidden: Option<bool>) -> Task<Msg> {
     Task::done(Msg::StartupLoaded(Ok(StartupState {
         supported: false,

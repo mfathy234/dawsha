@@ -1,4 +1,4 @@
-//! Windows taskbar badge and terminal progress state with a replaceable sink.
+//! Taskbar badge and terminal progress state (on macOS the badge of the Dock icon) with a replaceable sink.
 
 /// One terminal's current progress indication.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,9 +52,10 @@ impl<S: TaskbarSink> TaskbarController<S> {
     }
 }
 
-/// The platform's taskbar sink, for the button of one window.
+/// The platform's taskbar sink, for the button of one window. The Dock has one icon for the whole app and shows the badge
+/// only.
 pub struct SystemTaskbar {
-    /// The window's handle.
+    /// The window's handle. Not used on macOS.
     pub hwnd: isize,
 }
 
@@ -62,12 +63,29 @@ impl TaskbarSink for SystemTaskbar {
     fn apply(&mut self, state: TaskbarState) -> Result<(), String> {
         #[cfg(windows)]
         return windows_apply(self.hwnd, state);
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            use objc2_foundation::{MainThreadMarker, NSString};
+            let main = MainThreadMarker::new()
+                .ok_or_else(|| "The Dock can only be updated from the main thread.".to_string())?;
+            let label = badge_label(state.waiting).map(|label| NSString::from_str(&label));
+            objc2_app_kit::NSApplication::sharedApplication(main)
+                .dockTile()
+                .setBadgeLabel(label.as_deref());
+            Ok(())
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = state;
             Ok(())
         }
     }
+}
+
+/// What the Dock badge says; nothing while nobody waits.
+#[cfg(target_os = "macos")]
+fn badge_label(waiting: usize) -> Option<String> {
+    (waiting > 0).then(|| waiting.to_string())
 }
 
 #[cfg(windows)]
@@ -252,4 +270,13 @@ fn transparency_mask(pixels: &[u8]) -> [u8; SIZE * SIZE / 8] {
         }
     }
     mask
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    #[test]
+    fn the_dock_badge_is_empty_while_nobody_waits() {
+        assert_eq!(super::badge_label(0), None);
+        assert_eq!(super::badge_label(12).as_deref(), Some("12"));
+    }
 }

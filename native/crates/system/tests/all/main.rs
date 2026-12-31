@@ -1,6 +1,7 @@
 mod app_info;
 mod common;
 mod desktop_settings;
+mod launch_agent;
 mod limit_plan;
 mod limit_warnings;
 mod login_item;
