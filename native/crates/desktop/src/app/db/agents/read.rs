@@ -28,6 +28,7 @@ pub struct Found {
 pub(super) struct From {
     id: String,
     name: String,
+    engine: String,
     catalog: String,
     folder: PathBuf,
 }
@@ -47,6 +48,7 @@ impl From {
         Self {
             id: connection.id.clone(),
             name: connection.name.clone(),
+            engine: connection.engine.clone(),
             catalog: catalog(app, &connection.id),
             folder: PathBuf::from(&call.folder),
         }
@@ -83,6 +85,14 @@ impl From {
     }
 
     fn resolve(&self, wanted: &str) -> Result<Found, String> {
+        if self.is_redis() {
+            let connection = self.open().map_err(|_| self.failed())?;
+            worker::key_info(&connection, wanted).map_err(|_| self.failed())?;
+            return Ok(Found {
+                schema: self.catalog.clone(),
+                table: wanted.to_owned(),
+            });
+        }
         let (_, all) = self.tables("")?;
         let wanted = wanted.to_lowercase();
         let qualified = all
@@ -118,6 +128,16 @@ impl From {
     fn columns(&self, wanted: &str) -> Result<Value, String> {
         let found = self.resolve(wanted)?;
         let connection = self.open().map_err(|_| self.failed())?;
+        if self.is_redis() {
+            let info = worker::key_info(&connection, &found.table).map_err(|_| self.failed())?;
+            return Ok(json!({
+                "key": found.table,
+                "type": info.kind.name(),
+                "ttlSeconds": info.ttl_ms.map(|millis| millis / 1000),
+                "length": info.length,
+                "columns": redis_columns(&info.kind),
+            }));
+        }
         let info = worker::edit_info(&connection, &found.schema, &found.table)
             .map_err(|_| self.failed())?;
         let columns: Vec<Value> = info
@@ -131,6 +151,22 @@ impl From {
         Ok(
             json!({ "schema": found.schema, "table": found.table, "columns": columns, "key": info.key }),
         )
+    }
+
+    fn is_redis(&self) -> bool {
+        self.engine == "redis"
+    }
+}
+
+fn redis_columns(kind: &dawsha_db::redis_edit::RedisKind) -> Vec<&'static str> {
+    match kind {
+        dawsha_db::redis_edit::RedisKind::String => vec!["value"],
+        dawsha_db::redis_edit::RedisKind::Hash => vec!["field", "value"],
+        dawsha_db::redis_edit::RedisKind::List => vec!["index", "value"],
+        dawsha_db::redis_edit::RedisKind::Set => vec!["member"],
+        dawsha_db::redis_edit::RedisKind::SortedSet => vec!["member", "score"],
+        dawsha_db::redis_edit::RedisKind::Stream => vec!["id", "fields"],
+        dawsha_db::redis_edit::RedisKind::Other(_) => Vec::new(),
     }
 }
 
