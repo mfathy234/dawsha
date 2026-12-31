@@ -1,6 +1,5 @@
 use super::GuideStep;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -36,16 +35,15 @@ pub fn load(data_dir: &Path) -> Result<Vec<Saved>, String> {
     if !path.exists() {
         return Ok(Vec::new());
     }
+    if std::fs::metadata(&path).map_err(read_error)?.len() > BYTES_MAX {
+        return Err(damaged(&path));
+    }
     let bytes = std::fs::read(&path).map_err(read_error)?;
-    if bytes.len() as u64 > BYTES_MAX {
-        return Err(damaged(&path));
-    }
-    let value: Value = serde_json::from_slice(&bytes).map_err(|_| damaged(&path))?;
-    if value.get("version").and_then(Value::as_u64) != Some(VERSION) {
-        return Err(damaged(&path));
-    }
-    let file: FileData = serde_json::from_value(value).map_err(|_| damaged(&path))?;
-    if file.guides.len() > SAVED_MAX || file.guides.iter().any(|guide| !valid(guide)) {
+    let file: FileData = serde_json::from_slice(&bytes).map_err(|_| damaged(&path))?;
+    if file.version != VERSION
+        || file.guides.len() > SAVED_MAX
+        || file.guides.iter().any(|guide| !valid(guide))
+    {
         return Err(damaged(&path));
     }
     Ok(file.guides)
@@ -58,7 +56,7 @@ pub fn save(data_dir: &Path, saved: &Saved) -> Result<(), String> {
     }
     let path = path(data_dir)?;
     let mut guides = load(data_dir)?;
-    guides.retain(|guide| guide.key != saved.key);
+    guides.retain(|guide| guide.key != saved.key || guide.head_sha != saved.head_sha);
     guides.push(saved.clone());
     guides.sort_by_key(|guide| guide.at);
     if guides.len() > SAVED_MAX {

@@ -70,6 +70,7 @@ mod app_tools;
 mod data_import;
 pub mod day;
 mod delivery;
+pub mod delivery_guide;
 mod delivery_review;
 mod delivery_review_read;
 mod dialog_keys;

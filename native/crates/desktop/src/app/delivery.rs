@@ -407,6 +407,7 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
             result,
         } => delivery_review_read::threads_read(app, &folder, number, request, result),
         Dm::Review(message) => return delivery_review::update(app, message),
+        Dm::Guide(message) => return super::delivery_guide::update(app, message),
         Dm::ReviewDetailRead {
             folder,
             number,
