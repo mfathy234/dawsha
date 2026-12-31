@@ -1582,14 +1582,9 @@ fn pane_view<'a>(
     let focused = i == app.focused && !crate::app::db::beside::has_keys(app);
     let header = pane_head::pane_header(app, pane, i, rect, p);
     let look = crate::ui::Look::new(p);
-    let mut body = pane_body(app, pane, i, p);
-    if let Some(panel) = side_chat::panel(app, pane.snapshot.session, &look) {
-        body = if rect.width < 760.0 {
-            panel
-        } else {
-            row![body, panel].spacing(crate::ui::tokens::SP1).into()
-        };
-    }
+    let mut body = side_chat::beside(app, pane.snapshot.session, rect.size(), &look, || {
+        pane_body(app, pane, i, p)
+    });
     if let Some(bar) = pane_tabs::bar(app, i, rect, &look) {
         body = column![bar, body].into();
     }

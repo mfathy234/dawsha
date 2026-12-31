@@ -78,7 +78,12 @@ pub(super) fn pane_size(app: &App) -> Option<(f32, f32)> {
 
 /// The width of the chat's pane.
 pub(super) fn width(app: &App) -> f32 {
-    pane_size(app).map_or(app.window.width, |(width, _)| width)
+    let pane = pane_size(app).map_or(app.window.width, |(width, _)| width);
+    let side = app
+        .chat
+        .active_session()
+        .and_then(|session| app.side_chats.beside(session, pane));
+    pane - side.map_or(0.0, |side| side + crate::app::side_chat::GAP)
 }
 
 /// Whether the chat on screen is in a pane so low that everything round the thread is drawn tighter.

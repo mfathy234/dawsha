@@ -30,7 +30,7 @@ pub struct Answer {
 }
 
 /// The reason returned when the caller cancels a question.
-pub const CANCELLED: &str = "The question was cancelled.";
+pub const CANCELLED: &str = "Stopped.";
 
 const CLAUDE_BASE: &[&str] = &[
     "-p",
@@ -534,6 +534,9 @@ fn stderr_reason(stderr: &str) -> String {
 
 fn classified_reason(message: &str) -> Option<&'static str> {
     let lower = message.to_ascii_lowercase();
+    if lower.contains("no conversation found") {
+        return Some("This session has no messages yet.");
+    }
     if lower.contains("login") || lower.contains("sign in") || lower.contains("unauthorized") {
         Some("The agent is not signed in.")
     } else if lower.contains("rate limit")

@@ -28,16 +28,15 @@ pub(crate) fn screen_cells(app: &App, i: usize, rect: Rect) -> (u16, u16) {
     };
     let drawn = super::drawer::height(app, front, rect.h);
     let bar = super::tabs::bar_height(app, i);
-    let side_width = app
+    let session = app.panes[i].snapshot.session;
+    let side = app
         .side_chats
-        .open
-        .get(&app.panes[i].snapshot.session)
-        .filter(|_| rect.w >= 760.0)
-        .map_or(0.0, |side| side.width + crate::ui::tokens::SP1);
+        .beside(session, rect.w)
+        .map_or(0.0, |width| width + super::side_chat::GAP);
     app.cells_at(
         app.pane_cell(&app.panes[i]),
         Rect {
-            w: (rect.w - 2.0 * chrome.margin - side_width).max(1.0),
+            w: (rect.w - 2.0 * chrome.margin - side).max(1.0),
             h: (rect.h - foot - chrome.extra_height() - drawn - bar).max(1.0),
             ..rect
         },
@@ -193,6 +192,7 @@ pub(super) fn remove_pane(app: &mut App, i: usize) {
         let was_focused = app.focused == i;
         app.term.pictures.remove(&session);
         app.term.cache.remove(&session);
+        app.side_chats.open.remove(&session);
         app.panes.remove(i);
         if i < app.focused {
             app.focused -= 1;

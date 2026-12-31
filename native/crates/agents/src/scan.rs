@@ -88,6 +88,9 @@ pub fn claude_sessions(projects_dir: &Path, folder: &str, limit: usize) -> Vec<R
             } else {
                 String::new()
             };
+            if claude::is_headless_copy(&head, if tail.is_empty() { &head } else { &tail }) {
+                return None;
+            }
             let title = claude::session_title(&head, &tail)?;
             Some(Resumable {
                 agent: Agent::Claude,

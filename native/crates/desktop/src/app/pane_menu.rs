@@ -191,10 +191,9 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
     ));
     let side = item(
         "Ask on the side",
-        icons::READING,
+        icons::SPEECH,
         Msg::SideChat(super::side_chat::SideChatMsg::Open(
             dawsha_core::ids::SessionId(session),
-            String::new(),
         )),
     );
     let side = match pane.kind {
