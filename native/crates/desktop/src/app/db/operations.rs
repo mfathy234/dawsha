@@ -252,6 +252,8 @@ fn place(record: &serde_json::Value) -> Vec<String> {
     .map(|key| match &record[*key] {
         serde_json::Value::String(text) => text.clone(),
         serde_json::Value::Null => String::new(),
+        // Older records hold 0 where there is no port.
+        value if *key == "port" && value.as_u64() == Some(0) => String::new(),
         other => other.to_string(),
     })
     .collect()

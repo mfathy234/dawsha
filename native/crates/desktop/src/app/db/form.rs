@@ -40,6 +40,8 @@ pub struct ConnectionForm {
     pub auth_windows: bool,
     /// What database agents may do with this connection.
     pub agents: AgentsChoice,
+    /// Whether the person picked that choice in this dialog.
+    pub agents_picked: bool,
     /// The folder an allowed choice belongs to.
     pub agents_project: Option<String>,
     /// Other folder grants to remove when this form is saved.
@@ -97,6 +99,7 @@ impl Default for ConnectionForm {
             read_only: true,
             auth_windows: false,
             agents: AgentsChoice::Ask,
+            agents_picked: false,
             agents_project: None,
             agents_forget: Vec::new(),
             agents_others: Vec::new(),
@@ -151,6 +154,7 @@ pub(super) fn fill_agents(app: &mut App, record: &serde_json::Value) {
         .map(|grant| grant.project)
         .collect();
     form.agents_forget.clear();
+    form.agents_picked = false;
 }
 
 fn focused_project(app: &App) -> Option<String> {
@@ -220,6 +224,7 @@ pub(super) fn form(app: &mut App, message: DbMsg) -> Task<Msg> {
                 "password" => form.password = value,
                 "connection_string" => form.connection_string = value,
                 "agents" => {
+                    form.agents_picked = true;
                     form.agents = match value.as_str() {
                         "off" => AgentsChoice::Off,
                         "project" => AgentsChoice::Project,

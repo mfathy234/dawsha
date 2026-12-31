@@ -427,7 +427,7 @@ fn previews_show_commands_for_redis_changes() {
     set.delete(0);
     assert_eq!(set.previews(&tr)[1].0, "SREM \"k\" \"m\"");
     let mut zset = model("zset", &["member", "score"], 1);
-    let zr = vec![vec![json!("m"), json!(12.0)]];
+    let zr = vec![vec![json!("m"), json!(11.0)]];
     zset.commit(&zr, 0, 1, "12").expect("update");
     assert_eq!(zset.previews(&zr)[0].0, "ZADD \"k\" 12 \"m\"");
     let row = zset.add_row();

@@ -3,6 +3,8 @@ use super::{is_cut, Dialect, EditModel, Rows};
 use crate::edit_apply::{build_statements, Change};
 use crate::edit_parse::preview_statement;
 use crate::grid::cell_text;
+use crate::redis_edit::RedisKind;
+use crate::types::DbCell;
 use std::collections::BTreeMap;
 
 impl EditModel {

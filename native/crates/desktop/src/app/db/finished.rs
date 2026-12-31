@@ -229,7 +229,11 @@ fn fill_form(app: &mut App, value: &Value) {
     form.name = text("name");
     form.engine = text("engine");
     form.host = text("host");
-    form.port = value["port"].as_u64().unwrap_or(0).to_string();
+    // A file has no port; "0" would read as another place when the form is saved.
+    form.port = value["port"]
+        .as_u64()
+        .filter(|port| *port > 0)
+        .map_or_else(String::new, |port| port.to_string());
     form.port_user_changed = true;
     form.database = text("database");
     form.file = text("file");

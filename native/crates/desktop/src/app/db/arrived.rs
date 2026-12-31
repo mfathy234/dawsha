@@ -116,7 +116,6 @@ fn redis_preview(
     info: Option<EditInfo>,
     key: RedisKeyInfo,
 ) {
-    let count = result.row_count;
     let ms = result.ms;
     doc.info = info.clone();
     doc.read_only = read_only;

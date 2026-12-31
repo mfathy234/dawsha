@@ -371,7 +371,7 @@ fn a_connection_set_to_off_is_unknown_to_agents() {
         .as_array()
         .is_some_and(Vec::is_empty));
     let tables = ask(&mut app, 1, &["db", "tables", "Sales", ""]);
-    assert!(told(&tables)["error"]
+    assert!(told(&tables)["error"]["message"]
         .as_str()
         .is_some_and(|why| why.contains("No saved connection")));
     assert!(app.db.agents.question().is_none());
@@ -413,10 +413,8 @@ fn the_form_grants_one_folder_and_a_move_forgets_the_rest() {
     assert_eq!(app.settings.db_grants[0].connection, id);
     assert_eq!(app.settings.db_grants[0].project, project);
 
-    send(
-        &mut app,
-        DbMsg::EditConnection(app.settings.db_grants[0].connection.clone()),
-    );
+    let saved = app.settings.db_grants[0].connection.clone();
+    send(&mut app, DbMsg::EditConnection(saved));
     send(&mut app, DbMsg::Field("agents", "off".into()));
     send(&mut app, DbMsg::Save);
     assert!(app.settings.db_grants.is_empty());
@@ -482,6 +480,9 @@ fn a_new_connection_can_grant_its_project() {
     let (mut app, _) = shop("agent-new-project-grant");
     send(&mut app, DbMsg::OpenForm);
     assert!(app.db.form.agents_project.is_some());
+    let file = sqlite("agent-new-shop", SEED).display().to_string();
+    send(&mut app, DbMsg::Field("engine", "sqlite".into()));
+    send(&mut app, DbMsg::Field("file", file));
     send(&mut app, DbMsg::Field("name", "New shop".into()));
     send(&mut app, DbMsg::Field("agents", "project".into()));
     send(&mut app, DbMsg::Save);

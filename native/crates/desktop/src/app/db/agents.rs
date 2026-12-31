@@ -51,7 +51,13 @@ pub(crate) fn connection_saved(app: &mut App, form: &super::ConnectionForm, id: 
                     .any(|folder| crate::recent::same(&grant.project, folder))
         });
     });
-    match form.agents {
+    // A permission never follows a connection to another place unless it is given again.
+    let agents = if moved && !form.agents_picked && form.agents == super::AgentsChoice::Project {
+        super::AgentsChoice::Ask
+    } else {
+        form.agents
+    };
+    match agents {
         super::AgentsChoice::Off => forget_connection(app, id),
         super::AgentsChoice::Ask => {
             if let Some(project) = &form.agents_project {
@@ -382,7 +388,7 @@ fn brief(app: &App, folder: &str) -> Value {
         lines.push(format!("Asked at first use: {}.", asked.join(", ")));
     }
     lines.push("Call db_connections for the current list.".into());
-    json!({"instructions":lines.join(" ")})
+    serde_json::json!({"instructions": lines.join(" ")})
 }
 
 fn brief_item(record: &Value) -> Option<(&str, String)> {

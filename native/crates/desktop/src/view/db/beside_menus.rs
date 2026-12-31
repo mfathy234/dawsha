@@ -96,15 +96,18 @@ pub(super) fn tables<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
         }
     }
     if state.explorer_more && !state.tables.is_empty() {
-        items.push(ui::tc(
-            look,
-            crate::ui::Role::Caption,
-            crate::ui::Ink::Text3,
-            format!(
-                "Showing the first {} keys. Type in the filter to narrow the list.",
-                state.tables.len()
-            ),
-        ));
+        items.push(
+            ui::tc(
+                look,
+                crate::ui::Role::Caption,
+                crate::ui::Ink::Text3,
+                format!(
+                    "Showing the first {} keys. Type in the filter to narrow the list.",
+                    state.tables.len()
+                ),
+            )
+            .into(),
+        );
     }
     let queries: Vec<_> = state
         .docs

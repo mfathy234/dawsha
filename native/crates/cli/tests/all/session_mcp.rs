@@ -83,9 +83,7 @@ fn the_database_tools_send_only_checked_words() {
 fn database_session_start_uses_only_the_window_brief() {
     use dawsha_cli::db_mcp::{serve_db, start_args, INSTRUCTIONS};
     use std::io::Cursor;
-    let input = concat!(
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}\n"
-    );
+    let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}\n";
     let mut output = Vec::new();
     assert_eq!(start_args(), ["db", "brief"]);
     serve_db(

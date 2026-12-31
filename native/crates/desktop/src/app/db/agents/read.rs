@@ -11,6 +11,9 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::time::Duration;
 
+/// How many schemas there are, every table with its schema, and whether some were left out.
+type Tables = (usize, Vec<(String, DbTable)>, bool);
+
 const SCHEMAS: usize = 8;
 /// The longest a list, a description or a table lookup may take altogether.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -71,7 +74,7 @@ impl From {
     }
 
     /// Every table with its schema, the usual schema first.
-    fn tables(&self, filter: &str) -> Result<(usize, Vec<(String, DbTable)>, bool), String> {
+    fn tables(&self, filter: &str) -> Result<Tables, String> {
         let connection = self.open().map_err(|_| self.failed())?;
         let explore =
             |schema: &str| worker::explore(&connection, schema, filter).map_err(|_| self.failed());

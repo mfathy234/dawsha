@@ -109,7 +109,7 @@ fn run_mcp(server: McpServer) {
         McpServer::Worker => dawsha_cli::orchestrator_mcp::serve_stdio(input, output, send, false),
         McpServer::Notes => dawsha_cli::notes_mcp::serve_notes(input, output, send),
         McpServer::Database => {
-            dawsha_cli::db_mcp::serve_db(input, output, send, db_start(cwd, pane))
+            dawsha_cli::db_mcp::serve_db(input, output, send, db_start(cwd.clone(), pane.clone()))
         }
         McpServer::Factory => dawsha_cli::factory_mcp::serve_factory(input, output, send),
         McpServer::App => dawsha_cli::app_mcp::serve_app(input, output, send),

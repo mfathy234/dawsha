@@ -111,7 +111,7 @@ fn hash_info() -> EditInfo {
             .map(|name| EditColumn {
                 name: name.into(),
                 kind: "text".into(),
-                type_name: "text".into(),
+                type_name: "hash".into(),
                 nullable: false,
                 read_only: false,
                 auto: false,

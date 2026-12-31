@@ -5,6 +5,7 @@ use crate::{
     edit_apply::{EditColumn, EditInfo},
     redis_command::{self, RedisClass},
     redis_edit::{RedisKeyInfo, RedisKind},
+    redis_read::Grid,
     redis_values,
     types::{
         DbTable, DbTableList, Driver, Engine, QueryResult, RunOptions, MAX_NODE_ITEMS,
@@ -12,7 +13,8 @@ use crate::{
     },
 };
 use redis::{
-    Connection, ConnectionAddr, ConnectionLike, ErrorKind, RedisConnectionInfo, RedisError, Value,
+    Connection, ConnectionAddr, ConnectionLike, ErrorKind, IntoConnectionInfo, RedisConnectionInfo,
+    RedisError, Value,
 };
 use serde_json::Value as Json;
 use std::{
@@ -61,10 +63,13 @@ impl RedisClient {
         if !connection.password.is_empty() {
             settings = settings.set_password(&connection.password);
         }
-        let info = addr.set_redis_settings(settings);
+        let info = addr
+            .into_connection_info()
+            .map_err(|_| "The Redis connection could not be opened.".to_owned())?
+            .set_redis_settings(settings);
         let client = redis::Client::open(info)
             .map_err(|_| "The Redis connection could not be opened.".to_owned())?;
-        let mut conn = client
+        let conn = client
             .get_connection_with_timeout(Duration::from_millis(timeout_ms.min(10_000)))
             .map_err(connect_error)?;
         conn.set_read_timeout(Some(Duration::from_secs(30)))
@@ -342,7 +347,7 @@ impl RedisClient {
         info: &RedisKeyInfo,
         cap: usize,
         started: Instant,
-    ) -> Result<(Vec<String>, Vec<Vec<Json>>, bool), String> {
+    ) -> Result<Grid, String> {
         match &info.kind {
             RedisKind::String => self.string_preview(key, info.length),
             RedisKind::Hash => self.scan_preview(key, "HSCAN", "field", cap, started),
@@ -357,11 +362,7 @@ impl RedisClient {
         }
     }
 
-    fn string_preview(
-        &self,
-        key: &str,
-        length: u64,
-    ) -> Result<(Vec<String>, Vec<Vec<Json>>, bool), String> {
+    fn string_preview(&self, key: &str, length: u64) -> Result<Grid, String> {
         let bytes = self.run(&[
             b"GETRANGE".to_vec(),
             key.as_bytes().to_vec(),
@@ -376,12 +377,7 @@ impl RedisClient {
         Ok((vec!["value".into()], vec![vec![cell]], false))
     }
 
-    fn list_preview(
-        &self,
-        key: &str,
-        cap: usize,
-        length: u64,
-    ) -> Result<(Vec<String>, Vec<Vec<Json>>, bool), String> {
+    fn list_preview(&self, key: &str, cap: usize, length: u64) -> Result<Grid, String> {
         let value = self.run(&[
             b"LRANGE".to_vec(),
             key.as_bytes().to_vec(),
@@ -401,11 +397,7 @@ impl RedisClient {
         ))
     }
 
-    fn sorted_preview(
-        &self,
-        key: &str,
-        cap: usize,
-    ) -> Result<(Vec<String>, Vec<Vec<Json>>, bool), String> {
+    fn sorted_preview(&self, key: &str, cap: usize) -> Result<Grid, String> {
         let value = self.run(&[
             b"ZRANGE".to_vec(),
             key.as_bytes().to_vec(),
@@ -416,11 +408,7 @@ impl RedisClient {
         crate::redis_read::reply_rows(&[b"ZRANGE".to_vec(), b"WITHSCORES".to_vec()], value, cap)
     }
 
-    fn stream_preview(
-        &self,
-        key: &str,
-        cap: usize,
-    ) -> Result<(Vec<String>, Vec<Vec<Json>>, bool), String> {
+    fn stream_preview(&self, key: &str, cap: usize) -> Result<Grid, String> {
         let value = self.run(&[
             b"XREVRANGE".to_vec(),
             key.as_bytes().to_vec(),
@@ -439,7 +427,7 @@ impl RedisClient {
         column: &str,
         cap: usize,
         started: Instant,
-    ) -> Result<(Vec<String>, Vec<Vec<Json>>, bool), String> {
+    ) -> Result<Grid, String> {
         let mut cursor = b"0".to_vec();
         let mut values = Vec::new();
         let mut seen = Vec::new();

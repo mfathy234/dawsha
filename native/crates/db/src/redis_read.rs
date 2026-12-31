@@ -4,11 +4,10 @@ use crate::redis_values;
 use redis::Value;
 use serde_json::{Map, Value as Json};
 
-pub(super) fn reply_rows(
-    args: &[Vec<u8>],
-    value: Value,
-    cap: usize,
-) -> Result<(Vec<String>, Vec<Vec<Json>>, bool), String> {
+/// Column names, rows, and whether rows were left out.
+pub(crate) type Grid = (Vec<String>, Vec<Vec<Json>>, bool);
+
+pub(super) fn reply_rows(args: &[Vec<u8>], value: Value, cap: usize) -> Result<Grid, String> {
     let command = args
         .first()
         .map(|arg| String::from_utf8_lossy(arg).to_ascii_uppercase())
@@ -77,11 +76,7 @@ fn cursor_rows(value: Value) -> (Vec<Value>, bool) {
     (outer, false)
 }
 
-fn flat_rows(
-    value: Value,
-    column: &str,
-    cap: usize,
-) -> Result<(Vec<String>, Vec<Vec<Json>>, bool), String> {
+fn flat_rows(value: Value, column: &str, cap: usize) -> Result<Grid, String> {
     let (values, cursor_more) = cursor_rows(value);
     let truncated = cursor_more || values.len() > cap;
     let rows = values
@@ -98,7 +93,7 @@ fn pair_rows(
     right: &str,
     cap: usize,
     cursor_reply: bool,
-) -> Result<(Vec<String>, Vec<Vec<Json>>, bool), String> {
+) -> Result<Grid, String> {
     let (values, cursor_more) = if cursor_reply {
         cursor_rows(value)
     } else {
@@ -130,7 +125,7 @@ fn pair_rows(
     ))
 }
 
-fn stream_rows(value: Value, cap: usize) -> Result<(Vec<String>, Vec<Vec<Json>>, bool), String> {
+fn stream_rows(value: Value, cap: usize) -> Result<Grid, String> {
     let entries = array(value);
     let mut fields = Vec::new();
     let mut decoded = Vec::new();

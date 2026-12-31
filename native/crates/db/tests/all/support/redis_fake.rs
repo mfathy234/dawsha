@@ -319,7 +319,7 @@ fn scalar_reply(
             data,
         );
     }
-    if [b"STRLEN".as_slice(), b"HLEN", b"SCARD"].contains(&name.as_slice()) {
+    if [b"STRLEN".as_slice(), b"HLEN", b"SCARD"].contains(&name) {
         return collection_len(name, key, data);
     }
     static_reply(name)
@@ -332,7 +332,7 @@ fn static_reply(name: &[u8]) -> Vec<u8> {
         b"*2\r\n$6\r\nmember\r\n$1\r\n2\r\n"
     } else if name.eq_ignore_ascii_case(b"PTTL") {
         b":-1\r\n"
-    } else if [b"ZCARD".as_slice(), b"XLEN"].contains(&name.as_slice()) {
+    } else if [b"ZCARD".as_slice(), b"XLEN"].contains(&name) {
         b":1\r\n"
     } else {
         b"+OK\r\n"

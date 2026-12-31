@@ -118,7 +118,6 @@ fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc, narrow: bool) -> Element<'a,
                 ),
             ],
         )
-        .into()
     };
     let filter = container(
         container(
