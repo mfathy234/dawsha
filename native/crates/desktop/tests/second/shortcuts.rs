@@ -1,7 +1,7 @@
 //! Shortcut parsing, recording, saving, conflicts and the shortcut sheet, as the Dawsha 1 tests have them.
 use dawsha_desktop::shortcuts::{
-    bind, format_shortcut, matches_binding, record_combo, sanitize_keybindings, KeyBinding,
-    KeyPress, Recorded,
+    bind, conflict_text, format_shortcut, mac_words, matches_binding, record_combo,
+    sanitize_keybindings, shown, Conflict, KeyBinding, KeyPress, Recorded,
 };
 use serde_json::json;
 
@@ -116,4 +116,38 @@ fn keeps_good_saved_entries_and_drops_the_rest() {
         sanitize_keybindings(&serde_json::Value::Object(many)).len(),
         400
     );
+}
+
+#[test]
+fn a_mac_reads_command_and_option_where_windows_reads_ctrl_and_alt() {
+    for (saved, mac) in [
+        ("Ctrl+K", "Cmd+K"),
+        ("Ctrl K", "Cmd K"),
+        ("Ctrl+Shift+Alt+ArrowLeft", "Cmd+Shift+Option+ArrowLeft"),
+        ("Shift+Alt+R", "Shift+Option+R"),
+        ("Close tab (Ctrl+W)", "Close tab (Cmd+W)"),
+        (
+            "Use Ctrl or Alt with a key.",
+            "Use Cmd or Option with a key.",
+        ),
+        ("Ctrl+Tab", "Ctrl+Tab"),
+        ("Ctrl+Shift+Tab", "Ctrl+Shift+Tab"),
+        ("Ctrl+` opens the shell", "Ctrl+` opens the shell"),
+        ("F12", "F12"),
+    ] {
+        assert_eq!(mac_words(saved), mac);
+        assert_eq!(mac_words(mac), mac, "said twice");
+        let here = if cfg!(target_os = "macos") {
+            mac
+        } else {
+            saved
+        };
+        assert_eq!(shown(saved), here);
+    }
+    let taken = [Conflict::Reserved {
+        title: "Search".into(),
+    }];
+    let said = conflict_text(&taken, &bind("Ctrl+K"));
+    assert_eq!(said, shown("Ctrl+K is already used by Search."));
+    assert_eq!(format_shortcut(&bind("Ctrl+K")), "Ctrl+K", "what is saved");
 }

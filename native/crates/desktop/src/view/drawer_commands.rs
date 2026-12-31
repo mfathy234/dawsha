@@ -43,7 +43,10 @@ pub(super) fn list<'a>(
         let text = if commands.request.is_some() {
             "Reading the shell's history…"
         } else if commands.runs.is_empty() {
-            "Completed commands from PowerShell, bash or zsh will appear here."
+            crate::system_words::on(
+                "Completed commands from PowerShell, bash or zsh will appear here.",
+                "Completed commands from zsh or bash will appear here.",
+            )
         } else {
             "No matching commands or output."
         };

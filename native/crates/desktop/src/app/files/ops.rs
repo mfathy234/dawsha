@@ -210,7 +210,11 @@ fn finished_text(done: &Written) -> String {
     match done {
         Written::Created(path) => format!("Created {}.", name_of(path)),
         Written::Moved { to, .. } => format!("Moved to {to}."),
-        Written::Deleted(path) => format!("Moved {} to the Recycle Bin.", name_of(path)),
+        Written::Deleted(path) => format!(
+            "Moved {} to the {}.",
+            name_of(path),
+            crate::system_words::on("Recycle Bin", "Trash")
+        ),
     }
 }
 

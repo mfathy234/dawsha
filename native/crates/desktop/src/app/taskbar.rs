@@ -119,7 +119,13 @@ pub(super) fn sync(app: &mut App) -> Task<Msg> {
                     dawsha_winsafe::taskbar::TaskbarSink::apply(&mut taskbar, state)
                 })
                 .await
-                .map_err(|_| "The taskbar update could not finish.".to_string())?
+                .map_err(|_| {
+                    crate::system_words::on(
+                        "The taskbar update could not finish.",
+                        "The Dock update could not finish.",
+                    )
+                    .to_string()
+                })?
             },
             Msg::TaskbarUpdated,
         )

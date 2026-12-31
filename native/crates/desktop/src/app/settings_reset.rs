@@ -122,9 +122,10 @@ fn parts(section: SettingsSection) -> Option<&'static [Part]> {
 /// What a reset leaves as it is although it stands on the page.
 pub fn left_alone(section: SettingsSection) -> Option<&'static str> {
     match section {
-        SettingsSection::General => Some(
+        SettingsSection::General => Some(crate::system_words::on(
             "Launch at startup and Terminal command stay as they are: they change Windows itself.",
-        ),
+            "Launch at startup and Terminal command stay as they are: they change macOS itself.",
+        )),
         SettingsSection::Notifications => {
             Some("Session info and your highlight rules stay as they are.")
         }

@@ -43,7 +43,7 @@ pub(in crate::app::db) fn ran(
     let changed = matches!(op, DbOp::Query { sql, .. } if normal(sql) != normal(&watch.wrote));
     let state = match outcome {
         _ if changed => State::Changed,
-        Ok(DbPayload::Query(result, _)) => State::Done(answer::rows(result)),
+        Ok(DbPayload::Query(result, ..)) => State::Done(answer::rows(result)),
         Err(error) if said_by_database => {
             let mut hidden = read::secrets(&watch.connection.id);
             hidden.extend(watch.connection.hidden.iter().cloned());

@@ -11,9 +11,23 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 /// The terminal's families, the first installed one wins; the second is bundled.
 const TERMINAL: [&str; 2] = ["JetBrainsMono Nerd Font", "JetBrains Mono"];
 /// Where a symbol the terminal's font lacks is looked for first, then in any fixed-width font.
-const FIXED: [&str; 4] = [TERMINAL[0], TERMINAL[1], "Cascadia Mono", "Consolas"];
-/// Where it is looked for after that.
-const SYMBOLS: [&str; 2] = ["Segoe UI Symbol", "Segoe UI Emoji"];
+const FIXED: [&str; 5] = [
+    TERMINAL[0],
+    TERMINAL[1],
+    "Cascadia Mono",
+    "Consolas",
+    "Menlo",
+];
+/// Where it is looked for after that. Only STIX has the media symbols on macOS.
+const SYMBOLS: [&str; 5] = [
+    "Segoe UI Symbol",
+    "Segoe UI Emoji",
+    "Apple Symbols",
+    "STIX Two Math",
+    "Apple Color Emoji",
+];
+/// The fonts that draw pictures.
+const EMOJI: [&str; 2] = [SYMBOLS[1], SYMBOLS[4]];
 /// From here on characters are pictures, which the emoji font draws best.
 const PICTURES: char = '\u{1F000}';
 
@@ -178,7 +192,9 @@ fn borrow(c: char, base: Font) -> Option<(Font, f32)> {
                 .filter(upright)
                 .find(|face| is_named(face, family) && has(face))
         };
-        let picture = (c >= PICTURES).then(|| of(SYMBOLS[1])).flatten();
+        let picture = (c >= PICTURES)
+            .then(|| EMOJI.into_iter().find_map(of))
+            .flatten();
         let face = picture
             .or_else(|| FIXED.into_iter().find_map(of))
             .or_else(|| {
@@ -227,4 +243,18 @@ fn named(number: u16) -> Weight {
         .iter()
         .min_by_key(|(_, of)| of.abs_diff(number))
         .map_or(Weight::Normal, |(name, _)| *name)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    /// The symbols Claude Code draws that the bundled font lacks.
+    #[test]
+    fn agent_symbols_come_from_a_mac_font_that_has_them() {
+        for symbol in ['\u{23F5}', '\u{23FA}'] {
+            let (font, _) = borrow(symbol, Font::with_name(TERMINAL[1])).expect("a font");
+            assert_eq!(font.family, Family::Name("STIX Two Math"), "{symbol}");
+        }
+    }
 }

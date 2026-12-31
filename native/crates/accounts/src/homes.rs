@@ -4,7 +4,7 @@
 //! History, skills and settings are shared with Claude's main folder.
 
 use crate::claude_config::{read_snapshot, save_atomically};
-use crate::login::{identity_of, read_credentials, read_oauth_account, Identity, LoginPaths};
+use crate::login::{folder_store, identity_of, read_oauth_account, Identity, LoginPaths};
 use crate::vault::validate_id;
 use serde_json::{Map, Value};
 use std::fs;
@@ -77,8 +77,7 @@ pub fn prepare(main: &LoginPaths, home: &Path) -> Result<(), String> {
 
 /// Who the folder is signed in as; None when nobody is, or when the sign-in has ended.
 pub fn signed_in(home: &Path, now_ms: i64) -> Option<Identity> {
-    let credentials: Value =
-        serde_json::from_str(&read_credentials(&home.join(".credentials.json"))?).ok()?;
+    let credentials: Value = serde_json::from_str(&folder_store(home).read()?).ok()?;
     let oauth = credentials.get("claudeAiOauth")?;
     let ended = oauth
         .get("refreshTokenExpiresAt")
@@ -93,6 +92,8 @@ pub fn signed_in(home: &Path, now_ms: i64) -> Option<Identity> {
 /// Deletes the folder and its sign-in. The links go first, so nothing in Claude's main folder is touched.
 pub fn remove(home: &Path) -> Result<(), String> {
     let failed = |_| "The account's folder could not be removed.".to_string();
+    #[cfg(target_os = "macos")]
+    folder_store(home).clear()?;
     let entries = match fs::read_dir(home) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),

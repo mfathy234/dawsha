@@ -77,6 +77,23 @@ impl CredentialStore for FileCredentialStore {
     }
 }
 
+/// Where Claude Code keeps the login it uses now: the keychain on macOS, the credential file elsewhere.
+pub fn live_store(paths: &LoginPaths) -> Box<dyn CredentialStore> {
+    #[cfg(target_os = "macos")]
+    if let Some(store) = crate::keychain::KeychainCredentialStore::live(paths) {
+        return Box::new(store);
+    }
+    Box::new(FileCredentialStore::new(&paths.credentials))
+}
+
+/// Where Claude Code keeps the login of a config folder of its own.
+pub fn folder_store(folder: &Path) -> Box<dyn CredentialStore> {
+    #[cfg(target_os = "macos")]
+    return Box::new(crate::keychain::KeychainCredentialStore::of_folder(folder));
+    #[cfg(not(target_os = "macos"))]
+    Box::new(FileCredentialStore::new(&folder.join(".credentials.json")))
+}
+
 /// Reads a credential file as opaque UTF-8 text; missing and blank files return `None`.
 pub fn read_credentials(path: &Path) -> Option<String> {
     fs::read_to_string(path)

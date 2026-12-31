@@ -156,7 +156,11 @@ fn path_menu<'a>(
     let items = if outside {
         vec![
             item("Open", Some("Ctrl+click"), PathAct::Open),
-            item("Show in Explorer", None, PathAct::Reveal),
+            item(
+                crate::system_words::on("Show in Explorer", "Show in Finder"),
+                None,
+                PathAct::Reveal,
+            ),
             item("Open in VS Code", None, PathAct::Code),
             ui::menu_separator(look),
             item("Copy path", None, PathAct::Copy),

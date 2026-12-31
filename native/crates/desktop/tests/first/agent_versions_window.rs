@@ -76,3 +76,33 @@ fn a_call_that_takes_too_long_ends_everything_it_started() {
     );
     let _ = fs::remove_dir_all(folder);
 }
+
+/// Whether a program whose command line ends in `text` runs.
+#[cfg(target_os = "macos")]
+fn runs(text: &str) -> bool {
+    let listed = std::process::Command::new("/bin/ps")
+        .args(["-xww", "-o", "command="])
+        .output()
+        .expect("list processes");
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .any(|line| line.ends_with(text))
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_call_that_takes_too_long_ends_everything_it_started() {
+    let nap = format!("sleep 61.{}", std::process::id());
+    let script = format!("{nap} & {nap}; :");
+    let call = std::thread::spawn(move || {
+        run_path_within(
+            std::path::Path::new("/bin/sh"),
+            &["-c", &script],
+            Duration::from_secs(1),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(runs(&nap));
+    assert_eq!(call.join().expect("the call returns"), None);
+    assert!(!runs(&nap), "a child outlived the call");
+}

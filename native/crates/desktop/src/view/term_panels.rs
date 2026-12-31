@@ -241,7 +241,7 @@ pub(super) fn outline<'a>(
         look,
         Role::Secondary,
         Ink::Text3,
-        "↑↓ move   Enter jump   Ctrl+C copy output".into(),
+        crate::shortcuts::shown("↑↓ move   Enter jump   Ctrl+C copy output"),
     );
     let width = (f32::from(pane.snapshot.cols) * app.pane_cell(pane).0 - 16.0).min(520.0);
     let pop = ui::term_pop(

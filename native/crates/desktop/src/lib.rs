@@ -235,6 +235,7 @@ pub mod slow;
 pub mod snap;
 pub mod splits;
 pub mod startup;
+pub mod system_words;
 pub mod team_board_rows;
 pub mod team_board_saved;
 pub mod team_board_text;

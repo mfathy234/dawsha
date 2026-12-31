@@ -12,7 +12,10 @@ pub(super) fn heading(section: SettingsSection) -> (&'static str, &'static str) 
         SettingsSection::Appearance => ("Appearance", "How Dawsha looks. Changes apply at once."),
         SettingsSection::Shortcuts => (
             "Keyboard shortcuts",
-            "Choose a shortcut, then press a key combination. Esc cancels, Backspace removes it. Ctrl+Shift+P always opens the command palette.",
+            crate::system_words::on(
+                "Choose a shortcut, then press a key combination. Esc cancels, Backspace removes it. Ctrl+Shift+P always opens the command palette.",
+                "Choose a shortcut, then press a key combination. Esc cancels, Delete removes it. Cmd+Shift+P always opens the command palette.",
+            ),
         ),
         SettingsSection::Notifications => (
             "Notifications",

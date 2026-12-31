@@ -1861,6 +1861,7 @@ name = "dawsha-lsp"
 version = "2.2.0"
 dependencies = [
  "dawsha-git",
+ "dawsha-winsafe",
  "dawsha-workspace",
  "serde_json",
  "sha2 0.10.9",
@@ -1890,6 +1891,7 @@ name = "dawsha-missions"
 version = "2.2.0"
 dependencies = [
  "dawsha-git",
+ "dawsha-winsafe",
  "regex",
  "rusqlite",
  "serde",
@@ -1922,6 +1924,7 @@ dependencies = [
 name = "dawsha-profiler"
 version = "2.2.0"
 dependencies = [
+ "dawsha-winsafe",
  "regex",
  "serde",
  "serde_json",
@@ -2072,6 +2075,7 @@ version = "2.2.0"
 dependencies = [
  "dawsha-agents",
  "dawsha-git",
+ "dawsha-winsafe",
  "regex",
  "serde_json",
  "sha1 0.10.7",

@@ -32,6 +32,13 @@ fn cancels() -> Result<std::sync::MutexGuard<'static, HashMap<u64, CancelAction>
         .map_err(|_| "The database cancellation control is unavailable.".to_owned())
 }
 
+/// The work is over by now, so this must not turn its outcome into an error.
+fn forget_cancel(id: u64) {
+    if let Ok(mut all) = cancels() {
+        all.remove(&id);
+    }
+}
+
 /// Stops one request's statement, if its client can be stopped.
 pub(crate) fn cancel(request: u64) -> bool {
     let action = cancels().ok().and_then(|all| all.get(&request).cloned());
@@ -58,7 +65,7 @@ pub(super) fn with_driver<T>(
             let cancel = Arc::clone(&client);
             cancels()?.insert(id, Arc::new(move || cancel.cancel()));
             let result = work(client.as_ref());
-            cancels()?.remove(&id);
+            forget_cancel(id);
             result
         }
         Engine::Postgres => {
@@ -66,7 +73,7 @@ pub(super) fn with_driver<T>(
             let cancel = Arc::clone(&client);
             cancels()?.insert(id, Arc::new(move || cancel.cancel()));
             let result = work(client.as_ref());
-            cancels()?.remove(&id);
+            forget_cancel(id);
             result
         }
         Engine::Mysql => {
@@ -74,7 +81,7 @@ pub(super) fn with_driver<T>(
             let cancel = Arc::clone(&client);
             cancels()?.insert(id, Arc::new(move || cancel.cancel()));
             let result = work(client.as_ref());
-            cancels()?.remove(&id);
+            forget_cancel(id);
             result
         }
         Engine::SqlServer => {
@@ -82,7 +89,7 @@ pub(super) fn with_driver<T>(
             let cancel = Arc::clone(&client);
             cancels()?.insert(id, Arc::new(move || cancel.cancel()));
             let result = work(client.as_ref());
-            cancels()?.remove(&id);
+            forget_cancel(id);
             result
         }
         Engine::MongoDb => {

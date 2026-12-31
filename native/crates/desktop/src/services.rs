@@ -10,7 +10,7 @@ use crate::skills_service::SkillsLocations;
 use crate::usage_view::UsageView;
 use dawsha_accounts::{
     api_base_from_env, login_paths, AccountVault, AccountsService, AccountsServiceDeps, Cipher,
-    FileCredentialStore, HttpSend, LimitEntry, LoginPaths,
+    HttpSend, LimitEntry, LoginPaths,
 };
 use dawsha_mcp::mcp_paths;
 use dawsha_sessions::SessionHomes;
@@ -432,7 +432,7 @@ pub fn open_accounts<H: HttpSend>(
 ) -> AccountsService<Keystore, H> {
     let deps = AccountsServiceDeps {
         vault: AccountVault::new(&loc.accounts_dir(), Keystore::open(&loc.user_data)),
-        store: Box::new(FileCredentialStore::new(&loc.login.credentials)),
+        store: dawsha_accounts::live_store(&loc.login),
         paths: loc.login.clone(),
         unsupported: None,
         usage: Some(http),
@@ -445,6 +445,7 @@ pub fn open_accounts<H: HttpSend>(
 const DPAPI_RECORD: &[u8] = b"DWSHDPAPI1";
 
 enum KeystoreMode {
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     LocalState(Box<dyn Cipher>),
     NativeDpapi,
     #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -487,6 +488,7 @@ impl Keystore {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn local_state(&self) -> Result<&dyn Cipher, String> {
         match &self.0 {
             KeystoreMode::LocalState(cipher) => Ok(cipher.as_ref()),
@@ -544,6 +546,9 @@ impl Cipher for Keystore {
             }
         }
         if ciphertext.starts_with(b"v10") {
+            #[cfg(target_os = "macos")]
+            return dawsha_winsafe::unprotect_dawsha_1(ciphertext);
+            #[cfg(not(target_os = "macos"))]
             return self.local_state()?.decrypt(ciphertext);
         }
         Err("The saved login has an unsupported encryption format.".into())

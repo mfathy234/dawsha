@@ -26,10 +26,16 @@ fn closing<'a>(app: &App, look: &Look) -> Item<'a> {
     };
     let mut options = vec![option("Quit Dawsha", CloseBehavior::Quit)];
     if app.tray_ready {
-        options.push(option("Keep in tray", CloseBehavior::Tray));
+        options.push(option(
+            crate::system_words::on("Keep in tray", "Keep in menu bar"),
+            CloseBehavior::Tray,
+        ));
     }
     let hint = if current == CloseBehavior::Tray {
-        "Agents keep running in the background. Open Dawsha again from its tray icon."
+        crate::system_words::on(
+            "Agents keep running in the background. Open Dawsha again from its tray icon.",
+            "Agents keep running in the background. Open Dawsha again from its menu bar icon.",
+        )
     } else {
         "Closing the window ends all active sessions."
     };
@@ -64,7 +70,10 @@ fn startup<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
                 rows.push(
                     toggle(
                         look,
-                        "Start hidden in the tray",
+                        crate::system_words::on(
+                            "Start hidden in the tray",
+                            "Start hidden in the menu bar",
+                        ),
                         Some("Keep the window out of the way when Dawsha opens at sign-in.".into()),
                         app.settings.start_hidden,
                         enabled.then_some(Msg::SetStartHidden(!app.settings.start_hidden)),
@@ -141,14 +150,14 @@ fn snap_shortcut<'a>(app: &App, look: &Look) -> Item<'a> {
     let shown = if recording {
         "Press keys…"
     } else {
-        &app.settings.snap_window_key
+        &crate::shortcuts::shown(&app.settings.snap_window_key)
     };
     let record = Msg::Commands(CommandMsg::Record(SNAP_ID.into()));
     let button = ui::btn(look, Kind::Default, shown.to_string()).on_press(record.clone());
     line(
         look,
         "Shortcut for a window picture",
-        Some(hint.into()),
+        Some(crate::shortcuts::shown(hint)),
         button,
         Keys::press(Some(record)),
     )

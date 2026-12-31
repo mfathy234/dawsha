@@ -3,7 +3,7 @@
 use crate::app::palette::CommandMsg;
 use crate::app::shortcut_settings::{changed, visible_rows, Pending, Row};
 use crate::app::{App, Msg};
-use crate::shortcuts::{conflict_text, format_shortcut, Conflict};
+use crate::shortcuts::{conflict_text, format_shortcut, shown, Conflict};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Size};
 use iced::alignment::Vertical;
@@ -59,7 +59,7 @@ pub(super) struct ShortcutRow<'a> {
 fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
     let state = &app.keyboard.settings;
     let recording = state.recording.as_deref() == Some(item.id.as_str());
-    let shown: Element<'a, Msg> = if recording {
+    let control_face: Element<'a, Msg> = if recording {
         ui::line(look, Role::Secondary, Ink::Accent, "Press keys…").into()
     } else {
         match item.keys.first() {
@@ -67,7 +67,11 @@ fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
             None => ui::line(look, Role::Secondary, Ink::Text3, "Add shortcut").into(),
         }
     };
-    let keys = item.keys.first().map(format_shortcut).unwrap_or_default();
+    let keys = item
+        .keys
+        .first()
+        .map(|key| shown(&format_shortcut(key)))
+        .unwrap_or_default();
     let record = send(CommandMsg::Record(item.id.clone()));
     let reset = item
         .overridden
@@ -83,14 +87,14 @@ fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
     let mut content = column![ui::palette::key_row(
         look,
         &item.title,
-        control.push(shown),
+        control.push(control_face),
         recording,
         record.clone(),
     )];
     let mut below = column![].spacing(ui::tokens::SP2);
     let mut extra = false;
     if let Some((_, reason)) = state.notice.as_ref().filter(|(id, _)| *id == item.id) {
-        below = below.push(ui::tc(look, Role::Secondary, Ink::Danger, *reason));
+        below = below.push(ui::tc(look, Role::Secondary, Ink::Danger, shown(reason)));
         extra = true;
     }
     if let Some(pending) = state.pending.as_ref().filter(|p| p.id == item.id) {

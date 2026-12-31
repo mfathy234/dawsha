@@ -122,7 +122,9 @@ fn parked_list<'a>(look: &Look, items: &'a [crate::parked::ParkedMessage]) -> El
         look,
         Role::Caption,
         Ink::Text3,
-        "Ctrl+S puts your message aside. In an empty box it brings the last one back.",
+        crate::shortcuts::shown(
+            "Ctrl+S puts your message aside. In an empty box it brings the last one back.",
+        ),
     );
     let body = Column::new()
         .push(ui::scroll_fit(look, rows, 260.0))
@@ -367,7 +369,7 @@ fn message_box<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         room(app, EDITOR_MAX),
         |action| Msg::Compose(ComposeMsg::Edit(action)),
         move |press| {
-            if press.modifiers.control() && press.key.to_latin(press.physical_key) == Some('s') {
+            if press.modifiers.command() && press.key.to_latin(press.physical_key) == Some('s') {
                 return Some(Msg::Compose(ComposeMsg::Park));
             }
             let pasting =

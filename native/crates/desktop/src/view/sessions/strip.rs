@@ -242,7 +242,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
     let tab = ui::sessions::strip_tab(look, ground, width, face.into(), close, press);
     let number = crate::app::tabs::number(app, i);
     let key = if number <= 9 {
-        format!(" · Ctrl+{number}")
+        crate::shortcuts::shown(&format!(" · Ctrl+{number}"))
     } else {
         String::new()
     };

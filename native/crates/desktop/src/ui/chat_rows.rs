@@ -390,6 +390,17 @@ pub fn selection_menu_of<'a, M: Clone + 'a>(
     entries: Vec<(super::icons::Icon, String, Option<String>, M)>,
 ) -> Element<'a, M> {
     // Wide enough for the longest entry: its icon, its words and its shortcut.
+    let entries: Vec<_> = entries
+        .into_iter()
+        .map(|(icon, label, hint, press)| {
+            (
+                icon,
+                label,
+                hint.map(|hint| crate::shortcuts::shown(&hint)),
+                press,
+            )
+        })
+        .collect();
     let width = entries
         .iter()
         .map(|(_, label, hint, _)| {

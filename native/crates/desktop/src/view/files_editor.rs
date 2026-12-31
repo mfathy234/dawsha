@@ -306,7 +306,11 @@ pub(super) fn popup(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
                 act(MenuAction::Paste).filter(|_| writable),
             ),
             ui::menu_separator(look),
-            item("Reveal in File Explorer", None, act(MenuAction::Reveal)),
+            item(
+                crate::system_words::on("Reveal in File Explorer", "Reveal in Finder"),
+                None,
+                act(MenuAction::Reveal),
+            ),
         ];
         (at, items, EditorMsg::MenuClose)
     } else {

@@ -40,7 +40,7 @@ fn choice<'a, M: Clone + 'a>(
             }
             style
         });
-    tip_on(&look, button, tip)
+    tip_on(&look, button, crate::shortcuts::shown(tip))
 }
 
 pub fn tools<'a, M: Clone + 'a>(

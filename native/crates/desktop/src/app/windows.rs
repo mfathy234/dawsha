@@ -162,8 +162,16 @@ fn tray_notice(app: &mut App) {
     }
     change_settings(app, |settings| settings.tray_notice_shown = true);
     let text = dawsha_system::NotificationText {
-        title: "Dawsha is still running in the tray".to_string(),
-        body: "Choose Show Dawsha from the tray to return.".to_string(),
+        title: crate::system_words::on(
+            "Dawsha is still running in the tray",
+            "Dawsha is still running in the menu bar",
+        )
+        .to_string(),
+        body: crate::system_words::on(
+            "Choose Show Dawsha from the tray to return.",
+            "Choose Show Dawsha from the menu bar to return.",
+        )
+        .to_string(),
         attribution: "Dawsha".to_string(),
     };
     if let Err(error) = crate::notify_toast::show(&text, !app.settings.notification_sound, 0, None)

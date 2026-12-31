@@ -4,6 +4,7 @@ use super::icons::Icon;
 use super::look::{alpha, mix, Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
+use crate::shortcuts::shown;
 use iced::alignment::{Horizontal, Vertical};
 use iced::border::Radius;
 use iced::widget::{container, row, tooltip, Space};
@@ -342,7 +343,7 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
     }
     /// Adds a trailing keyboard hint ("Ctrl K").
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = Some(hint.into());
+        self.hint = Some(shown(&hint.into()));
         self
     }
     /// What the button does; without one it shows disabled.
@@ -553,7 +554,7 @@ fn icon_btn_tipped<'a, M: Clone + 'a>(
         .on_press_maybe(on_press)
         .style(move |_, status| icon_style(&look, on, status));
     if tipped {
-        tip_on(&look, button, tip)
+        tip_on(&look, button, shown(tip))
     } else {
         button.into()
     }
@@ -586,7 +587,7 @@ pub fn icon_toggle<'a, M: Clone + 'a>(
             }
             style
         });
-    tip_on(&look, button, tip)
+    tip_on(&look, button, shown(tip))
 }
 
 /// A small [`icon_btn`] whose tooltip opens above it, for a bar with a native web page right under it.

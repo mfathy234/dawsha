@@ -187,7 +187,7 @@ pub fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Ends a child and, where the platform allows, everything it started.
+/// Ends a child and everything it started.
 fn kill_tree(child: &mut Child) {
     let pid = child.id();
     if cfg!(windows) {
@@ -197,11 +197,9 @@ fn kill_tree(child: &mut Child) {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-    } else {
-        let _ = Command::new("kill")
-            .args(["-TERM", &pid.to_string()])
-            .status();
     }
+    #[cfg(unix)]
+    let _ = dawsha_winsafe::end_tree(pid);
     let _ = child.kill();
 }
 
@@ -469,5 +467,27 @@ impl ProfilerBackend for RealBackend {
             }
             Err(error) => Err(error),
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read};
+
+    #[test]
+    fn a_tool_ends_with_what_it_started() {
+        let script = "sleep 60 & echo started; wait";
+        let args = ["-c".to_owned(), script.to_owned()];
+        let mut child = spawn_tool("/bin/sh", &args).expect("start a tool");
+        let mut output = BufReader::new(child.stdout.take().expect("its output"));
+        let mut line = String::new();
+        output.read_line(&mut line).expect("it started");
+        let started = Instant::now();
+        kill_tree(&mut child);
+        // The sleep holds the output open for as long as it runs.
+        output.read_to_string(&mut line).expect("the output ends");
+        assert!(started.elapsed().as_secs() < 30);
+        let _ = child.wait();
     }
 }

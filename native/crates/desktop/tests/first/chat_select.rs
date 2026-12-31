@@ -102,9 +102,17 @@ fn a_mixed_selection_copies_in_reading_order() {
 fn copying_or_leaving_a_selection_sends_the_agent_nothing() {
     let mut app = chat();
     select(&mut app, (1, 0, 0), (1, 0, 3));
-    press(&mut app, Key::Character("c".into()), Modifiers::CTRL);
+    press(
+        &mut app,
+        Key::Character("c".into()),
+        dawsha_desktop::input::PRIMARY,
+    );
     press(&mut app, Key::Named(key::Named::Escape), Modifiers::empty());
-    press(&mut app, Key::Character("c".into()), Modifiers::CTRL);
+    press(
+        &mut app,
+        Key::Character("c".into()),
+        dawsha_desktop::input::PRIMARY,
+    );
     assert!(app
         .unsent
         .iter()

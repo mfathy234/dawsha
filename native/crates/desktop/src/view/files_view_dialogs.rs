@@ -175,7 +175,10 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                 ui::Verb::Delete,
                 "file",
                 &name,
-                "will be moved to the Recycle Bin.",
+                crate::system_words::on(
+                    "will be moved to the Recycle Bin.",
+                    "will be moved to the Trash.",
+                ),
                 Msg::Files(FilesMsg::DialogConfirm),
                 Msg::Files(FilesMsg::DialogCancel),
             ),

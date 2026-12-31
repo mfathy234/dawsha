@@ -98,7 +98,7 @@ pub const DEFS: &[Def] = &[
         &["Ctrl+Shift+M"],
     ),
     def("pane.vscode", "Open in VS Code", "editor folder", &[]),
-    def("pane.explorer", "Open in Explorer", "folder files", &[]),
+    def("pane.explorer", crate::system_words::on("Open in Explorer", "Open in Finder"), "folder files", &[]),
     def("pane.terminal", "Open a terminal here", "shell tab", &[]),
     def("git.pull", "Pull", "git fast-forward update upstream", &[]),
     def("agents.pause-all", "Pause all working agents…", "interrupt stop escape everything halt", &["Ctrl+Shift+."]),

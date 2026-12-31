@@ -188,14 +188,17 @@ pub(super) fn live_activity<'a>(app: &App, look: &Look) -> Item<'a> {
 pub(super) fn reduce_motion<'a>(app: &App, look: &Look) -> Item<'a> {
     let now = app.settings.more.reduce_motion;
     let options = [
-        ("Follow Windows", ReduceMotion::Windows),
+        (
+            crate::system_words::on("Follow Windows", "Default"),
+            ReduceMotion::Windows,
+        ),
         ("On", ReduceMotion::On),
         ("Off", ReduceMotion::Off),
     ];
     choice(
         look,
         "Reduce motion",
-        Some("On stops animations, the companion's too. Off animates even when Windows asks for less.".into()),
+        Some(crate::system_words::on("On stops animations, the companion's too. Off animates even when Windows asks for less.", "On stops animations, the companion's too.").into()),
         options
             .into_iter()
             .map(|(label, value)| (label, now == value, send(MoreMsg::ReduceMotion(value))))
@@ -290,7 +293,7 @@ pub(super) fn relay_in_menu<'a>(app: &App, look: &Look) -> Item<'a> {
     toggle(
         look,
         "New chat in the New session menu",
-        Some("One chat whose model you can change. Ctrl+Shift+M and the command palette start one even when this is off.".into()),
+        Some(crate::shortcuts::shown("One chat whose model you can change. Ctrl+Shift+M and the command palette start one even when this is off.")),
         on,
         Some(send(MoreMsg::RelayInMenu(!on))),
     ).icon(icons::RELAY)

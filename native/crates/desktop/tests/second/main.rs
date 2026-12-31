@@ -43,6 +43,8 @@ mod knowledge_screens;
 mod layout;
 mod layout_restore;
 mod live_requests_window;
+#[cfg(target_os = "macos")]
+mod mac_keys;
 mod mcp_attach;
 mod mcp_settings;
 mod mini;

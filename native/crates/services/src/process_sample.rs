@@ -1,5 +1,7 @@
 //! Parsers and maths for the shared process sampler: the process table rows, CPU percentages, live readings and Docker stats.
 
+use std::collections::HashMap;
+
 use chrono::{Local, NaiveDateTime, TimeZone};
 use serde_json::Value;
 
@@ -164,6 +166,26 @@ pub fn parse_posix_table(text: &str) -> Vec<TableRow> {
         }
     }
     rows
+}
+
+/// Names the rows after their programs in `ps -axo pid=,comm=` lines. A row without one keeps its name.
+pub fn with_program_names(rows: Vec<TableRow>, programs: &str) -> Vec<TableRow> {
+    let names: HashMap<u32, &str> = programs
+        .lines()
+        .filter_map(|line| {
+            let (pid, program) = line.trim_start().split_once(' ')?;
+            Some((pid.parse().ok()?, program.trim().rsplit('/').next()?))
+        })
+        .collect();
+    rows.into_iter()
+        .map(|row| match names.get(&row.pid) {
+            Some(name) => TableRow {
+                name: leading(name, MAX_NAME),
+                ..row
+            },
+            None => row,
+        })
+        .collect()
 }
 
 /// Percent of one core used between two readings of total processor time. Unknown after a restart or without elapsed time.

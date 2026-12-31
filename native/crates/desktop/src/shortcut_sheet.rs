@@ -91,7 +91,7 @@ pub fn fixed_entries(palette_keys: &str) -> Vec<(&'static str, SheetEntry)> {
     .map(|(group, title, keys)| {
         let entry = SheetEntry {
             title: title.into(),
-            keys: keys.into(),
+            keys: crate::shortcuts::shown(keys),
             terms: String::new(),
         };
         (group, entry)

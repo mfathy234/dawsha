@@ -224,3 +224,97 @@ fn stop_validates_the_request_before_reading_anything() {
     }
     assert_eq!(*fake.listener_reads.lock().expect("reads"), 0);
 }
+
+/// The scanner over the real system, and a real server under a shell.
+#[cfg(target_os = "macos")]
+mod on_this_mac {
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use dawsha_services::dev_port_scan::{system_deps, DevPorts, TaskKill, PROCESS_CHANGED};
+    use dawsha_services::dev_ports::{DevPort, ListenHost, PtyRoot};
+    use dawsha_services::live_sampler::system_live_sampler;
+    use dawsha_services::process_table::read_native_table;
+
+    use super::target;
+
+    const SERVER: &str = "use IO::Socket::INET; my $s = IO::Socket::INET->new(Listen => 1, LocalAddr => q(127.0.0.1), LocalPort => $ARGV[0]) or die; sleep 60";
+
+    /// A free port under the ones the system gives out by itself, which count as noise.
+    fn free_port() -> u16 {
+        let first = 20_000 + u16::try_from(std::process::id() % 20_000).expect("small");
+        (first..first + 200)
+            .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+            .expect("a free port")
+    }
+
+    fn listed(ports: &DevPorts, port: u16) -> Option<DevPort> {
+        let end = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < end {
+            let snapshot = ports.read(true).expect("the ports are read");
+            if let Some(found) = snapshot.ports.into_iter().find(|item| item.port == port) {
+                return Some(found);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        None
+    }
+
+    fn gone(child: &mut Child) -> bool {
+        child.wait().is_ok()
+    }
+
+    #[test]
+    fn a_real_server_is_listed_under_its_tab_and_only_the_confirmed_one_is_stopped() {
+        let port = free_port();
+        let mut shell = Command::new("/bin/sh")
+            .args(["-c", "/usr/bin/perl -e \"$0\" \"$1\"; :", SERVER])
+            .arg(port.to_string())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("start a server");
+        let roots = vec![PtyRoot {
+            tab_id: "tab".into(),
+            pid: shell.id(),
+        }];
+        let context = Box::new(move || (roots.clone(), Vec::new()));
+        let ports = DevPorts::new(system_deps(std::process::id(), None, context));
+        let found = listed(&ports, port);
+        let sample = system_live_sampler().touch(&[shell.id()], &[]);
+        let Some(found) = found else {
+            let _ = shell.kill();
+            panic!("the port is not listed");
+        };
+        let refused = ports.stop(
+            target(found.pid, port, found.started_at.map(|at| at - 1000)),
+            &TaskKill,
+        );
+        let still = listed(&ports, port).is_some();
+        let stopped = ports.stop(target(found.pid, port, found.started_at), &TaskKill);
+        let ended = gone(&mut shell);
+
+        assert_eq!(found.host, ListenHost::Loopback);
+        assert_eq!(found.tab_id.as_deref(), Some("tab"));
+        assert!(found.name.starts_with("perl"), "{}", found.name);
+        assert!(found.command.contains(&port.to_string()));
+        assert!(found.started_at.is_some() && found.noise.is_none());
+        assert_eq!(refused, Err(PROCESS_CHANGED.to_string()));
+        assert!(still && stopped.is_ok() && ended);
+        assert!(sample.processes.iter().any(|one| one.memory_mb > 0.0));
+        let after = ports.read(true).expect("the ports are read");
+        assert!(after.ports.iter().all(|item| item.port != port));
+    }
+
+    #[test]
+    fn the_process_table_names_this_program() {
+        let rows = read_native_table().expect("the table is read");
+        let me = rows.iter().find(|row| row.pid == std::process::id());
+        let me = me.expect("this process is in the table");
+        let exe = std::env::current_exe().expect("this program");
+        assert_eq!(
+            Some(me.name.as_str()),
+            exe.file_name().and_then(|n| n.to_str())
+        );
+        assert!(me.started_at.is_some() && me.memory_bytes > 0.0 && me.cpu_ms.is_some());
+    }
+}

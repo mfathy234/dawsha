@@ -54,10 +54,12 @@ fn run_target(path: &Path, select: bool) -> Result<(), String> {
 
 /// Starts a detached command and reports only whether the operating system accepted the start.
 pub fn start_command(mut command: Command) -> Result<(), String> {
-    command
-        .spawn()
-        .map(|_child| ())
-        .map_err(|error| format!("Could not open Explorer: {error}"))
+    command.spawn().map(|_child| ()).map_err(|error| {
+        format!(
+            "Could not open {}: {error}",
+            crate::system_words::on("Explorer", "Finder")
+        )
+    })
 }
 
 #[cfg(not(target_os = "macos"))]

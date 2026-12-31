@@ -90,7 +90,9 @@ fn setting_label(key: &str) -> &str {
         "notificationSound" => "Notification sound",
         "notifyLongCommands" => "Notifications for long shell commands",
         "catchUp" => "Catch-up after an absence",
-        "startHidden" => "Start hidden in the tray",
+        "startHidden" => {
+            crate::system_words::on("Start hidden in the tray", "Start hidden in the menu bar")
+        }
         "clipboardHistory" => "Clipboard history",
         "recordSessions" => "Record sessions",
         "recordDay" => "Record your day",

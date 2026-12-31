@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::echo::Echo;
 use crate::pane_env::{CLAUDE_HOME_VAR, CLAUDE_LOGIN_VARS, INHERITED_SESSION_VARS};
@@ -574,6 +574,11 @@ impl Session {
         let ended = *self.ended_at.get_or_insert_with(Instant::now);
         let quiet = self.last_output.max(ended).elapsed() >= LAST_OUTPUT_QUIET;
         (quiet || ended.elapsed() >= LAST_OUTPUT_LIMIT).then_some(code)
+    }
+
+    /// When the program was seen to have ended.
+    pub fn ended_at(&self) -> Option<SystemTime> {
+        SystemTime::now().checked_sub(self.ended_at?.elapsed())
     }
 
     pub fn kill(&mut self) {

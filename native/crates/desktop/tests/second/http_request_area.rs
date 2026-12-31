@@ -1,7 +1,7 @@
 //! Covers request tabs and the editable request header in the native window.
 
 use dawsha_desktop::app::{http::HttpMsg, update, App, Msg};
-use iced::keyboard::{key::Physical, Event, Key, Location, Modifiers};
+use iced::keyboard::{key::Physical, Event, Key, Location};
 use serde_json::json;
 
 #[test]
@@ -24,7 +24,7 @@ fn http_keyboard_shortcuts_work_once_for_the_window_key_event() {
             modified_key: Key::Character(character.into()),
             physical_key: Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
             location: Location::Standard,
-            modifiers: Modifiers::CTRL,
+            modifiers: dawsha_desktop::input::PRIMARY,
             text: None,
             repeat,
         })
@@ -41,7 +41,7 @@ fn http_keyboard_shortcuts_work_once_for_the_window_key_event() {
             modified_key: Key::Named(iced::keyboard::key::Named::Enter),
             physical_key: Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
             location: Location::Standard,
-            modifiers: Modifiers::CTRL,
+            modifiers: dawsha_desktop::input::PRIMARY,
             text: None,
             repeat: false,
         }),

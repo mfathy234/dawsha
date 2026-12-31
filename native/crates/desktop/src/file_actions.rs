@@ -157,7 +157,8 @@ pub fn run_file_action(
             let reveal = request(&root, Some(full), &FileAction::Reveal)?;
             match launcher.launch(&reveal.0, &reveal.1) {
                 Ok(()) => Err(format!(
-                    "Could not open this file: {error}. The file was revealed in Explorer."
+                    "Could not open this file: {error}. The file was revealed in {}.",
+                    crate::system_words::on("Explorer", "Finder")
                 )),
                 Err(reveal_error) => Err(format!(
                     "Could not open this file: {error}. Could not reveal it: {reveal_error}"

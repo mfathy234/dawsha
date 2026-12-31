@@ -572,7 +572,10 @@ fn main() -> iced::Result {
                 rfd::MessageDialog::new()
                     .set_title("Dawsha")
                     .set_description(
-                        "Dawsha is already open but is not answering. Close it in Task Manager, then start it again.",
+                        dawsha_desktop::system_words::on(
+                            "Dawsha is already open but is not answering. Close it in Task Manager, then start it again.",
+                            "Dawsha is already open but is not answering. Close it in Activity Monitor, then start it again.",
+                        ),
                     )
                     .show();
             }

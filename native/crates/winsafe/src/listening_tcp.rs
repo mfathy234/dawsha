@@ -21,10 +21,67 @@ pub fn listening_tcp() -> Result<Vec<ListeningTcp>, String> {
     Ok(rows)
 }
 
-/// Outside Windows the owner table is not available.
-#[cfg(not(windows))]
+/// Every IPv4 and IPv6 TCP listener of this user's processes, from `lsof`. Those of other users are not told.
+#[cfg(unix)]
 pub fn listening_tcp() -> Result<Vec<ListeningTcp>, String> {
-    Err("Listening ports can be read only on Windows.".to_string())
+    let args = ["-nPw", "-iTCP", "-sTCP:LISTEN", "-Fn"];
+    // It also fails when nothing listens, so its exit code is no answer.
+    crate::unix_processes::output("/usr/sbin/lsof", &args)
+        .map(|listed| parse_lsof(&listed))
+        .ok_or_else(|| "The open ports could not be read.".to_string())
+}
+
+/// Reads `lsof -Fn` lines: `p` and a pid, then `n` and an address for each of its sockets.
+#[cfg(unix)]
+fn parse_lsof(listed: &str) -> Vec<ListeningTcp> {
+    let mut rows = Vec::new();
+    let mut pid = 0;
+    for line in listed.lines() {
+        if let Some(next) = line.strip_prefix('p') {
+            pid = next.parse().unwrap_or(0);
+            continue;
+        }
+        let Some((host, port)) = line
+            .strip_prefix('n')
+            .and_then(|name| name.rsplit_once(':'))
+        else {
+            continue;
+        };
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+        let host = host.split('%').next().unwrap_or(host);
+        let address = if host == "*" {
+            Ok(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+        } else {
+            host.parse()
+        };
+        if let (Ok(address), Ok(port)) = (address, port.parse()) {
+            rows.push(ListeningTcp { address, port, pid });
+        }
+    }
+    rows
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::parse_lsof;
+
+    #[test]
+    fn every_kind_of_address_is_read() {
+        let listed = "p10\nf3\nn*:3000\nf4\nn127.0.0.1:3001\np11\nf5\nn[::1]:3002\nf6\nn[fe80::1%en0]:3003\nf7\nnbad\n";
+        let rows: Vec<(u32, u16, String)> = parse_lsof(listed)
+            .iter()
+            .map(|row| (row.pid, row.port, row.address.to_string()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (10, 3000, "0.0.0.0".to_string()),
+                (10, 3001, "127.0.0.1".to_string()),
+                (11, 3002, "::1".to_string()),
+                (11, 3003, "fe80::1".to_string()),
+            ]
+        );
+    }
 }
 
 #[cfg(windows)]

@@ -4653,6 +4653,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 | keyboard::Event::KeyReleased { modifiers, .. }
                 | keyboard::Event::ModifiersChanged(modifiers) => *modifiers,
             };
+            let typed = event;
+            let event = crate::input::for_app(&typed);
             if app.carry.held.is_some() && is_escape(&event) {
                 app.carry.held = None;
                 return Task::none();
@@ -4663,7 +4665,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             if app.layout == Layout::Grid && gutters::key(app, &event) {
                 return Task::none();
             }
-            if let Some(task) = palette::key_first(app, &event) {
+            if let Some(task) = palette::key_first(app, &typed) {
                 return task;
             }
             if let Some(task) = focus_keys::first(app, &event) {
@@ -4713,7 +4715,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                     return iced::widget::operation::focus(composer_id(session));
                 }
             }
-            return key(app, &event);
+            return key(app, &event, &typed);
         }
         Msg::ImeCommit(text) => return keys::send_input(app, text.into_bytes()),
         Msg::Paste(Some(text)) if app.chat_shown() => {

@@ -392,7 +392,11 @@ fn tree_done(app: &mut App, result: Result<Done, (Done, String)>) -> Task<Msg> {
     let said = if moved {
         format!("Moved {count} item{}.", plural(count))
     } else {
-        format!("Moved {count} item{} to the Recycle Bin.", plural(count))
+        format!(
+            "Moved {count} item{} to the {}.",
+            plural(count),
+            crate::system_words::on("Recycle Bin", "Trash")
+        )
     };
     app.files.notice = Some(match error {
         Some(error) if count == 0 => error,

@@ -228,6 +228,8 @@ struct Supervisor {
     terminal_progress: BTreeMap<SessionId, (u8, u8)>,
     launches: BTreeMap<SessionId, Launch>,
     tokens: BTreeMap<SessionId, PaneToken>,
+    /// Put in every session's environment, so what it leaves running can be told apart.
+    mark: Option<String>,
     /// The Claude config folder of each session that has its own account.
     claude_homes: BTreeMap<SessionId, String>,
     /// The sessions that run a plain shell; only their folder is followed.
@@ -284,6 +286,7 @@ impl Supervisor {
             terminal_progress: BTreeMap::new(),
             launches: BTreeMap::new(),
             tokens: BTreeMap::new(),
+            mark: dawsha_winsafe::leftovers::own_mark(),
             claude_homes: BTreeMap::new(),
             shells: BTreeSet::new(),
             folders: FolderChecks::new(Arc::new(crate::paths::existing_folder)),
@@ -722,6 +725,8 @@ impl Supervisor {
         let id = self.ids.0.next_id();
         let token = new_pane_token();
         let mut env = pane_environment(id);
+        let mark = self.mark.clone();
+        env.extend(mark.map(|mark| (dawsha_winsafe::leftovers::MARK.to_string(), mark)));
         env.extend(self.colors.map(|(_, ground)| ground_environment(ground)));
         env.extend(
             claude_home
@@ -914,6 +919,10 @@ impl Supervisor {
         recording::note(self.recorder.flush());
         for id in ended {
             if let Some(mut session) = self.sessions.remove(&id) {
+                // The closing console does this on Windows.
+                if let Some((pid, at)) = session.process_id().zip(session.ended_at()) {
+                    std::thread::spawn(move || dawsha_winsafe::leftovers::end_session(pid, at));
+                }
                 if let Err(text) = session.cleanup_integration() {
                     out.push(Message::Notice { text });
                 }

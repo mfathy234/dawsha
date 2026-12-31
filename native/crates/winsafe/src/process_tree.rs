@@ -1,7 +1,7 @@
 //! Reads a process and its descendants from one Toolhelp snapshot, and confirms by creation time that a pid still names the same process (CreateToolhelp32Snapshot, GetProcessTimes).
 
 /// One process of a tree: its pid and its creation time, which tells a reused pid apart from the original process.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TreeProcess {
     /// The process id.
     pub pid: u32,
@@ -28,10 +28,11 @@ pub fn process_snapshot() -> Option<Vec<ProcessEntry>> {
     windows_tree::process_entries()
 }
 
-/// Outside Windows there is no system process snapshot.
-#[cfg(not(windows))]
+/// Reads the same from `ps`.
+#[cfg(unix)]
 pub fn process_snapshot() -> Option<Vec<ProcessEntry>> {
-    None
+    let rows = crate::unix_processes::rows();
+    (!rows.is_empty()).then(|| rows.iter().map(|row| row.entry()).collect())
 }
 
 /// The process `pid` and every descendant of it, root first. Empty when the root cannot be inspected.
@@ -60,10 +61,17 @@ pub fn process_tree(pid: u32) -> Vec<TreeProcess> {
     tree
 }
 
-/// Outside Windows there is no process tree to read.
-#[cfg(not(windows))]
-pub fn process_tree(_pid: u32) -> Vec<TreeProcess> {
-    Vec::new()
+/// The process `pid` and every descendant of it, root first. Empty when there is no such process.
+#[cfg(unix)]
+pub fn process_tree(pid: u32) -> Vec<TreeProcess> {
+    let rows = crate::unix_processes::rows();
+    let root = rows.iter().find(|row| row.process.pid == pid);
+    root.map_or_else(Vec::new, |root| {
+        crate::unix_processes::below(&rows, &[root.process])
+            .iter()
+            .map(|row| row.process)
+            .collect()
+    })
 }
 
 /// Whether `process` is still running as the same process: its pid is alive, its creation time matches and it has not exited.
@@ -76,10 +84,12 @@ pub fn is_running(process: &TreeProcess) -> bool {
     creation_ticks(&handle) == Some(process.created) && still_active(&handle)
 }
 
-/// Outside Windows no process is reported as running.
-#[cfg(not(windows))]
-pub fn is_running(_process: &TreeProcess) -> bool {
-    false
+/// Whether `process` is still running as the same process.
+#[cfg(unix)]
+pub fn is_running(process: &TreeProcess) -> bool {
+    crate::unix_processes::rows()
+        .iter()
+        .any(|row| row.process == *process)
 }
 
 /// The memory a process holds in RAM now, in bytes. None when it cannot be inspected.

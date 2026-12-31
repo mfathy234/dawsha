@@ -23,8 +23,12 @@ pub use text::{
 /// An identifier for one live web view.
 pub type PaneId = u64;
 
-/// What a page without WebView2 is told.
-pub const NO_WEBVIEW: &str = "The built-in browser needs WebView2. Install it from https://developer.microsoft.com/microsoft-edge/webview2/.";
+/// What a page without a web view is told.
+pub const NO_WEBVIEW: &str = if cfg!(target_os = "macos") {
+    "The built-in browser is not available on macOS yet."
+} else {
+    "The built-in browser needs WebView2. Install it from https://developer.microsoft.com/microsoft-edge/webview2/."
+};
 
 /// A picked element with its picture, taken from the page itself.
 #[derive(Debug, Clone, PartialEq)]

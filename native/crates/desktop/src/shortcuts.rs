@@ -53,7 +53,7 @@ pub struct KeyPress {
     pub shift: bool,
     /// Alt is held.
     pub alt: bool,
-    /// The Windows key is held.
+    /// A key no shortcut uses is held: the Windows key, or Control itself on a Mac.
     pub meta: bool,
 }
 
@@ -131,6 +131,35 @@ pub fn format_shortcut(binding: &KeyBinding) -> String {
     }
     parts.push(key);
     parts.join("+")
+}
+
+/// Shortcuts as this system names them, for words on the screen. Saved shortcuts keep "Ctrl".
+pub fn shown(text: &str) -> String {
+    if cfg!(target_os = "macos") {
+        mac_words(text)
+    } else {
+        text.to_string()
+    }
+}
+
+/// The Mac's words for the shortcuts in `text`: Command acts as Ctrl. The app's fonts lack the Mac's key signs. Tab,
+/// Space and ` stay on Control, because macOS keeps them with Command for itself.
+pub fn mac_words(text: &str) -> String {
+    let mut parts = text.split("Ctrl");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let mut key = part;
+        while let Some(rest) = ["+", " ", "Shift", "Alt"]
+            .iter()
+            .find_map(|word| key.strip_prefix(word))
+        {
+            key = rest;
+        }
+        let control = ["Tab", "Space", "`"].iter().any(|own| key.starts_with(own));
+        out.push_str(if control { "Ctrl" } else { "Cmd" });
+        out.push_str(part);
+    }
+    out.replace("Alt+", "Option+").replace("Alt ", "Option ")
 }
 
 /// The key a press stands for: Shift+_ is the "-" key, a space is "Space", letters are lower case.
@@ -211,7 +240,11 @@ pub fn key_press(key: &Key, physical: key::Physical, modifiers: Modifiers) -> Op
         ctrl: modifiers.control(),
         shift: modifiers.shift(),
         alt: modifiers.alt(),
-        meta: modifiers.logo() && !cfg!(target_os = "macos"),
+        meta: if cfg!(target_os = "macos") {
+            crate::input::is_control_itself(key, modifiers)
+        } else {
+            modifiers.logo()
+        },
     })
 }
 
@@ -378,7 +411,7 @@ pub fn conflict_text(conflicts: &[Conflict], binding: &KeyBinding) -> String {
     let names: Vec<&str> = conflicts.iter().map(Conflict::title).collect();
     format!(
         "{} is already used by {}.",
-        format_shortcut(binding),
+        shown(&format_shortcut(binding)),
         names.join(" and ")
     )
 }

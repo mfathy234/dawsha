@@ -64,7 +64,7 @@ fn shortcuts_menu<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
                 container(row![
                     ui::line(look, Role::Secondary, Ink::Text, *name),
                     Space::new().width(Length::Fill),
-                    ui::line(look, Role::MonoSm, Ink::Text3, *key),
+                    ui::line(look, Role::MonoSm, Ink::Text3, crate::shortcuts::shown(key)),
                 ])
                 .padding(Padding::from([ui::tokens::SP1, ui::tokens::SP2]))
                 .into()

@@ -243,6 +243,8 @@ pub fn run_path_within(path: &Path, args: &[&str], limit: Duration) -> Option<St
 
 /// Ends the process and everything it started: a `.cmd` leaves its program running when only `cmd.exe` is stopped.
 fn end_tree(child: &mut Child) {
+    #[cfg(unix)]
+    let _ = dawsha_winsafe::end_tree(child.id());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

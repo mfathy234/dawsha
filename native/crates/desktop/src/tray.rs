@@ -152,19 +152,34 @@ pub fn install() -> Result<(), String> {
     let mini = CheckMenuItem::with_id(MINI, "Mini window", true, false, None);
     let quit = MenuItem::with_id(QUIT, "Quit", true, None);
     menu.append_items(&[&show, &mini, &PredefinedMenuItem::separator(), &quit])
-        .map_err(|e| format!("Could not build the tray menu: {e}"))?;
+        .map_err(|e| {
+            format!(
+                "Could not build the {} menu: {e}",
+                crate::system_words::on("tray", "menu bar")
+            )
+        })?;
     let icon = match crate::app_icon::rgba() {
         Some((pixels, width, height)) => tray_icon::Icon::from_rgba(pixels, width, height),
         None => tray_icon::Icon::from_rgba(icon_pixels(ICON_SIZE), ICON_SIZE, ICON_SIZE),
     }
-    .map_err(|e| format!("Could not make the tray icon: {e}"))?;
+    .map_err(|e| {
+        format!(
+            "Could not make the {} icon: {e}",
+            crate::system_words::on("tray", "menu bar")
+        )
+    })?;
     let tray = tray_icon::TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .with_tooltip(tooltip(0))
         .with_icon(icon)
         .build()
-        .map_err(|e| format!("Could not add the tray icon: {e}"))?;
+        .map_err(|e| {
+            format!(
+                "Could not add the {} icon: {e}",
+                crate::system_words::on("tray", "menu bar")
+            )
+        })?;
     TRAY.with(|t| *t.borrow_mut() = Some(tray));
     MINI_ITEM.with(|m| *m.borrow_mut() = Some(mini));
     Ok(())

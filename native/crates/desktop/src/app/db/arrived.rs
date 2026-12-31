@@ -1,5 +1,6 @@
 //! Puts rows, plans and save results on the document that asked for them.
 
+use super::operations::HISTORY_UNSAVED;
 use super::{source, DbOp, DbPayload, Doc};
 use crate::app::{App, Msg};
 use dawsha_db::{edit_apply::EditInfo, edit_model::EditModel, types::QueryResult};
@@ -34,7 +35,12 @@ pub(super) fn document(
     doc.running = None;
     match outcome {
         Ok(DbPayload::Preview(result, info)) => preview(doc, &engine, read_only, result, info),
-        Ok(DbPayload::Query(result, info)) => query(doc, &op, &engine, read_only, (result, info)),
+        Ok(DbPayload::Query(result, info, recorded)) => {
+            query(doc, &op, &engine, read_only, (result, info));
+            if !recorded {
+                doc.summary = format!("{} · {HISTORY_UNSAVED}", doc.summary);
+            }
+        }
         Ok(DbPayload::Plan(plan)) => {
             if doc.unsaved() == 0 {
                 doc.fail("", String::new());

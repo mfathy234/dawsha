@@ -126,11 +126,16 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         || app.remote_phase == RemotePhase::Off
             && crate::tunnel::is_missing()
             && !app.remote_install.installed;
-    if offer && !installing {
+    // winget is Windows' own; on a Mac the words say how to install it.
+    if offer && !installing && !cfg!(target_os = "macos") {
         actions.insert(0, install_button(look));
     }
     let actions = iced::widget::Row::with_children(actions).spacing(ui::tokens::SP2);
-    let words = install_words(app).map_or(detail.clone(), |extra| format!("{detail} {extra}"));
+    let how = (offer && cfg!(target_os = "macos"))
+        .then(|| "Install it with Homebrew: brew install cloudflared".to_owned());
+    let words = install_words(app)
+        .or(how)
+        .map_or(detail.clone(), |extra| format!("{detail} {extra}"));
     let line =
         column![ui::t(look, Role::Label, title), muted(look, words)].spacing(ui::tokens::SP1);
     ui::card(look, column![line, actions].spacing(ui::tokens::SP3))

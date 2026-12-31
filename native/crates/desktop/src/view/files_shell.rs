@@ -351,7 +351,11 @@ fn tree_question(look: &Look, asked: &TreeQuestion) -> Element<'static, Msg> {
             question(
                 look,
                 format!("Delete {count}?"),
-                "They are moved to the Recycle Bin.".to_string(),
+                crate::system_words::on(
+                    "They are moved to the Recycle Bin.",
+                    "They are moved to the Trash.",
+                )
+                .to_string(),
                 items
                     .iter()
                     .map(|(path, kind)| match kind {

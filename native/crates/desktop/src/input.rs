@@ -1,7 +1,7 @@
 //! Converts window keyboard events into terminal bytes.
 
 use dawsha_terminal::keys::{encode_key, Key, Mods};
-use iced::keyboard::{key::Named, Event, Key as IcedKey, Location};
+use iced::keyboard::{key::Named, Event, Key as IcedKey, Location, Modifiers};
 
 /// The event as the person meant it. With Num Lock on, the window library names a numpad digit after the key's
 /// other half (1 is End, 0 is Insert) and keeps the digit itself only in `modified_key`.
@@ -25,6 +25,45 @@ pub fn meant(event: Event) -> Event {
             repeat,
         },
         other => other,
+    }
+}
+
+/// The modifiers of the app's own shortcuts, as the window library reports them: Ctrl, or Command on a Mac.
+pub const PRIMARY: Modifiers = if cfg!(target_os = "macos") {
+    Modifiers::CTRL.union(Modifiers::LOGO)
+} else {
+    Modifiers::CTRL
+};
+
+/// On a Mac, a character pressed with the Control key itself. The app's shortcuts are Command's there, so this is the
+/// shell's. Only Control+` stays the app's: macOS uses Command+` to change windows.
+pub fn is_control_itself(key: &IcedKey, modifiers: Modifiers) -> bool {
+    cfg!(target_os = "macos")
+        && modifiers.control()
+        && !modifiers.logo()
+        && matches!(key, IcedKey::Character(c) if c != "`")
+}
+
+/// The event as the app's own keys see it: a press that is the shell's names no key.
+pub fn for_app(event: &Event) -> Event {
+    match event {
+        Event::KeyPressed {
+            key,
+            physical_key,
+            location,
+            modifiers,
+            repeat,
+            ..
+        } if is_control_itself(key, *modifiers) => Event::KeyPressed {
+            key: IcedKey::Unidentified,
+            modified_key: IcedKey::Unidentified,
+            physical_key: *physical_key,
+            location: *location,
+            modifiers: *modifiers,
+            text: None,
+            repeat: *repeat,
+        },
+        other => other.clone(),
     }
 }
 

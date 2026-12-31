@@ -54,14 +54,16 @@ fn cap<'a, M: 'a>(look: &Look, word: &str) -> Element<'a, M> {
 
 /// The caps of a shortcut, one per key.
 pub fn keycaps<'a, M: 'a>(look: &Look, keys: &str) -> Element<'a, M> {
-    keys.split('+')
+    crate::shortcuts::shown(keys)
+        .split('+')
         .fold(row![].spacing(SP1), |caps, word| caps.push(cap(look, word)))
         .into()
 }
 
 /// The width the caps of a shortcut take.
 pub fn keycaps_width(keys: &str) -> f32 {
-    keys.split('+')
+    crate::shortcuts::shown(keys)
+        .split('+')
         .map(|word| {
             let text = typo::text_width(cap_word(word), Role::MonoSm, None);
             (text + 2.0 * (SP1 + 1.0)).max(H_XS) + SP1

@@ -108,7 +108,7 @@ pub(super) fn environment_side<'a>(app: &'a App, look: &Look) -> Element<'a, Msg
             look,
             Role::Caption,
             Ink::Text3,
-            "Ctrl+E switches the active one"
+            crate::shortcuts::shown("Ctrl+E switches the active one")
         ))
         .padding(ui::tokens::SP3),
     ];

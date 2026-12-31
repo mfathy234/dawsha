@@ -225,7 +225,7 @@ pub(super) fn terminal_snapshot<'a>(
             })
             .map(|(_, point)| point.col);
         let link_active = |start: usize, end: usize| {
-            crate::file_links::link_should_underline(app.modifiers.control(), hovered, start..end)
+            crate::file_links::link_should_underline(app.modifiers.command(), hovered, start..end)
         };
         let cell = |c: usize| Cell {
             look: look_at(runs, c),

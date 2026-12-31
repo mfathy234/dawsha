@@ -179,6 +179,9 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
     }
 }
 
+/// Said beside a statement's own outcome.
+pub(super) const HISTORY_UNSAVED: &str = "The query history could not be saved";
+
 /// Runs one statement on `run_on` and records it; `saved` says whether its rows may be edited. `failed` is set when
 /// the database itself refused the statement.
 fn statement(
@@ -193,18 +196,22 @@ fn statement(
     let (id, request) = (job.tag.connection.as_str(), job.tag.request);
     match worker::run_query(run_on, sql, write, request, failed) {
         Ok(result) => {
-            record_history(
+            // The statement ran, so a history that cannot be saved must not read as a failure.
+            let recorded = record_history(
                 data,
                 HistoryEntry::new(id, sql, now_ms(), result.ms, result.row_count),
-            )?;
+            )
+            .is_ok();
             let info = worker::source_info(saved, sql, &result);
-            Ok(DbPayload::Query(result, info))
+            Ok(DbPayload::Query(result, info, recorded))
         }
         Err(error) => {
             let mut entry = HistoryEntry::new(id, sql, now_ms(), 0, 0);
             entry.error = Some(error.chars().take(300).collect());
-            record_history(data, entry)?;
-            Err(error)
+            match record_history(data, entry) {
+                Ok(()) => Err(error),
+                Err(_) => Err(format!("{error}\n{HISTORY_UNSAVED}.")),
+            }
         }
     }
 }

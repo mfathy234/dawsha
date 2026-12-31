@@ -1505,8 +1505,8 @@ fn invitation<'a>(
     go: Option<Msg>,
 ) -> Element<'a, Msg> {
     use crate::ui::{tokens::*, Kind, Role};
-    let words =
-        crate::ui::t(look, Role::Secondary, words).align_x(iced::alignment::Horizontal::Center);
+    let words = crate::ui::t(look, Role::Secondary, crate::shortcuts::shown(words))
+        .align_x(iced::alignment::Horizontal::Center);
     let button = crate::ui::btn(look, Kind::Primary, label).on_press_maybe(go);
     center(
         column![

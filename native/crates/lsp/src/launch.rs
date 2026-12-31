@@ -74,6 +74,8 @@ fn kill_tree(pid: u32, child: &Mutex<Child>) {
         command.creation_flags(CREATE_NO_WINDOW);
         let _ = command.status();
     }
+    #[cfg(unix)]
+    let _ = dawsha_winsafe::end_tree(pid);
     if let Ok(mut process) = child.lock() {
         let _ = process.kill();
         let _ = process.wait();
