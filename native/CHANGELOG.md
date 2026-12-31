@@ -2,7 +2,7 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
-## [Unreleased]
+## [2.2.1] - 2026-12-31
 
 ### Added
 
@@ -25,6 +25,8 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **A session on its own account** no longer asks you to sign in to an account you already saved in Dawsha. It uses the saved login, and when Claude renews that login, every place that uses it gets the new one. An account whose saved login stopped working still asks.
 - **Escape** in a list opened from its own button, such as the "+" beside a pane's tabs, closes the list. It opened the whole "…" menu.
 - **A session's title** keeps its room beside a long account name. It was cut to "1 · …".
+- **Saving a SQLite connection** without changing it no longer takes away the agents' permission to read it.
+- **A database pointed at another place** goes back to asking before agents read it, unless you allow it again in the same edit.
 
 ## [2.2.0] - 2026-12-31
 
