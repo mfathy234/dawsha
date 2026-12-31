@@ -188,6 +188,30 @@ fn fact<'a>(look: &Look, text: String, width: f32, ink: Ink) -> Element<'a, Msg>
         .into()
 }
 
+fn files_fact<'a>(
+    look: &Look,
+    stats: Option<&DiffStats>,
+    folder: &str,
+    width: f32,
+) -> Element<'a, Msg> {
+    let Some(stats) = stats else {
+        return fact(look, "—".into(), width, Ink::Text2);
+    };
+    ui::button::content_button(
+        look,
+        Kind::Ghost,
+        ui::tc(
+            look,
+            Role::MonoSm,
+            Ink::Text2,
+            stats.files.len().to_string(),
+        )
+        .width(Length::Fixed(width))
+        .align_x(iced::alignment::Horizontal::Right),
+        Msg::Turn(crate::app::turns::TurnMsg::Review(folder.into())),
+    )
+}
+
 fn facts<'a>(
     look: &Look,
     entry: &RaceEntry,
@@ -202,12 +226,7 @@ fn facts<'a>(
     };
     row![
         ui::tc(look, Role::Secondary, ink, status).width(Length::Fixed(state_width)),
-        fact(
-            look,
-            stats.map_or_else(|| "—".into(), |stats| stats.files.len().to_string()),
-            files_width,
-            Ink::Text2
-        ),
+        files_fact(look, stats, &entry.folder, files_width),
         fact(look, lines(stats), lines_width, Ink::Text2),
         fact(look, elapsed(entry.elapsed_seconds), time_width, Ink::Text2),
         fact(look, money(entry.cost), cost_width, Ink::Text2),
