@@ -235,6 +235,34 @@ fn ask(app: &mut App, session: SessionId, retry: Option<usize>) -> Task<Msg> {
                     model: request.model.clone(),
                     marker: None,
                 }
+            } else if let Some(copy_id) = copy_id
+                .as_deref()
+                .filter(|_| kind == crate::pane::Kind::Codex)
+            {
+                let home =
+                    std::path::PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default());
+                let checked = crate::side_chat::check_codex_mcp_for(
+                    configured.as_deref(),
+                    search.clone(),
+                    home,
+                    &folder,
+                )
+                .await?;
+                let args = crate::agent_once::codex_args(
+                    None,
+                    Some(copy_id),
+                    request.model.as_deref(),
+                    &checked,
+                )?;
+                let found =
+                    crate::agent_program::find(kind, configured.as_deref(), &args, &search)?;
+                crate::side_chat::SideChatCommand {
+                    program: found.program,
+                    args: found.before.into_iter().chain(args).collect(),
+                    folder: folder.clone(),
+                    model: request.model.clone(),
+                    marker: None,
+                }
             } else {
                 crate::side_chat::checked_command_at(
                     &request,
