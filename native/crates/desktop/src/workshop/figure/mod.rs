@@ -11,6 +11,7 @@ mod fit;
 mod hair;
 mod head;
 mod limbs;
+mod logo;
 pub mod mesh;
 mod paint;
 pub mod pose;

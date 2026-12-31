@@ -32,12 +32,14 @@ mod chat_box;
 mod chat_dock;
 pub(crate) mod chat_memory;
 mod chat_panes;
+pub(crate) mod chat_park;
 mod chat_queue;
 pub(crate) mod chat_reader;
 pub mod chat_select;
 pub mod chat_sent;
 mod chat_switch;
 pub mod chat_view;
+pub mod clash;
 pub mod cleanup_nudge;
 pub mod clips;
 mod companion;
@@ -50,6 +52,7 @@ pub(crate) mod pip_life;
 mod pip_play;
 mod pip_room;
 mod pip_ui;
+pub mod side_chat;
 pub mod tabs;
 mod term_copy;
 pub mod term_decode;
@@ -67,7 +70,9 @@ pub use db::{
 pub use db::{rows_text, Beside as DbBeside, BesideMsg, Columns, PaneTarget};
 mod app_tools;
 mod data_import;
+pub mod day;
 mod delivery;
+pub mod delivery_guide;
 mod delivery_review;
 mod delivery_review_read;
 mod dialog_keys;
@@ -145,6 +150,7 @@ mod prefs;
 pub mod project_care;
 pub mod project_icon_dialog;
 pub mod quiet;
+pub mod race;
 mod recordings;
 mod remote;
 pub mod resume_closed;
@@ -192,6 +198,7 @@ pub mod shortcut_settings;
 pub mod sidebar;
 mod sidebar_actions;
 pub(crate) mod sidebar_data;
+mod sidebar_finished;
 mod skills;
 pub mod slow;
 mod startup;
@@ -212,6 +219,8 @@ mod windows;
 mod work;
 pub mod workshop;
 pub mod workshop_helper;
+pub mod workshop_plan;
+pub mod workshop_slate;
 mod worktree_flow;
 
 use std::sync::Arc;
@@ -691,7 +700,10 @@ pub struct App {
     /// The room the page has: the window without Notebook's coil or a board's frame.
     pub window: Size,
     /// What the page was last measured for: the room the coil or frame takes, and how terminals are written.
-    pub(crate) paper: (iced::Padding, (bool, bool)),
+    pub(crate) paper: (
+        iced::Padding,
+        (bool, bool, crate::settings_terminal::RowSpace),
+    ),
     /// The project or worktree chosen in Files, held while the same session stays focused.
     pub files_choice: Option<(Option<SessionId>, String)>,
     /// Last cursor position, used for window-level drag gestures.
@@ -719,6 +731,8 @@ pub struct App {
     /// Whether the New session menu is open.
     pub show_new: bool,
     pub start: start_flow::StartState,
+    /// Saved shared-task runs and the current comparison target.
+    pub races: race::Races,
     /// The launcher Enter starts while the New session menu is open for the next agent.
     pub new_other: Option<usize>,
     /// The "Ask agent" question on its way to a session.
@@ -808,6 +822,7 @@ pub struct App {
     pub merge: Option<merge_back::MergeDialog>,
     /// "Ask two agents": its dialog, the pairs and their confirmations.
     pub compare: compare::CompareState,
+    pub side_chats: side_chat::SideChats,
     /// The notice about leftover worktrees.
     pub nudge: cleanup_nudge::Nudge,
     /// The chat's reply cards and their checks.
@@ -993,6 +1008,7 @@ pub struct App {
     pub worktree_launch: bool,
     /// The pull request watch of the agent sessions: the worker, the states and the armed merges.
     pub pr_watch: crate::pr_watch_ui::PrWatchState,
+    pub clash: crate::clash::Clashes,
     /// The branch picker of "In a new worktree", while it is open.
     pub branch_picker: Option<crate::worktree_picker::BranchPicker>,
     /// Setup commands running in new worktrees; each starts its agent when it succeeds.
@@ -1113,6 +1129,7 @@ pub struct App {
     pub tray_ready: bool,
     /// The highlight rule being typed and the lines its triggers have seen.
     pub highlights: highlights::State,
+    pub day_play: day::DayState,
     /// Steps already reported as stuck, by session.
     todo_stalled: HashMap<SessionId, String>,
     /// The open dialog about a saved prompt.
@@ -1324,6 +1341,8 @@ pub enum Msg {
     Start(usize),
     /// The New session and New chat dialogs, the first run and the tour.
     StartUi(start_flow::StartMsg),
+    /// Saved multi-agent task lifecycle.
+    Race(race::RaceMsg),
     /// The pane header's "…" menu.
     PaneMenu(pane_menu::PaneMenuMsg),
     Pages(page_bar::PagesMsg),
@@ -1342,6 +1361,14 @@ pub enum Msg {
     Paste(Option<String>),
     /// The clipboard's image, saved for a paste into a terminal.
     PastedImage(SessionId, Result<Option<std::path::PathBuf>, String>),
+    /// The global window-picture shortcut was pressed.
+    SnapWindow,
+    /// A window picture was captured for the active message box.
+    SnapCaptured(SessionId, bool, Result<std::path::PathBuf, String>),
+    /// A captured chat picture passed the normal image checks.
+    SnapChatImagePicked(SessionId, Result<crate::chat::ChatAttachment, String>),
+    /// Windows could not register the saved window-picture shortcut.
+    SnapShortcutError(String),
     /// Marks the next agent in the open New session menu, so Enter starts it.
     NewOther,
     /// A window event (moved, resized, close requested...) for the main or the Mini window.
@@ -1394,6 +1421,8 @@ pub enum Msg {
     Merge(merge_back::MergeMsg),
     /// "Ask two agents" and its pairs.
     Compare(compare::CompareMsg),
+    /// A question asked in a read-only copy beside one session.
+    SideChat(side_chat::SideChatMsg),
     /// The leftover-worktree notice.
     Nudge(cleanup_nudge::NudgeMsg),
     /// A message of the Delivery layout and its dialogs.
@@ -1460,6 +1489,7 @@ pub enum Msg {
     Knowledge(knowledge::KnowledgeMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
+    Clash(clash::ClashMsg),
     OrchInbox(crate::inbox_items::InboxMsg),
     /// What agents added to the inbox was written.
     InboxSaved(Result<(), String>),
@@ -2017,6 +2047,8 @@ pub enum Msg {
     Preset(presets::PresetMsg),
     /// Highlight rules.
     Highlight(highlights::HighlightMsg),
+    /// "The day in 30 seconds".
+    Day(day::DayMsg),
     /// The active agent's log was read: its part of the chat, or why it could not be read.
     ChatRead(SessionId, Option<String>, Result<LogRead, String>),
     /// The slash commands and skills the active agent offers.
@@ -2383,6 +2415,7 @@ impl App {
             show_resume: false,
             show_new: false,
             start: Default::default(),
+            races: Default::default(),
             models: Default::default(),
             new_other: None,
             ask: AskState::default(),
@@ -2433,6 +2466,7 @@ impl App {
             awake: Default::default(),
             merge: None,
             compare: compare::CompareState::default(),
+            side_chats: side_chat::SideChats::default(),
             nudge: cleanup_nudge::Nudge::default(),
             turns: crate::turns_state::Turns::default(),
             drawers: Default::default(),
@@ -2554,6 +2588,7 @@ impl App {
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
+            clash: crate::clash::Clashes::default(),
             branch_picker: None,
             setup_runs: Vec::new(),
             setup_command_editor,
@@ -2620,6 +2655,7 @@ impl App {
             lantern_offer: None,
             lantern_before: None,
             highlights: Default::default(),
+            day_play: Default::default(),
             todo_stalled: Default::default(),
             away_since: None,
             away_watch: None,
@@ -3390,6 +3426,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MainMinimized(minimized) => return windows::minimized(app, minimized),
         Msg::Tick => {
             notes_history::tick(app);
+            race::refresh(app);
             if let Some(replay) = app.recording_replay.as_mut() {
                 replay.advance(std::time::Instant::now());
             }
@@ -3403,6 +3440,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 .map(|(request, reply)| crate::cli::handle(app, request, reply))
                 .collect::<Vec<_>>();
             cli_tasks.push(context_watch::tick(app));
+            clash::tick(app, std::time::Instant::now());
             self::remote::tick(app);
             let rules_startup =
                 if app.agent_settings.rules_info.is_none() && !app.agent_settings.loading {
@@ -3574,12 +3612,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Releases(message) => return release::update(app, message),
         Msg::Merge(message) => return merge_back::update(app, message),
         Msg::Compare(message) => return compare::update(app, message),
+        Msg::SideChat(message) => return side_chat::update(app, message),
         Msg::Nudge(message) => return cleanup_nudge::update(app, message),
         Msg::TeamBoard(message) => return team_board::update(app, message),
         Msg::ConnectedAccounts(message) => return connected_accounts::update(app, message),
         Msg::Files(message) => return files_update(app, message),
         Msg::Http(message) => return http::update(app, message),
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
+        Msg::Clash(message) => return clash::update(app, message),
         Msg::PaneSessions(found) => return sessions_found(app, found),
         Msg::OpsRead { generation, result } => return ops::loaded(app, generation, result),
         Msg::TogglePanel => {
@@ -4266,6 +4306,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.whats_new = open;
         }
         Msg::Highlight(message) => return highlights::apply(app, message),
+        Msg::Day(message) => return day::update(app, message),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
         Msg::ChatRead(session, of, result) => {
@@ -4582,6 +4623,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             start(app, i)
         }
         Msg::StartUi(message) => return start_flow::update(app, message),
+        Msg::Race(message) => return race::update(app, message),
         Msg::StartClaude => {
             app.show_new = false;
             self::launch::start_kind(app, Kind::Claude);
@@ -4665,6 +4707,12 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.panel.accounts.editing_id = None;
                 return Task::none();
             }
+            if app.chat.quote_comment_focused && is_escape(&event) {
+                app.chat.quote_comment_focused = false;
+                if let Some(session) = app.chat.active_session() {
+                    return iced::widget::operation::focus(composer_id(session));
+                }
+            }
             return key(app, &event);
         }
         Msg::ImeCommit(text) => return keys::send_input(app, text.into_bytes()),
@@ -4675,6 +4723,65 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Paste(_) if app.chat_shown() => return chat::paste_image(),
         Msg::Paste(_) => return paste::image(app),
         Msg::PastedImage(session, saved) => paste::image_saved(app, session, saved),
+        Msg::SnapWindow => {
+            let target = if app.chat_shown() {
+                app.chat.active_session().map(|session| (session, true))
+            } else {
+                paste::target(app).map(|session| (session, false))
+            };
+            let Some((session, chat)) = target else {
+                app.status = "Open a session first.".into();
+                return self::chat::snap_notice(app, "Open a session first.".into(), None);
+            };
+            return crate::work::perform(
+                async { crate::snap::capture_to_paste() },
+                move |result| Msg::SnapCaptured(session, chat, result),
+            );
+        }
+        Msg::SnapCaptured(session, chat, result) => match result {
+            Ok(_)
+                if !app
+                    .panes
+                    .iter()
+                    .any(|pane| pane.snapshot.session == session && !pane.ended()) =>
+            {
+                app.status = "The session for that picture is no longer here.".into()
+            }
+            Ok(path) if chat => return self::chat::snap_captured(app, session, path),
+            Ok(path) if !chat => {
+                let name = app
+                    .panes
+                    .iter()
+                    .find(|pane| pane.snapshot.session == session)
+                    .map_or_else(|| "session".to_owned(), |pane| pane.name.clone());
+                app.status = format!("Picture added to {name}");
+                let words = app.status.clone();
+                paste::image_saved(app, session, Ok(Some(path)));
+                return self::chat::snap_notice(app, words, Some(session));
+            }
+            Ok(_) => {
+                app.status = "The active message box changed before the picture was ready.".into()
+            }
+            Err(error) => {
+                let message = if error == "This window does not allow capture." {
+                    "This window does not allow pictures.".to_owned()
+                } else {
+                    error
+                };
+                app.status.clone_from(&message);
+                return self::chat::snap_notice(app, message, Some(session));
+            }
+        },
+        Msg::SnapShortcutError(error) => {
+            app.status = error;
+            app.keyboard.settings.notice = Some((
+                shortcut_settings::SNAP_ID.into(),
+                "Another program uses this shortcut. Choose another one.",
+            ));
+        }
+        Msg::SnapChatImagePicked(session, result) => {
+            return self::chat::snap_image_picked(app, session, result);
+        }
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
             if visible && !app.window_visible {
@@ -4930,6 +5037,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::TeamBoard {
                 return team_board::open(app);
+            }
+            if layout == Layout::Workshop {
+                return team_board::saved(app);
             }
             if layout == Layout::Files {
                 return files_tick(app);

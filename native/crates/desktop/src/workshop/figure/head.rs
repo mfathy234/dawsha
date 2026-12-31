@@ -254,7 +254,4 @@ pub fn build(shape: &mut Shape, fit: &Fit) {
         shape.oval(center, r, fit.spec.hair_color, on(joint::HEAD), 8, 4);
         shape.end(mark, None);
     }
-    if style.cloth {
-        hair::scarf(shape, fit, &skull);
-    }
 }

@@ -5,6 +5,7 @@
 pub mod blocks;
 mod building;
 mod camera;
+mod card_print;
 mod cat;
 pub mod choice;
 mod crew;
@@ -14,7 +15,11 @@ pub mod facts;
 mod figure;
 mod gpu;
 mod gpu_figures;
+mod keep;
 mod labels;
+mod leisure;
+#[cfg(test)]
+mod life_tests;
 mod looks;
 #[cfg(test)]
 mod looks_tests;
@@ -23,9 +28,13 @@ mod office;
 mod people;
 mod persons;
 mod picture;
+mod planners;
+pub mod planning;
+mod planning_draw;
 pub mod review;
 mod scenery;
 pub mod sign;
+pub mod slate;
 mod staff;
 #[cfg(test)]
 mod staff_tests;
@@ -36,7 +45,7 @@ mod walker;
 mod weapon;
 mod world;
 
-pub use choice::{Choices, Decor, Light, Scenery};
+pub use choice::{Choices, Decor, Light, Mode, Scenery};
 pub use facts::{Helper, Room, Who, Worker};
 pub use review::Review;
 pub use stage::{stage, StageMsg, View};

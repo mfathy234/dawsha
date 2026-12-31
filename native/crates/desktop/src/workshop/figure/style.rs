@@ -13,8 +13,6 @@ pub struct HairStyle {
     /// The height under which it hangs straight down.
     pub hang: Option<f32>,
     pub ears: bool,
-    /// A scarf, not hair.
-    pub cloth: bool,
 }
 
 const SHORT: &[[f32; 2]] = &[
@@ -78,15 +76,6 @@ const BOB: &[[f32; 2]] = &[
     [70.0, 0.14],
     [180.0, 0.10],
 ];
-const SCARF: &[[f32; 2]] = &[
-    [0.0, 0.80],
-    [36.0, 0.79],
-    [47.0, 0.62],
-    [54.0, 0.34],
-    [62.0, 0.12],
-    [75.0, 0.02],
-    [180.0, -0.02],
-];
 
 fn plain(line: &'static [[f32; 2]], thick: f32, top: f32) -> HairStyle {
     HairStyle {
@@ -97,7 +86,6 @@ fn plain(line: &'static [[f32; 2]], thick: f32, top: f32) -> HairStyle {
         lumps: 0.0,
         hang: None,
         ears: true,
-        cloth: false,
     }
 }
 
@@ -119,11 +107,6 @@ pub fn hair(hair: Hair) -> HairStyle {
             hang: Some(0.46),
             ears: false,
             ..plain(BOB, 0.013, 0.010)
-        },
-        Hair::Scarf => HairStyle {
-            ears: false,
-            cloth: true,
-            ..plain(SCARF, 0.011, 0.006)
         },
     }
 }

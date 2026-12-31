@@ -2,11 +2,13 @@
 
 use super::behaviour;
 use super::{choice, line, toggle, Block, Item, Keys};
+use crate::app::palette::CommandMsg;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::MoreMsg;
+use crate::app::shortcut_settings::SNAP_ID;
 use crate::app::{App, Msg};
 use crate::startup::StartupState;
-use crate::ui::{self, icons, Look};
+use crate::ui::{self, icons, Kind, Look};
 use dawsha_system::CloseBehavior;
 
 fn send(message: SettingsMsg) -> Msg {
@@ -130,6 +132,28 @@ fn guide<'a>(look: &Look) -> Item<'a> {
     )
 }
 
+/// The shortcut of "Snap a window": a click records the next keys.
+fn snap_shortcut<'a>(app: &App, look: &Look) -> Item<'a> {
+    let keys = &app.keyboard.settings;
+    let recording = keys.recording.as_deref() == Some(SNAP_ID);
+    let refused = keys.notice.as_ref().filter(|(id, _)| id == SNAP_ID);
+    let hint = refused.map_or("Works in every program.", |(_, why)| why);
+    let shown = if recording {
+        "Press keys…"
+    } else {
+        &app.settings.snap_window_key
+    };
+    let record = Msg::Commands(CommandMsg::Record(SNAP_ID.into()));
+    let button = ui::btn(look, Kind::Default, shown.to_string()).on_press(record.clone());
+    line(
+        look,
+        "Shortcut for a window picture",
+        Some(hint.into()),
+        button,
+        Keys::press(Some(record)),
+    )
+}
+
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let s = &app.settings;
     let mut closing = vec![closing(app, look)];
@@ -145,6 +169,18 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         .icon(icons::MINI_WINDOW),
     );
     closing.push(behaviour::keep_awake(app, look));
+    let snap_hint = "Press the shortcut in any program to put a picture of its window in your message. It is not sent, and it stays on this PC.";
+    closing.push(
+        toggle(
+            look,
+            "Snap a window",
+            Some(snap_hint.into()),
+            s.snap_window,
+            Some(send(SettingsMsg::SnapWindow(!s.snap_window))),
+        )
+        .icon(icons::CAMERA),
+    );
+    closing.extend(s.snap_window.then(|| snap_shortcut(app, look)));
     let all = s.show_all_ports;
     vec![
         Block::Group("Startup & background", "", closing),

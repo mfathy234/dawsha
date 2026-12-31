@@ -281,6 +281,11 @@ pub(super) fn setup_tick(app: &mut App) {
                 app.status =
                     "The worktree setup was closed before it finished; the agent did not start."
                         .to_string();
+                super::race::setup_failed(
+                    app,
+                    &run.cwd,
+                    "The worktree setup was closed before it finished.",
+                );
             }
             None => app.setup_runs.push(run),
             Some(pane) => {
@@ -295,8 +300,14 @@ pub(super) fn setup_tick(app: &mut App) {
                     }
                     Some(false) => {
                         app.status = "The worktree setup failed; the agent did not start. Its pane shows the output.".to_string();
+                        let setup = pane.snapshot.session;
+                        super::race::setup_failed(
+                            app,
+                            &run.cwd,
+                            "The worktree setup failed. Its pane shows the output.",
+                        );
                         run.failed = true;
-                        run.ignored_session = Some(pane.snapshot.session);
+                        run.ignored_session = Some(setup);
                         app.setup_runs.push(run);
                     }
                 }

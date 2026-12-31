@@ -1,6 +1,9 @@
 //! Session timeline: parses agent logs into events, searches them, and finds the lines each edit wrote.
 
 pub mod agy;
+pub mod clash;
+pub mod clash_edits;
+pub mod clash_rows;
 pub mod edit_change;
 pub mod edit_locate;
 pub mod log_tail;

@@ -197,6 +197,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
             return Some(Msg::Remote(super::RemoteUiMsg::CancelAsk));
         }
     }
+    if app.day_play.ask_delete {
+        return Some(Msg::Day(super::day::DayMsg::Keep));
+    }
     if app.highlights.ask.is_some() {
         return Some(Msg::Highlight(super::highlights::HighlightMsg::Cancel));
     }
@@ -211,8 +214,14 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.chat.view.large_diagram.is_some() {
         return Some(Msg::ChatView(super::chat_view::ChatViewMsg::DiagramClose));
     }
+    if app.day_play.open {
+        return Some(Msg::Day(super::day::DayMsg::Close));
+    }
     if app.whats_new.is_some() {
         return Some(Msg::WhatsNew(None));
+    }
+    if app.clash.open.is_some() {
+        return Some(Msg::Clash(super::clash::ClashMsg::Close));
     }
     if app.lantern_offer.is_some() {
         return Some(Msg::LanternOffer(super::lantern_offer::OfferMsg::Dismiss));
@@ -287,6 +296,16 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     }
     if app.compare.dialog.is_some() {
         return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
+    }
+    if app.delivery.guide.pick.is_some() {
+        let close = super::delivery_guide::GuideMsg::ClosePick;
+        return Some(Msg::Delivery(crate::delivery_ui::DeliveryMsg::Guide(close)));
+    }
+    if app.races.cleanup.is_some() {
+        return Some(Msg::Race(super::race::RaceMsg::CancelRemove));
+    }
+    if app.races.compare.is_some() {
+        return Some(Msg::Race(super::race::RaceMsg::CloseCompare));
     }
     if super::db::pick_open(app) {
         return Some(Msg::Databases(super::db::DbMsg::Menu(None)));

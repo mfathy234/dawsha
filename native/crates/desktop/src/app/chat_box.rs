@@ -54,6 +54,22 @@ pub enum ComposeMsg {
     CancelPending(u64),
     /// Shows an attached picture large, or closes it.
     View(Option<String>),
+    /// Edit a note attached to one quoted reply.
+    QuoteComment(usize, String),
+    /// Remove one quoted reply from this session's draft.
+    RemoveQuote(usize),
+    /// Return from a quote comment to the message text.
+    QuoteCommentSubmit,
+    /// Open or close the parked message list.
+    ParkedList(bool),
+    /// Restore one parked message by id.
+    ParkedBring(String),
+    /// Ask before removing a parked message.
+    ParkedRemoveAsk(String),
+    /// Confirm or cancel removing the parked message.
+    ParkedRemove(bool),
+    /// Park the current draft or bring back the newest parked one.
+    Park,
 }
 
 pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
@@ -64,6 +80,7 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
         }
         ComposeMsg::Pasted(text) => return pasted(app, text),
         ComposeMsg::Key(key) => return pressed(app, key),
+        ComposeMsg::Park => return super::chat_park::toggle(app),
         ComposeMsg::Stop => return super::chat_view::interrupt(app),
         ComposeMsg::Pick(index) => return pick(app, index),
         ComposeMsg::Files(folder, files) => {
@@ -112,6 +129,40 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
             }
         }
         ComposeMsg::View(path) => app.chat.compose.viewing = path,
+        ComposeMsg::QuoteComment(index, comment) => {
+            if let Some(session) = app.chat.active_session() {
+                if let Some(quotes) = app.chat.quotes.get_mut(&session) {
+                    quotes.comment(index, comment);
+                }
+            }
+        }
+        ComposeMsg::RemoveQuote(index) => {
+            if let Some(session) = app.chat.active_session() {
+                if let Some(quotes) = app.chat.quotes.get_mut(&session) {
+                    quotes.remove(index);
+                }
+            }
+        }
+        ComposeMsg::QuoteCommentSubmit => {
+            app.chat.quote_comment_focused = false;
+            if let Some(session) = app.chat.active_session() {
+                return iced::widget::operation::focus(super::composer_id(session));
+            }
+        }
+        ComposeMsg::ParkedList(open) => {
+            app.chat.parked_open = open;
+            app.chat.parked_remove = None;
+        }
+        ComposeMsg::ParkedBring(id) => return super::chat_park::bring(app, &id),
+        ComposeMsg::ParkedRemoveAsk(id) => app.chat.parked_remove = Some(id),
+        ComposeMsg::ParkedRemove(yes) => {
+            let id = app.chat.parked_remove.take();
+            if yes {
+                if let Some(id) = id {
+                    super::chat_park::remove(app, &id);
+                }
+            }
+        }
         ComposeMsg::CancelPending(id) => app.chat.compose.pending.retain(|p| p.id != id),
     }
     Task::none()

@@ -12,6 +12,7 @@ mod servers;
 
 pub use address::{local_address, Addresses};
 pub use agents::claude;
+pub use args::valid_id;
 pub use run::{Program, Search, Tool};
 pub use servers::{ask, Reply};
 

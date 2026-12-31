@@ -554,6 +554,11 @@ pub const BOX: Icon = line(
 pub const ARROW: Icon = line(14, r#"<path d="M4 12h16M15 7l5 5-5 5"/>"#);
 /// An arrow to the left: the way back.
 pub const ARROW_LEFT: Icon = line(16, r#"<path d="M20 12H4M10 6l-6 6 6 6"/>"#);
+/// A picture taken of a window: a camera.
+pub const CAMERA: Icon = line(
+    16,
+    r#"<path d="M4 8h3.2l1.6-2.5h6.4L16.8 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/>"#,
+);
 /// A window with its title bar.
 pub const WINDOW: Icon = line(
     16,
@@ -577,6 +582,11 @@ pub const NETWORK: Icon = line(
     r#"<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>"#,
 );
 /// A letter: what text looks like.
+/// Two lines and the room between them.
+pub const ROWS: Icon = line(
+    16,
+    r#"<path d="M4 4h16M4 20h16M12 8v8M9.5 10.5L12 8l2.5 2.5M9.5 13.5L12 16l2.5-2.5"/>"#,
+);
 pub const TEXT: Icon = line(16, r#"<path d="M5 7V5h14v2M12 5v14M9 19h6"/>"#);
 /// A speaker.
 pub const SOUND: Icon = line(
@@ -634,6 +644,7 @@ pub const ALL: &[(&str, Icon)] = &[
     ("navWorkshop", NAV_WORKSHOP),
     ("navOrchestrator", NAV_ORCHESTRATOR),
     ("leaf", LEAF),
+    ("camera", CAMERA),
     ("speech", SPEECH),
     ("circleX", CIRCLE_X),
     ("story", STORY),

@@ -42,6 +42,7 @@ const REFUSED: &[(&str, &str)] = &[
     ("triedProjects", "trying the app after a change"),
     ("pullRequests", "pull request merge settings"),
     ("clipboardHistory", "clipboard history"),
+    ("snapWindow", "window pictures"),
 ];
 
 /// Keys of a released file that are read under another name.

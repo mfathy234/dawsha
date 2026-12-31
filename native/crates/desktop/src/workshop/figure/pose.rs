@@ -14,11 +14,16 @@ pub enum Act {
     Bench,
     Cup,
     Talk,
+    Point,
     Ask,
     Sleep,
     Walk,
     /// Seated with nothing to do.
     Rest,
+    /// Seated, with both arms stretched over the head.
+    Stretch,
+    /// Standing, with the right hand up at a board.
+    Reach,
 }
 
 /// What a pose needs to know of the place.
@@ -38,6 +43,10 @@ pub struct Around {
     pub tuck: f32,
     /// Its own offset, so that no two move together.
     pub beat: f32,
+    /// How much it speaks now, when it takes turns with another; none speaks as it likes.
+    pub says: Option<f32>,
+    /// How high the hand reaches at a board.
+    pub reach: f32,
 }
 
 /// Each joint's turn against its parent.
@@ -78,10 +87,20 @@ pub fn solve(body: &Body, act: Act, time: f32, around: &Around) -> Turns {
         Act::Bench => poses::bench(&mut out, &now),
         Act::Cup => poses::cup(&mut out, &now),
         Act::Talk => poses::talk(&mut out, &now),
+        Act::Point => poses::point(&mut out, &now),
         Act::Ask => poses::ask(&mut out, &now),
         Act::Sleep => poses::sleep(&mut out, &now),
         Act::Walk => poses::walk(&mut out, &now),
         Act::Rest => poses::rest(&mut out, &now),
+        Act::Stretch => poses::stretch(&mut out, &now),
+        Act::Reach => poses::reach_up(&mut out, &now),
+    }
+    // The outer half of the fingers bends on as the knuckles do.
+    for (fingers, tips) in [
+        (joint::L_FINGERS, joint::L_TIPS),
+        (joint::R_FINGERS, joint::R_TIPS),
+    ] {
+        out.turn[tips] = Turn::NONE.towards(out.turn[fingers], 0.8);
     }
     out
 }

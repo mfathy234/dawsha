@@ -172,7 +172,8 @@ fn located(app: &mut App, id: &str, old: &str, picked: Option<String>) {
 pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
     if !matches!(
         msg,
-        SidebarMsg::Menu(_)
+        SidebarMsg::Pointer(_)
+            | SidebarMsg::Menu(_)
             | SidebarMsg::Enter(_)
             | SidebarMsg::Leave(_)
             | SidebarMsg::Checked(_)
@@ -188,7 +189,8 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
     // A press elsewhere in the sidebar ends a rename and keeps the name, as leaving the field does.
     if !matches!(
         msg,
-        SidebarMsg::Enter(_)
+        SidebarMsg::Pointer(_)
+            | SidebarMsg::Enter(_)
             | SidebarMsg::Leave(_)
             | SidebarMsg::Checked(_)
             | SidebarMsg::Located(..)
@@ -200,6 +202,7 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
         super::care::finish_rename(app, true);
     }
     match msg {
+        SidebarMsg::Pointer(over) => app.sidebar.over = over,
         SidebarMsg::Filter(text) => {
             app.sidebar.filter = text;
             app.sidebar.scroll = 0.0;
@@ -240,6 +243,14 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
         SidebarMsg::Sort(sort) => super::change_settings(app, |s| s.sidebar.sort = sort),
         SidebarMsg::HideEmpty(hide) => super::change_settings(app, |s| s.sidebar.hide_empty = hide),
         SidebarMsg::Fold(id) => super::change_settings(app, |s| s.sidebar.toggle_fold(&id)),
+        SidebarMsg::FinishedFold(id) => super::change_settings(app, |s| {
+            match s.sidebar.finished_open.iter().position(|open| open == &id) {
+                Some(at) => {
+                    s.sidebar.finished_open.remove(at);
+                }
+                None => s.sidebar.finished_open.push(id),
+            }
+        }),
         SidebarMsg::Quiet(id) => {
             if !app.sidebar.open_quiet.remove(&id) {
                 app.sidebar.open_quiet.insert(id);

@@ -8,12 +8,15 @@ use crate::pane::Kind;
 pub enum Doing {
     #[default]
     Stands,
+    Points,
     Types,
     /// In a huddle: leans in, and now and then says something with its hands.
     Talks,
     /// One hand up.
     Asks,
     Sleeps,
+    /// Seated, with the arms over the head: the work is done.
+    Stretches,
 }
 
 /// One moment of a figure.
@@ -25,6 +28,8 @@ pub struct Pose {
     pub blinks: bool,
     /// Its own clock, in seconds.
     pub time: f32,
+    /// How much it speaks now, when it talks by turns with the one beside it.
+    pub says: Option<f32>,
 }
 
 const CLOUD: [(f32, f32); 9] = [
@@ -235,6 +240,9 @@ fn arms(out: &mut Blocks, at: &Place, limbs: &Limbs, pose: &Pose, step: f32) {
             z = 2.4;
             let down = (pose.time * 17.0 + side * 1.3).sin() > 0.0;
             y += if down { 0.8 } else { -0.3 };
+        } else if pose.doing == Doing::Points && right {
+            z = 4.8;
+            y -= 0.6;
         } else if pose.doing == Doing::Talks {
             z = 1.8;
             if speaks(pose.time) {

@@ -76,6 +76,9 @@ fn identity(app: &App, session: SessionId) -> Option<(String, String)> {
 
 /// Gives the chat of `session` what was kept for its conversation, once the agent has named it.
 pub(super) fn hydrate(app: &mut App, session: SessionId) -> Task<Msg> {
+    if let Some((conversation, _)) = identity(app, session) {
+        super::chat_park::follow(app, session, &conversation);
+    }
     if app.chat.hydrated {
         return Task::none();
     }

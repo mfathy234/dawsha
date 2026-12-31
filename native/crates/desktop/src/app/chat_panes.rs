@@ -109,7 +109,9 @@ fn takes_focus(message: &Msg) -> bool {
         message,
         Msg::ChatScrolled(_)
             | Msg::ChatView(ChatViewMsg::Scrolled { .. } | ChatViewMsg::Revealed(_))
-            | Msg::ChatView(ChatViewMsg::Select(SelectMsg::Drag(_) | SelectMsg::Outside))
+            | Msg::ChatView(ChatViewMsg::Select(
+                SelectMsg::Drag { .. } | SelectMsg::Outside
+            ))
             | Msg::Compose(ComposeMsg::Edit(Action::Scroll { .. }))
     )
 }
@@ -196,6 +198,8 @@ fn places_kept(app: &mut App) -> Task<Msg> {
     let stands = (any && !app.show_settings).then(|| {
         let shown = app.visible().into_iter();
         let shown = shown.map(|(at, _)| app.panes[at].snapshot.session);
+        // A side chat beside a thread, or in its place, draws the thread anew when it opens and closes.
+        let shown = shown.map(|session| (session, app.side_chats.open.contains_key(&session)));
         (app.layout, shown.collect::<Vec<_>>())
     });
     if app.chat.stood == stands {
@@ -203,7 +207,7 @@ fn places_kept(app: &mut App) -> Task<Msg> {
     }
     app.chat.stood = stands;
     let shown = app.chat.stood.iter().flat_map(|(_, shown)| shown.iter());
-    Task::batch(shown.filter_map(|session| {
+    Task::batch(shown.filter_map(|(session, _)| {
         let chat = app.chat.of(*session).filter(|chat| chat.shown)?;
         Some(super::chat_view::back_to_place(*session, &chat.view))
     }))

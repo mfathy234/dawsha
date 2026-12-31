@@ -2,6 +2,7 @@
 //! comment boxes where they belong, and the bar of drafts waiting to be sent.
 
 use super::delivery_review_body::Page;
+use crate::app::delivery_guide::GuideState;
 use crate::app::Msg;
 use crate::delivery_detail::{DetailPane, DetailView};
 use crate::delivery_review::{vote_label, Confirm, ReviewMsg as Rm, Target, SCROLL_ID};
@@ -35,7 +36,13 @@ const NARROW: f32 = 760.0;
 const STACKED: f32 = 840.0;
 const NARROW_FILES_WIDTH: f32 = 230.0;
 
-fn head_row(pane: &DetailPane, look: &Look, width: f32, session: bool) -> Element<'static, Msg> {
+fn head_row(
+    pane: &DetailPane,
+    look: &Look,
+    width: f32,
+    session: bool,
+    guide: &GuideState,
+) -> Element<'static, Msg> {
     let narrow = width < NARROW;
     let stacked = width < STACKED;
     let back = if pane.from_board { "Board" } else { "Reviews" };
@@ -67,6 +74,7 @@ fn head_row(pane: &DetailPane, look: &Look, width: f32, session: bool) -> Elemen
                 )
                 .on_press(delivery(Dm::StartPullRequest)),
             )
+            .push(super::delivery_guide::write_action(guide, pane, look))
             .push(ui::btn(look, Kind::Ghost, "Open in browser").on_press(act(Rm::OpenInBrowser)))
             .push(
                 ui::btn(look, Kind::Ghost, "Comment")
@@ -97,6 +105,7 @@ fn header(
     look: &Look,
     width: f32,
     session: bool,
+    guide: &GuideState,
 ) -> Element<'static, Msg> {
     let place = match pane.provider {
         Some(ProviderKind::Azure) => "Azure DevOps",
@@ -143,7 +152,7 @@ fn header(
         left: ui::tokens::SP1,
         ..Padding::ZERO
     });
-    container(column![head_row(pane, look, width, session), lines].spacing(6))
+    container(column![head_row(pane, look, width, session, guide), lines].spacing(6))
         .padding(Padding {
             top: ui::tokens::SP3,
             right: ui::tokens::SP6,
@@ -155,14 +164,20 @@ fn header(
 
 /// The header's first line alone, where it stands on the loaded page.
 fn top_line(pane: &DetailPane, look: &Look, session: bool) -> Element<'static, Msg> {
-    container(head_row(pane, look, f32::INFINITY, session))
-        .padding(Padding {
-            top: ui::tokens::SP3,
-            right: ui::tokens::SP6,
-            bottom: ui::tokens::SP3,
-            left: ui::tokens::SP5,
-        })
-        .into()
+    container(head_row(
+        pane,
+        look,
+        f32::INFINITY,
+        session,
+        &GuideState::default(),
+    ))
+    .padding(Padding {
+        top: ui::tokens::SP3,
+        right: ui::tokens::SP6,
+        bottom: ui::tokens::SP3,
+        left: ui::tokens::SP5,
+    })
+    .into()
 }
 
 /// The open threads with a comment on this file.
@@ -237,29 +252,32 @@ fn body<'a>(
     view: &'a DetailView,
     page: &Page<'a>,
     look: Look,
-    narrow: bool,
+    width: f32,
 ) -> Element<'a, Msg> {
-    let main = column![page.conversation(), ui::seam(&look), page.diff()];
+    let main = if page.guide_step.is_some() {
+        column![page.diff()]
+    } else {
+        column![page.conversation(), ui::seam(&look), page.diff()]
+    };
     let mut right = column![ui::scroll_named(&look, SCROLL_ID, main)];
     if let Some(bar) = draft_bar(pane, &look) {
         right = right.push(bar);
     }
-    row![
-        files(
-            view,
-            &pane.selected,
-            &look,
-            if narrow {
-                NARROW_FILES_WIDTH
-            } else {
-                FILES_WIDTH
-            },
-        ),
-        ui::seam_v(&look),
-        right.width(Length::Fill),
-    ]
-    .height(Length::Fill)
-    .into()
+    let left_width = if width < NARROW {
+        NARROW_FILES_WIDTH
+    } else {
+        FILES_WIDTH
+    };
+    let left = super::delivery_guide::panel(
+        &page.state.guide,
+        view,
+        &look,
+        left_width,
+        files(view, &pane.selected, &look, left_width),
+    );
+    row![left, ui::seam_v(&look), right.width(Length::Fill)]
+        .height(Length::Fill)
+        .into()
 }
 
 /// The review page of the open pull request.
@@ -276,13 +294,18 @@ pub(super) fn page<'a>(
                 view,
                 state,
                 look: *look,
+                guide_step: state
+                    .guide
+                    .shown
+                    .then(|| state.guide.saved.as_ref()?.steps.get(state.guide.step))
+                    .flatten(),
             };
             let look = *look;
             responsive(move |size| {
                 column![
-                    header(pane, view, &look, size.width, session),
+                    header(pane, view, &look, size.width, session, &page.state.guide),
                     ui::seam(&look),
-                    body(pane, view, &page, look, size.width < NARROW),
+                    body(pane, view, &page, look, size.width),
                 ]
                 .into()
             })

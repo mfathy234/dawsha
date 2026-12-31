@@ -7,7 +7,7 @@ use crate::delivery_detail::FileView;
 use crate::delivery_review::{split_rows, DiffLine, LineKind, ReviewMsg as Rm, SplitSide, Target};
 use crate::ui::{self, Ink, Role};
 use dawsha_devops::model::LineAnchor;
-use iced::widget::{column, container, responsive, row, Space};
+use iced::widget::{column, container, responsive, row, Id, Space};
 use iced::{Element, Length, Padding};
 
 /// How far a card sits in from the diff's left edge, under the unified code and in the split view.
@@ -27,7 +27,7 @@ fn path_words<'a>(look: &ui::Look, path: String) -> Element<'a, Msg> {
         };
         container(words)
             .width(Length::Fill)
-            .align_x(iced::alignment::Horizontal::Right)
+            .center_y(Length::Fill)
             .into()
     })
     .height(Length::Shrink)
@@ -35,19 +35,24 @@ fn path_words<'a>(look: &ui::Look, path: String) -> Element<'a, Msg> {
 }
 
 impl<'a> Page<'a> {
-    fn title_bar(&self, path: &str) -> Element<'a, Msg> {
+    /// A file's path, and over the first one the choice of layout for them all.
+    fn title_bar(&self, path: &str, first: bool) -> Element<'a, Msg> {
         let look = &self.look;
         let split = self.state.review_split;
-        let layouts = ui::flat_choices(
-            look,
-            ui::tokens::H_SM,
-            vec![
-                ("Unified", !split, act(Rm::Split(false))),
-                ("Side by side", split, act(Rm::Split(true))),
-            ],
-        );
+        let layouts = first.then(|| {
+            ui::flat_choices(
+                look,
+                ui::tokens::H_SM,
+                vec![
+                    ("Unified", !split, act(Rm::Split(false))),
+                    ("Side by side", split, act(Rm::Split(true))),
+                ],
+            )
+        });
         container(
-            row![path_words(look, path.to_string()), layouts,]
+            row![path_words(look, path.to_string())]
+                .push(layouts)
+                .height(Length::Fixed(ui::tokens::H_SM))
                 .spacing(ui::tokens::SP3)
                 .align_y(iced::Alignment::Center),
         )
@@ -114,7 +119,42 @@ impl<'a> Page<'a> {
                 out.extend(self.composer(&Target::Line(anchor)));
             }
         }
+        if let Some(remark) = self.guide_remark(path, line) {
+            out.push(remark);
+        }
         out
+    }
+
+    fn guide_remark(&self, path: &str, line: &DiffLine) -> Option<Element<'a, Msg>> {
+        let number = line.new?;
+        let remark = super::delivery_guide::diff_scope(&self.view.files, self.guide_step?)
+            .remarks
+            .iter()
+            .find_map(|file| {
+                (file.path == path && file.start == number)
+                    .then_some(file.remark.as_deref())
+                    .flatten()
+            })?;
+        let body = column![
+            ui::line(&self.look, Role::CardTitle, Ink::Text2, "Guide"),
+            ui::t(&self.look, Role::Body, remark.to_string()),
+        ]
+        .spacing(ui::tokens::SP_H);
+        Some(ui::thread_card(&self.look, false, body))
+    }
+
+    fn first_guide_line(&self, path: &str, line: &DiffLine) -> bool {
+        let Some(step) = self.guide_step else {
+            return false;
+        };
+        let Some(first) = step.files.first() else {
+            return false;
+        };
+        first.path == path && line.new == Some(first.start)
+    }
+
+    fn guide_target(&self) -> Id {
+        Id::from(format!("review-guide-step-{}", self.state.guide.step))
     }
 
     fn inset(cards: Vec<Element<'a, Msg>>, left: f32) -> Option<Element<'a, Msg>> {
@@ -137,13 +177,18 @@ impl<'a> Page<'a> {
     fn unified(&self, file: &'a FileView, lines: &'a [DiffLine]) -> Vec<Element<'a, Msg>> {
         let mut out = Vec::new();
         for line in lines {
-            out.push(ui::diff_line(
+            let row = ui::diff_line(
                 &self.look,
                 self.code(line, None),
                 line.old,
                 line.new,
                 self.comment(line, None, &file.path),
-            ));
+            );
+            if self.first_guide_line(&file.path, line) {
+                out.push(container(row).id(self.guide_target()).into());
+            } else {
+                out.push(row);
+            }
             out.extend(Self::inset(self.under(&file.path, line), UNIFIED_INSET));
         }
         out
@@ -174,11 +219,18 @@ impl<'a> Page<'a> {
         let mut out = Vec::new();
         for pair in split_rows(hunk) {
             let (left, right) = (pair.left, pair.right);
-            out.push(ui::diff_pair(
+            let both = ui::diff_pair(
                 &self.look,
                 self.side(&file.path, left, right, true),
                 self.side(&file.path, right, left, false),
-            ));
+            );
+            if left.is_some_and(|side| self.first_guide_line(&file.path, side.line))
+                || right.is_some_and(|side| self.first_guide_line(&file.path, side.line))
+            {
+                out.push(container(both).id(self.guide_target()).into());
+            } else {
+                out.push(both);
+            }
             let mut cards = Vec::new();
             if let Some(left) = left.filter(|side| side.line.kind == LineKind::Removed) {
                 cards.extend(self.under(&file.path, left.line));
@@ -193,19 +245,41 @@ impl<'a> Page<'a> {
 
     pub(super) fn diff(&self) -> Element<'a, Msg> {
         let look = &self.look;
+        let view: &'a crate::delivery_detail::DetailView = self.view;
+        let files: Vec<&'a FileView> = match self.guide_step {
+            Some(step) => super::delivery_guide::diff_scope(&view.files, step).files,
+            None => view
+                .files
+                .iter()
+                .find(|file| file.path == self.pane.selected)
+                .into_iter()
+                .collect(),
+        };
+        if files.is_empty() {
+            let words = if self.guide_step.is_some() {
+                "No guide files match this pull request."
+            } else {
+                "Pick a file to see its changes"
+            };
+            return container(ui::line(look, Role::Body, Ink::Text3, words))
+                .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP4]))
+                .into();
+        }
+        let mut out = column![];
+        for (index, file) in files.into_iter().enumerate() {
+            out = out.push(self.file_diff(file, index == 0));
+        }
+        out.push(Space::new().height(Length::Fixed(ui::tokens::SP6)))
+            .into()
+    }
+
+    fn file_diff(&self, file: &'a FileView, first: bool) -> Element<'a, Msg> {
+        let look = &self.look;
         let note = |words: &'static str| {
             container(ui::line(look, Role::Body, Ink::Text3, words))
                 .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP4]))
         };
-        let view: &'a crate::delivery_detail::DetailView = self.view;
-        let Some(file) = view
-            .files
-            .iter()
-            .find(|file| file.path == self.pane.selected)
-        else {
-            return note("Pick a file to see its changes").into();
-        };
-        let mut out = column![self.title_bar(&file.path), ui::seam(look)];
+        let mut out = column![self.title_bar(&file.path, first), ui::seam(look)];
         if file.too_large {
             out = out.push(note(
                 "This file is too big to show here. Open it in the browser to see it.",
@@ -232,7 +306,6 @@ impl<'a> Page<'a> {
             };
             out = out.push(column(rows));
         }
-        out.push(Space::new().height(Length::Fixed(ui::tokens::SP6)))
-            .into()
+        out.into()
     }
 }

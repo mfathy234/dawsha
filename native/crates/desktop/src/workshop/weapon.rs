@@ -3,6 +3,7 @@
 
 use super::blocks::{Blocks, Place, Size};
 use super::camera::{Camera, Sight};
+use std::f32::consts::FRAC_PI_4;
 
 /// How long a blow takes, and when in it the toy lands; the same for a shot, which leaves at once.
 const BLOW: (f32, f32) = (0.42, 0.15);
@@ -13,17 +14,24 @@ const PUFF: f32 = 0.07;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Toy {
     #[default]
-    Hammer,
+    Bat,
     Slipper,
     Pistol,
 }
 
-const HAMMER: [(Size, u32); 5] = [
-    ([-0.6, -6.0, -0.6, 1.2, 11.0, 1.2], 0xe8_b04a),
-    ([-1.9, 3.6, -3.4, 3.8, 3.8, 6.8], 0xe0_4b3c),
-    ([-2.2, 3.3, -4.6, 4.4, 4.4, 1.4], 0xff_d166),
-    ([-2.2, 3.3, 3.2, 4.4, 4.4, 1.4], 0xff_d166),
-    ([-1.0, -6.2, -1.0, 2.0, 1.4, 2.0], 0xe0_4b3c),
+/// A wooden bat, from its knob up to the round end. Each slab is drawn again an eighth of a turn round, so it is no box.
+const BAT: [(Size, u32); 11] = [
+    ([-0.95, -7.0, -0.95, 1.9, 0.9, 1.9], 0xb0_7a44),
+    ([-0.55, -6.1, -0.55, 1.1, 1.3, 1.1], 0x2a_2d34),
+    ([-0.6, -4.8, -0.6, 1.2, 1.3, 1.2], 0x34_3842),
+    ([-0.55, -3.5, -0.55, 1.1, 1.3, 1.1], 0x2a_2d34),
+    ([-0.6, -2.2, -0.6, 1.2, 1.9, 1.2], 0xd6_a262),
+    ([-0.8, -0.3, -0.8, 1.6, 1.7, 1.6], 0xd9_a668),
+    ([-1.05, 1.4, -1.05, 2.1, 1.7, 2.1], 0xdc_aa6d),
+    ([-1.3, 3.1, -1.3, 2.6, 0.5, 2.6], 0xc2_3f34),
+    ([-1.35, 3.6, -1.35, 2.7, 5.6, 2.7], 0xdf_ae72),
+    ([-1.2, 9.2, -1.2, 2.4, 0.5, 2.4], 0xd9_a668),
+    ([-0.85, 9.7, -0.85, 1.7, 0.3, 1.7], 0xd0_9a5a),
 ];
 const SLIPPER: [(Size, u32); 5] = [
     ([-1.9, -5.0, -0.5, 3.8, 11.6, 1.0], 0x2f_9e8f),
@@ -64,9 +72,9 @@ impl Weapon {
 
     pub fn swap(&mut self) {
         self.toy = match self.toy {
-            Toy::Hammer => Toy::Slipper,
+            Toy::Bat => Toy::Slipper,
             Toy::Slipper => Toy::Pistol,
-            Toy::Pistol => Toy::Hammer,
+            Toy::Pistol => Toy::Bat,
         };
         self.swing = None;
     }
@@ -123,12 +131,15 @@ impl Weapon {
             .nodding(-0.25 - down * 1.25)
             .leaning(-0.16 + down * 0.4)
             .sized(0.105);
-        let blocks = if self.toy == Toy::Hammer {
-            HAMMER
-        } else {
-            SLIPPER
-        };
-        for (size, color) in blocks {
+        if self.toy == Toy::Bat {
+            let round = hand.turned(FRAC_PI_4);
+            for (size, color) in BAT {
+                out.solid(&hand, size, color);
+                out.solid(&round, size, color);
+            }
+            return;
+        }
+        for (size, color) in SLIPPER {
             out.solid(&hand, size, color);
         }
     }

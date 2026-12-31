@@ -31,13 +31,16 @@ mod chat_picker;
 mod chat_strip;
 mod chat_thread;
 mod chat_turns;
+mod clash;
 mod clips;
 pub(crate) mod companion;
 mod compare;
 pub mod connected_accounts;
+mod day;
 mod db;
 mod db_beside;
 pub mod delivery;
+mod delivery_guide;
 mod delivery_pr_tool;
 mod delivery_review;
 mod delivery_review_body;
@@ -158,6 +161,7 @@ mod pip_over;
 mod plan_dialog;
 mod pr_watch;
 pub(crate) mod presets;
+mod race;
 mod release_notes;
 mod replay;
 mod restore;
@@ -180,6 +184,7 @@ mod services_table;
 mod services_toolbar;
 mod session_timeline;
 mod sessions;
+mod side_chat;
 mod slow;
 mod start_chat;
 mod start_guide;
@@ -218,7 +223,9 @@ mod work;
 mod work_releases;
 mod work_releases_cards;
 mod workshop;
+mod workshop_flat;
 mod workshop_peek;
+mod workshop_plan;
 pub(crate) mod workshop_review;
 
 mod work_rows;
@@ -402,6 +409,8 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(limits.map(|(_, plan)| dialogs::recording_limit_dialog(plan, p)));
     let guide = app.settings_screen.typed.guide;
     slots.push(guide.map(|starter| start_guide::setup_guide(app, starter, p)));
+    slots.push(day::layer(app, p));
+    slots.push(day::delete_dialog(app, p));
     slots.push(whats_new::dialog(app, p));
     slots.push(lantern_offer::dialog(app, p));
     slots.push(lantern_offer::bar(app, p));
@@ -545,6 +554,10 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(chat_head::dialogs(app, p));
     slots.push(merge_back::layer(app, p));
     slots.push(compare::layer(app, p));
+    slots.push(race::layer(app, p));
+    slots.push(delivery_guide::pick_layer(app, p));
+    slots.push(clash::layer(app, p));
+    slots.push(chat_box::parked_dialog(app, &crate::ui::Look::new(p)));
     slots.push(group(rewind::layers(app, p)));
     slots.push(nudge_toast(app, p).and_then(|toast| notice(app, toast)));
     slots.push(reopen_toast(app, p).and_then(|toast| notice(app, toast)));
@@ -1573,7 +1586,9 @@ fn pane_view<'a>(
     let focused = i == app.focused && !crate::app::db::beside::has_keys(app);
     let header = pane_head::pane_header(app, pane, i, rect, p);
     let look = crate::ui::Look::new(p);
-    let mut body = pane_body(app, pane, i, p);
+    let mut body = side_chat::beside(app, pane.snapshot.session, rect.size(), &look, || {
+        pane_body(app, pane, i, p)
+    });
     if let Some(bar) = pane_tabs::bar(app, i, rect, &look) {
         body = column![bar, body].into();
     }

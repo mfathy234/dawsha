@@ -346,11 +346,18 @@ fn a_selection_through_rows_that_are_not_built_copies_whole() {
     latest(&mut screen, &mut app);
     let pos = |row, at| Pos { row, part: 0, at };
     let press = SelectMsg::Press {
+        at: iced::Point::ORIGIN,
         from: pos(9, 0),
         to: pos(9, 0),
         shift: false,
     };
-    for message in [press, SelectMsg::Drag(pos(ROWS - 3, 10))] {
+    for message in [
+        press,
+        SelectMsg::Drag {
+            to: pos(ROWS - 3, 10),
+            at: iced::Point::ORIGIN,
+        },
+    ] {
         let _ = update(&mut app, Msg::ChatView(ChatViewMsg::Select(message)));
     }
     screen.settle(&mut app);

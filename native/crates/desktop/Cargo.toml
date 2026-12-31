@@ -60,6 +60,7 @@ interprocess = "2.4"
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+toml_edit = "0.22"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 sha2 = "0.10"
 trash = "5"

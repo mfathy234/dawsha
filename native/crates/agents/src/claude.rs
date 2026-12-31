@@ -25,6 +25,20 @@ pub fn session_id(file_name: &str) -> Option<String> {
     ok.then(|| stem.to_string())
 }
 
+/// Whether a session file is a copy that ran without a window: a fork of another conversation whose newest records
+/// come from a hidden process. Such a copy answers one side question and is not a session to go back to.
+pub fn is_headless_copy(head: &str, tail: &str) -> bool {
+    let forked = head
+        .lines()
+        .take(40)
+        .any(|line| line.contains(r#""type":"derived-from""#) && line.contains(r#""via":"fork""#));
+    let newest = tail
+        .lines()
+        .rev()
+        .find(|line| line.contains(r#""entrypoint":""#));
+    forked && newest.is_some_and(|line| line.contains(r#""entrypoint":"sdk-cli""#))
+}
+
 /// Extracts and tidies the session title from head and tail segments of a JSONL file: a title
 /// the user set, else one Claude generated, else the first real prompt (head only).
 pub fn session_title(head: &str, tail: &str) -> Option<String> {
@@ -224,5 +238,20 @@ fn prompt_text(record: &Value) -> Option<String> {
         Some(real)
     } else {
         Some(text.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_headless_copy;
+
+    #[test]
+    fn only_a_fork_that_ran_hidden_is_a_copy() {
+        let fork = r#"{"type":"derived-from","sessions":[{"id":"a","via":"fork"}]}"#;
+        let hidden = r#"{"type":"assistant","entrypoint":"sdk-cli"}"#;
+        let shown = r#"{"type":"assistant","entrypoint":"cli"}"#;
+        assert!(is_headless_copy(fork, &format!("{shown}\n{hidden}")));
+        assert!(!is_headless_copy(fork, &format!("{hidden}\n{shown}")));
+        assert!(!is_headless_copy("", hidden));
     }
 }

@@ -1,7 +1,7 @@
 use super::building::{shell, Made, Plan, CORRIDOR, DESK_X};
 use super::facts::{Room, ROOMS};
 use super::looks::style;
-use super::{Choices, Decor, Light, Scenery};
+use super::{Choices, Decor, Light, Mode, Scenery};
 use crate::settings::{parse, to_json, Settings};
 
 #[test]
@@ -9,6 +9,7 @@ fn saved_choices_come_back_and_unknown_ones_fall_back() {
     for decor in Decor::ALL {
         for (scenery, light) in Scenery::ALL.into_iter().zip(Light::ALL.into_iter().cycle()) {
             let workshop = Choices {
+                view: Mode::Flat,
                 decor,
                 scenery,
                 light,
@@ -20,9 +21,14 @@ fn saved_choices_come_back_and_unknown_ones_fall_back() {
             assert_eq!(parse(&saved).0.workshop, workshop);
         }
     }
-    let odd = r#"{"workshopLook":"castle","workshopScenery":7,"workshopLight":"Night"}"#;
+    let odd = r#"{"workshopView":"iso","workshopLook":"castle","workshopScenery":7,"workshopLight":"Night"}"#;
     assert_eq!(parse(odd).0.workshop, Choices::default());
-    for key in ["workshopLook", "workshopScenery", "workshopLight"] {
+    for key in [
+        "workshopView",
+        "workshopLook",
+        "workshopScenery",
+        "workshopLight",
+    ] {
         assert!(crate::settings_transfer::KEYS.contains(&key));
     }
 }

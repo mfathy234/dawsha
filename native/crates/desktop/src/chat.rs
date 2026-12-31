@@ -193,6 +193,18 @@ pub struct ChatState {
     pub handover_file: Option<PathBuf>,
     /// Validated image attachments for the next message.
     pub attachments: Vec<ChatAttachment>,
+    /// Quoted replies and comments kept with each session's draft.
+    pub quotes: HashMap<SessionId, crate::quotes::QuoteList>,
+    /// The messages put aside in each session.
+    pub parked: HashMap<SessionId, crate::app::chat_park::Shelf>,
+    /// Whether the parked list is open above the message box.
+    pub parked_open: bool,
+    /// The parked message awaiting removal confirmation.
+    pub parked_remove: Option<String>,
+    /// A quote comment field has the keyboard focus.
+    pub quote_comment_focused: bool,
+    /// Pictures captured for a session while another session had the composer.
+    pub snap_attachments: HashMap<SessionId, Vec<ChatAttachment>>,
     /// The image shown in the large view, if one is open.
     pub lightbox: Option<ChatLightbox>,
     /// Cached transcript image handles keyed by session, turn and image index.
@@ -353,6 +365,7 @@ impl ChatState {
         self.error = None;
         self.handover_file = None;
         self.attachments.clear();
+        self.attachments = self.snap_attachments.remove(&session).unwrap_or_default();
         self.attachment_request = self.attachment_request.saturating_add(1);
         self.switching = false;
         self.switch_request = self.switch_request.saturating_add(1);
@@ -391,6 +404,7 @@ impl ChatState {
         self.error = None;
         self.handover_file = None;
         self.attachments.clear();
+        self.attachments = self.snap_attachments.remove(&session).unwrap_or_default();
         self.attachment_request = self.attachment_request.saturating_add(1);
     }
 

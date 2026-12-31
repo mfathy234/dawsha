@@ -2,6 +2,7 @@
 
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
+use crate::app::day::DayMsg;
 use crate::app::files::breakpoints::BreakpointMsg;
 use crate::app::files::editor_actions::EditorMsg;
 use crate::app::files::preview::PreviewMsg;
@@ -344,6 +345,7 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         ))],
         "view.brief" => vec![Msg::SetLayout(Layout::TeamBoard)],
         "app.whats-new" => vec![Msg::WhatsNew(Some(false))],
+        "day.play" => vec![Msg::Day(DayMsg::Open)],
         "session.broadcast" => vec![Msg::Sidebar(SidebarMsg::Broadcast(
             crate::app::broadcast::BroadcastMsg::Open(None),
         ))],

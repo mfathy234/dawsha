@@ -4,13 +4,13 @@ use crate::{Maker, Model};
 const LONGEST_ID: usize = 200;
 
 /// Whether a word that came from another program can stand as an argument.
-pub(crate) fn valid_id(id: &str) -> bool {
+pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= LONGEST_ID
         && !id.starts_with('-')
         && id
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "._-:/@+".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "._-:/@+[]".contains(c))
 }
 
 /// The level Antigravity is started with when the person picked none it has.

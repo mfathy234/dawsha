@@ -377,6 +377,92 @@ pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
     )
 }
 
+/// Keeps a captured picture with the session that requested it.
+pub(super) fn snap_captured(app: &mut App, session: SessionId, path: PathBuf) -> Task<Msg> {
+    let Some(pane) = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+    else {
+        app.status = "The session for that picture is no longer here.".into();
+        return snap_notice(app, app.status.clone(), Some(session));
+    };
+    let Some(folder) = pane.launch.as_ref().map(|launch| launch.cwd.clone()) else {
+        app.status = "The project folder is not ready for image attachments.".into();
+        return snap_notice(app, app.status.clone(), Some(session));
+    };
+    crate::work::perform(
+        async move { check_image_attachment(&folder, &path) },
+        move |result| Msg::SnapChatImagePicked(session, result),
+    )
+}
+
+pub(super) fn snap_image_picked(
+    app: &mut App,
+    session: SessionId,
+    result: Result<crate::chat::ChatAttachment, String>,
+) -> Task<Msg> {
+    let attachment = match result {
+        Ok(attachment) => attachment,
+        Err(why) => {
+            app.status = why;
+            return snap_notice(app, app.status.clone(), Some(session));
+        }
+    };
+    if app.chat.active_session() == Some(session) {
+        if app.chat.attachments.len() >= ATTACHMENTS_MAX {
+            app.chat.error = Some("Chat can attach up to 20 files at a time.".into());
+            app.status = "Chat can attach up to 20 files at a time.".into();
+            return snap_notice(app, app.status.clone(), Some(session));
+        } else if !app
+            .chat
+            .attachments
+            .iter()
+            .any(|current| current.path == attachment.path)
+        {
+            app.chat.attachments.push(attachment);
+        }
+    } else {
+        let pending = app.chat.snap_attachments.entry(session).or_default();
+        if pending.len() >= ATTACHMENTS_MAX {
+            app.status = "Chat can attach up to 20 files at a time.".into();
+            return snap_notice(app, app.status.clone(), Some(session));
+        } else if !pending
+            .iter()
+            .any(|current| current.path == attachment.path)
+        {
+            pending.push(attachment);
+        }
+    }
+    let title = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+        .map_or_else(|| "session".to_owned(), |pane| pane.name.clone());
+    app.status = format!("Picture added to {title}");
+    snap_notice(app, app.status.clone(), Some(session))
+}
+
+/// Shows a quiet Windows notice without taking focus from the program that was captured.
+pub(super) fn snap_notice(_app: &App, message: String, session: Option<SessionId>) -> Task<Msg> {
+    let id = session.map_or(0, |session| session.0);
+    crate::work::perform(
+        async move {
+            crate::notify_toast::show(
+                &dawsha_system::NotificationText {
+                    title: "Dawsha".into(),
+                    body: message,
+                    attribution: String::new(),
+                },
+                true,
+                id,
+                None,
+            )
+        },
+        Msg::Notified,
+    )
+}
+
 /// Reads clipboard image data on a worker, then sends the saved image through normal attachment checks.
 pub(super) fn paste_image() -> Task<Msg> {
     crate::work::perform(
@@ -566,6 +652,38 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         }
         text.push(' ');
     }
+    let quote_items = app
+        .chat
+        .quotes
+        .get(&session)
+        .map_or(&[][..], |quotes| quotes.items.as_slice());
+    let quoted = if quote_items.is_empty() {
+        String::new()
+    } else {
+        match crate::quotes::message(quote_items) {
+            Ok(message) => message,
+            Err(error) => {
+                app.chat.error = Some(error.into());
+                return Task::none();
+            }
+        }
+    };
+    if !quote_items.is_empty()
+        && app.chat.draft.trim().is_empty()
+        && app.chat.attachments.is_empty()
+        && !quote_items
+            .iter()
+            .any(|quote| !quote.comment.trim().is_empty())
+    {
+        app.chat.error = Some("Add a comment before sending quotes on their own.".into());
+        return Task::none();
+    }
+    if !quoted.is_empty() {
+        text.push_str(&quoted);
+        if !app.chat.draft.trim().is_empty() {
+            text.push_str("\n\n");
+        }
+    }
     text.push_str(&app.chat.draft);
     if composer_bytes(&text).is_none() {
         return Task::none();
@@ -573,9 +691,19 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     let working =
         app.chat.compose.screen.working && !app.chat.draft.trim_start().starts_with(['/', '!']);
     let sent = app.chat.draft.clone();
+    let sent = if quoted.is_empty() {
+        sent
+    } else if sent.trim().is_empty() {
+        quoted
+    } else {
+        format!("{quoted}\n\n{sent}")
+    };
     app.chat.compose.remember(session, &sent);
     app.chat.set_draft("");
     let attachments = std::mem::take(&mut app.chat.attachments);
+    if let Some(quotes) = app.chat.quotes.get_mut(&session) {
+        quotes.clear();
+    }
     app.chat.error = None;
     if let Some(to) = other {
         return super::chat_switch::hold(app, to, text, sent, attachments, false);

@@ -187,6 +187,17 @@ fn agent_status_travels_with_an_export_but_never_turns_control_on() {
 }
 
 #[test]
+fn window_picture_setting_never_turns_on_from_an_import() {
+    let folder = temp_folder();
+    let path = folder.join("snap-window.json");
+    fs::write(&path, r#"{"app":"dawsha","kind":"settings-export","version":1,"data":{"snapWindow":true,"snapWindowKey":"Ctrl+Alt+S"}}"#)
+        .expect("written");
+    let preview = read_import(&path, &Settings::default()).expect("valid");
+    let merged = apply_import(&Settings::default(), &preview).expect("applies");
+    assert!(!merged.snap_window);
+}
+
+#[test]
 fn an_import_with_agent_switches_that_are_not_booleans_is_refused() {
     let folder = temp_folder();
     let path = folder.join("bad-agents.json");

@@ -2,6 +2,7 @@
 
 use super::building::{Plan, CORRIDOR, LOWER, SEAT};
 use super::facts::{Room, Who, Worker};
+use super::leisure::{beside, said, window, Chat, CHATS, GAZES, SIDE_BY_SIDE, STRETCH};
 use super::math::V3;
 use super::office::DOOR;
 use super::people::{Doing, Pose};
@@ -79,6 +80,8 @@ enum Stay {
     Office(usize, usize),
     /// On the step there: it is its turn.
     Step,
+    /// Before the glass of the corridor, looking out.
+    Window,
 }
 
 impl Stay {
@@ -111,6 +114,9 @@ pub struct Man {
     notes: usize,
     /// Seconds since it began to write its last note.
     pub note: Option<f32>,
+    /// Seconds since it began to stretch, in the looks with people.
+    pub stretch: Option<f32>,
+    chat: Option<Chat>,
 }
 
 impl Man {
@@ -150,10 +156,12 @@ impl Man {
 
     /// Where it looks when it stands: those with a cup half to each other.
     fn front(&self) -> f32 {
-        match self.stay {
-            Stay::Tea(at) if at % 2 == 0 => 0.75,
-            Stay::Tea(_) => -0.75,
-            Stay::Office(..) | Stay::Step => -FRAC_PI_2,
+        match (self.stay, self.chat) {
+            // Two who talk turn to each other.
+            (Stay::Tea(_), Some(chat)) => chat.side * 1.25,
+            (Stay::Tea(at), None) if at % 2 == 0 => 0.75,
+            (Stay::Tea(_), None) => -0.75,
+            (Stay::Office(..) | Stay::Step, _) => -FRAC_PI_2,
             _ => 0.0,
         }
     }
@@ -175,15 +183,22 @@ impl Man {
             flight: None,
             notes: worker.notes,
             note: None,
+            stretch: None,
+            chat: None,
         };
         man.walk.heading = man.front();
         man
     }
 
     /// Takes over what its session did since the last look, and starts what shows it.
-    fn notice(&mut self, worker: &Worker, still: bool, now: Instant) {
+    /// `tall` is whether they are people, who stretch when the work is done.
+    fn notice(&mut self, worker: &Worker, (still, tall): (bool, bool), now: Instant) {
         if worker.state == State::Done && self.state != State::Done && !still {
             self.party = Some(0.0);
+            self.stretch = (tall && self.seated).then_some(0.0);
+        }
+        if worker.state != State::Done {
+            self.stretch = None;
         }
         if worker.done > self.done && worker.total > 0 && !still {
             self.flight = Some(0.0);
@@ -204,7 +219,7 @@ impl Man {
         };
         self.tea = match self.stay {
             Stay::Tea(at) => Some(at),
-            Stay::Office(..) | Stay::Step => self.tea,
+            Stay::Office(..) | Stay::Step | Stay::Window => self.tea,
             Stay::Desk | Stay::Table => None,
         };
     }
@@ -214,6 +229,10 @@ impl Man {
         self.party = on(self.party, PARTY);
         self.flight = on(self.flight, FLIGHT);
         self.note = on(self.note, NOTE);
+        self.stretch = on(self.stretch, STRETCH);
+        if let Some(chat) = &mut self.chat {
+            chat.since += dt;
+        }
     }
 }
 
@@ -230,6 +249,8 @@ pub struct Crew {
     /// Whether they are people, as tall as the person who walks in.
     pub tall: bool,
     opened: bool,
+    /// Who looks out of the window: one at a time.
+    gazer: Option<u64>,
 }
 
 /// A helper on the way to the office, in it or on the way back.
@@ -259,7 +280,7 @@ impl Crew {
     }
 
     /// The place at the cart it keeps, or the first free one. None when it stays at the desk.
-    fn tea(&self, worker: &Worker, now: Instant) -> Option<usize> {
+    fn tea(&self, worker: &Worker, still: bool, now: Instant) -> Option<usize> {
         let rests = worker.rests() && !worker.limited && !worker.kept;
         let man = self.men.get(&worker.id);
         let long = match man.map(|man| man.idle) {
@@ -276,7 +297,58 @@ impl Crew {
             let there = |(id, man): (&u64, &Man)| *id != worker.id && man.tea == Some(*at);
             self.men.iter().any(there)
         };
-        held.or_else(|| (0..AT_TEA).find(|at| !taken(at)))
+        let order = if self.tall && !still {
+            SIDE_BY_SIDE
+        } else {
+            std::array::from_fn(|at| at)
+        };
+        held.or_else(|| order.into_iter().find(|at| !taken(at)))
+    }
+
+    /// Whether it goes to the window from its place `at` the cart: after a long rest, with nobody beside it to talk
+    /// to, and while nobody else stands there.
+    fn gazes(&self, worker: &Worker, at: usize, still: bool, now: Instant) -> bool {
+        if !self.tall || still || self.gazer.is_some_and(|id| id != worker.id) {
+            return false;
+        }
+        let Some(man) = self.men.get(&worker.id) else {
+            return false;
+        };
+        let there = man.stay == Stay::Window || (man.stay == Stay::Tea(at) && !man.walks());
+        let long = man
+            .idle
+            .is_some_and(|since| now.saturating_duration_since(since) >= GAZES);
+        let alone = beside(at).is_none_or(|other| {
+            let stands = |(id, man): (&u64, &Man)| *id != worker.id && man.tea == Some(other);
+            !self.men.iter().any(stands)
+        });
+        there && long && alone
+    }
+
+    /// Lets two who stand side by side at the cart talk, and ends it when one of them goes.
+    fn pair_up(&mut self, still: bool) {
+        let stands = |man: &Man| match man.stay {
+            Stay::Tea(at) if !man.walks() => Some(at),
+            _ => None,
+        };
+        let lively = self.tall && !still;
+        let men = self.men.iter();
+        let at_cart: HashMap<usize, (u64, f32)> = men
+            .filter_map(|(id, man)| Some((stands(man)?, (*id, man.walk.x))))
+            .collect();
+        for (id, man) in &mut self.men {
+            let other = stands(man).and_then(beside);
+            let other = other.and_then(|at| at_cart.get(&at)).filter(|_| lively);
+            man.chat = match (other, man.chat) {
+                (Some(_), Some(chat)) => Some(chat),
+                (Some((other, x)), None) => Some(Chat {
+                    since: 0.0,
+                    side: (x - man.walk.x).signum(),
+                    first: id < other,
+                }),
+                (None, _) => None,
+            };
+        }
     }
 
     /// Whether it belongs at the table with its helpers.
@@ -379,12 +451,22 @@ impl Crew {
         still: bool,
         now: Instant,
     ) {
-        let tea = self.tea(worker, now);
+        let tea = self.tea(worker, still, now);
         let stay = match self.call(worker.id) {
             Some(stay) => stay,
             None if self.huddles(worker, now) => Stay::Table,
-            None => tea.map_or(Stay::Desk, Stay::Tea),
+            None => match tea {
+                Some(at) if self.gazes(worker, at, still, now) => Stay::Window,
+                Some(at) => Stay::Tea(at),
+                None => Stay::Desk,
+            },
         };
+        if stay == Stay::Window {
+            self.gazer = Some(worker.id);
+        } else if self.gazer == Some(worker.id) {
+            self.gazer = None;
+        }
+        let tall = self.tall;
         let end = place(plan, way, stay);
         // Whoever is here when the page opens is in place; a later one comes in by the door.
         let late = self.opened && !still && !self.men.contains_key(&worker.id);
@@ -417,7 +499,7 @@ impl Crew {
             man.walk.put(end);
             man.walk.heading = man.front();
         }
-        man.notice(worker, still, now);
+        man.notice(worker, (still, tall), now);
         man.seated = man.sits();
     }
 
@@ -435,6 +517,10 @@ impl Crew {
             }
         }
         self.men.retain(|id, _| open.contains(id));
+        if self.gazer.is_some_and(|id| !open.contains(&id)) {
+            self.gazer = None;
+        }
+        self.pair_up(still);
         self.hits.retain(|who, _| open.contains(&who.session));
         // Whoever is back at the table stands there again, and one that ended is gone.
         let working = |who: &Who| {
@@ -531,10 +617,27 @@ impl Crew {
         all
     }
 
-    /// Whether somebody walks, hops or sends a box to the shelf.
+    /// Whether nothing moves but two who talk at the cart.
+    pub fn only_talks(&self) -> bool {
+        let busy = |man: &Man| {
+            man.walks()
+                || man.party.is_some()
+                || man.flight.is_some()
+                || man.note.is_some()
+                || man.stretch.is_some()
+        };
+        !self.men.values().any(busy) && !self.aides.values().any(|aide| aide.walk.walks())
+    }
+
+    /// Whether somebody walks, hops, stretches, talks or sends a box to the shelf.
     pub fn moves(&self) -> bool {
         self.men.values().any(|man| {
-            man.walks() || man.party.is_some() || man.flight.is_some() || man.note.is_some()
+            man.walks()
+                || man.party.is_some()
+                || man.flight.is_some()
+                || man.note.is_some()
+                || man.stretch.is_some()
+                || man.chat.is_some_and(|chat| chat.since < CHATS)
         }) || self.aides.values().any(|aide| aide.walk.walks())
     }
 }
@@ -551,6 +654,7 @@ fn place(plan: &Plan, way: [(f32, f32); 3], stay: Stay) -> (f32, f32) {
             let x = (plan.cart + TEA[at].0).clamp(8.0, plan.width - 8.0);
             (x, TEA[at].1)
         }
+        Stay::Window => window(plan),
     }
 }
 
@@ -575,12 +679,12 @@ fn route(
         path.push((x, CORRIDOR));
     } else if let Some(out) = out {
         path.push((out[0].0, z));
-        if matches!(stay, Stay::Tea(_)) {
+        if matches!(stay, Stay::Tea(_) | Stay::Window) {
             path.push(out[0]);
         }
     }
     match stay {
-        Stay::Tea(_) => path.push((end.0, CORRIDOR)),
+        Stay::Tea(_) | Stay::Window => path.push((end.0, CORRIDOR)),
         _ if hall => path.extend([way[0], (way[0].0, end.1)]),
         _ => path.push((way[0].0, end.1)),
     }
@@ -619,7 +723,8 @@ pub fn round(worker: &Worker, (x, z): (f32, f32)) -> impl Iterator<Item = (f32, 
 /// Whether it has a cup in its hand: at the cart, and at the desk when the cart is full.
 fn drinks(man: &Man, worker: &super::Worker) -> bool {
     let at_desk = man.seated && !worker.kept && !worker.limited && man.idle.is_some();
-    worker.rests() && (man.tea.is_some() || at_desk) && (man.called() || !man.walks())
+    let free = man.stretch.is_none();
+    worker.rests() && free && (man.tea.is_some() || at_desk) && (man.called() || !man.walks())
 }
 
 /// How a worker holds itself.
@@ -634,6 +739,7 @@ pub fn pose(man: &Man, worker: &super::Worker, time: f32) -> Pose {
             _ => Doing::Talks,
         },
         _ if !man.seated => Doing::Stands,
+        _ if man.stretch.is_some() && worker.state == State::Done => Doing::Stretches,
         _ if worker.limited => Doing::Sleeps,
         State::Working => Doing::Types,
         State::Needs => Doing::Asks,
@@ -646,5 +752,6 @@ pub fn pose(man: &Man, worker: &super::Worker, time: f32) -> Pose {
         cup: drinks(man, worker),
         blinks: time % 3.7 < 0.13,
         time,
+        says: man.chat.map(said),
     }
 }

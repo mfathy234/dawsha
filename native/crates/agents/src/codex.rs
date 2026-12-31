@@ -10,6 +10,7 @@ pub struct RolloutMeta {
     pub cwd: String,
     pub headless: bool,
     pub subagent: bool,
+    pub forked_from_id: Option<String>,
 }
 
 /// Extracts the UUID from a Codex rollout filename.
@@ -91,12 +92,17 @@ pub fn parse_meta(first_line: &str) -> Option<RolloutMeta> {
     let subagent_in_source = source.is_some_and(|s| s.is_object() && s.get("subagent").is_some());
 
     let subagent = thread_source == Some("subagent") || subagent_in_source;
+    let forked_from_id = payload
+        .get("forked_from_id")
+        .and_then(Value::as_str)
+        .map(str::to_string);
 
     Some(RolloutMeta {
         session_id: id,
         cwd,
         headless,
         subagent,
+        forked_from_id,
     })
 }
 

@@ -414,12 +414,12 @@ pub fn scroll_sized<'a, M: 'a>(
 /// A scroll region that fills its place and can be scrolled by `id`.
 pub fn scroll_named<'a, M: 'a>(
     look: &Look,
-    id: &'static str,
+    id: impl Into<iced::widget::Id>,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
     let look = *look;
     scrollable(content)
-        .id(iced::widget::Id::new(id))
+        .id(id)
         .direction(thin())
         .height(Length::Fill)
         .style(move |theme, status| scroll_style(&look, theme, status))

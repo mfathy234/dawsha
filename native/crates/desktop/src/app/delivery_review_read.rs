@@ -36,6 +36,7 @@ fn show(app: &mut App, detail: &PullRequestDetail) {
         pane.view = Some(view);
         pane.error = None;
     });
+    super::delivery_guide::opened(app);
 }
 
 pub(super) fn detail_read(app: &mut App, result: Result<Box<PullRequestDetail>, String>) {

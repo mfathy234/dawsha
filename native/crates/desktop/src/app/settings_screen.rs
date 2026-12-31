@@ -158,12 +158,17 @@ pub enum SettingsMsg {
     TodoStuck(bool),
     /// Whether pull requests of open sessions are checked.
     WatchPulls(bool),
+    /// Whether quiet sessions with an ended pull request are grouped in Finished.
+    TidyFinished(bool),
+    SharedFile(bool),
     /// Whether installed builds look for new versions by themselves.
     AutoUpdateCheck(bool),
     /// Stable releases only, or pre-releases too.
     UpdateChannel(crate::update_check::Channel),
     /// Put `dawsha-native` on PATH, or take it off.
     CliOnPath(bool),
+    /// Whether the global window-picture shortcut is on.
+    SnapWindow(bool),
     /// Warm greys or the theme's own.
     WarmTone(bool),
     /// A Lantern colour or its glass switch.
@@ -186,6 +191,8 @@ pub enum SettingsMsg {
     DesktopStyle(bool),
     /// Whether a full-screen terminal stops at 120 columns.
     LimitLines(bool),
+    /// How much room each terminal row gets.
+    TerminalRows(crate::settings_terminal::RowSpace),
     /// Whether inline images are shown in the terminal.
     Images(bool),
     /// Whether the Reading view opens on scrolling far back.
@@ -248,6 +255,10 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         SettingsMsg::TodoDone(on) => super::change_settings(app, |s| s.notify_todo_done = on),
         SettingsMsg::TodoStuck(on) => super::change_settings(app, |s| s.notify_todo_stuck = on),
         SettingsMsg::WatchPulls(on) => super::change_settings(app, |s| s.watch_pull_requests = on),
+        SettingsMsg::TidyFinished(on) => {
+            super::change_settings(app, |s| s.tidy_finished_sessions = on)
+        }
+        SettingsMsg::SharedFile(on) => super::change_settings(app, |s| s.warn_shared_file = on),
         SettingsMsg::AutoUpdateCheck(on) => {
             super::change_settings(app, |s| s.auto_update_check = on)
         }
@@ -260,6 +271,10 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
             }
             Err(error) => app.settings_screen.error = Some(error),
         },
+        SettingsMsg::SnapWindow(on) => {
+            app.keyboard.settings.notice = None;
+            super::change_settings(app, |s| s.snap_window = on)
+        }
         SettingsMsg::WarmTone(on) => super::change_settings(app, |s| s.warm_tone = on),
         SettingsMsg::Lantern(change) => super::change_settings(app, |s| {
             let member = crate::theme::lantern::Member::of(s.theme);
@@ -300,6 +315,9 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         SettingsMsg::LimitLines(on) => {
             super::change_settings(app, |s| s.terminal_text.limit_line_length = on);
             super::panes::resize_all(app);
+        }
+        SettingsMsg::TerminalRows(rows) => {
+            super::change_settings(app, |s| s.terminal_text.rows = rows)
         }
         SettingsMsg::Images(on) => {
             super::change_settings(app, |s| s.terminal_text.images = on);

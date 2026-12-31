@@ -44,7 +44,13 @@ pub(super) fn open(app: &mut App) -> Task<Msg> {
     if fresh || app.team_board.loading {
         return Task::none();
     }
-    let cached = match cache_path(app) {
+    let cached = saved(app);
+    Task::batch([cached, refresh(app, false)])
+}
+
+/// Reads what the Board showed last from this PC, when nothing is held yet. No request goes out.
+pub(super) fn saved(app: &App) -> Task<Msg> {
+    match cache_path(app) {
         Some(path) if app.team_board.data.is_none() => {
             let scope = app.team_board.scope;
             crate::work::perform(
@@ -53,8 +59,7 @@ pub(super) fn open(app: &mut App) -> Task<Msg> {
             )
         }
         _ => Task::none(),
-    };
-    Task::batch([cached, refresh(app, false)])
+    }
 }
 
 /// Where the last read is kept; nowhere for a window without a data folder.

@@ -15,9 +15,8 @@ const SHIRT: [u32; 3] = [0xee_f1f0, 0xcf_dfea, 0xd5_e8df];
 const SHOES: [u32; 3] = [0x14_1416, 0x14_1416, 0x2a_1d18];
 const HAIR_COLOR: [u32; 5] = [0x3a_2618, 0x1b_1512, 0x14_100e, 0x7a_3b22, 0xa8_875a];
 const GREY: u32 = 0x9c_9c98;
-const CLOTH: [u32; 3] = [0x7f_a5a1, 0xb9_a48c, 0x8d_9fb8];
 /// The hair that goes with the narrower build, and with the other.
-const NARROW: [Hair; 5] = [Hair::Bun, Hair::Bob, Hair::Scarf, Hair::Curly, Hair::Bob];
+const NARROW: [Hair; 5] = [Hair::Bun, Hair::Bob, Hair::Bun, Hair::Curly, Hair::Bob];
 const BROAD: [Hair; 6] = [
     Hair::Short,
     Hair::Crop,
@@ -56,7 +55,6 @@ impl Dice {
 
 fn hair_color(dice: &mut Dice, hair: Hair) -> u32 {
     match hair {
-        Hair::Scarf => dice.pick(&CLOTH),
         Hair::Balding => GREY,
         Hair::Short if dice.roll() >> 62 == 0 => GREY,
         _ => dice.pick(&HAIR_COLOR),
@@ -102,7 +100,7 @@ pub fn spec(id: u64, kind: Kind, helper: bool) -> Spec {
     } else {
         dice.pick(&SHIRT)
     };
-    let may_tie = !matches!(hair, Hair::Scarf | Hair::Bob | Hair::Bun);
+    let may_tie = !matches!(hair, Hair::Bob | Hair::Bun);
     let tie = !helper && may_tie && dice.coin();
     Spec {
         height,

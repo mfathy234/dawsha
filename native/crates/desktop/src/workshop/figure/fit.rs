@@ -3,7 +3,7 @@
 use super::super::blocks::mix;
 use super::super::math::V3;
 use super::body::{arm, joint, leg, Spec, JOINTS};
-use super::calc::{between, table};
+use super::calc::table;
 use super::mesh::Bind;
 
 pub struct Fit<'a> {
@@ -45,6 +45,7 @@ fn rest(spec: &Spec, s: f32, head: f32, reach: f32, hand: f32) -> [V3; JOINTS] {
         at[a.elbow] = [side * reach, 1.125 * s, 0.0];
         at[a.wrist] = [side * reach, 0.865 * s, 0.0];
         at[a.fingers] = [side * reach, 0.865 * s - 0.078 * s, 0.0];
+        at[a.tips] = [side * reach, 0.865 * s - 0.117 * s, 0.0];
         at[a.thumb] = [
             side * (reach - 0.006 * hand),
             0.865 * s - 0.032 * s,
@@ -149,13 +150,6 @@ impl<'a> Fit<'a> {
         let middle = table(&self.rows, y, 3);
         let u = (x.abs() / wide).clamp(0.0, 0.92);
         middle + deep * (1.0 - u.powf(2.5)).powf(1.0 / 2.5)
-    }
-
-    /// The height of the shoulder's slope, `x` from the middle.
-    pub fn slope(&self, x: f32) -> f32 {
-        let s = self.s;
-        let part = ((x.abs() - 0.064 * s) / (self.reach - 0.072 * s)).clamp(0.0, 1.2);
-        between(self.neck_y + 0.012 * s, self.shoulder_y + 0.014 * s, part)
     }
 
     /// Where the opening at the front begins, low down.

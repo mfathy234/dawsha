@@ -1,11 +1,12 @@
 //! The words over the picture: room signs, names, what a worker says, and the keys of the walk.
 
-use super::building::{Plan, DEPTH};
+use super::building::{Plan, Spot, DEPTH};
 use super::camera::Sight;
 use super::crew::{Crew, Man};
 use super::facts::{Room, Who, Worker};
 use super::math::{project, V3};
 use super::office::OFFICE;
+use super::planning::Board;
 use super::review::Review;
 use crate::frame::model::State;
 use crate::ui::{fit_width, text_width, Role};
@@ -80,6 +81,18 @@ pub struct Label {
     key: (u64, u8),
     /// How far it went up to make room.
     lift: f32,
+    /// Print on something in the room: how high it is, and the part of the picture it stays in. `at` is then its
+    /// upper left corner, or its upper right one where the words end there.
+    print: Option<(f32, Rectangle)>,
+    ends: bool,
+}
+
+impl Label {
+    /// The same print, ending at its place and not starting there: for words read from right to left.
+    pub fn ending(mut self, ends: bool) -> Self {
+        self.ends = ends;
+        self
+    }
 }
 
 impl Label {
@@ -141,6 +154,8 @@ fn label(words: &str, role: Role, ink: Color, plate: Color, at: Point) -> Label 
         share: None,
         key: (0, 0),
         lift: 0.0,
+        print: None,
+        ends: false,
     }
 }
 
@@ -236,22 +251,51 @@ fn before_the_desk(lens: &Lens<'_>, rooms: &[Room], crew: &Crew, turn: u64) -> O
     })
 }
 
+/// Words printed on something in the room: plain, without a plate, as high as `size` and never outside `within`.
+pub fn printed(words: String, at: Point, size: f32, within: Rectangle, ink: Color) -> Label {
+    Label {
+        words,
+        at,
+        ink,
+        print: Some((size, within)),
+        ..label("", Role::Label, ink, Color::TRANSPARENT, at)
+    }
+}
+
 /// The words of this moment, those of the workers over the signs.
-pub fn labels(lens: &Lens<'_>, plan: &Plan, rooms: &[Room], crew: &Crew) -> Vec<Label> {
+pub fn labels(
+    lens: &Lens<'_>,
+    plan: &Plan,
+    (rooms, boards): (&[Room], &[Board]),
+    crew: &Crew,
+) -> Vec<Label> {
     let mut labels = Vec::new();
-    for (which, spot) in plan.spots.iter().enumerate() {
+    // Whoever stands in a planning room needs no sign of it over its board.
+    let own = lens.inside.and_then(|(x, z)| plan.board_at(x, z));
+    let signed = |spot: &&Spot| spot.board.is_none() || spot.board != own;
+    for (which, spot) in plan
+        .spots
+        .iter()
+        .enumerate()
+        .filter(|(_, spot)| signed(spot))
+    {
         // Under the ceiling for whoever is inside, over the wall for whoever looks from outside.
         let high = match lens.inside {
             Some(_) => 35.0,
             None if spot.upper => 44.0,
             None => 40.0,
         };
-        let name = spot.room.and_then(|at| rooms.get(at)).map(|r| &r.name);
+        let name = spot
+            .room
+            .and_then(|at| rooms.get(at))
+            .map(|r| r.name.clone());
+        let board = spot.board.and_then(|at| boards.get(at));
+        let name = name.or_else(|| board.map(|board| format!("Plan: {}", board.name)));
         let place = lens.place([spot.x + 22.0, high, spot.z]);
         if let Some((name, at)) = name.zip(place) {
             labels.push(Label {
                 key: (which as u64, 0),
-                ..label(name, Role::CardTitle, PAPER, SIGN, at)
+                ..label(&name, Role::CardTitle, PAPER, SIGN, at)
             });
         }
     }
@@ -400,7 +444,21 @@ fn plate(renderer: &mut Renderer, bounds: Rectangle, color: Color) {
 }
 
 fn write(renderer: &mut Renderer, words: &str, role: Role, ink: Color, at: Point, clip: Rectangle) {
-    let (size, line, font) = role.metrics();
+    let (size, line, _) = role.metrics();
+    let face = ((role, size, line), Alignment::Left);
+    sized(renderer, words, face, ink, at, clip);
+}
+
+/// The same in the font of `role`, as large as asked.
+fn sized(
+    renderer: &mut Renderer,
+    words: &str,
+    ((role, size, line), side): ((Role, f32, f32), Alignment),
+    ink: Color,
+    at: Point,
+    clip: Rectangle,
+) {
+    let font = crate::ui::typo::font_for(words, role.metrics().2);
     renderer.fill_text(
         Text {
             content: words.to_string(),
@@ -408,7 +466,7 @@ fn write(renderer: &mut Renderer, words: &str, role: Role, ink: Color, at: Point
             size: Pixels(size),
             line_height: LineHeight::Absolute(Pixels(line)),
             font,
-            align_x: Alignment::Left,
+            align_x: side,
             align_y: Vertical::Top,
             shaping: Shaping::Advanced,
             wrapping: Wrapping::None,
@@ -419,9 +477,39 @@ fn write(renderer: &mut Renderer, words: &str, role: Role, ink: Color, at: Point
     );
 }
 
+/// What is printed in the room, under every plate: each piece only where it belongs.
+fn prints(renderer: &mut Renderer, labels: &[Label], clip: Rectangle) {
+    renderer.with_layer(clip, |renderer| {
+        for label in labels {
+            let part = label
+                .print
+                .and_then(|(size, within)| Some((size, clip.intersection(&within)?)));
+            if let Some((size, within)) = part {
+                let face = (label.role, size, size * 1.2);
+                let side = if label.ends {
+                    Alignment::Right
+                } else {
+                    Alignment::Left
+                };
+                sized(
+                    renderer,
+                    &label.words,
+                    (face, side),
+                    label.ink,
+                    label.at,
+                    within,
+                );
+            }
+        }
+    });
+}
+
 pub fn draw(renderer: &mut Renderer, labels: &[Label], clip: Rectangle) {
+    if labels.iter().any(|label| label.print.is_some()) {
+        prints(renderer, labels, clip);
+    }
     // Each has a layer of its own, or the words of one would show through the plate of the next.
-    for label in labels {
+    for label in labels.iter().filter(|label| label.print.is_none()) {
         let bounds = label.bounds();
         if clip.intersection(&bounds).is_none() {
             continue;

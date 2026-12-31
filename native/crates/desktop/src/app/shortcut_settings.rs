@@ -12,6 +12,8 @@ use crate::shortcuts::{
 
 /// The palette's own row.
 pub const PALETTE_ID: &str = "app.palette-shortcut";
+/// The shortcut that takes a picture of a window, which works in every program.
+pub const SNAP_ID: &str = "app.snap-window";
 const PALETTE_TITLE: &str = "Open the command palette";
 
 /// A recorded key that something else already has.
@@ -184,6 +186,8 @@ pub(super) fn record(app: &mut App, press: &KeyPress) {
         app.keyboard.settings.recording = None;
         if id == PALETTE_ID {
             app.keyboard.settings.notice = Some((id, "The command palette needs a shortcut."));
+        } else if id == SNAP_ID {
+            app.keyboard.settings.notice = Some((id, "Turn the switch off to have no shortcut."));
         } else {
             clear(app, &id);
         }
@@ -193,11 +197,28 @@ pub(super) fn record(app: &mut App, press: &KeyPress) {
         Recorded::Waiting => {}
         Recorded::Cancel => app.keyboard.settings.recording = None,
         Recorded::Invalid(reason) => app.keyboard.settings.notice = Some((id, reason)),
+        Recorded::Binding(binding) if id == SNAP_ID => record_snap(app, &binding),
         Recorded::Binding(binding) => {
             app.keyboard.settings.recording = None;
             app.keyboard.settings.notice = None;
             assign(app, &id, binding);
         }
+    }
+}
+
+/// Keeps recording when the shortcut cannot work in every program, and says why.
+fn record_snap(app: &mut App, binding: &KeyBinding) {
+    let label = format_shortcut(binding);
+    let taken = rows(app).iter().any(|row| row.keys.contains(binding));
+    let refused = if taken {
+        Some("Dawsha uses this shortcut already.")
+    } else {
+        crate::snap::parse_shortcut(&label).err()
+    };
+    app.keyboard.settings.notice = refused.map(|why| (SNAP_ID.to_string(), why));
+    if refused.is_none() {
+        app.keyboard.settings.recording = None;
+        super::change_settings(app, |s| s.snap_window_key = label);
     }
 }
 

@@ -2,6 +2,7 @@
 
 use super::behaviour;
 use super::{action, choice, line, toggle, Block, Item, Keys};
+use crate::app::day::DayMsg;
 use crate::app::layouts::LayoutMsg;
 use crate::app::saved_prompts::SavedMsg;
 use crate::app::settings_screen::SettingsMsg;
@@ -91,12 +92,21 @@ fn looks<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             Some(send(SettingsMsg::TagColours(!s.color_sessions_by_tag))),
         )
         .icon(icons::TAG),
+        toggle(
+            look,
+            "Tidy finished sessions",
+            Some("When the pull request is merged or closed and nothing happened for an hour, the session moves to Finished in the sidebar. Nothing is deleted.".into()),
+            s.tidy_finished_sessions,
+            Some(send(SettingsMsg::TidyFinished(!s.tidy_finished_sessions))),
+        )
+        .icon(icons::HISTORY),
         behaviour::recap(app, look),
     ]
 }
 
 fn safety<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let on = app.settings.confirm_close;
+    let shared = app.settings.warn_shared_file;
     vec![
         toggle(
             look,
@@ -107,6 +117,14 @@ fn safety<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         )
         .icon(icons::CIRCLE_ALERT),
         behaviour::carry_on(app, look),
+        toggle(
+            look,
+            "Two agents, one file",
+            Some("A note on two sessions that change the same file in the same folder.".into()),
+            shared,
+            Some(send(SettingsMsg::SharedFile(!shared))),
+        )
+        .icon(icons::CIRCLE_ALERT),
     ]
 }
 
@@ -135,6 +153,28 @@ fn recovery<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             "Restore an earlier layout…",
             Some(Msg::Layouts(LayoutMsg::RestoreEarlier)),
         ).icon(icons::HISTORY),
+    ]
+}
+
+fn day<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let on = app.settings.record_day;
+    vec![
+        toggle(
+            look,
+            "Record your day",
+            Some("Names, times, states and what was merged, kept on this PC for 30 days.".into()),
+            on,
+            Some(Msg::Day(DayMsg::Record(!on))),
+        )
+        .icon(icons::HISTORY),
+        action(
+            look,
+            "Delete the record",
+            Some("Removes every saved day from this PC.".into()),
+            "Delete the record",
+            Some(Msg::Day(DayMsg::AskDelete)),
+        )
+        .icon(icons::HISTORY),
     ]
 }
 
@@ -184,6 +224,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             ],
         ),
         Block::Group("Safety", "", safety(app, look)),
+        Block::Group("Your day", "For Play the day on Home.", day(app, look)),
         Block::Group("Layout recovery", "", recovery(app, look)),
         Block::Group(
             "Saved prompts",

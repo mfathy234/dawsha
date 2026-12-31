@@ -313,6 +313,7 @@ fn armed_check(app: &mut App) -> Task<Msg> {
     };
     app.delivery.merging = true;
     app.delivery.notice = Some(format!("Merging PR #{}…", armed.number));
+    app.day_play.merging = Some((armed.number, armed.title.clone()));
     crate::work::perform(
         async move { merge_pull_request(&armed.folder, armed.number, &armed.head_sha) },
         |result| wrap(Dm::Merged(result)),
@@ -339,7 +340,11 @@ fn confirm_merge(app: &mut App) -> Task<Msg> {
 
 fn merged(app: &mut App, result: Result<String, String>) {
     app.delivery.merging = false;
+    let kept = app.day_play.merging.take();
     if result.is_ok() {
+        if let Some((number, title)) = kept {
+            super::day::merged(app, number, &title);
+        }
         super::pip_life::happened(app, crate::pip_life::PipEvent::Merged { number: None });
     }
     app.delivery.notice = Some(match result {
@@ -402,6 +407,7 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
             result,
         } => delivery_review_read::threads_read(app, &folder, number, request, result),
         Dm::Review(message) => return delivery_review::update(app, message),
+        Dm::Guide(message) => return super::delivery_guide::update(app, message),
         Dm::ReviewDetailRead {
             folder,
             number,

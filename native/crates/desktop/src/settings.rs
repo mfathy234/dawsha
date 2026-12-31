@@ -704,10 +704,16 @@ pub struct Settings {
     pub notify_todo_stuck: bool,
     /// Whether pull requests of open sessions are checked.
     pub watch_pull_requests: bool,
+    /// Whether quiet sessions with an ended pull request move to the Finished sidebar group.
+    pub tidy_finished_sessions: bool,
+    /// Whether two sessions that change one file are told apart on their panes.
+    pub warn_shared_file: bool,
     /// Prompts kept by name for every chat.
     pub saved_prompts: Vec<SavedPrompt>,
     /// Whether a session's tag word takes the tag's colour.
     pub color_sessions_by_tag: bool,
+    /// Whether sessions' names, states and times are written down for "The day in 30 seconds".
+    pub record_day: bool,
     /// Whether text copied inside Dawsha is kept in the clipboard history (Dawsha 1's `clipboardHistory`).
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
@@ -730,7 +736,7 @@ pub struct Settings {
     pub pip: crate::companion_prefs::PipPrefs,
     /// Whether and where the companion's news is told.
     pub news: crate::news::NewsPrefs,
-    /// The Workshop's look, scenery and hour.
+    /// The Workshop's view, look, scenery and hour.
     pub workshop: crate::workshop::Choices,
     /// Home's cards: which show, their order and sizes.
     pub home_layout: crate::home_layout::HomeLayout,
@@ -863,6 +869,10 @@ pub struct Settings {
     pub keybindings: crate::shortcuts::Overrides,
     /// The key that opens the command palette (Dawsha 1's `paletteShortcut`).
     pub palette_shortcut: String,
+    /// Whether the global window picture shortcut is active.
+    pub snap_window: bool,
+    /// Shortcut used to capture the foreground window.
+    pub snap_window_key: String,
     /// The commands lately run from the palette, newest first.
     pub palette_recent: Vec<String>,
     /// The picture behind the session panes (Dawsha 1's `theme.image`).
@@ -968,8 +978,11 @@ impl Default for Settings {
             notify_todo_done: true,
             notify_todo_stuck: true,
             watch_pull_requests: true,
+            tidy_finished_sessions: true,
+            warn_shared_file: true,
             saved_prompts: Vec::new(),
             color_sessions_by_tag: true,
+            record_day: true,
             clipboard_history: true,
             record_sessions: false,
             chat_search: true,
@@ -1048,6 +1061,8 @@ impl Default for Settings {
             tasks: Vec::new(),
             keybindings: Default::default(),
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
+            snap_window: false,
+            snap_window_key: crate::snap::DEFAULT_SHORTCUT.into(),
             palette_recent: Vec::new(),
             background_image: BackgroundImage::default(),
             care: Default::default(),
@@ -1194,6 +1209,20 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("snapWindowKey").and_then(Value::as_str) {
+        if crate::snap::parse_shortcut(v).is_ok() {
+            settings.snap_window_key = v.to_owned();
+        } else {
+            warnings.push("snapWindowKey is not a supported shortcut".into());
+        }
+    }
+    if let Some(v) = obj.get("snapWindow") {
+        match v.as_bool() {
+            Some(enabled) => settings.snap_window = enabled,
+            None => warnings.push("snapWindow must be a boolean".into()),
+        }
+    }
+
     if let Some(v) = obj.get("folder") {
         match v {
             Value::Null => settings.folder = None,
@@ -1269,6 +1298,8 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         ("notifyTodoDone", &mut settings.notify_todo_done),
         ("notifyTodoStuck", &mut settings.notify_todo_stuck),
         ("watchPullRequests", &mut settings.watch_pull_requests),
+        ("tidyFinishedSessions", &mut settings.tidy_finished_sessions),
+        ("warnSharedFile", &mut settings.warn_shared_file),
     ] {
         if let Some(value) = obj.get(key) {
             match value.as_bool() {
@@ -1279,6 +1310,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
     if let Some(v) = obj.get("savedPrompts") {
         settings.saved_prompts = crate::saved_prompts::sanitize(v);
+    }
+    if let Some(v) = obj.get("recordDay") {
+        match v.as_bool() {
+            Some(b) => settings.record_day = b,
+            None => warnings.push("recordDay must be a boolean".into()),
+        }
     }
     if let Some(v) = obj.get("colorSessionsByTag") {
         match v.as_bool() {
@@ -1392,6 +1429,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         place: crate::news::Place::from_id(word("newsWhere")),
     };
     settings.workshop = crate::workshop::Choices {
+        view: crate::workshop::Mode::from_id(word("workshopView")),
         decor: crate::workshop::Decor::from_id(word("workshopLook")),
         scenery: crate::workshop::Scenery::from_id(word("workshopScenery")),
         light: crate::workshop::Light::from_id(word("workshopLight")),
@@ -1974,12 +2012,18 @@ pub fn to_json(settings: &Settings) -> String {
         }
     });
     // The macro above is at its limit of keys.
+    val["tidyFinishedSessions"] = json!(settings.tidy_finished_sessions);
+    val["warnSharedFile"] = settings.warn_shared_file.into();
+    val["snapWindow"] = settings.snap_window.into();
+    val["snapWindowKey"] = settings.snap_window_key.clone().into();
+    val["recordDay"] = settings.record_day.into();
     val["inboxSources"] = settings.inbox_sources.to_json();
     val["factoryTools"] = settings.factory_tools.to_json();
     val["appTools"] = settings.app_tools.to_json();
     val["tellEarly"] = settings.tell_early.to_json();
     val["newsShow"] = settings.news.show.id().into();
     val["newsWhere"] = settings.news.place.id().into();
+    val["workshopView"] = settings.workshop.view.id().into();
     val["workshopLook"] = settings.workshop.decor.id().into();
     val["workshopScenery"] = settings.workshop.scenery.id().into();
     val["workshopLight"] = settings.workshop.light.id().into();

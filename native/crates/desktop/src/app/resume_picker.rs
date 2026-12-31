@@ -62,9 +62,11 @@ pub fn visible(app: &App) -> Vec<&ResumeEntry> {
         .flatten()
         .filter(|entry| {
             let id = &entry.session.id;
-            app.resume_project
-                .as_deref()
-                .is_none_or(|folder| crate::recent::same(folder, &entry.folder))
+            !super::side_chat::is_copy(id, &app.side_chats.markers)
+                && app
+                    .resume_project
+                    .as_deref()
+                    .is_none_or(|folder| crate::recent::same(folder, &entry.folder))
                 && app
                     .resume_agent
                     .is_none_or(|agent| agent == entry.session.agent)

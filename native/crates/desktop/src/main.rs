@@ -253,6 +253,10 @@ fn boot() -> (App, Task<Msg>) {
     tasks.push(dawsha_desktop::app::session_tools::prepare());
     tasks.push(dawsha_desktop::app::orchestrator::prepare());
     tasks.push(dawsha_desktop::app::background::restore(&mut app));
+    tasks.push(dawsha_desktop::work::perform(
+        async { dawsha_desktop::app::race::load() },
+        |records| Msg::Race(dawsha_desktop::app::race::RaceMsg::Loaded(records)),
+    ));
     tasks.push(dawsha_desktop::app::missions_start(&mut app));
     // A chosen code font sets the terminal cell width, so its metrics are read at start, not only
     // when Settings opens.
@@ -332,10 +336,64 @@ fn subscription(app: &App) -> Subscription<Msg> {
     if app.recording_replay.as_ref().is_some_and(|r| r.playing) {
         parts.push(window::frames().map(|_| Msg::Tick));
     }
+    #[cfg(windows)]
+    if app.settings.snap_window {
+        parts.push(Subscription::run_with(
+            (
+                app.settings.snap_window,
+                app.settings.snap_window_key.clone(),
+            ),
+            snap_events,
+        ));
+    }
+    if app.day_play.moving() {
+        parts
+            .push(window::frames().map(|at| Msg::Day(dawsha_desktop::app::day::DayMsg::Frame(at))));
+    }
     if app.browser.open || app.browser.opening {
         parts.push(Subscription::run(browser_events));
     }
     Subscription::batch(parts)
+}
+
+#[cfg(windows)]
+fn snap_events(config: &(bool, String)) -> impl iced::futures::Stream<Item = Msg> {
+    let shortcut = config.1.clone();
+    iced::stream::channel(8, async move |mut output| {
+        use iced::futures::SinkExt;
+        let parsed = match dawsha_desktop::snap::parse_shortcut(&shortcut) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                let _ = output.send(Msg::SnapShortcutError(error.into())).await;
+                return;
+            }
+        };
+        let (hotkey, presses) =
+            match dawsha_winsafe::snap::Hotkey::register(parsed.modifiers, parsed.key) {
+                Ok(registered) => registered,
+                Err(error) => {
+                    let _ = output.send(Msg::SnapShortcutError(error)).await;
+                    return;
+                }
+            };
+        let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+        std::thread::spawn(move || {
+            let _hotkey = hotkey;
+            loop {
+                match presses.recv_timeout(Duration::from_millis(100)) {
+                    Ok(()) if send.send(()).is_ok() => {}
+                    Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if send.is_closed() => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                }
+            }
+        });
+        while receive.recv().await.is_some() {
+            if output.send(Msg::SnapWindow).await.is_err() {
+                break;
+            }
+        }
+    })
 }
 
 fn browser_events() -> impl iced::futures::Stream<Item = Msg> {

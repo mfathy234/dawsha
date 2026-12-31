@@ -1,3 +1,4 @@
+mod clash;
 mod edit_locate;
 mod log_tail;
 mod session_timeline;

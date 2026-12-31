@@ -7,7 +7,7 @@ use super::mesh::POINT;
 use super::pose::{joints, solve, stance, Act, Around};
 use crate::pane::Kind;
 
-const HAIR: [Hair; 8] = [
+const HAIR: [Hair; 7] = [
     Hair::Short,
     Hair::Crop,
     Hair::Part,
@@ -15,7 +15,6 @@ const HAIR: [Hair; 8] = [
     Hair::Bun,
     Hair::Curly,
     Hair::Bob,
-    Hair::Scarf,
 ];
 
 fn person() -> Spec {
@@ -50,6 +49,8 @@ fn place() -> Around {
         look: Some([1.0, 1.5, 2.0]),
         tuck: 0.07,
         beat: 0.9,
+        says: None,
+        reach: 1.3,
     }
 }
 
@@ -104,7 +105,7 @@ fn every_look_makes_a_sound_surface() {
             }
             let triangles = mesh.order.len() / 3;
             assert!(
-                (3_500..=5_000).contains(&triangles),
+                (3_500..=5_150).contains(&triangles),
                 "{hair:?}: {triangles}"
             );
         }
@@ -121,10 +122,13 @@ fn every_act_keeps_the_figure_between_floor_and_ceiling() {
         (Act::Cup, false),
         (Act::Cup, true),
         (Act::Talk, false),
+        (Act::Point, false),
         (Act::Ask, true),
         (Act::Sleep, true),
         (Act::Walk, false),
         (Act::Rest, true),
+        (Act::Stretch, true),
+        (Act::Reach, false),
     ];
     for height in [1.60, 1.88] {
         let body = build(&Spec { height, ..person() });

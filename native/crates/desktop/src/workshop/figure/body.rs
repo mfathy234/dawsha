@@ -3,9 +3,9 @@
 use super::super::math::V3;
 use super::fit::Fit;
 use super::mesh::{Mesh, Shape};
-use super::{clothes, head, limbs, style, wear};
+use super::{clothes, head, limbs, wear};
 
-pub const JOINTS: usize = 21;
+pub const JOINTS: usize = 23;
 
 /// Indexes of the joints. +x is the figure's left.
 pub mod joint {
@@ -30,6 +30,9 @@ pub mod joint {
     pub const LIDS: usize = 18;
     pub const L_THUMB: usize = 19;
     pub const R_THUMB: usize = 20;
+    /// The outer half of the four fingers.
+    pub const L_TIPS: usize = 21;
+    pub const R_TIPS: usize = 22;
 
     /// The joint each one hangs from. A parent always comes before its child.
     pub const PARENT: [Option<usize>; super::JOINTS] = [
@@ -54,6 +57,8 @@ pub mod joint {
         Some(HEAD),
         Some(L_WRIST),
         Some(R_WRIST),
+        Some(L_FINGERS),
+        Some(R_FINGERS),
     ];
 }
 
@@ -65,6 +70,7 @@ pub struct Arm {
     pub wrist: usize,
     pub fingers: usize,
     pub thumb: usize,
+    pub tips: usize,
 }
 
 /// The joints of one leg.
@@ -84,6 +90,7 @@ pub fn arm(side: f32) -> Arm {
             wrist: joint::L_WRIST,
             fingers: joint::L_FINGERS,
             thumb: joint::L_THUMB,
+            tips: joint::L_TIPS,
         }
     } else {
         Arm {
@@ -92,6 +99,7 @@ pub fn arm(side: f32) -> Arm {
             wrist: joint::R_WRIST,
             fingers: joint::R_FINGERS,
             thumb: joint::R_THUMB,
+            tips: joint::R_TIPS,
         }
     }
 }
@@ -128,7 +136,6 @@ pub enum Hair {
     Bun,
     Curly,
     Bob,
-    Scarf,
 }
 
 /// How one person looks. Colours are `0xrrggbb`.
@@ -180,9 +187,7 @@ pub fn build(spec: &Spec) -> Body {
     if let Some(jacket) = spec.jacket {
         clothes::front(&mut shape, &fit, jacket);
     }
-    if !style::hair(spec.hair).cloth {
-        clothes::collar(&mut shape, &fit);
-    }
+    clothes::collar(&mut shape, &fit);
     if spec.tie {
         wear::tie(&mut shape, &fit);
     }

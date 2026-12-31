@@ -15,10 +15,10 @@ pub fn arm_and_hand(shape: &mut Shape, fit: &Fit, side: f32) {
     shape.tube(&rings);
     palm(shape, fit, joints, side);
     for finger in [
-        [0.0295, 0.0090, 0.070],
-        [0.0100, 0.0094, 0.078],
-        [-0.0095, 0.0090, 0.072],
-        [-0.0285, 0.0080, 0.057],
+        [0.0300, 0.0076, 0.070, 0.7],
+        [0.0102, 0.0079, 0.078, 1.0],
+        [-0.0096, 0.0076, 0.072, 1.15],
+        [-0.0288, 0.0068, 0.057, 1.4],
     ] {
         one_finger(shape, fit, joints, side, finger);
     }
@@ -128,27 +128,33 @@ fn palm(shape: &mut Shape, fit: &Fit, joints: Arm, side: f32) {
     shape.tube(&rings);
 }
 
-/// `finger` is where it sits across the palm, its radius and its length. It curls at the knuckle.
-fn one_finger(shape: &mut Shape, fit: &Fit, joints: Arm, side: f32, finger: [f32; 3]) {
-    let [across, r, long] = finger;
+/// `finger` is where it sits across the palm, its radius, its length and how much it curls at rest: the little one
+/// most. It bends at the knuckle and again half way down, and stands a little apart from its neighbours.
+fn one_finger(shape: &mut Shape, fit: &Fit, joints: Arm, side: f32, finger: [f32; 4]) {
+    let [across, r, long, curl] = finger;
     let (s, hand) = (fit.s, fit.hand);
     let x = side * fit.reach;
     let knuckle = fit.rest[joints.fingers][1];
-    let part = |down: f32, off: f32, thin: f32, carried: usize| {
+    let part = |down: f32, off: f32, thin: f32, bind: Bind| {
         let at = [
-            x - side * off * hand,
+            x - side * off * curl * hand,
             knuckle - down * long * s,
-            across * hand,
+            across * (1.0 + 0.12 * down.max(0.0)) * hand,
         ];
-        let points = ring(at, 0.0088 * hand * thin, r * hand * thin, 5, 2.0);
-        Ring::new(points, fit.spec.skin, on(carried))
+        let points = ring(at, 0.0082 * hand * thin, r * hand * thin, 6, 2.0);
+        Ring::new(points, fit.spec.skin, bind)
     };
     let mut rings = [
-        part(-0.06, 0.0, 1.0, joints.wrist),
-        part(0.42, 0.004, 0.96, joints.fingers),
-        part(0.84, 0.013, 0.84, joints.fingers),
+        part(-0.06, 0.0, 1.0, on(joints.wrist)),
+        part(0.30, 0.003, 0.98, on(joints.fingers)),
+        part(0.56, 0.008, 0.92, pair(joints.fingers, joints.tips, 0.5)),
+        part(0.88, 0.016, 0.80, on(joints.tips)),
     ];
-    rings[2].tip = Some([x - side * 0.019 * hand, knuckle - long * s, across * hand]);
+    rings[3].tip = Some([
+        x - side * 0.021 * curl * hand,
+        knuckle - long * s,
+        across * 1.12 * hand,
+    ]);
     shape.tube(&rings);
 }
 

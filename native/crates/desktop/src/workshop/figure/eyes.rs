@@ -7,7 +7,6 @@ use super::calc::between;
 use super::fit::Fit;
 use super::head::Skull;
 use super::mesh::{on, Shape};
-use super::style;
 use std::f32::consts::{PI, TAU};
 
 const HALF_WIDE: f32 = 0.0158;
@@ -167,11 +166,7 @@ pub fn eye(shape: &mut Shape, fit: &Fit, skull: &Skull, side: f32) {
 
 pub fn brow(shape: &mut Shape, fit: &Fit, skull: &Skull, side: f32) {
     let skin = fit.spec.skin;
-    let color = if style::hair(fit.spec.hair).cloth {
-        mix(skin, 0x2a_1d16, 0.5)
-    } else {
-        mix(mix(fit.spec.hair_color, 0x1a_1512, 0.3), skin, 0.34)
-    };
+    let color = mix(mix(fit.spec.hair_color, 0x1a_1512, 0.3), skin, 0.34);
     let edge_at = |i: usize, over: f32| {
         let u = i as f32 / 4.0;
         let x = side * between(0.011, 0.049, u) * skull.size;

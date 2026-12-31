@@ -50,6 +50,8 @@ pub struct Wall {
     /// Whether the window is glass to look through, not a picture of the sky.
     pub open: bool,
     pub day: bool,
+    /// A planning board stands before it: nothing reaches from the wall into the room.
+    pub board: bool,
 }
 
 /// A light that shines on what is near it.

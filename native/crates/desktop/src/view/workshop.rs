@@ -1,13 +1,14 @@
-//! The Workshop page: its heading, the 3D building and the card of the chosen worker.
+//! The Workshop page: its heading, the 3D building and the card of the chosen worker. The flat page is in
+//! `workshop_flat`.
 
 use super::workshop_peek::shown;
-use crate::app::workshop::{building, has_keys, WorkshopMsg};
+use crate::app::workshop::{building, has_keys, is_flat, WorkshopMsg};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
 use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP5};
 use crate::ui::{self, icons, Choice, Ink, Kind, Look, Role};
 use crate::workshop::facts::summary;
-use crate::workshop::{stage, Decor, Light, Room, Scenery, StageMsg, View, Who};
+use crate::workshop::{stage, Decor, Light, Mode, Room, Scenery, StageMsg, View, Who};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, row, stack};
 use iced::{Element, Length, Padding};
@@ -20,7 +21,42 @@ fn send(message: WorkshopMsg) -> Msg {
     Msg::Workshop(message)
 }
 
-fn head<'a>(app: &App, look: &Look, rooms: &[Room], left: usize) -> Element<'a, Msg> {
+/// The switch between the 3D view and the flat page.
+fn switch<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let held = app.settings.workshop.view;
+    let choices =
+        Mode::ALL.map(|one| ui::segment(one.name(), one == held, send(WorkshopMsg::View(one))));
+    let choices = ui::segmented(look, ui::SegStyle::Quiet, false, choices.into());
+    row![ui::tc(look, Role::Secondary, Ink::Text2, "View"), choices]
+        .spacing(SP2)
+        .align_y(Vertical::Center)
+        .into()
+}
+
+/// What stands on a page with nobody in.
+pub(super) fn nobody<'a>(look: &Look) -> Element<'a, Msg> {
+    let start = column![
+        ui::line(look, Role::DialogTitle, Ink::Text, "Nobody is in yet"),
+        ui::line(
+            look,
+            Role::Body,
+            Ink::Text2,
+            "Start an agent and it takes a desk here."
+        ),
+        ui::btn(look, Kind::Primary, "New session")
+            .size(ui::Size::Md)
+            .on_press(Msg::ToggleNew),
+    ]
+    .spacing(SP3)
+    .width(Length::Fill)
+    .align_x(Horizontal::Center);
+    let note = container(ui::floating_card(look, start, EMPTY));
+    note.center_x(Length::Fill)
+        .padding(Padding::ZERO.top(SP5))
+        .into()
+}
+
+pub(super) fn head<'a>(app: &App, look: &Look, rooms: &[Room], left: usize) -> Element<'a, Msg> {
     let (needs, rest) = summary(rooms, left);
     let mut words = row![ui::t(look, Role::PageTitle, "Workshop")]
         .spacing(SP4)
@@ -51,15 +87,25 @@ fn head<'a>(app: &App, look: &Look, rooms: &[Room], left: usize) -> Element<'a, 
     let back = ui::btn(look, Kind::Default, "Send everyone back")
         .size(ui::Size::Md)
         .on_press(send(WorkshopMsg::Stage(StageMsg::Leave)));
-    let mut actions = row![ui::btn(look, Kind::Ghost, "Reset view")
-        .size(ui::Size::Md)
-        .on_press(send(WorkshopMsg::Reset))]
-    .spacing(SP2)
-    .align_y(Vertical::Center);
-    if app.workshop.review.is_some() {
-        actions = actions.push(back);
-    } else if !rooms.is_empty() {
-        actions = actions.push(walk).push(call);
+    let mut actions = row![].spacing(SP2).align_y(Vertical::Center);
+    if !is_flat(app) {
+        actions = actions.push(
+            ui::btn(look, Kind::Ghost, "Reset view")
+                .size(ui::Size::Md)
+                .on_press(send(WorkshopMsg::Reset)),
+        );
+        if app.workshop.review.is_some() {
+            actions = actions.push(back);
+        } else if !rooms.is_empty() {
+            actions = actions.push(walk).push(call);
+        } else if !crate::app::workshop_plan::boards(app).0.is_empty() {
+            // A run with no session open still has a room to walk into.
+            actions = actions.push(walk);
+        }
+    }
+    // A PC that cannot draw the 3D view has nothing to switch to.
+    if !app.workshop.no_card {
+        actions = actions.push(switch(app, look));
     }
     row![container(words).width(Length::Fill).clip(true), actions]
         .spacing(SP3)
@@ -113,14 +159,21 @@ fn is_in(rooms: &[Room], who: Who) -> bool {
 }
 
 pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
+    if is_flat(app) {
+        return super::workshop_flat::page(app, p);
+    }
     let look = Look::new(p);
     let (rooms, left) = building(app);
     let head = head(app, &look, &rooms, left);
     let choices = choice_row(app, &look);
-    let empty = rooms.is_empty();
     let shown = shown(app, &look, &rooms);
     let picked = app.workshop.picked.filter(|who| is_in(&rooms, *who));
+    let (plans, more) = crate::app::workshop_plan::boards(app);
+    let panel = super::workshop_plan::panel(app, &look, &plans, more);
+    let empty = rooms.is_empty() && plans.is_empty();
+    let stands = app.workshop.stands;
     let view = View {
+        slate: crate::app::workshop_slate::slate(app, &rooms),
         rooms,
         day: app.settings.workshop.light.is_day(look.light),
         decor: app.settings.workshop.decor,
@@ -136,27 +189,13 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         keys: has_keys(app),
         review: app.workshop.review.clone(),
         resets: app.workshop.resets,
+        plans,
+        stand: app.workshop.stand.map(|(run, close)| (stands, run, close)),
     };
     let mut layers = stack![].width(Length::Fill).height(Length::Fill);
     layers = layers.push(stage(view, |said| send(WorkshopMsg::Stage(said))));
     if empty {
-        let start = column![
-            ui::line(&look, Role::DialogTitle, Ink::Text, "Nobody is in yet"),
-            ui::line(
-                &look,
-                Role::Body,
-                Ink::Text2,
-                "Start an agent and it takes a desk here."
-            ),
-            ui::btn(&look, Kind::Primary, "New session")
-                .size(ui::Size::Md)
-                .on_press(Msg::ToggleNew),
-        ]
-        .spacing(SP3)
-        .width(Length::Fill)
-        .align_x(Horizontal::Center);
-        let note = container(ui::floating_card(&look, start, EMPTY));
-        layers = layers.push(note.center_x(Length::Fill).padding(Padding::ZERO.top(SP5)));
+        layers = layers.push(nobody(&look));
     }
     if let Some(shown) = shown {
         layers = layers.push(
@@ -166,7 +205,8 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
                 .padding(SP4),
         );
     }
-    column![head, choices, layers]
+    let picture = row![layers].push(panel).spacing(SP2);
+    column![head, choices, picture]
         .padding(SP2)
         .spacing(SP2)
         .into()

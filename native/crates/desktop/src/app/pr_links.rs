@@ -116,6 +116,7 @@ fn link_state(number: u64, url: &str) -> WatchState {
         number,
         title: String::new(),
         url: url.to_string(),
+        closed_at: None,
         state: "OPEN".into(),
         is_draft: false,
         head_sha: String::new(),

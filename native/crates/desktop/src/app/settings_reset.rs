@@ -49,7 +49,7 @@ const APPEARANCE: &[Part] = &[
     part!("Reduce motion": more.reduce_motion),
     part!("Companion": companion),
     part!("Tell me when something finishes": news.show, news.place),
-    part!("Workshop look, scenery and light": workshop),
+    part!("Workshop view, look, scenery and light": workshop),
     Part {
         name: "Pages in the bar",
         same: |a, _| a.pages.is_as_first_run(),
@@ -86,6 +86,9 @@ const SESSIONS: &[Part] = &[
     part!("Large session": sessions.focus_moves_selected),
     part!("Dim other sessions": sessions.dim_others),
     part!("Tag colours": color_sessions_by_tag),
+    part!("Tidy finished sessions": tidy_finished_sessions),
+    part!("Two agents, one file": warn_shared_file),
+    part!("Record your day": record_day),
     part!("Recap": more.show_recap),
     part!("Live activity": more.live_activity_motion),
     part!("Compact rows": more.compact_inventory),
@@ -97,6 +100,7 @@ const SESSIONS: &[Part] = &[
 
 const TERMINAL: &[Part] = &[
     part!("Shell drawer height": more.shell_drawer_height),
+    part!("Spacing": terminal_text.rows),
     part!("Limit line length": terminal_text.limit_line_length),
     part!("Reading view": terminal_text.reading_on_scroll),
     part!("Show images in the terminal": terminal_text.images),
