@@ -151,6 +151,7 @@ pub(crate) fn run_process(
     command
         .args(args)
         .current_dir(folder)
+        .env_clear()
         .envs(std::env::vars_os().filter(|(key, _)| !key.to_string_lossy().starts_with("DAWSHA_")))
         .env_remove("CLAUDE_CONFIG_DIR")
         .stdin(if input.is_some() {
@@ -181,12 +182,20 @@ pub(crate) fn run_process(
         .ok_or_else(|| "Agent error output was unavailable.".to_string())?;
     let out_reader = std::thread::spawn(move || read_process_output(stdout, stdout_limit));
     let err_reader = std::thread::spawn(move || read_process_output(stderr, stderr_limit));
-    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
-        std::thread::spawn(move || {
-            let _ = stdin.write_all(&input);
-        });
-    }
+    let input_writer = match (child.stdin.take(), input) {
+        (Some(mut stdin), Some(input)) => Some(std::thread::spawn(move || {
+            stdin
+                .write_all(&input)
+                .map_err(|_| "The question could not be sent.".to_string())
+        })),
+        _ => None,
+    };
     let status = wait_process(&mut child, limit, cancel)?;
+    if let Some(writer) = input_writer {
+        writer
+            .join()
+            .map_err(|_| "The question could not be sent.".to_string())??;
+    }
     let stdout = out_reader
         .join()
         .map_err(|_| "Agent output could not be read.".to_string())?
@@ -267,8 +276,82 @@ fn end_tree(child: &mut Child) {
 }
 
 /// Asks one question and waits for the agent to finish.
-pub fn ask(_question: &Question, _cancel: &AtomicBool) -> Result<Answer, String> {
-    Err("The agent question runner is not ready.".into())
+pub fn ask(question: &Question, cancel: &AtomicBool) -> Result<Answer, String> {
+    let folder = Path::new(&question.folder);
+    check_local_folder(
+        folder,
+        "The conversation folder is not a local folder that is still there.",
+    )?;
+    if let Some(home) = question.claude_home.as_deref() {
+        check_local_folder(
+            Path::new(home),
+            "The account's folder is not a local folder that is still there.",
+        )?;
+    }
+    let safe_args = match question.kind {
+        Kind::Claude => {
+            question.args.iter().any(|arg| arg == "--restricted")
+                && question
+                    .args
+                    .windows(2)
+                    .any(|pair| pair == ["--tools", "Read,Glob,Grep"])
+        }
+        Kind::Codex => question
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--sandbox", "read-only"]),
+        Kind::Antigravity | Kind::Shell => false,
+    };
+    let unsafe_access = question.args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--permission-mode"
+                | "--dangerously-skip-permissions"
+                | "--allow-dangerously-skip-permissions"
+                | "--full-auto"
+                | "--yolo"
+                | "--ask-for-approval"
+                | "--dangerously-bypass-approvals-and-sandbox"
+        )
+    });
+    if !safe_args
+        || unsafe_access
+        || (question.kind != Kind::Claude && question.claude_home.is_some())
+    {
+        return Err("The agent command is missing its read-only settings.".into());
+    }
+    let output = run_process(
+        &question.program,
+        &question.args,
+        folder,
+        question.claude_home.as_deref(),
+        Some(question.prompt.as_bytes().to_vec()),
+        question.limit,
+        Some(cancel),
+        4 * 1024 * 1024,
+        64 * 1024,
+    )?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        return Err(agent_reason(&stderr));
+    }
+    let stdout = String::from_utf8(output.stdout)
+        .map_err(|_| "The agent stopped without an answer.".to_string())?;
+    match question.kind {
+        Kind::Claude => read_claude_answer(&stdout),
+        Kind::Codex => read_codex_answer(&stdout),
+        Kind::Antigravity | Kind::Shell => Err("This agent cannot answer a question.".into()),
+    }
+}
+
+fn check_local_folder(folder: &Path, message: &str) -> Result<(), String> {
+    if !dawsha_core::local_path::is_local(folder)
+        || !dawsha_core::local_path::stays_local(folder)
+        || !folder.is_dir()
+    {
+        return Err(message.into());
+    }
+    Ok(())
 }
 
 /// Reads Claude's JSON result, including its array form.
