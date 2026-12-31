@@ -184,6 +184,8 @@ pub struct Mine {
     pub tag: Option<Tag>,
     /// Pinned to the top of the sidebar.
     pub starred: bool,
+    /// Kept out of Finished until the owner lets it tidy itself.
+    pub keep_here: bool,
     /// Kept on screen beside a maximised pane.
     pub pinned: bool,
     pub note: Option<Note>,

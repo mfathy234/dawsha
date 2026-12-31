@@ -364,7 +364,14 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
     } else {
         content
     };
-    ui::frame::column_surface(&look, ui::tokens::SIDEBAR, content)
+    iced::widget::mouse_area(ui::frame::column_surface(
+        &look,
+        ui::tokens::SIDEBAR,
+        content,
+    ))
+    .on_enter(Msg::Sidebar(SidebarMsg::Pointer(true)))
+    .on_exit(Msg::Sidebar(SidebarMsg::Pointer(false)))
+    .into()
 }
 
 /// Where the parts of the page are, for the themes that draw a page under them: Notebook's rules, on which the list's

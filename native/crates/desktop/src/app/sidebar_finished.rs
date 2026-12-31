@@ -1,0 +1,53 @@
+//! Keeps the sidebar's Finished group in step with the sessions and their pull requests.
+
+use super::{sidebar, App};
+use crate::finished::{self, FinishedFacts};
+use crate::frame::model::State;
+use std::collections::HashSet;
+use std::time::Instant;
+
+/// Rechecks finished sessions at the sidebar's five-second pace.
+pub fn tick(app: &mut App, now: Instant) {
+    if !app.settings.tidy_finished_sessions {
+        app.sidebar.finished.clear();
+        return;
+    }
+    let now_utc = chrono::Utc::now();
+    let mut belongs = HashSet::new();
+    for pane in &app.panes {
+        let id = pane.snapshot.session.0;
+        let key = super::pr_watch::key_of(pane.snapshot.session);
+        let pull_request = app.pr_watch.states.get(&key);
+        let quiet_for = app
+            .sidebar
+            .clocks
+            .get(&id)
+            .filter(|clock| clock.state == State::Idle)
+            .map_or(std::time::Duration::ZERO, |clock| {
+                now.saturating_duration_since(clock.since)
+            });
+        let waiting_for_person = super::pr_watch::asks_now(pane);
+        let queued = app
+            .chat
+            .compose
+            .pending
+            .iter()
+            .any(|pending| pending.session == pane.snapshot.session);
+        let facts = FinishedFacts {
+            pull_request,
+            idle: sidebar::pane_state(pane) == State::Idle,
+            waiting_for_person,
+            queued,
+            keep_here: pane.mine.keep_here,
+            quiet_for,
+            pull_over_for: pull_request.and_then(|pull| finished::pull_over_for(pull, now_utc)),
+        };
+        if finished::belongs(facts) {
+            belongs.insert(id);
+        }
+    }
+    app.sidebar.finished.retain(|id| belongs.contains(id));
+    if !app.sidebar.over {
+        app.sidebar.finished.extend(belongs);
+    }
+}
