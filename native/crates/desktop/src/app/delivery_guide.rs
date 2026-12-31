@@ -131,7 +131,7 @@ pub(super) fn update(app: &mut App, message: GuideMsg) -> Task<Msg> {
             result,
         } => answered(app, &key, &asked, &detail, &by, result),
         GuideMsg::Show(shown) => app.delivery.guide.shown = shown,
-        GuideMsg::Step(step) => select_step(app, step),
+        GuideMsg::Step(step) => return select_step(app, step),
         GuideMsg::Back => move_step(app, false),
         GuideMsg::Next => move_step(app, true),
     }
@@ -411,7 +411,7 @@ mod tests {
     }
 }
 
-fn select_step(app: &mut App, step: usize) {
+fn select_step(app: &mut App, step: usize) -> Task<Msg> {
     if app
         .delivery
         .guide
@@ -420,7 +420,20 @@ fn select_step(app: &mut App, step: usize) {
         .is_some_and(|saved| step < saved.steps.len())
     {
         app.delivery.guide.step = step;
+        let target = iced::widget::Id::new(format!("review-guide-step-{step}"));
+        let scroll = iced::widget::Id::new(crate::delivery_review::SCROLL_ID);
+        let reveal = crate::ui::reveal::Reveal::new(scroll.clone(), target);
+        return iced::advanced::widget::operate(reveal).then(move |y| {
+            iced::widget::operation::scroll_to(
+                scroll,
+                iced::widget::scrollable::AbsoluteOffset {
+                    x: None,
+                    y: Some(y),
+                },
+            )
+        });
     }
+    Task::none()
 }
 
 fn move_step(app: &mut App, next: bool) {

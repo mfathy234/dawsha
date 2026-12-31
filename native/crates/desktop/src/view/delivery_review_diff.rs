@@ -7,7 +7,7 @@ use crate::delivery_detail::FileView;
 use crate::delivery_review::{split_rows, DiffLine, LineKind, ReviewMsg as Rm, SplitSide, Target};
 use crate::ui::{self, Ink, Role};
 use dawsha_devops::model::LineAnchor;
-use iced::widget::{column, container, responsive, row, Space};
+use iced::widget::{column, container, responsive, row, Id, Space};
 use iced::{Element, Length, Padding};
 
 /// How far a card sits in from the diff's left edge, under the unified code and in the split view.
@@ -145,6 +145,20 @@ impl<'a> Page<'a> {
         Some(ui::thread_card(&self.look, false, body))
     }
 
+    fn first_guide_line(&self, path: &str, line: &DiffLine) -> bool {
+        let Some(step) = self.guide_step else {
+            return false;
+        };
+        let Some(first) = step.files.first() else {
+            return false;
+        };
+        first.path == path && line.new == Some(first.start)
+    }
+
+    fn guide_target(&self) -> Id {
+        Id::new(format!("review-guide-step-{}", self.state.guide.step))
+    }
+
     fn inset(cards: Vec<Element<'a, Msg>>, left: f32) -> Option<Element<'a, Msg>> {
         if cards.is_empty() {
             return None;
@@ -165,13 +179,18 @@ impl<'a> Page<'a> {
     fn unified(&self, file: &'a FileView, lines: &'a [DiffLine]) -> Vec<Element<'a, Msg>> {
         let mut out = Vec::new();
         for line in lines {
-            out.push(ui::diff_line(
+            let row = ui::diff_line(
                 &self.look,
                 self.code(line, None),
                 line.old,
                 line.new,
                 self.comment(line, None, &file.path),
-            ));
+            );
+            if self.first_guide_line(&file.path, line) {
+                out.push(container(row).id(self.guide_target()).into());
+            } else {
+                out.push(row);
+            }
             out.extend(Self::inset(self.under(&file.path, line), UNIFIED_INSET));
         }
         out
@@ -202,11 +221,18 @@ impl<'a> Page<'a> {
         let mut out = Vec::new();
         for pair in split_rows(hunk) {
             let (left, right) = (pair.left, pair.right);
-            out.push(ui::diff_pair(
+            let pair = ui::diff_pair(
                 &self.look,
                 self.side(&file.path, left, right, true),
                 self.side(&file.path, right, left, false),
-            ));
+            );
+            if left.is_some_and(|side| self.first_guide_line(path, side.line))
+                || right.is_some_and(|side| self.first_guide_line(path, side.line))
+            {
+                out.push(container(pair).id(self.guide_target()).into());
+            } else {
+                out.push(pair);
+            }
             let mut cards = Vec::new();
             if let Some(left) = left.filter(|side| side.line.kind == LineKind::Removed) {
                 cards.extend(self.under(&file.path, left.line));
