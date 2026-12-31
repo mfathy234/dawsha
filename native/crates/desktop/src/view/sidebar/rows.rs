@@ -68,6 +68,21 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
         Row::PinnedHead(count) => head(look, "Pinned", Ink::Text3, Some(count.to_string())),
         Row::Pinned(s) => session(app, look, data, at, *s, Listing::Pinned),
         Row::SnoozedHead(count) => care_rows::snoozed_head(app, look, *count),
+        Row::FinishedHead { id, count } => {
+            let selected = !app
+                .settings
+                .sidebar
+                .finished_is_open(id, !app.sidebar.filter.trim().is_empty())
+                && data.finished.iter().any(|session| {
+                    session.project == id.as_str()
+                        && app
+                            .panes
+                            .get(app.focused)
+                            .is_some_and(|pane| pane.snapshot.session.0 == session.id)
+                });
+            care_rows::finished_head(app, look, id, *count, selected)
+        }
+        Row::Finished(s) => session(app, look, data, at, *s, Listing::Finished),
         Row::Snoozed(s) => care_rows::snoozed(app, look, &data.snoozed[*s]),
         Row::Closed(id) => closed_line(app, look, id),
         Row::Run(id) => super::runs::run_row(app, look, id),

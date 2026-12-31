@@ -41,6 +41,7 @@ pub(crate) const KEYS: &[&str] = &[
     "notifyLongCommands",
     "notifyTodoDone",
     "notifyTodoStuck",
+    "tidyFinishedSessions",
     "catchUp",
     "startHidden",
     "recordSessions",
@@ -76,6 +77,7 @@ pub(crate) const KEYS: &[&str] = &[
     "sidebarSort",
     "sidebarHideEmpty",
     "sidebarCollapsed",
+    "finishedOpenProjects",
     "colorSessionsByTag",
     "warnSharedFile",
 ];

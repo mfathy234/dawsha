@@ -67,6 +67,7 @@ pub mod day_record;
 pub mod day_replay;
 pub mod day_writer;
 pub mod delivery_detail;
+pub mod delivery_guide;
 pub mod delivery_load;
 pub mod delivery_review;
 pub mod delivery_seen;

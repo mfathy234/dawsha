@@ -20,6 +20,7 @@ pub const RENAME_ID: &str = "sidebar-rename";
 const CHECK_EVERY: Duration = Duration::from_secs(10);
 /// How often the sessions' states are timed.
 const CLOCK_EVERY: Duration = Duration::from_millis(500);
+const FINISHED_EVERY: Duration = Duration::from_secs(5);
 
 /// An open menu, with the window height it opened at.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +58,8 @@ pub enum Hover {
     Project(String),
     /// A session row.
     Session(u64),
+    /// A Finished group head.
+    Finished(String),
 }
 
 /// How long a session has been doing what it does.
@@ -79,6 +82,10 @@ pub struct SidebarState {
     pub menu: Option<Menu>,
     /// The row under the pointer.
     pub hover: Option<Hover>,
+    /// Whether the pointer is anywhere over the open sidebar.
+    pub over: bool,
+    /// Sessions that belong in Finished.
+    pub finished: HashSet<u64>,
     /// The person unfolded the list while the window was too narrow for it beside the Side panel.
     pub keep_open: bool,
     /// Quiet projects opened by the user; not kept between starts.
@@ -100,6 +107,7 @@ pub struct SidebarState {
     /// The finished, unseen sessions as saved, read on the first look.
     unseen: Option<Vec<Unseen>>,
     clock_due: Option<Instant>,
+    finished_due: Option<Instant>,
     /// Renaming, noting and snoozing sessions.
     pub care: super::care::CareState,
     /// The project dialogs and the spending watch.
@@ -115,6 +123,8 @@ pub struct SidebarState {
 /// A message of the sidebar.
 #[derive(Debug, Clone)]
 pub enum SidebarMsg {
+    /// The pointer entered or left the sidebar.
+    Pointer(bool),
     /// The find field changed.
     Filter(String),
     /// Show the sidebar and type in the find field.
@@ -135,6 +145,8 @@ pub enum SidebarMsg {
     HideEmpty(bool),
     /// Fold or open a project's sessions.
     Fold(String),
+    /// Fold or open one project's Finished group.
+    FinishedFold(String),
     /// Open or close a project of the "No sessions" group.
     Quiet(String),
     /// A pane header's Chat: focus the session and open its chat.
@@ -197,6 +209,10 @@ pub enum SidebarMsg {
 
 /// Times the sessions' states and looks for the project folders, each when due.
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    if app.sidebar.finished_due.is_none_or(|due| now >= due) {
+        app.sidebar.finished_due = Some(now + FINISHED_EVERY);
+        super::sidebar_finished::tick(app, now);
+    }
     let mut waiting = Task::none();
     if app.sidebar.clock_due.is_none_or(|due| now >= due) {
         app.sidebar.clock_due = Some(now + CLOCK_EVERY);

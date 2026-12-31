@@ -3,12 +3,12 @@
 use super::rows::send;
 use super::Data;
 use crate::app::care::{CareMsg, NAME_ID};
-use crate::app::sidebar::SidebarMsg;
+use crate::app::sidebar::{Hover, SidebarMsg};
 use crate::app::{App, Msg};
 use crate::frame::model::{status_line, Session};
 use crate::pane::Pane;
-use crate::ui::frame::cut_line;
-use crate::ui::{self, Ink, Look, Role};
+use crate::ui::frame::{cut_line, row_shell, RowSpec};
+use crate::ui::{self, icons, Ink, Look, Role};
 use iced::widget::{container, row};
 use iced::{Alignment, Element, Length, Padding};
 
@@ -113,6 +113,52 @@ pub(super) fn snoozed_head<'a>(app: &App, look: &Look, count: usize) -> Element<
     ]
     .align_y(Alignment::Center)
     .into()
+}
+
+pub(super) fn finished_head<'a>(
+    app: &App,
+    look: &Look,
+    id: &str,
+    count: usize,
+    selected: bool,
+) -> Element<'a, Msg> {
+    let open = app
+        .settings
+        .sidebar
+        .finished_is_open(id, !app.sidebar.filter.trim().is_empty());
+    let hover = Hover::Finished(id.to_string());
+    let face = row![
+        ui::icon_ink(
+            look,
+            if open {
+                icons::CHEVRON_DOWN
+            } else {
+                icons::CHEVRON_RIGHT
+            },
+            ui::tokens::ICON_SM,
+            Ink::Text3,
+        ),
+        iced::widget::Space::new().width(Length::Fixed(6.0)),
+        container(ui::line(look, Role::Secondary, Ink::Text3, "Finished")).width(Length::Fill),
+        ui::line(look, Role::Secondary, Ink::Text3, count.to_string()),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(Alignment::Center);
+    row_shell(
+        look,
+        face,
+        None,
+        RowSpec {
+            foot: 0.0,
+            height: 28.0,
+            indent: ui::tokens::SP3,
+            selected,
+            on_press: Msg::Sidebar(SidebarMsg::FinishedFold(id.to_string())),
+            on_enter: Msg::Sidebar(SidebarMsg::Enter(hover.clone())),
+            on_exit: Msg::Sidebar(SidebarMsg::Leave(hover)),
+            on_context: None,
+        },
+    )
 }
 
 pub(super) fn snoozed<'a>(app: &'a App, look: &Look, session: &Session) -> Element<'a, Msg> {

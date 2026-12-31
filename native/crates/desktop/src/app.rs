@@ -195,6 +195,7 @@ pub mod shortcut_settings;
 pub mod sidebar;
 mod sidebar_actions;
 pub(crate) mod sidebar_data;
+mod sidebar_finished;
 mod skills;
 pub mod slow;
 mod startup;

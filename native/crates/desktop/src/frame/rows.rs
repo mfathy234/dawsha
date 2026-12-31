@@ -44,6 +44,15 @@ pub enum Row {
     Closed(String),
     /// "Snoozed (2)", which opens the list.
     SnoozedHead(usize),
+    /// A project's finished sessions, folded by default.
+    FinishedHead {
+        /// The project id.
+        id: String,
+        /// The sessions in the group.
+        count: usize,
+    },
+    /// A session under its project's Finished head.
+    Finished(usize),
     /// A snoozed session and Wake.
     Snoozed(usize),
     /// A project's Orchestrator.
@@ -64,7 +73,8 @@ impl Row {
     fn printed(&self) -> f32 {
         match self {
             Row::NeedsHead(_) | Row::PinnedHead(_) | Row::Head => 34.0,
-            Row::Waiting(_) | Row::Pinned(_) | Row::Session { .. } => 52.0,
+            Row::FinishedHead { .. } => 28.0,
+            Row::Waiting(_) | Row::Pinned(_) | Row::Session { .. } | Row::Finished(_) => 52.0,
             Row::Run(_) | Row::RunTask(..) => 52.0,
             Row::SnoozedHead(_) => 28.0,
             Row::Closed(_) => 24.0,
