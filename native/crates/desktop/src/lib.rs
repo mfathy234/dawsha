@@ -268,3 +268,4 @@ pub mod worktree_launch;
 pub mod worktree_picker;
 pub mod worktree_setup;
 pub mod xterm;
+pub mod agent_once;
