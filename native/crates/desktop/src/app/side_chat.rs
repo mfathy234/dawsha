@@ -55,7 +55,7 @@ pub enum SideChatMsg {
     Copy(SessionId, usize),
     Drag(SessionId, f32),
     DragEnd(SessionId),
-    Answered(SessionId, u64, Result<String, String>),
+    Answered(SessionId, u64, Result<String, String>, Option<String>),
 }
 
 pub fn is_copy(session_id: &str, markers: &[CopyMarker]) -> bool {
@@ -95,7 +95,7 @@ pub(super) fn update(app: &mut App, message: SideChatMsg) -> Task<Msg> {
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }
-        SideChatMsg::Answered(session, asked, result) => {
+        SideChatMsg::Answered(session, asked, result, copy) => {
             if let Some(side) = app
                 .side_chats
                 .open
@@ -104,6 +104,9 @@ pub(super) fn update(app: &mut App, message: SideChatMsg) -> Task<Msg> {
             {
                 if let Some(turn) = side.turns.last_mut() {
                     turn.answer = Some(result);
+                }
+                if copy.is_some() {
+                    side.copy = copy;
                 }
             }
         }
@@ -186,6 +189,7 @@ fn ask(app: &mut App, session: SessionId, retry: Option<usize>) -> Task<Msg> {
     side.cancel = Arc::new(AtomicBool::new(false));
     let asked = side.asked;
     let cancel = Arc::clone(&side.cancel);
+    let copy_id = side.copy.clone();
     let request = crate::side_chat::SideChatRequest {
         kind: pane.kind,
         session_id: pane.agent_session.clone(),
@@ -205,7 +209,11 @@ fn ask(app: &mut App, session: SessionId, retry: Option<usize>) -> Task<Msg> {
         .find(|(kind, _, _)| *kind == pane.kind)
         .map(|(_, env, _)| *env);
     let configured = index.and_then(|name| std::env::var(name).ok());
-    let question = format!("Answer this side question about the work so far. Only read files. Change nothing and run nothing.\n\n{question}");
+    let question = if copy_id.is_none() {
+        format!("Answer this side question about the work so far. Only read files. Change nothing and run nothing.\n\n{question}")
+    } else {
+        question
+    };
     let marker_file = crate::side_chat::marker_path();
     let search = crate::agent_program::this_pc();
     let folder = request.folder.clone();
@@ -213,14 +221,30 @@ fn ask(app: &mut App, session: SessionId, retry: Option<usize>) -> Task<Msg> {
     let source_id = request.session_id.clone();
     crate::work::perform(
         async move {
-            let command = crate::side_chat::checked_command_at(
-                &request,
-                configured.as_deref(),
-                search,
-                std::path::PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()),
-                &marker_file,
-            )
-            .await?;
+            let command = if let Some(copy_id) = copy_id
+                .as_deref()
+                .filter(|_| kind == crate::pane::Kind::Claude)
+            {
+                let args = crate::agent_once::claude_again(copy_id, request.model.as_deref())?;
+                let found =
+                    crate::agent_program::find(kind, configured.as_deref(), &args, &search)?;
+                crate::side_chat::SideChatCommand {
+                    program: found.program,
+                    args: found.before.into_iter().chain(args).collect(),
+                    folder: folder.clone(),
+                    model: request.model.clone(),
+                    marker: None,
+                }
+            } else {
+                crate::side_chat::checked_command_at(
+                    &request,
+                    configured.as_deref(),
+                    search.clone(),
+                    std::path::PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()),
+                    &marker_file,
+                )
+                .await?
+            };
             let output = crate::agent_once::run_process(crate::agent_once::Run {
                 program: &command.program,
                 args: &command.args,
@@ -253,21 +277,25 @@ fn ask(app: &mut App, session: SessionId, retry: Option<usize>) -> Task<Msg> {
                     crate::side_chat::save_markers(&marker_file, &markers)?;
                 }
             }
-            Ok((answer, command.marker))
+            let marker = command
+                .marker
+                .or_else(|| {
+                    (kind == crate::pane::Kind::Codex).then(|| CopyMarker {
+                        source_session_id: source_id.clone().unwrap_or_default(),
+                        copy_session_id: answer.session_id.clone().unwrap_or_default(),
+                    })
+                })
+                .filter(|marker| !marker.copy_session_id.is_empty());
+            Ok((answer, marker))
         },
         move |result| {
-            let result = result.map(|(answer, marker)| {
-                if let Some(marker) = marker {
-                    (answer, Some(marker))
-                } else {
-                    (answer, None)
+            let (result, copy) = match result {
+                Ok((answer, marker)) => {
+                    (Ok(answer.text), marker.map(|marker| marker.copy_session_id))
                 }
-            });
-            Msg::SideChat(SideChatMsg::Answered(
-                session,
-                asked,
-                result.map(|(answer, _)| answer.text),
-            ))
+                Err(error) => (Err(error), None),
+            };
+            Msg::SideChat(SideChatMsg::Answered(session, asked, result, copy))
         },
     )
 }
