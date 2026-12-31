@@ -162,8 +162,9 @@ pub(super) fn folder_for(
     }
     let home = home(app, &id)?;
     let locations = app.locations.accounts.as_ref();
-    let main = &locations.ok_or(crate::services::NO_HOME)?.login;
-    homes::prepare(main, &home)?;
+    let locations = locations.ok_or(crate::services::NO_HOME)?;
+    homes::prepare(&locations.login, &home)?;
+    crate::services::sign_in_home(locations, &id, &home);
     let folder = home
         .to_str()
         .ok_or("The account's folder has no usable name.")?;
@@ -173,6 +174,11 @@ pub(super) fn folder_for(
 /// Whether a session on this config folder has to sign in first.
 pub(super) fn signs_in(folder: &str) -> bool {
     homes::signed_in(Path::new(folder), now_millis()).is_none()
+}
+
+/// Whether Claude will ask for a sign-in when a session starts on this account: Dawsha has no login that works.
+pub(crate) fn asks_to_sign_in(app: &App, row: &AccountRow) -> bool {
+    row.needs_login && matches!(app.own.logins.get(&row.id), Some(None))
 }
 
 /// Whether a session waits for the sign-in to its own account, as far as is known.

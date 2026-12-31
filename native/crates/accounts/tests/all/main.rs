@@ -7,6 +7,7 @@ mod homes;
 mod refresh;
 mod rotation;
 mod service;
+mod shared_login;
 mod usage;
 mod vault;
 mod warnings;
