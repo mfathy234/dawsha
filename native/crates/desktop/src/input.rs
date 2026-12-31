@@ -171,6 +171,34 @@ pub fn is_paste(event: &Event) -> bool {
     }
 }
 
+/// Keys that Mac terminals send in their own way: Option with an arrow moves a word and Command with one moves to the
+/// line's end, for which the shells know no xterm code. Option also types the signs a layout keeps behind it, such as
+/// @ on a German one; every other sign leaves Option as Meta.
+#[cfg(target_os = "macos")]
+fn mac_line_key(key: &IcedKey, modifiers: Modifiers, text: Option<&str>) -> Option<Vec<u8>> {
+    if modifiers.logo() && !modifiers.alt() && !modifiers.shift() {
+        return match key {
+            IcedKey::Named(Named::ArrowLeft) => Some(vec![0x01]),
+            IcedKey::Named(Named::ArrowRight) => Some(vec![0x05]),
+            IcedKey::Named(Named::Backspace) => Some(vec![0x15]),
+            _ => None,
+        };
+    }
+    if !modifiers.alt() || modifiers.control() || modifiers.logo() {
+        return None;
+    }
+    match key {
+        IcedKey::Named(Named::ArrowLeft) if !modifiers.shift() => Some(b"\x1bb".to_vec()),
+        IcedKey::Named(Named::ArrowRight) if !modifiers.shift() => Some(b"\x1bf".to_vec()),
+        IcedKey::Character(plain) => text
+            .filter(|typed| {
+                matches!(typed.as_bytes(), [b'!'..=b'~']) && !typed.eq_ignore_ascii_case(plain)
+            })
+            .map(|typed| typed.as_bytes().to_vec()),
+        _ => None,
+    }
+}
+
 /// Bytes to send to the focused session for one keyboard event, if any.
 pub fn bytes_for(event: &Event) -> Option<Vec<u8>> {
     let Event::KeyPressed {
@@ -182,6 +210,10 @@ pub fn bytes_for(event: &Event) -> Option<Vec<u8>> {
     else {
         return None;
     };
+    #[cfg(target_os = "macos")]
+    if let Some(bytes) = mac_line_key(key, *modifiers, text.as_deref()) {
+        return Some(bytes);
+    }
     #[cfg(target_os = "macos")]
     if modifiers.logo() {
         return None;

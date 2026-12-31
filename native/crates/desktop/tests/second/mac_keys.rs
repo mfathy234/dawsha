@@ -561,3 +561,46 @@ fn a_text_box_moves_and_deletes_as_every_mac_text_does() {
         assert_eq!(in_box(text, named(key, modifiers)).1, at, "{key:?}");
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_terminal_gets_what_the_shells_of_a_mac_understand() {
+    let named = |name, modifiers| {
+        bytes_for(&meant(full(
+            Key::Named(name),
+            key::Code::KeyX,
+            modifiers,
+            None,
+        )))
+    };
+    let option = Modifiers::ALT;
+    assert_eq!(named(Named::ArrowLeft, option), Some(b"\x1bb".to_vec()));
+    assert_eq!(named(Named::ArrowRight, option), Some(b"\x1bf".to_vec()));
+    assert_eq!(named(Named::Backspace, option), Some(b"\x1b\x7f".to_vec()));
+    assert_eq!(named(Named::ArrowLeft, PRIMARY), Some(vec![0x01]));
+    assert_eq!(named(Named::ArrowRight, PRIMARY), Some(vec![0x05]));
+    assert_eq!(named(Named::Backspace, PRIMARY), Some(vec![0x15]));
+    assert_eq!(named(Named::ArrowLeft, PRIMARY | option), None);
+    assert_eq!(
+        named(Named::ArrowLeft, option | Modifiers::SHIFT),
+        Some(b"\x1b[1;4D".to_vec())
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn option_types_the_signs_a_layout_keeps_behind_it() {
+    let typed = |key: &str, text| {
+        let key = Key::Character(key.into());
+        bytes_for(&meant(full(
+            key,
+            key::Code::KeyX,
+            Modifiers::ALT,
+            Some(text),
+        )))
+    };
+    // German: Option+L is @. On a US layout Option+B is a sign no shell wants, so it stays Meta+B.
+    assert_eq!(typed("l", "@"), Some(b"@".to_vec()));
+    assert_eq!(typed("b", "\u{222b}"), Some(b"\x1bb".to_vec()));
+    assert_eq!(typed("b", "b"), Some(b"\x1bb".to_vec()));
+}
