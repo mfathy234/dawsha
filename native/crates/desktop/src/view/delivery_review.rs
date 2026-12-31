@@ -238,6 +238,7 @@ fn body<'a>(
     page: &Page<'a>,
     look: Look,
     width: f32,
+    models: &crate::model_list::Catalog,
 ) -> Element<'a, Msg> {
     let main = if page.guide_step.is_some() {
         column![page.diff()]
@@ -259,15 +260,18 @@ fn body<'a>(
         },
     );
     let mut left_column = column![].spacing(ui::tokens::SP2);
-    if let Some(action) = super::delivery_guide::write_action(&page.state.guide, view, &look) {
+    if let Some(action) =
+        super::delivery_guide::write_action(&page.state.guide, view, models, &look)
+    {
         left_column = left_column.push(action);
     }
-    if let Some(status) = super::delivery_guide::status(&page.state.guide, &look) {
+    if let Some(status) = super::delivery_guide::status(&page.state.guide, models, &look) {
         left_column = left_column.push(status);
     }
     let left = super::delivery_guide::panel(
         &page.state.guide,
         view,
+        models,
         &look,
         if width < NARROW {
             NARROW_FILES_WIDTH
@@ -297,6 +301,7 @@ pub(super) fn page<'a>(
     pane: &'a DetailPane,
     look: &Look,
     session: bool,
+    models: &crate::model_list::Catalog,
 ) -> Element<'a, Msg> {
     let content: Element<'a, Msg> = match (&pane.view, &pane.error) {
         (Some(view), _) => {
@@ -316,7 +321,7 @@ pub(super) fn page<'a>(
                 column![
                     header(pane, view, &look, size.width, session),
                     ui::seam(&look),
-                    body(pane, view, &page, look, size.width),
+                    body(pane, view, &page, look, size.width, models),
                 ]
                 .into()
             })

@@ -131,9 +131,9 @@ pub(super) fn update(app: &mut App, message: GuideMsg) -> Task<Msg> {
             result,
         } => answered(app, &key, &asked, &detail, &by, result),
         GuideMsg::Show(shown) => app.delivery.guide.shown = shown,
-        GuideMsg::Step(step) => select_step(app, step),
-        GuideMsg::Back => move_step(app, false),
-        GuideMsg::Next => move_step(app, true),
+        GuideMsg::Step(step) => return select_step(app, step),
+        GuideMsg::Back => return move_step(app, false),
+        GuideMsg::Next => return move_step(app, true),
     }
     Task::none()
 }
@@ -411,7 +411,7 @@ mod tests {
     }
 }
 
-fn select_step(app: &mut App, step: usize) {
+fn select_step(app: &mut App, step: usize) -> Task<Msg> {
     if app
         .delivery
         .guide
@@ -420,18 +420,20 @@ fn select_step(app: &mut App, step: usize) {
         .is_some_and(|saved| step < saved.steps.len())
     {
         app.delivery.guide.step = step;
+        return reveal_step(step);
     }
+    Task::none()
 }
 
-fn move_step(app: &mut App, next: bool) {
+fn move_step(app: &mut App, next: bool) -> Task<Msg> {
     let Some((asked, _)) = current(app) else {
-        return;
+        return Task::none();
     };
     if app.delivery.guide.stale(&asked.head_sha) {
-        return;
+        return Task::none();
     }
     let Some(saved) = app.delivery.guide.saved.as_mut() else {
-        return;
+        return Task::none();
     };
     if next {
         if app.delivery.guide.step < saved.steps.len() {
@@ -444,7 +446,28 @@ fn move_step(app: &mut App, next: bool) {
     } else {
         app.delivery.guide.step = app.delivery.guide.step.saturating_sub(1);
     }
+    let target_step = app
+        .delivery
+        .guide
+        .step
+        .min(saved.steps.len().saturating_sub(1));
     if let Err(error) = guide::save_saved(&dawsha_supervisor::paths::data_dir(), saved) {
         app.delivery.guide.failed = Some(error);
     }
+    reveal_step(target_step)
+}
+
+fn reveal_step(step: usize) -> Task<Msg> {
+    let target = iced::widget::Id::new(format!("review-guide-step-{step}"));
+    let scroll = iced::widget::Id::new(crate::delivery_review::SCROLL_ID);
+    let reveal = crate::ui::reveal::Reveal::new(scroll.clone(), target);
+    iced::advanced::widget::operate(reveal).then(move |y| {
+        iced::widget::operation::scroll_to(
+            scroll,
+            iced::widget::scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(y),
+            },
+        )
+    })
 }

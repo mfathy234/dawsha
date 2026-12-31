@@ -7,6 +7,7 @@ use crate::delivery_guide::{GuideFile, GuideStep};
 use crate::delivery_ui::DeliveryMsg;
 use crate::pane::Kind as Agent;
 use crate::ui::{self, Ink, Kind, Look, Role};
+use dawsha_models::{Maker, Model};
 use iced::widget::{column, container, row, Space};
 use iced::{Element, Length, Padding};
 
@@ -47,32 +48,69 @@ pub(super) fn diff_scope<'a>(files: &'a [FileView], step: &'a GuideStep) -> Diff
 pub(super) fn write_action<'a>(
     state: &'a GuideState,
     view: &'a DetailView,
+    catalog: &crate::model_list::Catalog,
     look: &Look,
 ) -> Option<Element<'a, Msg>> {
     if view.files.len() < 3
+        || catalog
+            .models
+            .iter()
+            .all(|model| !matches!(model.maker, Maker::Claude | Maker::Codex))
         || (state.saved.is_some() && state.pick.is_none())
         || state.writing.is_some()
         || state.failed.is_some()
     {
         return None;
     }
-    Some(picker(state, look, "Write a guide"))
+    Some(picker(state, catalog, look, "Write a guide"))
 }
 
-fn picker<'a>(state: &'a GuideState, look: &Look, label: &'static str) -> Element<'a, Msg> {
+fn picker<'a>(
+    state: &GuideState,
+    catalog: &crate::model_list::Catalog,
+    look: &Look,
+    label: &'static str,
+) -> Element<'a, Msg> {
     let button = ui::btn(look, Kind::Default, label).on_press(act(GuideMsg::OpenPick));
-    let menu = state.pick.as_ref().map(|_| {
-        let agents = row![
-            ui::btn(look, Kind::Default, "Claude").on_press(act(GuideMsg::Agent(Agent::Claude))),
-            ui::btn(look, Kind::Default, "Codex").on_press(act(GuideMsg::Agent(Agent::Codex))),
+    let menu = state.pick.as_ref().map(|pick| {
+        let mut agents = row![].spacing(ui::tokens::SP1);
+        for (kind, maker) in [(Agent::Claude, Maker::Claude), (Agent::Codex, Maker::Codex)] {
+            if catalog.models.iter().any(|model| model.maker == maker) {
+                agents = agents.push(
+                    ui::btn(
+                        look,
+                        if pick.kind == kind {
+                            Kind::Primary
+                        } else {
+                            Kind::Default
+                        },
+                        kind.label(),
+                    )
+                    .on_press(act(GuideMsg::Agent(kind))),
+                );
+            }
+        }
+        let models = catalog
+            .models
+            .iter()
+            .filter(|model| model.maker == crate::model_list::maker_of(pick.kind, false))
+            .collect::<Vec<_>>();
+        let chosen = models
+            .iter()
+            .find(|model| Some(model.id.as_str()) == pick.model.as_deref());
+        let model_label = chosen.map_or("Default model", |model| model.name.as_str());
+        let mut model_choices = column![
+            ui::btn(look, Kind::Default, "Default model").on_press(act(GuideMsg::Model(None))),
         ]
         .spacing(ui::tokens::SP1);
+        for model in models {
+            model_choices = model_choices.push(model_choice(look, model, pick.model.as_deref()));
+        }
         let body = column![
             ui::t(look, Role::Label, "Agent"),
             agents,
-            ui::t(look, Role::Label, "Model"),
-            ui::btn(look, Kind::Default, "Use the default model")
-                .on_press(act(GuideMsg::Model(None))),
+            ui::t(look, Role::Label, format!("Model · {model_label}")),
+            model_choices,
             ui::t(
                 look,
                 Role::Caption,
@@ -89,8 +127,26 @@ fn picker<'a>(state: &'a GuideState, look: &Look, label: &'static str) -> Elemen
     ui::popover::anchored(button, menu, act(GuideMsg::ClosePick))
 }
 
+fn model_choice<'a>(look: &Look, model: &Model, chosen: Option<&str>) -> Element<'a, Msg> {
+    ui::btn(
+        look,
+        if chosen == Some(model.id.as_str()) {
+            Kind::Primary
+        } else {
+            Kind::Default
+        },
+        model.name.clone(),
+    )
+    .on_press(act(GuideMsg::Model(Some(model.id.clone()))))
+    .into()
+}
+
 /// A writing or failed state above the file list.
-pub(super) fn status<'a>(state: &GuideState, look: &Look) -> Option<Element<'a, Msg>> {
+pub(super) fn status<'a>(
+    state: &GuideState,
+    catalog: &crate::model_list::Catalog,
+    look: &Look,
+) -> Option<Element<'a, Msg>> {
     if state.writing.is_some() {
         return Some(
             row![
@@ -106,7 +162,7 @@ pub(super) fn status<'a>(state: &GuideState, look: &Look) -> Option<Element<'a, 
     state.failed.as_ref().map(|reason| {
         row![
             ui::t(look, Role::Body, reason.clone()).width(Length::Fill),
-            picker(state, look, "Try again"),
+            picker(state, catalog, look, "Try again"),
         ]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center)
@@ -119,6 +175,7 @@ pub(super) fn status<'a>(state: &GuideState, look: &Look) -> Option<Element<'a, 
 pub(super) fn panel<'a>(
     state: &'a GuideState,
     view: &'a DetailView,
+    catalog: &crate::model_list::Catalog,
     look: &Look,
     width: f32,
     files: Element<'a, Msg>,
@@ -136,7 +193,7 @@ pub(super) fn panel<'a>(
         ],
     );
     let content = if state.shown {
-        guide_steps(state, saved.steps.as_slice(), look, &view.head_sha)
+        guide_steps(state, saved.steps.as_slice(), catalog, look, &view.head_sha)
     } else {
         files
     };
@@ -150,6 +207,7 @@ pub(super) fn panel<'a>(
 fn guide_steps<'a>(
     state: &'a GuideState,
     steps: &'a [GuideStep],
+    catalog: &crate::model_list::Catalog,
     look: &Look,
     head_sha: &str,
 ) -> Element<'a, Msg> {
@@ -239,7 +297,7 @@ fn guide_steps<'a>(
                     Ink::Needs,
                     "The pull request changed since this was written.",
                 ),
-                picker(state, look, "Write it again"),
+                picker(state, catalog, look, "Write it again"),
             ]
             .spacing(ui::tokens::SP2)
             .align_y(iced::Alignment::Center)
