@@ -2,7 +2,9 @@
 //! move and the line on an account's card.
 
 use crate::accounts_view::{AccountRow, Face, LimitBar};
-use crate::app::own_account::{name_of, offered, rows, sessions_on, OwnMsg, OLD_SERVICE};
+use crate::app::own_account::{
+    asks_to_sign_in, name_of, offered, rows, sessions_on, OwnMsg, OLD_SERVICE,
+};
 use crate::app::pane_menu::{list_open, Sub};
 use crate::app::{App, Msg};
 use crate::pane::{Kind, Pane};
@@ -39,9 +41,10 @@ fn main_label(app: &App) -> String {
 
 /// A saved account as the choices name it, with what still has to be done.
 fn own_label(app: &App, row: &AccountRow) -> String {
-    match app.own.logins.get(&row.id) {
-        Some(None) => format!("{} · sign in once", row.name),
-        _ => row.name.clone(),
+    if asks_to_sign_in(app, row) {
+        format!("{} · sign in once", row.name)
+    } else {
+        row.name.clone()
     }
 }
 
@@ -81,9 +84,10 @@ pub(crate) fn listed(app: &App) -> Vec<Listed> {
         id: Some(row.id.clone()),
         name: row.name.clone(),
         face: row.face(),
-        note: match app.own.logins.get(&row.id) {
-            Some(None) => Some("sign in once".into()),
-            _ => used(row),
+        note: if asks_to_sign_in(app, row) {
+            Some("sign in once".into())
+        } else {
+            used(row)
         },
     });
     std::iter::once(first).chain(own).collect()
@@ -114,7 +118,11 @@ pub(super) fn field<'a>(
     field = field.push(select_field(look, choices, current, width, pick));
     let note = match chosen {
         None => "Follows the account you switch to.",
-        Some(id) if matches!(app.own.logins.get(id), Some(None)) => {
+        Some(id)
+            if rows(app)
+                .iter()
+                .any(|row| row.id == id && asks_to_sign_in(app, row)) =>
+        {
             "Claude asks you to sign in to it in the session, once."
         }
         Some(_) => "Only this session. Switching accounts leaves it alone.",

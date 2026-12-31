@@ -116,13 +116,20 @@ impl<C: Cipher, H: HttpSend> AccountsService<C, H> {
         if self.active_id.as_deref() == Some(id) {
             return Ok(None);
         }
+        let _ = self.share_newest(id);
         let account = self.deps.vault.find(id).cloned();
         let login = self.deps.vault.read_login(id).ok().flatten();
         let (Some(account), Some(login)) = (account, login) else {
             return Ok(None);
         };
         let fields = oauth_fields(Some(&login.credentials));
-        let expired = access_expired(&fields, self.now());
+        // Claude renews a login a few minutes before it ends. Where a session can do that, Dawsha waits until it has ended:
+        // of two renewals at once, one would be refused.
+        let expired = if self.is_shared(id) {
+            fields.expires_at.is_some_and(|end| end <= self.now())
+        } else {
+            access_expired(&fields, self.now())
+        };
         if let Some(token) = fields.access_token.filter(|_| !force_refresh && !expired) {
             return Ok(Some(token));
         }
@@ -151,6 +158,7 @@ impl<C: Cipher, H: HttpSend> AccountsService<C, H> {
                     },
                     &renewed,
                 )?;
+                let _ = self.share_newest(id);
                 Ok(token)
             }
             RefreshOutcome::Dead => {

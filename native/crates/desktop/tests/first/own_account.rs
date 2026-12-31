@@ -152,7 +152,7 @@ fn a_session_moves_in_a_copy_after_a_yes_and_keeps_its_place() {
     let starts = own_starts(&app);
     assert_eq!(starts.len(), 1);
     assert_eq!(starts[0].0, place.home(HOME));
-    // Nobody is signed in there yet, so Claude is told to ask, before any flag.
+    // Dawsha has no login for it, so Claude is told to ask, before any flag.
     assert_eq!(starts[0].1[..3], ["/login", "-r", "talk"]);
     let killed = |m: &Message| matches!(m, Message::Kill { session } if session.0 == 1);
     assert!(app.unsent.iter().any(killed));
@@ -174,6 +174,39 @@ fn a_session_moves_in_a_copy_after_a_yes_and_keeps_its_place() {
     let (read, warnings) = parse(&to_json(&app.settings));
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(read.account_of("copy"), Some(HOME));
+}
+
+/// Keeps a made-up login for an account, as Dawsha does when it is added.
+#[cfg(windows)]
+fn save_login(place: &Place, account: Account) {
+    use dawsha_accounts::{AccountVault, SavedLogin};
+    let oauth = serde_json::json!({"emailAddress": account.email, "accountUuid": "made-up"});
+    let login = serde_json::json!({"claudeAiOauth": {
+        "accessToken": "a", "refreshToken": "r", "expiresAt": 9_999_999_999_999_i64, "accountUuid": "made-up"
+    }});
+    let login = SavedLogin {
+        credentials: login.to_string(),
+        oauth_account: oauth.as_object().expect("object").clone(),
+    };
+    let data = place.0.join("data");
+    let keystore = dawsha_desktop::services::Keystore::open(&data);
+    let mut vault = AccountVault::new(&data.join("accounts"), keystore);
+    vault.save(account, &login).expect("save");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_session_moves_to_a_saved_account_without_a_second_sign_in() {
+    let (mut app, place) = app("saved");
+    save_login(&place, account(HOME, "Personal"));
+    claude(&mut app, 1, Some("talk"), None);
+    ask(&mut app, 1, Some(HOME));
+    let _ = update(&mut app, Msg::Own(OwnMsg::Confirm));
+    let starts = own_starts(&app);
+    assert_eq!(starts[0].0, place.home(HOME));
+    assert_eq!(starts[0].1[..2], ["-r", "talk"], "no /login");
+    let who = dawsha_accounts::homes::signed_in(starts[0].0.as_ref(), now_millis());
+    assert_eq!(who.expect("signed in").email, "Personal@example.test");
 }
 
 /// What a press on the account's name in session 1's header sends.
@@ -202,7 +235,11 @@ fn press_key(app: &mut App, named: Named) {
 fn the_account_name_opens_the_list_that_moves_the_session() {
     let (mut app, _place) = app("name");
     claude(&mut app, 1, Some("talk"), None);
+    app.own.logins.insert(WORK.into(), None);
     app.own.logins.insert(HOME.into(), None);
+    // Only an account whose saved login stopped working asks for a sign-in.
+    let view = app.panel.accounts.view.as_mut().expect("accounts");
+    view.rows[1].needs_login = true;
     press_name(&mut app);
     let shown: Vec<(String, bool, Option<String>)> = rows(&app, 0, Vec::new())
         .into_iter()

@@ -341,6 +341,8 @@ impl<C: Cipher, H: HttpSend> AccountsService<C, H> {
                 account_name(&target)
             )));
         }
+        // A session on its own account can have renewed it a moment ago.
+        let _ = self.share_newest(id);
         let login = self
             .deps
             .vault

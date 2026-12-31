@@ -1,7 +1,7 @@
 //! One Claude config folder per account, so a session can stay on its own account while others use another one.
 //!
-//! The sign-in in such a folder belongs to that folder only: nothing here copies a login in or out of it.
-//! History, skills and settings are shared with Claude's main folder.
+//! History, skills and settings are shared with Claude's main folder. The login is the account's saved one: see
+//! `shared_login`, which signs the folder in and keeps it on the newest login.
 
 use crate::claude_config::{read_snapshot, save_atomically};
 use crate::login::{identity_of, read_credentials, read_oauth_account, Identity, LoginPaths};

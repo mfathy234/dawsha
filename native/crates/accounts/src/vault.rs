@@ -126,6 +126,11 @@ impl<C: Cipher> AccountVault<C> {
         }
     }
 
+    /// The folder the saved logins are in.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     /// Whether the keystore can encrypt saved logins.
     pub fn cipher_available(&self) -> bool {
         self.cipher.available()

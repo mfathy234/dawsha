@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 /// The sentence shown when the worker thread is gone and cannot take more work.
 const WORKER_STOPPED: &str = "The accounts worker stopped. Reopen Dawsha to use accounts again.";
 
+/// How often a login that Claude renewed is copied to the other places that use it.
+const SHARE_EVERY: Duration = Duration::from_secs(2);
+
 /// One piece of account work.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccountsJob {
@@ -121,6 +124,7 @@ fn serve<C, H, F>(
         (loc, service)
     });
     let mut last_poll = Instant::now();
+    let mut last_shared: Option<Instant> = None;
     if let Some((locations, service)) = open_service.as_mut() {
         if let Some(reply) = poll_service(service, locations, clock()) {
             if answers.send((0, reply)).is_err() {
@@ -136,6 +140,11 @@ fn serve<C, H, F>(
                 let Some((locations, service)) = open_service.as_mut() else {
                     continue;
                 };
+                if last_shared.is_none_or(|at| at.elapsed() >= SHARE_EVERY) {
+                    // What went wrong is tried again next time.
+                    let _ = service.keep_in_step();
+                    last_shared = Some(Instant::now());
+                }
                 if last_poll.elapsed() < Duration::from_millis(200) || !service.busy() {
                     continue;
                 }
