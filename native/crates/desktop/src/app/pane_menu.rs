@@ -192,9 +192,9 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
     let side = item(
         "Ask on the side",
         icons::SPEECH,
-        Msg::SideChat(super::side_chat::SideChatMsg::Open(
+        run(Msg::SideChat(super::side_chat::SideChatMsg::Open(
             dawsha_core::ids::SessionId(session),
-        )),
+        ))),
     );
     let side = match pane.kind {
         Kind::Antigravity => off(side, "Antigravity cannot copy a conversation"),

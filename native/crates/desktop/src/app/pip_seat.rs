@@ -56,7 +56,9 @@ pub(crate) fn seat(app: &App) -> Option<Seat> {
     let two = beside(app, set);
     let margin = (rect.w - crate::view::chat_column(rect.w)) / 2.0;
     // A chat's message box is never under a large Pip.
-    let tight = rect.w < NARROW || (app.chat.shown(session) && margin < two + set + END);
+    let tight = rect.w < NARROW
+        || app.side_chats.open.contains_key(&session)
+        || (app.chat.shown(session) && margin < two + set + END);
     let size = if tight { set.min(SMALL) } else { set };
     let left = app.sidebar_width() + crate::theme::GAP + rect.x;
     let top = app.top_height() + crate::theme::GAP + rect.y;
