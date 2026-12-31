@@ -2,11 +2,13 @@
 
 use super::behaviour;
 use super::{choice, line, toggle, Block, Item, Keys};
+use crate::app::palette::CommandMsg;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::MoreMsg;
+use crate::app::shortcut_settings::SNAP_ID;
 use crate::app::{App, Msg};
 use crate::startup::StartupState;
-use crate::ui::{self, icons, Look};
+use crate::ui::{self, icons, Kind, Look};
 use dawsha_system::CloseBehavior;
 
 fn send(message: SettingsMsg) -> Msg {
@@ -130,6 +132,28 @@ fn guide<'a>(look: &Look) -> Item<'a> {
     )
 }
 
+/// The shortcut of "Snap a window": a click records the next keys.
+fn snap_shortcut<'a>(app: &App, look: &Look) -> Item<'a> {
+    let keys = &app.keyboard.settings;
+    let recording = keys.recording.as_deref() == Some(SNAP_ID);
+    let refused = keys.notice.as_ref().filter(|(id, _)| id == SNAP_ID);
+    let hint = refused.map_or("Works in every program.", |(_, why)| why);
+    let shown = if recording {
+        "Press keys…"
+    } else {
+        &app.settings.snap_window_key
+    };
+    let record = Msg::Commands(CommandMsg::Record(SNAP_ID.into()));
+    let button = ui::btn(look, Kind::Default, shown.to_string()).on_press(record.clone());
+    line(
+        look,
+        "Shortcut for a window picture",
+        Some(hint.into()),
+        button,
+        Keys::press(Some(record)),
+    )
+}
+
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let s = &app.settings;
     let mut closing = vec![closing(app, look)];
@@ -156,35 +180,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         )
         .icon(icons::WINDOW),
     );
-    if s.snap_window {
-        let field = ui::field(
-            look,
-            crate::snap::DEFAULT_SHORTCUT,
-            s.snap_window_key.clone(),
-        )
-        .on_input(|key| send(SettingsMsg::SnapWindowKey(key)));
-        closing.push(line(
-            look,
-            "Shortcut",
-            Some("Use Ctrl, Alt or Win with one key.".into()),
-            field,
-            Keys::default(),
-        ));
-        if app
-            .settings_screen
-            .error
-            .as_deref()
-            .is_some_and(|error| error == "Another program uses this shortcut. Choose another one.")
-        {
-            closing.push(line(
-                look,
-                "Shortcut status",
-                Some("Another program uses this shortcut. Choose another one.".into()),
-                ui::empty_line(look, "Choose another shortcut."),
-                Keys::default(),
-            ));
-        }
-    }
+    closing.extend(s.snap_window.then(|| snap_shortcut(app, look)));
     let all = s.show_all_ports;
     vec![
         Block::Group("Startup & background", "", closing),

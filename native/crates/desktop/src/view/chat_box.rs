@@ -29,7 +29,7 @@ pub(super) fn area<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         .and_then(|session| app.chat.quotes.get(&session))
         .filter(|quotes| !quotes.items.is_empty())
     {
-        above = above.push(quote_rows(app, look, quotes));
+        above = above.push(quote_rows(look, quotes));
         any = true;
     }
     if let Some(note) = context_note(app, look) {
@@ -46,115 +46,95 @@ pub(super) fn area<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     }
     let input = ui::spotlight::mark("tour-chat-input", message_box(app, look));
     let gap = if any { ui::tokens::SP2 } else { 0.0 };
-    let body: Element<'a, Msg> = Column::new()
+    Column::new()
         .push(above.padding(iced::Padding::ZERO.bottom(gap)))
         .push(input)
-        .into();
-    let Some(id) = app.chat.parked_remove.as_deref() else {
-        return body;
-    };
-    let title = app
-        .chat
-        .active_session()
-        .and_then(|session| crate::app::chat_park::list(app, session).ok())
-        .and_then(|items| items.into_iter().find(|item| item.id == id))
-        .map(|item| {
-            item.text
-                .split_whitespace()
-                .take(6)
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .unwrap_or_else(|| "Attached files".to_owned());
-    let remove = Msg::Compose(ComposeMsg::ParkedRemove(true));
-    let cancel = Msg::Compose(ComposeMsg::ParkedRemove(false));
-    let question = ui::dialog_frame(
-        look,
-        format!("Remove parked message \"{title}\"?"),
-        ui::t(look, Role::Body, "This parked message will be removed."),
-        vec![
-            ui::btn(look, ui::Kind::Default, "Cancel")
-                .on_press(cancel.clone())
-                .into(),
-            ui::btn(look, ui::Kind::Danger, "Remove message")
-                .on_press(remove)
-                .into(),
-        ],
-    );
-    ui::modal(look, body, question, cancel).into()
-}
-
-fn parked_list(look: &Look, items: Vec<crate::parked::ParkedMessage>) -> Element<'static, Msg> {
-    let mut rows = Column::new().spacing(ui::tokens::SP1);
-    if items.is_empty() {
-        rows = rows.push(ui::empty_line(look, "No parked messages."));
-    }
-    for item in items {
-        let title = item
-            .text
-            .lines()
-            .next()
-            .filter(|line| !line.trim().is_empty())
-            .unwrap_or("Attached files");
-        let files = item.attachments.len();
-        let minutes = chrono::Utc::now()
-            .timestamp_millis()
-            .saturating_sub(i64::try_from(item.parked_at).unwrap_or(i64::MAX))
-            .max(0)
-            / 60_000;
-        let when = if minutes < 1 {
-            "Just now".to_owned()
-        } else if minutes == 1 {
-            "1 minute ago".to_owned()
-        } else {
-            format!("{minutes} minutes ago")
-        };
-        let detail = if files == 0 {
-            when
-        } else {
-            format!("{when} · {files} files")
-        };
-        let bring = Msg::Compose(ComposeMsg::ParkedBring(item.id.clone()));
-        let face = Column::new()
-            .push(ui::fit_line(
-                look,
-                Role::Secondary,
-                Ink::Text,
-                title.to_owned(),
-            ))
-            .push(ui::tc(look, Role::Caption, Ink::Text3, detail));
-        let row = row![
-            ui::content_button(look, ui::Kind::Ghost, face, bring),
-            ui::icon_btn(
-                look,
-                icons::TRASH,
-                "Remove parked message",
-                IconSize::Sm,
-                false,
-                Some(Msg::Compose(ComposeMsg::ParkedRemoveAsk(item.id))),
-            )
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(Alignment::Center);
-        rows = rows.push(row);
-    }
-    rows = rows.push(ui::tc(
-        look,
-        Role::Caption,
-        Ink::Text3,
-        "Ctrl+S parks what you are writing and brings the last one back.",
-    ));
-    ui::card(look, ui::scroll_fit(look, rows, 220.0))
-        .padding(ui::tokens::SP2)
-        .width(Length::Fill)
         .into()
 }
 
-fn quote_rows<'a>(
-    app: &'a App,
-    look: &Look,
-    quotes: &'a crate::quotes::QuoteList,
-) -> Element<'a, Msg> {
+/// The question before a parked message is removed.
+pub(super) fn parked_dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
+    let id = app.chat.parked_remove.as_deref()?;
+    let session = app.chat.active_session()?;
+    let items = crate::app::chat_park::list(app, session);
+    let item = items.iter().find(|item| item.id == id)?;
+    let title = ui::fit_width(crate::app::chat_park::title(item), 260.0, Role::Body, None);
+    let answer = |yes| Msg::Compose(ComposeMsg::ParkedRemove(yes));
+    let question = ui::dialog_frame(
+        look,
+        "Remove a parked message",
+        ui::t(
+            look,
+            Role::Body,
+            format!("Remove the parked message \"{title}\"? It cannot be brought back."),
+        )
+        .into(),
+        vec![
+            ui::btn(look, ui::Kind::Default, "Cancel")
+                .on_press(answer(false))
+                .into(),
+            ui::btn(look, ui::Kind::Danger, "Remove message")
+                .on_press(answer(true))
+                .into(),
+        ],
+    );
+    Some(ui::dialog_layer(look, question))
+}
+
+/// The parked messages over the box, newest first.
+fn parked_list<'a>(look: &Look, items: &'a [crate::parked::ParkedMessage]) -> Element<'a, Msg> {
+    const WIDTH: f32 = 340.0;
+    let now = crate::services::now_millis().max(0).unsigned_abs();
+    let mut rows = Column::new().spacing(ui::tokens::SP1);
+    for item in items {
+        let files = item.attachments.len() + item.missing_attachments.len();
+        let when = crate::updates::format_ago(item.parked_at, now);
+        let detail = match files {
+            0 => when,
+            1 => format!("{when}, 1 file"),
+            _ => format!("{when}, {files} files"),
+        };
+        let title = crate::app::chat_park::title(item).to_owned();
+        let face = Column::new()
+            .push(ui::fit_line(look, Role::Secondary, Ink::Text, title))
+            .push(ui::tc(look, Role::Caption, Ink::Text3, detail))
+            .width(Length::Fill);
+        let bring = Msg::Compose(ComposeMsg::ParkedBring(item.id.clone()));
+        let remove = Msg::Compose(ComposeMsg::ParkedRemoveAsk(item.id.clone()));
+        rows = rows.push(
+            row![
+                container(ui::content_button(look, ui::Kind::Ghost, face, bring))
+                    .width(Length::Fill),
+                ui::icon_btn(
+                    look,
+                    icons::TRASH,
+                    "Remove",
+                    IconSize::Sm,
+                    false,
+                    Some(remove),
+                )
+            ]
+            .spacing(ui::tokens::SP1)
+            .align_y(Alignment::Center),
+        );
+    }
+    let help = ui::tc(
+        look,
+        Role::Caption,
+        Ink::Text3,
+        "Ctrl+S puts your message aside. In an empty box it brings the last one back.",
+    );
+    let body = Column::new()
+        .push(ui::scroll_fit(look, rows, 260.0))
+        .push(container(help).padding([0.0, ui::tokens::SP2]))
+        .spacing(ui::tokens::SP2);
+    ui::card(look, body)
+        .padding(ui::tokens::SP2)
+        .width(Length::Fixed(WIDTH))
+        .into()
+}
+
+fn quote_rows<'a>(look: &Look, quotes: &'a crate::quotes::QuoteList) -> Element<'a, Msg> {
     let mut list = Column::new().spacing(ui::tokens::SP1);
     for (index, item) in quotes.items.iter().enumerate() {
         let excerpt = ui::tip_on(
@@ -163,7 +143,7 @@ fn quote_rows<'a>(
             item.quote.clone(),
         );
         let comment_id =
-            iced::widget::Id::new(format!("chat-quote-comment-{}-{index}", quotes.session.0));
+            iced::widget::Id::from(format!("chat-quote-comment-{}-{index}", quotes.session.0));
         let comment = ui::field(look, "Add a comment", item.comment.clone())
             .id(comment_id)
             .on_input(move |text| Msg::Compose(ComposeMsg::QuoteComment(index, text)))
@@ -177,7 +157,7 @@ fn quote_rows<'a>(
             Some(Msg::Compose(ComposeMsg::RemoveQuote(index))),
         );
         let row = row![
-            ui::icon(icons::READING, look.p.text3),
+            ui::icon(icons::SPEECH, look.p.text3),
             container(excerpt).width(Length::Fill),
             remove
         ]
@@ -439,7 +419,7 @@ fn tools<'a>(app: &'a App, look: &Look, short: bool) -> Element<'a, Msg> {
         bar = bar.push(left);
     }
     if let Some(session) = session {
-        let items = crate::app::chat_park::list(app, session).unwrap_or_default();
+        let items = crate::app::chat_park::list(app, session);
         let count = items.len();
         if count > 0 {
             let button = ui::btn(look, ui::Kind::Ghost, format!("{count} parked"))

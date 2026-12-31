@@ -195,8 +195,8 @@ pub struct ChatState {
     pub attachments: Vec<ChatAttachment>,
     /// Quoted replies and comments kept with each session's draft.
     pub quotes: HashMap<SessionId, crate::quotes::QuoteList>,
-    /// Drafts parked before this session has a conversation id.
-    pub parked_waiting: HashMap<SessionId, Vec<crate::parked::ParkedMessage>>,
+    /// The messages put aside in each session.
+    pub parked: HashMap<SessionId, crate::app::chat_park::Shelf>,
     /// Whether the parked list is open above the message box.
     pub parked_open: bool,
     /// The parked message awaiting removal confirmation.

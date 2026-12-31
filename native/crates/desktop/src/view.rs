@@ -552,6 +552,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(merge_back::layer(app, p));
     slots.push(compare::layer(app, p));
     slots.push(clash::layer(app, p));
+    slots.push(chat_box::parked_dialog(app, &crate::ui::Look::new(p)));
     slots.push(group(rewind::layers(app, p)));
     slots.push(nudge_toast(app, p).and_then(|toast| notice(app, toast)));
     slots.push(reopen_toast(app, p).and_then(|toast| notice(app, toast)));

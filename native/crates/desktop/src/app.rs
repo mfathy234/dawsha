@@ -4715,7 +4715,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             };
             let Some((session, chat)) = target else {
                 app.status = "Open a session first.".into();
-                return chat::snap_notice(app, "Open a session first.".into(), None);
+                return self::chat::snap_notice(app, "Open a session first.".into(), None);
             };
             return crate::work::perform(
                 async { crate::snap::capture_to_paste() },
@@ -4739,10 +4739,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                     .find(|pane| pane.snapshot.session == session)
                     .map_or_else(|| "session".to_owned(), |pane| pane.name.clone());
                 app.status = format!("Picture added to {name}");
-                return Task::batch([
-                    paste::image_saved(app, session, Ok(Some(path))),
-                    chat::snap_notice(app, app.status.clone(), Some(session)),
-                ]);
+                let words = app.status.clone();
+                paste::image_saved(app, session, Ok(Some(path)));
+                return self::chat::snap_notice(app, words, Some(session));
             }
             Ok(_) => {
                 app.status = "The active message box changed before the picture was ready.".into()
@@ -4759,8 +4758,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         },
         Msg::SnapShortcutError(error) => {
             app.status = error;
-            app.settings_screen.error =
-                Some("Another program uses this shortcut. Choose another one.".into());
+            app.keyboard.settings.notice = Some((
+                shortcut_settings::SNAP_ID.into(),
+                "Another program uses this shortcut. Choose another one.",
+            ));
         }
         Msg::SnapChatImagePicked(session, result) => {
             return self::chat::snap_image_picked(app, session, result);

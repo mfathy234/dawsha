@@ -88,7 +88,7 @@ pub(super) fn copy_menu<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg
         copy,
     )];
     entries.push((
-        ui::icons::READING,
+        ui::icons::SPEECH,
         "Quote".to_string(),
         None,
         crate::app::chat_select::msg(SelectMsg::Quote),
@@ -124,6 +124,7 @@ pub(super) fn selection_bar<'a>(app: &'a App, look: &Look) -> Option<Element<'a,
             .on_press(crate::app::chat_select::msg(SelectMsg::Copy)),
     ]
     .spacing(ui::tokens::SP1);
+    let bar = ui::card(look, bar).padding(ui::tokens::SP1);
     Some(
         container(bar)
             .padding(iced::Padding::ZERO.top(top).left(left))

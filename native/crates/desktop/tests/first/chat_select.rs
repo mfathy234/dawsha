@@ -59,11 +59,18 @@ fn chat() -> App {
 fn select(app: &mut App, from: (usize, usize, usize), to: (usize, usize, usize)) {
     let pos = |(row, part, at)| Pos { row, part, at };
     let press = SelectMsg::Press {
+        at: iced::Point::ORIGIN,
         from: pos(from),
         to: pos(from),
         shift: false,
     };
-    for message in [press, SelectMsg::Drag(pos(to))] {
+    for message in [
+        press,
+        SelectMsg::Drag {
+            to: pos(to),
+            at: iced::Point::ORIGIN,
+        },
+    ] {
         let _ = update(app, Msg::ChatView(ChatViewMsg::Select(message)));
     }
 }

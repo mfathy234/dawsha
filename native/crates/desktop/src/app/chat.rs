@@ -404,8 +404,8 @@ pub(super) fn snap_image_picked(
 ) -> Task<Msg> {
     let attachment = match result {
         Ok(attachment) => attachment,
-        Err(_) => {
-            app.status = "This window does not allow pictures.".into();
+        Err(why) => {
+            app.status = why;
             return snap_notice(app, app.status.clone(), Some(session));
         }
     };

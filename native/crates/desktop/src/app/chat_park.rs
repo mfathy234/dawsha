@@ -1,78 +1,137 @@
-//! Parks the chat draft and restores the newest parked one.
+//! Puts the message being written aside, and brings a parked one back.
+//!
+//! The list is kept in memory and read from disk once for each conversation, so drawing it costs nothing.
 
 use super::{App, Msg};
+use crate::parked::ParkedMessage;
+use crate::quotes::{QuoteDraft, QuoteList};
 use dawsha_core::ids::SessionId;
 use iced::Task;
 use std::path::{Path, PathBuf};
+
+/// The parked messages of one session.
+#[derive(Clone, Debug, Default)]
+pub struct Shelf {
+    /// The conversation they are saved under; None while the agent has not named it.
+    conversation: Option<String>,
+    items: Vec<ParkedMessage>,
+}
 
 fn folder() -> PathBuf {
     dawsha_supervisor::paths::data_dir().join("parked-messages")
 }
 
-fn key(app: &App, session: SessionId) -> Option<String> {
-    let pane = app
-        .panes
-        .iter()
-        .find(|pane| pane.snapshot.session == session)?;
-    Some(pane.agent_session.clone()?)
+fn now() -> u64 {
+    crate::services::now_millis().max(0).unsigned_abs()
 }
 
-fn paths(attachments: &[crate::chat::ChatAttachment]) -> Vec<PathBuf> {
-    attachments
-        .iter()
-        .map(|attachment| PathBuf::from(&attachment.path))
-        .collect()
+/// The parked messages of a session, newest first.
+pub(crate) fn list(app: &App, session: SessionId) -> &[ParkedMessage] {
+    app.chat
+        .parked
+        .get(&session)
+        .map_or(&[], |shelf| shelf.items.as_slice())
 }
 
-fn save(
-    folder: &Path,
-    conversation: &str,
-    text: &str,
-    attachments: &[crate::chat::ChatAttachment],
-    quotes: &[crate::quotes::QuoteDraft],
-) -> Result<(), String> {
-    crate::parked::park_with_quotes(
-        folder,
-        conversation,
-        text,
-        &paths(attachments),
-        quotes,
-        crate::services::now_millis().max(0) as u64,
-    )
-    .map(|_| ())
+/// The first words of a parked message, or what else it holds.
+pub(crate) fn title(item: &ParkedMessage) -> &str {
+    let words = item.text.lines().map(str::trim).find(|l| !l.is_empty());
+    let quote = || item.quotes.first().map(|quote| quote.quote.trim());
+    words.or_else(quote).unwrap_or("Files only")
 }
 
-pub(crate) fn list(
-    app: &App,
-    session: SessionId,
-) -> Result<Vec<crate::parked::ParkedMessage>, String> {
-    let Some(conversation) = key(app, session) else {
-        return Ok(app
-            .chat
-            .parked_waiting
-            .get(&session)
-            .cloned()
-            .unwrap_or_default());
-    };
-    crate::parked::list(&folder(), &conversation)
-}
-
-pub(super) fn remove(app: &mut App, id: &str) {
-    let Some(session) = app.chat.active_session() else {
-        return;
-    };
-    let Some(conversation) = key(app, session) else {
-        if let Some(items) = app.chat.parked_waiting.get_mut(&session) {
-            items.retain(|item| item.id != id);
+/// Saves what waited for the conversation's name under it, and reads what was parked there before.
+fn name_shelf(shelf: &mut Shelf, folder: &Path, conversation: &str) -> Result<(), String> {
+    if shelf.conversation.is_none() {
+        while let Some(item) = shelf.items.last() {
+            crate::parked::park_with_quotes(
+                folder,
+                conversation,
+                &item.text,
+                &item.attachments,
+                &item.quotes,
+                item.parked_at,
+            )?;
+            shelf.items.pop();
         }
+    }
+    shelf.items = crate::parked::list(folder, conversation)?;
+    shelf.conversation = Some(conversation.to_string());
+    Ok(())
+}
+
+/// Ties the parked messages of a session to its conversation, once the agent has named it.
+pub(super) fn follow(app: &mut App, session: SessionId, conversation: &str) {
+    let shelf = app.chat.parked.entry(session).or_default();
+    if shelf.conversation.as_deref() == Some(conversation) {
         return;
-    };
-    if let Err(error) = crate::parked::remove(&folder(), &conversation, id) {
+    }
+    if let Err(error) = name_shelf(shelf, &folder(), conversation) {
         app.chat.error = Some(error);
     }
 }
 
-fn restore(app: &mut App, session: SessionId, item: crate::parked::ParkedMessage) {
+fn quotes(app: &App, session: SessionId) -> &[QuoteDraft] {
+    app.chat
+        .quotes
+        .get(&session)
+        .map_or(&[], |quotes| quotes.items.as_slice())
+}
+
+fn writing(app: &App, session: SessionId) -> bool {
+    !app.chat.draft.trim().is_empty()
+        || !app.chat.attachments.is_empty()
+        || !quotes(app, session).is_empty()
+}
+
+/// Puts what is in the message box aside and empties the box. Nothing is lost when it cannot be saved.
+fn put_aside(app: &mut App, session: SessionId) -> Result<(), String> {
+    let quoted = quotes(app, session).to_vec();
+    let files: Vec<PathBuf> = app
+        .chat
+        .attachments
+        .iter()
+        .map(|file| PathBuf::from(&file.path))
+        .collect();
+    let text = app.chat.draft.clone();
+    let shelf = app.chat.parked.entry(session).or_default();
+    let item = match &shelf.conversation {
+        Some(conversation) => {
+            crate::parked::park_with_quotes(&folder(), conversation, &text, &files, &quoted, now())?
+        }
+        None => ParkedMessage {
+            id: format!("waiting-{}-{}", shelf.items.len(), now()),
+            text,
+            attachments: files,
+            quotes: quoted,
+            missing_attachments: Vec::new(),
+            parked_at: now(),
+        },
+    };
+    shelf.items.insert(0, item);
+    app.chat.set_draft("");
+    app.chat.attachments.clear();
+    app.chat.quotes.remove(&session);
+    Ok(())
+}
+
+/// Takes a message out of the list, from the disk too.
+fn take(app: &mut App, session: SessionId, id: &str) -> Result<Option<ParkedMessage>, String> {
+    let Some(shelf) = app.chat.parked.get_mut(&session) else {
+        return Ok(None);
+    };
+    let Some(at) = shelf.items.iter().position(|item| item.id == id) else {
+        return Ok(None);
+    };
+    if let Some(conversation) = &shelf.conversation {
+        // Read again, for files that came back or went since.
+        shelf.items[at] = crate::parked::bring_one(&folder(), conversation, id)?;
+        crate::parked::remove(&folder(), conversation, id)?;
+    }
+    Ok(Some(shelf.items.remove(at)))
+}
+
+fn fill(app: &mut App, session: SessionId, item: ParkedMessage) {
     app.chat.set_draft(&item.text);
     app.chat.attachments = item
         .attachments
@@ -82,247 +141,100 @@ fn restore(app: &mut App, session: SessionId, item: crate::parked::ParkedMessage
             image: None,
         })
         .collect();
-    let quotes = app
-        .chat
-        .quotes
-        .entry(session)
-        .or_insert_with(|| crate::quotes::QuoteList::new(session));
-    quotes.items = item.quotes;
-    app.chat.error = (!item.missing_attachments.is_empty()).then(|| {
-        format!(
-            "{} is no longer there.",
-            item.missing_attachments.join(", ")
-        )
-    });
+    if !item.quotes.is_empty() {
+        let mut list = QuoteList::new(session);
+        list.items = item.quotes;
+        app.chat.quotes.insert(session, list);
+    }
+    let gone = item.missing_attachments;
+    app.chat.error = match gone.len() {
+        0 => None,
+        1 => Some(format!("{} is no longer there.", gone[0])),
+        _ => Some(format!("{} are no longer there.", gone.join(", "))),
+    };
 }
 
+fn bring_back(app: &mut App, session: SessionId, id: &str) -> Result<(), String> {
+    let Some(item) = take(app, session, id)? else {
+        return Ok(());
+    };
+    // What is being written goes aside first, so bringing one back never writes over it.
+    if writing(app, session) {
+        put_aside(app, session)?;
+    }
+    fill(app, session, item);
+    app.chat.parked_open = false;
+    Ok(())
+}
+
+fn focus_box(app: &mut App, session: SessionId, done: Result<(), String>) -> Task<Msg> {
+    if let Err(error) = done {
+        app.chat.error = Some(error);
+    }
+    iced::widget::operation::focus(super::composer_id(session))
+}
+
+/// Brings one parked message back into the box.
 pub(super) fn bring(app: &mut App, id: &str) -> Task<Msg> {
     let Some(session) = app.chat.active_session() else {
         return Task::none();
     };
-    let Some(conversation) = key(app, session) else {
-        let Some(items) = app.chat.parked_waiting.get_mut(&session) else {
-            return Task::none();
-        };
-        let Some(at) = items.iter().position(|item| item.id == id) else {
-            return Task::none();
-        };
-        let quotes = app
-            .chat
-            .quotes
-            .get(&session)
-            .map_or(&[][..], |quotes| quotes.items.as_slice());
-        let current = !app.chat.draft.trim().is_empty()
-            || !app.chat.attachments.is_empty()
-            || !quotes.is_empty();
-        let parked_current = current.then(|| crate::parked::ParkedMessage {
-            id: format!("waiting-{}", crate::services::now_millis()),
-            text: app.chat.draft.clone(),
-            attachments: paths(&app.chat.attachments),
-            quotes: quotes.to_vec(),
-            missing_attachments: Vec::new(),
-            parked_at: crate::services::now_millis().max(0) as u64,
-        });
-        let item = items.remove(at);
-        if let Some(parked) = parked_current {
-            items.insert(0, parked);
-        }
-        restore(app, session, item);
-        app.chat.parked_open = false;
-        return Task::none();
-    };
-    let folder = folder();
-    let item = match crate::parked::bring_one(&folder, &conversation, id) {
-        Ok(item) => item,
-        Err(error) => {
-            app.chat.error = Some(error);
-            return Task::none();
-        }
-    };
-    let quotes = app
-        .chat
-        .quotes
-        .get(&session)
-        .map_or(&[][..], |quotes| quotes.items.as_slice());
-    let current =
-        !app.chat.draft.trim().is_empty() || !app.chat.attachments.is_empty() || !quotes.is_empty();
-    if current {
-        if let Err(error) = save(
-            &folder,
-            &conversation,
-            &app.chat.draft,
-            &app.chat.attachments,
-            quotes,
-        ) {
-            app.chat.error = Some(error);
-            return Task::none();
-        }
-    }
-    if let Err(error) = crate::parked::remove(&folder, &conversation, id) {
-        app.chat.error = Some(error);
-        return Task::none();
-    }
-    restore(app, session, item);
-    app.chat.parked_open = false;
-    Task::none()
+    let done = bring_back(app, session, id);
+    focus_box(app, session, done)
 }
 
-fn waiting_toggle(app: &mut App, session: SessionId) {
-    let quotes = app
-        .chat
-        .quotes
-        .get(&session)
-        .map_or(&[][..], |quotes| quotes.items.as_slice());
-    let has_draft =
-        !app.chat.draft.trim().is_empty() || !app.chat.attachments.is_empty() || !quotes.is_empty();
-    let newest = app
-        .chat
-        .parked_waiting
-        .get(&session)
-        .and_then(|parked| parked.first())
-        .cloned();
-    if has_draft {
-        app.chat.parked_waiting.entry(session).or_default().insert(
-            0,
-            crate::parked::ParkedMessage {
-                id: format!("waiting-{}", crate::services::now_millis()),
-                text: app.chat.draft.clone(),
-                attachments: paths(&app.chat.attachments),
-                quotes: quotes.to_vec(),
-                missing_attachments: Vec::new(),
-                parked_at: crate::services::now_millis().max(0) as u64,
-            },
-        );
-    }
-    let Some(item) = newest else {
-        app.chat.set_draft("");
-        app.chat.attachments.clear();
-        if let Some(quotes) = app.chat.quotes.get_mut(&session) {
-            quotes.clear();
-        }
+/// Forgets one parked message, after the person said so.
+pub(super) fn remove(app: &mut App, id: &str) {
+    let Some(session) = app.chat.active_session() else {
         return;
     };
-    let index = usize::from(has_draft);
-    app.chat
-        .parked_waiting
-        .entry(session)
-        .or_default()
-        .remove(index);
-    app.chat.set_draft(&item.text);
-    app.chat.attachments = item
-        .attachments
-        .into_iter()
-        .filter(|path| dawsha_core::local_path::is_local(path) && path.is_file())
-        .map(|path| crate::chat::ChatAttachment {
-            path: path.to_string_lossy().into_owned(),
-            image: None,
-        })
-        .collect();
-    let quotes = app
-        .chat
-        .quotes
-        .entry(session)
-        .or_insert_with(|| crate::quotes::QuoteList::new(session));
-    quotes.items = item.quotes;
-}
-
-/// Moves drafts held for a new session into its conversation file.
-pub(super) fn migrate_waiting(
-    app: &mut App,
-    session: SessionId,
-    conversation: &str,
-) -> Result<(), String> {
-    let Some(waiting) = app.chat.parked_waiting.get_mut(&session) else {
-        return Ok(());
-    };
-    while let Some(item) = waiting.last() {
-        crate::parked::park_with_quotes(
-            &folder(),
-            conversation,
-            &item.text,
-            &item.attachments,
-            &item.quotes,
-            item.parked_at,
-        )?;
-        waiting.pop();
+    if let Err(error) = take(app, session, id) {
+        app.chat.error = Some(error);
     }
-    app.chat.parked_waiting.remove(&session);
-    Ok(())
 }
 
-/// Parks the draft; if the box was empty, restores the newest one. A nonempty draft swaps with it.
+/// Ctrl+S: puts the message aside, or with an empty box brings the newest one back.
 pub(super) fn toggle(app: &mut App) -> Task<Msg> {
     let Some(session) = app.chat.active_session() else {
-        app.chat.error = Some("Open a session first.".into());
         return Task::none();
     };
-    let Some(conversation) = key(app, session) else {
-        waiting_toggle(app, session);
+    let done = if writing(app, session) {
         app.chat.error = None;
-        return Task::none();
-    };
-    let folder = folder();
-    let quotes = app
-        .chat
-        .quotes
-        .get(&session)
-        .map_or(&[][..], |quotes| quotes.items.as_slice());
-    let has_draft =
-        !app.chat.draft.trim().is_empty() || !app.chat.attachments.is_empty() || !quotes.is_empty();
-    let newest = match crate::parked::bring_newest(&folder, &conversation) {
-        Ok(newest) => newest,
-        Err(error) => {
-            app.chat.error = Some(error);
-            return Task::none();
+        put_aside(app, session)
+    } else {
+        match list(app, session).first().map(|item| item.id.clone()) {
+            Some(id) => bring_back(app, session, &id),
+            None => Ok(()),
         }
     };
-    if has_draft {
-        if let Err(error) = save(
-            &folder,
-            &conversation,
-            &app.chat.draft,
-            &app.chat.attachments,
-            quotes,
-        ) {
-            app.chat.error = Some(error);
-            return Task::none();
-        }
+    focus_box(app, session, done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn messages_parked_before_the_conversation_has_a_name_are_kept_under_it() {
+        let folder = std::env::temp_dir().join(format!("dawsha-shelf-{}", std::process::id()));
+        crate::parked::park(&folder, "conversation_1", "older", &[], 1).expect("park");
+        let waiting = |text: &str, at| ParkedMessage {
+            id: format!("waiting-{at}"),
+            text: text.into(),
+            attachments: Vec::new(),
+            quotes: Vec::new(),
+            missing_attachments: Vec::new(),
+            parked_at: at,
+        };
+        let mut shelf = Shelf {
+            conversation: None,
+            items: vec![waiting("newest", 3), waiting("middle", 2)],
+        };
+        name_shelf(&mut shelf, &folder, "conversation_1").expect("named");
+        let texts: Vec<_> = shelf.items.iter().map(|item| item.text.as_str()).collect();
+        assert_eq!(texts, ["newest", "middle", "older"]);
+        let saved = crate::parked::list(&folder, "conversation_1").expect("list");
+        assert_eq!(saved, shelf.items);
+        std::fs::remove_dir_all(folder).expect("remove test folder");
     }
-    let Some(item) = newest else {
-        if has_draft {
-            app.chat.set_draft("");
-            app.chat.attachments.clear();
-            if let Some(quotes) = app.chat.quotes.get_mut(&session) {
-                quotes.clear();
-            }
-            app.chat.error = None;
-        }
-        return Task::none();
-    };
-    if let Err(error) = crate::parked::remove(&folder, &conversation, &item.id) {
-        app.chat.error = Some(error);
-        return Task::none();
-    }
-    app.chat.set_draft(&item.text);
-    app.chat.attachments = item
-        .attachments
-        .iter()
-        .map(|path| crate::chat::ChatAttachment {
-            path: path.to_string_lossy().into_owned(),
-            image: None,
-        })
-        .collect();
-    let quotes = app
-        .chat
-        .quotes
-        .entry(session)
-        .or_insert_with(|| crate::quotes::QuoteList::new(session));
-    quotes.items = item.quotes;
-    app.chat.error = (!item.missing_attachments.is_empty()).then(|| {
-        format!(
-            "{} is no longer there.",
-            item.missing_attachments.join(", ")
-        )
-    });
-    Task::none()
 }
