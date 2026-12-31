@@ -288,7 +288,7 @@ fn flyout_items<'a>(app: &'a App, look: &Look, data: &Data, id: &str) -> Vec<Ele
         .padding([ui::tokens::SP2, 10.0]);
     let mut items: Vec<Element<'a, Msg>> = vec![head.into()];
     let own: Vec<_> = data.sessions.iter().filter(|s| s.project == id).collect();
-    if own.is_empty() {
+    if own.is_empty() && data.finished.iter().all(|session| session.project != id) {
         items.push(item(look, "No sessions", None));
     }
     for session in own {
@@ -304,6 +304,27 @@ fn flyout_items<'a>(app: &'a App, look: &Look, data: &Data, id: &str) -> Vec<Ele
             (session.state, words),
             Msg::Sidebar(SidebarMsg::Open(session.id)),
         ));
+    }
+    let finished: Vec<_> = data
+        .finished
+        .iter()
+        .filter(|session| session.project == id)
+        .collect();
+    if !finished.is_empty() {
+        items.push(ui::menu_group(look, "Finished"));
+        for session in finished {
+            let Some(pane) = app.panes.get(session.pane) else {
+                continue;
+            };
+            let mark = super::super::home_marks::agent_mark(look, pane.kind, app.settings.theme);
+            items.push(fly_session(
+                look,
+                mark,
+                session.title.clone(),
+                (State::Idle, "Finished".into()),
+                Msg::Sidebar(SidebarMsg::Open(session.id)),
+            ));
+        }
     }
     items.push(ui::menu_separator(look));
     items.extend(resume_items(app, look, data, project));
