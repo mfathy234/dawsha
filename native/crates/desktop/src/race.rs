@@ -26,9 +26,13 @@ pub struct RaceRecord {
 pub struct RaceEntry {
     pub agent: String,
     pub kind: crate::pane::Kind,
+    #[serde(default)]
+    pub model: Option<String>,
     pub branch: String,
     pub folder: String,
     pub state: RaceState,
+    #[serde(default)]
+    pub worked: bool,
     pub failure: Option<String>,
     pub kept: bool,
     pub files_changed: Vec<String>,
@@ -53,12 +57,14 @@ pub enum RaceState {
 pub struct AgentSlot {
     pub name: String,
     pub kind: crate::pane::Kind,
+    pub model: Option<String>,
 }
 
 /// A launch request for a future caller to pass to the existing launcher.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RaceLaunchRequest {
     pub kind: crate::pane::Kind,
+    pub model: Option<String>,
     pub folder: String,
     pub task: String,
 }
@@ -93,6 +99,7 @@ pub fn launch_request(record: &RaceRecord, index: usize) -> Result<RaceLaunchReq
     }
     Ok(RaceLaunchRequest {
         kind: entry.kind,
+        model: entry.model.clone(),
         folder: entry.folder.clone(),
         task: record.task.clone(),
     })
@@ -247,9 +254,11 @@ pub fn create_saved_race(
             .map(|(slot, (_, folder, branch))| RaceEntry {
                 agent: slot.name.clone(),
                 kind: slot.kind,
+                model: slot.model.clone(),
                 branch: branch.clone(),
                 folder: folder.clone(),
                 state: RaceState::Starting,
+                worked: false,
                 failure: None,
                 kept: false,
                 files_changed: Vec::new(),
@@ -330,9 +339,11 @@ fn failed(slot: &AgentSlot, branch: String, reason: &str) -> RaceEntry {
     RaceEntry {
         agent: slot.name.clone(),
         kind: slot.kind,
+        model: slot.model.clone(),
         branch,
         folder: String::new(),
         state: RaceState::Failed,
+        worked: false,
         failure: Some(reason.to_string()),
         kept: false,
         files_changed: Vec::new(),
@@ -355,9 +366,11 @@ fn entry(slot: &AgentSlot, tree: SessionWorktree) -> RaceEntry {
     RaceEntry {
         agent: slot.name.clone(),
         kind: slot.kind,
+        model: slot.model.clone(),
         branch: tree.branch,
         folder: tree.path,
         state: RaceState::Starting,
+        worked: false,
         failure: None,
         kept: false,
         files_changed: Vec::new(),
@@ -697,16 +710,22 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_worktree_does_not_stop_later_slots() {
-        let failed_slot = AgentSlot {
+    fn two_worktrees_start_and_a_failed_third_keeps_its_reason() {
+        let first_slot = AgentSlot {
             name: "A".into(),
             kind: crate::pane::Kind::Claude,
+            model: None,
         };
         let good_slot = AgentSlot {
             name: "B".into(),
             kind: crate::pane::Kind::Codex,
+            model: None,
         };
-        let failed = failed(&failed_slot, "preset/task-a".into(), "setup failed");
+        let third_slot = AgentSlot {
+            name: "C".into(),
+            kind: crate::pane::Kind::Antigravity,
+            model: None,
+        };
         let good = entry(
             &good_slot,
             SessionWorktree {
@@ -715,20 +734,40 @@ mod tests {
                 warning: None,
             },
         );
-        assert_eq!(failed.state, RaceState::Failed);
-        assert_eq!(failed.failure.as_deref(), Some("setup failed"));
+        let also_good = entry(
+            &first_slot,
+            SessionWorktree {
+                path: "C:/safe/worktree-2".into(),
+                branch: "preset/task-c".into(),
+                warning: None,
+            },
+        );
+        let failed_third = failed(
+            &third_slot,
+            "preset/task-c".into(),
+            "copy could not be made",
+        );
         assert_eq!(good.state, RaceState::Starting);
+        assert_eq!(also_good.state, RaceState::Starting);
+        assert_eq!(
+            failed_third.failure.as_deref(),
+            Some("copy could not be made")
+        );
         assert_eq!(good.kind, crate::pane::Kind::Codex);
         let mut record = RaceRecord {
             id: "race".into(),
             task: "task".into(),
             repo: String::new(),
             start_commit: String::new(),
-            entries: vec![failed, good],
+            entries: vec![good, also_good, failed_third],
         };
         keep_one(&mut record, 0).expect("keep first result");
         keep_one(&mut record, 1).expect("keep second result");
         assert!(!record.entries[0].kept && record.entries[1].kept);
+        assert_eq!(
+            record.entries[2].failure.as_deref(),
+            Some("copy could not be made")
+        );
     }
 
     #[test]
@@ -771,9 +810,11 @@ mod tests {
         let entry = RaceEntry {
             agent: "A".into(),
             kind: crate::pane::Kind::Claude,
+            model: None,
             branch: "race/test".into(),
             folder: tree.to_string_lossy().into_owned(),
             state: RaceState::Finished,
+            worked: true,
             failure: None,
             kept: false,
             files_changed: Vec::new(),
