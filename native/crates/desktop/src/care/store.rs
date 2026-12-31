@@ -592,3 +592,26 @@ fn check(raw: &Map<String, Value>, warnings: &mut Vec<String>) {
         None => {}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Store;
+    use crate::care::Mine;
+    use serde_json::Map;
+
+    #[test]
+    fn keep_here_survives_saving_and_loading() {
+        let mut store = Store::default();
+        let mine = Mine {
+            keep_here: true,
+            ..Mine::default()
+        };
+        store.set_mine("session-key", &mine);
+        let mut saved = Map::new();
+        store.write(&mut saved);
+        let restored = Store::parse(&saved, &mut Vec::new());
+        assert!(restored
+            .mine("session-key")
+            .is_some_and(|mine| mine.keep_here));
+    }
+}

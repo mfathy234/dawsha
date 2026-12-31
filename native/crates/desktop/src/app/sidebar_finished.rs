@@ -46,8 +46,47 @@ pub fn tick(app: &mut App, now: Instant) {
             belongs.insert(id);
         }
     }
-    app.sidebar.finished.retain(|id| belongs.contains(id));
-    if !app.sidebar.over {
-        app.sidebar.finished.extend(belongs);
+    app.sidebar.finished = next_finished(
+        &app.sidebar.finished,
+        &belongs,
+        app.settings.tidy_finished_sessions,
+        app.sidebar.over,
+    );
+}
+
+fn next_finished(
+    current: &HashSet<u64>,
+    eligible: &HashSet<u64>,
+    enabled: bool,
+    pointer_over: bool,
+) -> HashSet<u64> {
+    if !enabled {
+        return HashSet::new();
+    }
+    let mut next: HashSet<u64> = current.intersection(eligible).copied().collect();
+    if !pointer_over {
+        next.extend(eligible.iter().copied());
+    }
+    next
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_finished;
+    use std::collections::HashSet;
+
+    #[test]
+    fn pointer_holds_new_moves_and_disabled_setting_clears_them() {
+        let current = HashSet::from([1, 2]);
+        let eligible = HashSet::from([1, 3]);
+        assert_eq!(
+            next_finished(&current, &eligible, true, true),
+            HashSet::from([1])
+        );
+        assert_eq!(
+            next_finished(&current, &eligible, true, false),
+            HashSet::from([1, 3])
+        );
+        assert!(next_finished(&current, &eligible, false, true).is_empty());
     }
 }

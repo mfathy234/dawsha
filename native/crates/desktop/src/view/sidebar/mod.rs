@@ -606,3 +606,44 @@ fn run_project(
     runs.iter()
         .any(|run| project_holding(projects, &run.project).as_deref() == Some(id))
 }
+
+#[cfg(test)]
+mod finished_tests {
+    use super::add_finished;
+    use crate::frame::model::{Session, State};
+    use crate::frame::rows::Row;
+
+    #[test]
+    fn finished_sessions_leave_the_project_line_and_count_in_their_group() {
+        let session = Session {
+            pane: 0,
+            id: 41,
+            title: "Review".into(),
+            project: "shop".into(),
+            state: State::Idle,
+            secs: 0,
+            at: 0,
+        };
+        let mut rows = vec![
+            Row::Project {
+                id: "shop".into(),
+                quiet: false,
+            },
+            Row::NoSessions("shop".into()),
+        ];
+        add_finished(&mut rows, &[session], &[], false);
+        assert_eq!(
+            rows,
+            vec![
+                Row::Project {
+                    id: "shop".into(),
+                    quiet: false,
+                },
+                Row::FinishedHead {
+                    id: "shop".into(),
+                    count: 1,
+                },
+            ]
+        );
+    }
+}
