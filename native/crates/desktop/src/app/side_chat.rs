@@ -6,6 +6,7 @@ use dawsha_core::ids::SessionId;
 use iced::Task;
 use std::collections::HashMap;
 use std::sync::{atomic::AtomicBool, Arc};
+use std::time::Duration;
 
 #[derive(Debug, Clone)]
 pub struct SideTurn {
@@ -83,9 +84,9 @@ pub(super) fn update(app: &mut App, message: SideChatMsg) -> Task<Msg> {
                 side.draft.perform(action);
             }
         }
-        SideChatMsg::Send(_)
-        | SideChatMsg::Retry(_, _)
-        | SideChatMsg::Add(_, _)
+        SideChatMsg::Send(session) => return ask(app, session, None),
+        SideChatMsg::Retry(session, turn) => return ask(app, session, Some(turn)),
+        SideChatMsg::Add(_, _)
         | SideChatMsg::Copy(_, _)
         | SideChatMsg::Drag(_, _)
         | SideChatMsg::DragEnd(_) => {}
@@ -109,4 +110,125 @@ pub(super) fn update(app: &mut App, message: SideChatMsg) -> Task<Msg> {
         }
     }
     Task::none()
+}
+
+fn ask(app: &mut App, session: SessionId, retry: Option<usize>) -> Task<Msg> {
+    let Some(pane) = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+    else {
+        return Task::none();
+    };
+    let Some(side) = app.side_chats.open.get_mut(&session) else {
+        return Task::none();
+    };
+    if side.turns.iter().any(|turn| turn.answer.is_none()) {
+        return Task::none();
+    }
+    let question = match retry {
+        Some(index) => side.turns.get(index).map(|turn| turn.question.clone()),
+        None => Some(side.draft.text().trim().to_string()),
+    };
+    let Some(question) = question.filter(|text| !text.is_empty()) else {
+        return Task::none();
+    };
+    if retry.is_none() {
+        side.turns.push(SideTurn {
+            question: question.clone(),
+            answer: None,
+            cost: None,
+        });
+        side.draft = iced::widget::text_editor::Content::new();
+    } else if let Some(turn) = side.turns.get_mut(retry.unwrap_or_default()) {
+        turn.answer = None;
+    }
+    side.asked = side.asked.wrapping_add(1);
+    side.cancel = Arc::new(AtomicBool::new(false));
+    let asked = side.asked;
+    let cancel = Arc::clone(&side.cancel);
+    let request = crate::side_chat::SideChatRequest {
+        kind: pane.kind,
+        session_id: pane.agent_session.clone(),
+        begun: pane.launch.is_some(),
+        folder: pane
+            .launch
+            .as_ref()
+            .map_or_else(String::new, |launch| launch.cwd.clone()),
+        model: app
+            .chat
+            .running
+            .get(&session)
+            .map(|choice| choice.model.id.clone()),
+    };
+    let index = super::LAUNCHERS
+        .iter()
+        .find(|(kind, _, _)| *kind == pane.kind)
+        .map(|(_, env, _)| *env);
+    let configured = index.and_then(|name| std::env::var(name).ok());
+    let question = format!("Answer this side question about the work so far. Only read files. Change nothing and run nothing.\n\n{question}");
+    let marker_file = crate::side_chat::marker_path();
+    let search = crate::agent_program::this_pc();
+    let folder = request.folder.clone();
+    let kind = request.kind;
+    let source_id = request.session_id.clone();
+    crate::work::perform(
+        async move {
+            let command = crate::side_chat::checked_command_at(
+                &request,
+                configured.as_deref(),
+                search,
+                std::path::PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()),
+                &marker_file,
+            )
+            .await?;
+            let output = crate::agent_once::run_process(crate::agent_once::Run {
+                program: &command.program,
+                args: &command.args,
+                folder: std::path::Path::new(&folder),
+                claude_home: None,
+                input: Some(question.into_bytes()),
+                limit: Duration::from_secs(300),
+                cancel: Some(&cancel),
+                most: (2_000_000, 200_000),
+            })?;
+            if !output.status.success() {
+                return Err("The side question did not finish.".into());
+            }
+            let text = String::from_utf8(output.stdout)
+                .map_err(|_| "The answer could not be read.".to_string())?;
+            let answer = if kind == crate::pane::Kind::Claude {
+                crate::agent_once::read_claude_answer(&text)
+            } else {
+                crate::agent_once::read_codex_answer(&text)
+            }?;
+            if kind == crate::pane::Kind::Codex {
+                if let (Some(source_session_id), Some(copy_session_id)) =
+                    (source_id, answer.session_id.as_ref())
+                {
+                    let mut markers = crate::side_chat::load_markers(&marker_file)?;
+                    markers.push(CopyMarker {
+                        source_session_id,
+                        copy_session_id: copy_session_id.clone(),
+                    });
+                    crate::side_chat::save_markers(&marker_file, &markers)?;
+                }
+            }
+            Ok((answer, command.marker))
+        },
+        move |result| {
+            let result = result.map(|(answer, marker)| {
+                if let Some(marker) = marker {
+                    (answer, Some(marker))
+                } else {
+                    (answer, None)
+                }
+            });
+            Msg::SideChat(SideChatMsg::Answered(
+                session,
+                asked,
+                result.map(|(answer, _)| answer.text),
+            ))
+        },
+    )
 }
