@@ -189,7 +189,7 @@ No shadow on buttons, chips, fields or rows. No glow.
 - No text characters as icons (`>`, `x`, `v`, `+`, `-`, arrows). Chevron, close, plus, minus, terminal prompt all exist in the set.
 - Agent marks: 20 px square, `r_badge`, agent background and ink from the theme, one letter in `caption` 600. 16 px variant in tabs.
 - Spinner: 14 px, 1.5 stroke, 30% ring plus a quarter arc, one turn per 800 ms, linear.
-- App identity: the logo mark (rounded square, four panes that form a D, one of them an amber speech bubble) at 28 px as the first item in the top bar, and the same mark exported as the window and taskbar icon (16, 24, 32, 48, 256 px).
+- App identity: the logo mark (rounded square, the Arabic letter dal in green glass drawn as a terminal prompt, with a glowing mint cursor) at 28 px as the first item in the top bar, and the same mark exported as the window and taskbar icon (16, 24, 32, 48, 256 px).
 
 ### 2.9 Motion
 
