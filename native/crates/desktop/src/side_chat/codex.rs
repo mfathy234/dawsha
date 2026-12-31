@@ -21,7 +21,7 @@ pub struct CodexMcpOff {
 }
 
 impl CodexMcpOff {
-    pub(super) fn args(&self) -> &[String] {
+    pub(crate) fn args(&self) -> &[String] {
         &self.args
     }
 }

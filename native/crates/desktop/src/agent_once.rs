@@ -1,5 +1,7 @@
 //! One read-only question to an agent, run without opening a window.
 
+use crate::pane::Kind;
+use crate::side_chat::{valid_session_id, CodexMcpOff};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -28,6 +30,105 @@ pub struct Answer {
 
 /// The reason returned when the caller cancels a question.
 pub const CANCELLED: &str = "The question was cancelled.";
+
+const CLAUDE_BASE: &[&str] = &[
+    "-p",
+    "--output-format",
+    "json",
+    "--tools",
+    "Read,Glob,Grep",
+    "--restricted",
+    "--strict-mcp-config",
+];
+
+/// Builds a read-only Claude question command, optionally forking an existing session.
+pub fn claude_args(
+    resume: Option<(&str, &str)>,
+    model: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut args = CLAUDE_BASE
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect::<Vec<_>>();
+    if let Some((source, new)) = resume {
+        if !valid_session_id(source) || !valid_session_id(new) {
+            return Err("That conversation id is not valid.".into());
+        }
+        args.extend([
+            "--resume".into(),
+            source.into(),
+            "--fork-session".into(),
+            "--session-id".into(),
+            new.into(),
+        ]);
+    }
+    append_model(&mut args, model)?;
+    Ok(args)
+}
+
+/// Builds a read-only follow-up for a copied Claude session.
+pub fn claude_again(id: &str, model: Option<&str>) -> Result<Vec<String>, String> {
+    if !valid_session_id(id) {
+        return Err("That conversation id is not valid.".into());
+    }
+    let mut args = CLAUDE_BASE
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect::<Vec<_>>();
+    args.extend(["--resume".into(), id.into()]);
+    append_model(&mut args, model)?;
+    Ok(args)
+}
+
+/// Builds a read-only Codex question with MCP servers disabled.
+pub fn codex_args(
+    fork: Option<&str>,
+    again: Option<&str>,
+    model: Option<&str>,
+    mcp_off: &CodexMcpOff,
+) -> Result<Vec<String>, String> {
+    if fork.is_some() && again.is_some() {
+        return Err("Choose one Codex conversation action.".into());
+    }
+    let mut args = vec![
+        "--disable".into(),
+        "plugins".into(),
+        "--disable".into(),
+        "apps".into(),
+    ];
+    args.extend(mcp_off.args().iter().cloned());
+    args.extend([
+        "exec".into(),
+        "--json".into(),
+        "--sandbox".into(),
+        "read-only".into(),
+        "--skip-git-repo-check".into(),
+    ]);
+    append_model(&mut args, model)?;
+    if let Some(id) = fork {
+        if !valid_session_id(id) {
+            return Err("That conversation id is not valid.".into());
+        }
+        args.extend(["fork".into(), id.into()]);
+    } else if let Some(id) = again {
+        if !valid_session_id(id) {
+            return Err("That conversation id is not valid.".into());
+        }
+        args.extend(["resume".into(), id.into()]);
+    }
+    args.push("-".into());
+    Ok(args)
+}
+
+fn append_model(args: &mut Vec<String>, model: Option<&str>) -> Result<(), String> {
+    if let Some(model) = model.filter(|model| !model.trim().is_empty()) {
+        if !dawsha_models::valid_id(model) {
+            return Err("That model id is not valid.".into());
+        }
+        args.extend(["--model".into(), model.into()]);
+    }
+    Ok(())
+}
 
 pub(crate) struct ProcessOutput {
     pub stdout: Vec<u8>,
