@@ -152,6 +152,12 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
             format!("Run on {connection}"),
             true,
         ),
+        Confirm::AllowChanges { name, .. } => (
+            format!("Allow changes on {name}?"),
+            format!("Read only is turned off for this connection. You can then edit rows and run statements that change data in {name}. Every save still asks first. Agents still cannot change anything."),
+            format!("Allow changes on {name}"),
+            false,
+        ),
         Confirm::DeleteSaved { name, .. } => (
             format!("Delete {name}?"),
             format!("This removes the saved query \"{name}\" from {connection}. The database itself is not changed."),
@@ -188,7 +194,7 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
             };
             (
                 format!("Delete {name}?"),
-                format!("{name}{key} will be removed from {table} when you save. Until then you can undo it."),
+                format!("This removes {name}{key} from {table} when you save. Until then you can undo it."),
                 format!("Delete {name}"),
                 true,
             )
@@ -255,13 +261,14 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
             )
         }
         Confirm::Save { doc } => {
-            let (count, table) = of(*doc).map_or_else(Default::default, |d| {
-                (d.pending(), d.table_name())
+            let (count, table, redis) = of(*doc).map_or_else(Default::default, |d| {
+                (d.pending(), d.table_name(), d.redis.is_some())
             });
             let noun = if count == 1 { "change" } else { "changes" };
+            let target = if redis { "key" } else { "table" };
             (
                 format!("Save {count} {noun} to {table}?"),
-                format!("This writes to the table {table} in {connection}. It cannot be undone from here."),
+                format!("This writes to the {target} {table} in {connection}. It cannot be undone from here."),
                 format!("Save to {table}"),
                 false,
             )

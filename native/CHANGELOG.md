@@ -2,10 +2,14 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
-## [Unreleased]
+## [2.2.1] - 2026-12-31
 
 ### Added
 
+- **Redis** in Databases and beside the terminal. Browse the keys of each database, filter them with a pattern such as `session:*`, open a key as rows, and change, add or delete its values. A save keeps the key's expiry time, and writes nothing when the value changed on the server after you opened it. You can also run one Redis command at a time; commands that can stall or empty a server are refused.
+- **Edit a row** with the pencil beside the bin, on the row under the pointer. A connection that is read only says so where Add row stands: press **Read only** to allow changes, after a question that names the connection.
+- **Agents**, when you add or edit a database: **Off** hides it from every agent, **Ask first** asks you the first time a session reads it, and **Allowed** lets the agents of this project read it without asking. Sessions are told the names of your databases when they start. Agents still never see a password and never change data.
+- **The Workshop** shows the model each agent and helper runs on.
 - **Ask which account** a new Claude session uses, in Settings > Accounts > New sessions. Starting one from the New session menu, the sidebar or a project then shows your accounts first. It is off until you choose it, and it is there once you have more than one account.
 - The **New session menu** says which account Claude Code starts on, once you have more than one.
 
@@ -17,10 +21,13 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Fixed
 
+- **Codex sessions show Working while they work.** The status was missed in a narrow pane, with a second column open beside the conversation, under a long list of queued messages, or when the timer was not shown.
 - **Limits in the top bar** and the **accounts to switch to** under them light up under the pointer, and the account in use is marked. Neither showed that it could be pressed.
 - **A session on its own account** no longer asks you to sign in to an account you already saved in Dawsha. It uses the saved login, and when Claude renews that login, every place that uses it gets the new one. An account whose saved login stopped working still asks.
 - **Escape** in a list opened from its own button, such as the "+" beside a pane's tabs, closes the list. It opened the whole "…" menu.
 - **A session's title** keeps its room beside a long account name. It was cut to "1 · …".
+- **Saving a SQLite connection** without changing it no longer takes away the agents' permission to read it.
+- **A database pointed at another place** goes back to asking before agents read it, unless you allow it again in the same edit.
 
 ## [2.2.0] - 2026-12-31
 

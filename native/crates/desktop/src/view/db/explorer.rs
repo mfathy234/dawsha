@@ -40,7 +40,9 @@ pub(super) fn column<'a>(look: &Look, app: &'a App, width: f32) -> Element<'a, M
             db(DbMsg::Menu(Some(DbMenu::Schema))),
         ));
     }
-    let noun = if state.engine() == "mongodb" {
+    let noun = if state.engine() == "redis" {
+        "Keys"
+    } else if state.engine() == "mongodb" {
         "Collections"
     } else {
         "Tables"
@@ -64,7 +66,11 @@ pub(super) fn column<'a>(look: &Look, app: &'a App, width: f32) -> Element<'a, M
         .push(
             ui::field(
                 look,
-                format!("Filter {}", noun.to_lowercase()),
+                if state.engine() == "redis" {
+                    "Filter keys, such as session:*".to_owned()
+                } else {
+                    format!("Filter {}", noun.to_lowercase())
+                },
                 state.filter.as_str(),
             )
             .search()
@@ -99,6 +105,11 @@ fn tables<'a>(look: &Look, app: &'a App, noun: &str, room: usize) -> Element<'a,
         );
     }
     if state.tables.is_empty() {
+        if state.explorer_more {
+            let text =
+                "No key found so far. The search stopped early, so make the filter narrower.";
+            return ui::empty_line(look, text);
+        }
         let text = if state.exploring {
             "Loading…".to_owned()
         } else if state.filter.is_empty() {
@@ -113,39 +124,89 @@ fn tables<'a>(look: &Look, app: &'a App, noun: &str, room: usize) -> Element<'a,
         _ => None,
     });
     let mut list = stacked![].spacing(1);
+    if state.engine() == "redis" {
+        for (prefix, count) in prefixes(&state.tables) {
+            list = list.push(tree_row(
+                look,
+                TreeRow {
+                    arrow: None,
+                    indent: 0.0,
+                    icon: icons::FOLDER,
+                    label: format!("{prefix}:"),
+                    detail: count.to_string(),
+                    selected: false,
+                    on_press: Some(db(DbMsg::Filter(format!("{prefix}:*")))),
+                    on_double: None,
+                    on_right: None,
+                },
+            ));
+        }
+    }
     for table in &state.tables {
         let open = state.expanded.contains(&table.name);
         list = list.push(tree_row(
             look,
             TreeRow {
-                arrow: Some((open, db(DbMsg::ToggleTable(table.name.clone())))),
+                arrow: (state.engine() != "redis")
+                    .then_some((open, db(DbMsg::ToggleTable(table.name.clone())))),
                 indent: 0.0,
-                icon: if table.kind.eq_ignore_ascii_case("view") {
+                icon: if state.engine() == "redis" {
+                    icons::KEY
+                } else if table.kind.eq_ignore_ascii_case("view") {
                     icons::READING
                 } else {
                     icons::TABLE
                 },
                 label: ui::fit_text(&table.name, room),
-                detail: String::new(),
+                detail: if state.engine() == "redis" {
+                    table.kind.clone()
+                } else {
+                    String::new()
+                },
                 selected: shown == Some(table.name.as_str()),
                 on_press: Some(db(DbMsg::OpenTable(table.name.clone(), false))),
                 on_double: Some(db(DbMsg::OpenTable(table.name.clone(), true))),
                 on_right: Some(db(DbMsg::Context(Context::Table(table.name.clone())))),
             },
         ));
-        if open {
+        if open && state.engine() != "redis" {
             list = columns(look, app, &table.name, list);
         }
     }
-    if state.tables.len() >= TABLE_LIMIT {
-        list = list.push(ui::tc(
-            look,
-            Role::Caption,
-            Ink::Text3,
-            "Showing the first 500. Type in the filter to narrow the list.",
-        ));
+    let redis = state.engine() == "redis";
+    if (redis && state.explorer_more) || (!redis && state.tables.len() >= TABLE_LIMIT) {
+        let text = if redis {
+            format!(
+                "Showing the first {} keys. Type in the filter to narrow the list.",
+                state.tables.len()
+            )
+        } else {
+            "Showing the first 500. Type in the filter to narrow the list.".into()
+        };
+        list = list.push(ui::tc(look, Role::Caption, Ink::Text3, text));
     }
     list.into()
+}
+
+pub(super) fn prefixes(tables: &[dawsha_db::types::DbTable]) -> Vec<(String, usize)> {
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    for table in tables {
+        if let Some((prefix, _)) = table.name.split_once(':').filter(|(prefix, _)| {
+            !prefix.is_empty()
+                && !prefix
+                    .chars()
+                    .any(|char| matches!(char, '*' | '?' | '[' | '\\'))
+        }) {
+            *counts.entry(prefix.to_owned()).or_default() += 1;
+        }
+    }
+    let mut prefixes: Vec<_> = counts
+        .into_iter()
+        .filter(|(_, count)| *count >= 2)
+        .collect();
+    prefixes.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    prefixes.truncate(6);
+    prefixes
 }
 
 fn columns<'a>(

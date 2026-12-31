@@ -73,6 +73,7 @@ pub(in crate::app::db) fn engine(name: &str) -> Engine {
         "mysql" => Engine::Mysql,
         "sqlserver" => Engine::SqlServer,
         "mongodb" => Engine::MongoDb,
+        "redis" => Engine::Redis,
         _ => Engine::Sqlite,
     }
 }
@@ -84,6 +85,31 @@ pub(in crate::app::db) fn doubtful(app: &App, doc: u64, sql: &str) -> bool {
         .iter()
         .any(|held| held.id == doc && held.agent_wrote.is_some())
         && !agent_read::runs_without_asking(engine(app.db.engine()), sql)
+}
+
+fn redis_agent_gate(statement: &str) -> Result<(), &'static str> {
+    match dawsha_db::redis_command::class_of(statement) {
+        dawsha_db::redis_command::RedisClass::Refused(reason) => Err(reason),
+        dawsha_db::redis_command::RedisClass::ServerRead => {
+            Err("Server information commands cannot be placed for an agent.")
+        }
+        dawsha_db::redis_command::RedisClass::Read
+        | dawsha_db::redis_command::RedisClass::Write => Ok(()),
+    }
+}
+
+fn query_state(engine_name: &str, statement: &str, read_only: bool, run_it: bool) -> State {
+    let engine = engine(engine_name);
+    let writes = sql_policy::is_write_statement(engine, statement);
+    if !run_it {
+        State::Written
+    } else if agent_read::runs_without_asking(engine, statement) {
+        State::Running
+    } else if read_only {
+        State::ReadOnly
+    } else {
+        State::Waiting { changes: writes }
+    }
 }
 
 /// Closes the oldest tabs of agents until one more fits: finished ones first, then ones never run, and never one the
@@ -201,7 +227,18 @@ pub(super) fn query(
     title: &str,
     run_it: bool,
 ) -> Task<Msg> {
-    let sql = &dawsha_db::sql_text::in_lines(sql);
+    let redis = connection.engine == "redis";
+    let refusal = redis.then(|| redis_agent_gate(sql)).and_then(Result::err);
+    if let Some(reason) = refusal {
+        answer(app, call.reply.take(), Err(reason.into()));
+        return Task::none();
+    }
+    let sql = if redis {
+        sql.to_owned()
+    } else {
+        dawsha_db::sql_text::in_lines(sql)
+    };
+    let sql = sql.as_str();
     let switched = match bring(app, &call, &connection.id) {
         Ok(task) => task,
         Err(why) => {
@@ -216,16 +253,7 @@ pub(super) fn query(
     }
     let catalog = read::catalog(app, &connection.id);
     let (doc, title, typing) = add_query(app, sql, title, catalog);
-    let writes = sql_policy::is_write_statement(engine(&connection.engine), sql);
-    let state = if !run_it {
-        State::Written
-    } else if agent_read::runs_without_asking(engine(&connection.engine), sql) {
-        State::Running
-    } else if connection.read_only {
-        State::ReadOnly
-    } else {
-        State::Waiting { changes: writes }
-    };
+    let state = query_state(&connection.engine, sql, connection.read_only, run_it);
     let ran = if state == State::Running {
         run::send(
             app,
@@ -534,5 +562,25 @@ pub(super) fn pane_gone(app: &mut App, session: SessionId) {
             }
         }
         answer(app, watch.reply, Err(super::GONE.into()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{query_state, redis_agent_gate, State};
+
+    #[test]
+    fn redis_agent_writes_wait_and_only_plain_reads_run() {
+        assert_eq!(
+            query_state("redis", "SET cache value", false, true),
+            State::Waiting { changes: true }
+        );
+        assert_eq!(
+            query_state("redis", "HGET user:1 name", false, true),
+            State::Running
+        );
+        assert!(redis_agent_gate("INFO").is_err());
+        assert!(redis_agent_gate("KEYS *").is_err());
+        assert!(redis_agent_gate("HGET user:1 name").is_ok());
     }
 }

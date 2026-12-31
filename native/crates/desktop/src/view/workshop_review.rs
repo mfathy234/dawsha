@@ -47,6 +47,12 @@ pub(super) fn about<'a>(
     } else {
         line = line.push(words(Ink::Text2, "No tasks".into()));
     }
+    line = line.push(
+        worker
+            .model
+            .as_ref()
+            .map(|model| words(Ink::Text3, model.clone())),
+    );
     line = line.push(worker.team().map(|team| words(Ink::Text2, team)));
     let keys = if app.workshop.typing {
         "Shift+Esc  Stop typing"

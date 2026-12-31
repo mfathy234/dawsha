@@ -78,3 +78,26 @@ fn the_database_tools_send_only_checked_words() {
         assert!(request_args(name, &input).is_err(), "{name} {input}");
     }
 }
+
+#[test]
+fn database_session_start_uses_only_the_window_brief() {
+    use dawsha_cli::db_mcp::{serve_db, start_args, INSTRUCTIONS};
+    use std::io::Cursor;
+    let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}\n";
+    let mut output = Vec::new();
+    assert_eq!(start_args(), ["db", "brief"]);
+    serve_db(
+        Cursor::new(input),
+        &mut output,
+        |_| panic!("initialization must not call a tool"),
+        || Some("Shop (postgres). Asked at first use: Cache (redis).".into()),
+    )
+    .expect("serve database MCP");
+    let response: serde_json::Value = serde_json::from_slice(&output).expect("JSON reply");
+    assert_eq!(
+        response["result"]["instructions"],
+        "Shop (postgres). Asked at first use: Cache (redis)."
+    );
+    assert!(!response.to_string().contains("password"));
+    assert!(INSTRUCTIONS.contains("not a shell client"));
+}

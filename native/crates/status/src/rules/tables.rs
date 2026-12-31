@@ -359,10 +359,13 @@ fn codex_rules() -> Vec<AgentRule> {
             "screen_working",
             RuleState::Working,
             500,
-            BottomLines(12),
+            // A long draft or queue under the status line pushes it up, so the whole tail is read.
+            BottomLines(24),
             vec![
+                // The status line, also cut short by a narrow pane or without its timer, then only what Codex draws
+                // under it.
                 regex(
-                    r"^(?:[•◦]\s+)?[^\s›•◦■✗✓─][^\n]* \((?:[0-9]+[hm] )*[0-9]+s(?: • [^\n]+? to interrupt)?\)(?: · [^\n]*)?(?:\n(?:[ \t]+\S[^\n]*|›[^\n]*|•[ \t]+(?:Queued follow-up inputs|Messages to be submitted)[^\n]*|[ \t]*(?=\n|(?![\s\S]))))*(?![\s\S])",
+                    r"^(?:(?:[•◦]\s+)?[^\s›•◦■✗✓─][^\n]* \((?:[0-9]+[hm] )*[0-9]+s(?:(?: • [^\n]+? to interrupt)?\)(?: · [^\n]*)?| •[^\n)]*…)|[•◦] Working)(?:\n(?:[ \t]+\S[^\n]*|›[^\n]*|•[ \t]+(?:Queued follow-up inputs|Messages to be submitted)[^\n]*|[ \t]*(?=\n|(?![\s\S]))))*(?![\s\S])",
                 ),
                 not(contains("Reconnect failed")),
             ],

@@ -23,10 +23,19 @@ fn act(message: GridMsg) -> Msg {
 /// The grid of a document that has rows, filling the height it is given.
 pub(super) fn view<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
     let look = *look;
-    grid::frame(&look, responsive(move |size| sized(look, doc, size.height)))
+    grid::frame(&look, responsive(move |size| sized(look, doc, size)))
 }
 
-fn sized(look: Look, doc: &Doc, height: f32) -> Element<'_, Msg> {
+fn sized(look: Look, doc: &Doc, size: iced::Size) -> Element<'_, Msg> {
+    let height = size.height;
+    // What is left beside the last column, so a row's colour reaches its buttons.
+    let pinned = if doc.edits.is_some() {
+        GRID_ACTIONS
+    } else {
+        0.0
+    };
+    let columns: f32 = doc.grid.widths.iter().sum();
+    let rest = (size.width - GRID_GUTTER - pinned - BAR_ROOM - columns).max(0.0);
     let total = doc.grid.order.len();
     let (first, last) = visible_range(doc.grid.scroll.1, height - GRID_HEAD, total);
     let shown = &doc.grid.order[first..last];
@@ -49,7 +58,7 @@ fn sized(look: Look, doc: &Doc, height: f32) -> Element<'_, Msg> {
     let cells = shown
         .iter()
         .fold(column![spacer(above)], |list: Column<'_, Msg>, row| {
-            list.push(line(&look, doc, *row))
+            list.push(line(&look, doc, *row, rest))
         })
         .push(spacer(below));
     let mut body = column![
@@ -123,7 +132,10 @@ fn header<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
             let known = doc.column_meta(index);
             let head = HeadCell {
                 name: name.clone(),
-                kind: known.map_or_else(String::new, |(c, _)| c.type_name.clone()),
+                // A Redis key's kind is on its chip already, and the same for every column.
+                kind: known
+                    .filter(|_| doc.redis.is_none())
+                    .map_or_else(String::new, |(c, _)| c.type_name.clone()),
                 key: known.is_some_and(|(_, key)| key),
                 sort: doc.grid.sort.filter(|s| s.0 == index).map(|s| s.1),
                 width: *width,
@@ -190,14 +202,34 @@ fn action<'a>(look: &Look, doc: &Doc, row: usize) -> Element<'a, Msg> {
             .on_press(act(GridMsg::Undo(row)))
             .into()
     } else if state.hover || doc.grid.picked.is_some_and(|(at, _)| at == row) {
-        ui::icon_btn(
-            look,
-            icons::TRASH,
-            "Delete row",
-            IconSize::Sm,
-            false,
-            Some(act(GridMsg::AskDelete(row))),
-        )
+        let mut buttons = Row::new().spacing(0);
+        if let Some(edits) = doc.edits.as_ref() {
+            let first = doc.result.as_ref().and_then(|result| {
+                (0..result.columns.len())
+                    .find(|column| edits.blocked(doc.rows(), row, *column).is_none())
+            });
+            if let Some(column) = first {
+                buttons = buttons.push(ui::icon_btn(
+                    look,
+                    icons::PENCIL,
+                    "Edit row",
+                    IconSize::Sm,
+                    false,
+                    Some(act(GridMsg::Edit(row, column))),
+                ));
+            }
+            if edits.deletes_rows() {
+                buttons = buttons.push(ui::icon_btn(
+                    look,
+                    icons::TRASH,
+                    "Delete row",
+                    IconSize::Sm,
+                    false,
+                    Some(act(GridMsg::AskDelete(row))),
+                ));
+            }
+        }
+        buttons.into()
     } else {
         Space::new().into()
     };
@@ -207,8 +239,9 @@ fn action<'a>(look: &Look, doc: &Doc, row: usize) -> Element<'a, Msg> {
         .into()
 }
 
-fn line<'a>(look: &Look, doc: &'a Doc, row: usize) -> Element<'a, Msg> {
-    let editable = doc.edits.is_some();
+fn line<'a>(look: &Look, doc: &'a Doc, row: usize, rest: f32) -> Element<'a, Msg> {
+    let editable = doc.edits.is_some()
+        || (doc.read_only && doc.info.as_ref().is_some_and(|info| !info.key.is_empty()));
     let editing = doc.grid.editing.as_ref().filter(|c| c.row == row);
     let cells = doc
         .grid
@@ -260,6 +293,12 @@ fn line<'a>(look: &Look, doc: &'a Doc, row: usize) -> Element<'a, Msg> {
                 },
             ))
         });
+    let cells = cells.push(grid::side_cell(
+        look,
+        Space::new(),
+        state(doc, row, None),
+        rest,
+    ));
     mouse_area(cells.height(Length::Fixed(GRID_ROW)))
         .on_enter(act(GridMsg::Hover(row)))
         .on_exit(act(GridMsg::Unhover(row)))

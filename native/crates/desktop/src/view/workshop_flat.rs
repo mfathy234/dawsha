@@ -99,6 +99,12 @@ fn seat<'a>(app: &App, look: &Look, worker: &Worker, chosen: bool, wide: f32) ->
     let body = column![
         desk,
         ui::line(look, Role::CardTitle, Ink::Text, name),
+        worker.model.as_ref().map(|model| ui::line(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            model.clone()
+        )),
         ui::tc(look, Role::Secondary, ink, state).wrapping(Wrapping::WordOrGlyph),
         tasks(look, worker, inner),
     ]
@@ -297,6 +303,10 @@ fn helper_panel<'a>(app: &App, look: &Look, worker: &Worker, helper: &Helper) ->
     let body = column![
         ui::tc(look, Role::CardTitle, Ink::Text, helper.name.clone())
             .wrapping(Wrapping::WordOrGlyph),
+        helper
+            .model
+            .as_ref()
+            .map(|model| ui::tc(look, Role::Secondary, Ink::Text3, model.clone())),
         ui::tc(look, Role::Secondary, Ink::Text2, lead).wrapping(Wrapping::WordOrGlyph),
         printed(
             app,
@@ -350,6 +360,10 @@ fn lead_panel<'a>(app: &App, look: &Look, room: &Room, worker: &Worker) -> Eleme
     let mut body = column![
         ui::tc(look, Role::CardTitle, Ink::Text, worker.name.clone())
             .wrapping(Wrapping::WordOrGlyph),
+        worker
+            .model
+            .as_ref()
+            .map(|model| ui::tc(look, Role::Secondary, Ink::Text3, model.clone())),
         ui::tc(look, Role::Secondary, ink, about).wrapping(Wrapping::WordOrGlyph),
         tasks(look, worker, PANEL - SP4 * 2.0),
     ]

@@ -285,6 +285,61 @@ fn memo_does_not_reuse_a_detection_across_titles_or_options() {
     );
 }
 
+#[test]
+fn codex_works_in_a_narrow_pane_beside_its_helpers_and_under_a_long_queue() {
+    let composer =
+        "\n\n\n› Ask Codex to do anything\n\n  gpt-test default · C:\\shop\n  ? for shortcuts";
+    let beside = |left: &str| {
+        left.split('\n')
+            .zip(
+                [
+                    "reviewer  ×",
+                    "",
+                    "• Read a file",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "↑/↓ read",
+                ]
+                .iter()
+                .cycle(),
+            )
+            .map(|(line, side)| format!("{line:<60}│ {side}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let queue = (0..14).fold(
+        String::from("\n\n• Queued follow-up inputs"),
+        |text, n| format!("{text}\n  ↳ follow-up {n}"),
+    );
+    let status = "• Working (1m 02s • esc to interrupt)";
+    let working = [
+        format!("• Read the plan\n\n• Working (12s • esc to interr…{composer}"),
+        format!("• Working (3s • e…{composer}"),
+        format!("• Waiting for background terminal (8s • esc to …\n  └ cargo test…{composer}"),
+        format!("• Working{composer}"),
+        format!("{status}{queue}{composer}"),
+        beside(&format!(
+            "• Waiting for 2 agents\n  └ Robie [explorer]\n\n{status}{composer}"
+        )),
+    ];
+    for screen in &working {
+        let found = explain_detection("codex", Screen::new(screen), &enhanced());
+        assert_eq!(found.map(|d| d.state), Some(RuleState::Working), "{screen}");
+    }
+    let still = [
+        format!("• Working (12s • esc to interr…\n\n• Done.{composer}"),
+        format!("• Working\n\n• The tests pass.{composer}"),
+        beside(&format!("{status}\n\n• Done.{composer}")),
+        beside(&format!("• Done.{composer}")),
+    ];
+    for screen in &still {
+        let found = explain_detection("codex", Screen::new(screen), &enhanced());
+        assert_ne!(found.map(|d| d.state), Some(RuleState::Working), "{screen}");
+    }
+}
+
 fn fill(unit: &str) -> String {
     unit.repeat(24_000 / unit.chars().count() + 1)
         .chars()

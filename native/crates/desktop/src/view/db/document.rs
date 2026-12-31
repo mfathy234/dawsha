@@ -77,7 +77,11 @@ fn start<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
         ui::t(
             look,
             Role::Body,
-            "Pick a table on the left to see its rows, or write a query."
+            if app.db.engine() == "redis" {
+                "Pick a key on the left to see its value, or write a command."
+            } else {
+                "Pick a table on the left to see its rows, or write a query."
+            }
         ),
     ]
     .spacing(ui::tokens::SP2)

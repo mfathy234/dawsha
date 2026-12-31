@@ -20,9 +20,11 @@ pub(super) fn finished(app: &mut App, result: DbResult) -> Task<Msg> {
             super::agents::forget_connection(app, &tag.connection);
             super::pick::forget(app, &tag.connection);
         }
-        (DbOp::Save(_), Ok(DbPayload::ConnectionSaved(_, saved, true))) => {
-            super::agents::forget_connection(app, saved);
-            super::pick::forget(app, saved);
+        (DbOp::Save(form), Ok(DbPayload::ConnectionSaved(_, saved, moved))) => {
+            if *moved {
+                super::pick::forget(app, saved);
+            }
+            super::agents::connection_saved(app, form, saved, *moved);
         }
         _ => {}
     }
@@ -45,6 +47,7 @@ pub(super) fn finished(app: &mut App, result: DbResult) -> Task<Msg> {
                 None => Task::none(),
             }
         }
+        DbOp::ReadOnly { on } => read_only_finished(app, &tag, on, outcome),
         DbOp::Explore { .. } | DbOp::Catalogs => {
             if tag.connection != app.db.selected || tag.request != app.db.explore_request {
                 return Task::none();
@@ -114,6 +117,56 @@ pub(super) fn finished(app: &mut App, result: DbResult) -> Task<Msg> {
     }
 }
 
+fn read_only_finished(
+    app: &mut App,
+    tag: &super::Tag,
+    on: bool,
+    outcome: Result<DbPayload, String>,
+) -> Task<Msg> {
+    if tag.connection != app.db.selected {
+        return Task::none();
+    }
+    let list = match outcome {
+        Ok(DbPayload::Connections(list)) => list,
+        Err(error) => {
+            app.db.status_error = error.clone();
+            if let Some(doc) = app.db.active_doc_mut() {
+                doc.note = Some(error);
+            }
+            return Task::none();
+        }
+        Ok(_) => return Task::none(),
+    };
+    app.db.connections = list;
+    let mut reload = Vec::new();
+    for doc in app
+        .db
+        .docs
+        .iter_mut()
+        .filter(|doc| doc.connection == tag.connection)
+    {
+        doc.read_only = on;
+        if on {
+            doc.edits = None;
+            doc.previews.clear();
+            continue;
+        }
+        let op = match &doc.kind {
+            super::DocKind::Table { schema, table } if doc.running.is_none() => {
+                Some(DbOp::Preview {
+                    schema: schema.clone(),
+                    table: table.clone(),
+                })
+            }
+            _ => None,
+        };
+        if let Some(op) = op {
+            reload.push((doc.id, op));
+        }
+    }
+    Task::batch(reload.into_iter().map(|(id, op)| send(app, op, Some(id))))
+}
+
 fn saved(app: &mut App, op: &DbOp, outcome: Result<DbPayload, String>) {
     match outcome {
         Ok(DbPayload::Saved(saved)) => {
@@ -176,7 +229,11 @@ fn fill_form(app: &mut App, value: &Value) {
     form.name = text("name");
     form.engine = text("engine");
     form.host = text("host");
-    form.port = value["port"].as_u64().unwrap_or(0).to_string();
+    // A file has no port; "0" would read as another place when the form is saved.
+    form.port = value["port"]
+        .as_u64()
+        .filter(|port| *port > 0)
+        .map_or_else(String::new, |port| port.to_string());
     form.port_user_changed = true;
     form.database = text("database");
     form.file = text("file");
@@ -187,6 +244,7 @@ fn fill_form(app: &mut App, value: &Value) {
     form.ssl = flag("ssl");
     form.read_only = flag("readOnly");
     form.auth_windows = flag("authWindows");
+    super::form::fill_agents(app, value);
 }
 
 fn connections(app: &mut App, outcome: Result<DbPayload, String>) -> Task<Msg> {
@@ -302,15 +360,17 @@ fn explorer(app: &mut App, outcome: Result<DbPayload, String>) -> Task<Msg> {
             }
             open_selected(app)
         }
-        Ok(DbPayload::Explore(schemas, schema, tables)) => {
+        Ok(DbPayload::Explore(schemas, schema, tables, more)) => {
             app.db.schemas = schemas;
             app.db.schema = schema;
             app.db.tables = tables;
+            app.db.explorer_more = more;
             demo_table(app)
         }
         Err(error) => {
             app.db.demo = None;
             app.db.tables.clear();
+            app.db.explorer_more = false;
             app.db.explorer_error = Some(error);
             Task::none()
         }

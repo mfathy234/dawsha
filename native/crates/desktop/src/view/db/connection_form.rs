@@ -30,6 +30,7 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
         ("mysql", "MySQL"),
         ("sqlserver", "SQL Server"),
         ("mongodb", "MongoDB"),
+        ("redis", "Redis"),
     ];
     let engine_picker = ui::segmented(
         look,
@@ -48,6 +49,7 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
     );
     let sqlite = s.form.engine == "sqlite";
     let sql_server = s.form.engine == "sqlserver";
+    let redis = s.form.engine == "redis";
     let details_mode = !s.form.connection_string_mode;
     let address_fields: Element<'a, Msg> = if sqlite && details_mode {
         row![
@@ -64,7 +66,11 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
         row![
             field("Host", &s.form.host, "host"),
             field("Port", &s.form.port, "port"),
-            field("Database", &s.form.database, "database")
+            field(
+                if redis { "Database number" } else { "Database" },
+                &s.form.database,
+                "database",
+            )
         ]
         .spacing(ui::tokens::SP3)
         .into()
@@ -73,7 +79,11 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
     };
     let credentials: Element<'a, Msg> = if !sqlite && details_mode {
         row![
-            field("Username", &s.form.user, "user"),
+            field(
+                if redis { "ACL user" } else { "Username" },
+                &s.form.user,
+                "user"
+            ),
             ui::field(look, "", s.form.password.as_str())
                 .label("Password")
                 .secure()
@@ -143,6 +153,7 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
             },
         ]
         .spacing(ui::tokens::SP5),
+        agents_row(look, app),
     ]
     .spacing(ui::tokens::SP3);
     // The message, the buttons and the notes stay in view; the fields scroll in a short window.
@@ -191,4 +202,104 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
     ]
     .spacing(ui::tokens::SP3)
     .into()
+}
+
+fn agents_row<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
+    let form = &app.db.form;
+    let choice = ui::segmented(
+        look,
+        ui::SegStyle::Quiet,
+        false,
+        vec![
+            ui::segment(
+                "Off",
+                form.agents.is_off(),
+                db(DbMsg::Field("agents", "off".into())),
+            ),
+            ui::segment(
+                "Ask first",
+                form.agents.is_ask(),
+                db(DbMsg::Field("agents", "ask".into())),
+            ),
+            ui::segment_maybe(
+                project_label(form.agents_project.as_deref()),
+                form.agents.is_project(),
+                form.agents_project
+                    .as_ref()
+                    .map(|_| db(DbMsg::Field("agents", "project".into()))),
+            ),
+        ],
+    );
+    let mut rows = column![
+        row![ui::t(look, Role::Label, "Agents"), choice]
+            .spacing(ui::tokens::SP3)
+            .align_y(iced::Alignment::Center),
+        ui::t(look, Role::Caption, agents_caption(app)),
+    ]
+    .spacing(ui::tokens::SP1);
+    // Only a permission that exists can end when the connection moves.
+    if form.agents.is_project() || !form.agents_others.is_empty() {
+        rows = rows.push(ui::t(
+            look,
+            Role::Caption,
+            "Changing where a connection points makes every project ask again.",
+        ));
+    }
+    rows = grant_chips(look, form.agents_others.iter(), rows);
+    rows.into()
+}
+
+fn project_label(path: Option<&str>) -> String {
+    path.and_then(|path| std::path::Path::new(path).file_name())
+        .map_or_else(
+            || "Allowed in this project".to_owned(),
+            |name| format!("Allowed in {}", name.to_string_lossy()),
+        )
+}
+
+fn agents_caption(app: &App) -> String {
+    let form = &app.db.form;
+    let enabled =
+        (0..dawsha_cli::db_mcp::TOOLS.len()).any(|tool| app.settings.session_tools.db_tool(tool));
+    if !enabled {
+        return "Database tools for agents are turned off under MCP.".into();
+    }
+    if form.agents.is_off() {
+        return "Agents cannot see this connection.".into();
+    }
+    if form.agents.is_ask() {
+        return "Agents see its name. You are asked the first time a session reads it.".into();
+    }
+    let folder = project_label(form.agents_project.as_deref())
+        .strip_prefix("Allowed in ")
+        .unwrap_or("this project")
+        .to_owned();
+    format!("Agents working in {folder} read it without asking. They never change data and never see the password or the address.")
+}
+
+fn grant_chips<'a>(
+    look: &Look,
+    grants: impl Iterator<Item = &'a String>,
+    mut rows: iced::widget::Column<'a, Msg>,
+) -> iced::widget::Column<'a, Msg> {
+    let grants: Vec<_> = grants.collect();
+    if grants.is_empty() {
+        return rows;
+    }
+    rows = rows.push(ui::t(look, Role::Caption, "Also allowed in"));
+    for folder in grants {
+        let name = std::path::Path::new(folder).file_name().map_or_else(
+            || folder.clone(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let chip = ui::chip(look, ui::Tone::Neutral, name)
+            .icon(crate::ui::icons::CLOSE_SMALL)
+            .on_press(db(DbMsg::Field("agents_forget", folder.clone())));
+        rows = rows.push(ui::tip_on(
+            look,
+            chip,
+            format!("Remove access for {folder}"),
+        ));
+    }
+    rows
 }

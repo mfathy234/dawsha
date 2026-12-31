@@ -17,6 +17,7 @@ fn worker(id: u64, state: State) -> Worker {
     Worker {
         id,
         name: format!("Session {id}"),
+        model: None,
         kind: Kind::Claude,
         state,
         limited: false,

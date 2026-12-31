@@ -28,36 +28,89 @@ pub(super) fn tables<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
     let state = &app.db;
     let mut items = Vec::new();
     items.push(
-        ui::field(look, "Filter tables", state.filter.as_str())
-            .search()
-            .compact()
-            .on_input(|value| db(DbMsg::Filter(value)))
-            .into(),
+        ui::field(
+            look,
+            if state.engine() == "redis" {
+                "Filter keys, such as session:*"
+            } else {
+                "Filter tables"
+            },
+            state.filter.as_str(),
+        )
+        .search()
+        .compact()
+        .on_input(|value| db(DbMsg::Filter(value)))
+        .into(),
     );
     let shown = state.active_doc().and_then(|doc| match &doc.kind {
         DocKind::Table { schema, table } if *schema == state.schema => Some(table.as_str()),
         _ => None,
     });
+    let redis = state.engine() == "redis";
     if state.tables.is_empty() {
         let words = if state.exploring {
             "Loading…"
+        } else if state.filter.is_empty() && redis {
+            "No keys found."
         } else if state.filter.is_empty() {
             "No tables found."
+        } else if redis {
+            "No keys match this filter."
         } else {
             "No tables match this filter."
         };
         items.push(ui::empty_line(look, words));
     }
+    if redis {
+        for (prefix, count) in super::explorer::prefixes(&state.tables) {
+            items.push(
+                ui::list_row(look, format!("{prefix}:"))
+                    .light()
+                    .compact()
+                    .lead(Lead::Icon(icons::FOLDER))
+                    .meta(count.to_string())
+                    .on_press(db(DbMsg::Filter(format!("{prefix}:*"))))
+                    .into(),
+            );
+        }
+    }
     for table in &state.tables {
         let show = beside(BesideMsg::Show(PaneTarget::Table(table.name.clone())));
-        items.push(ui::menu_item(
-            look,
-            Lead::Icon(icons::TABLE),
-            ui::fit_text(&table.name, 30),
-            None,
-            shown == Some(table.name.as_str()),
-            Some(db(show)),
-        ));
+        if redis {
+            items.push(
+                ui::list_row(look, ui::fit_text(&table.name, 30))
+                    .light()
+                    .compact()
+                    .lead(Lead::Icon(icons::KEY))
+                    .meta(table.kind.clone())
+                    .selected(shown == Some(table.name.as_str()))
+                    .on_press(db(show))
+                    .into(),
+            );
+        } else {
+            items.push(ui::menu_item(
+                look,
+                Lead::Icon(icons::TABLE),
+                ui::fit_text(&table.name, 30),
+                None,
+                shown == Some(table.name.as_str()),
+                Some(db(show)),
+            ));
+        }
+    }
+    if state.explorer_more && !state.tables.is_empty() {
+        items.push(
+            ui::tc(
+                look,
+                crate::ui::Role::Caption,
+                crate::ui::Ink::Text3,
+                format!(
+                    "Showing the first {} keys. Type in the filter to narrow the list.",
+                    state.tables.len()
+                ),
+            )
+            .into(),
+        );
     }
     let queries: Vec<_> = state
         .docs
@@ -111,6 +164,16 @@ pub(super) fn pane<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
         items.push(entry(look, icon, label, beside(BesideMsg::Large)));
     }
     items.push(ui::menu_group(look, "Database"));
+    if !app.db.selected.is_empty() && !app.db.read_only() {
+        items.push(ui::menu_item(
+            look,
+            Lead::Icon(icons::LOCK),
+            "Read only",
+            None,
+            true,
+            Some(db(DbMsg::ReadOnly(true))),
+        ));
+    }
     if app.db.active_doc().is_some() {
         items.push(entry(
             look,

@@ -32,6 +32,11 @@ pub(super) fn answer(app: &mut App, yes: bool) -> Task<Msg> {
                 return send(app, DbOp::Query { sql, write: true }, Some(doc));
             }
         }
+        Confirm::AllowChanges { id, .. } => {
+            if id == app.db.selected && app.db.pending_changes() == 0 {
+                return send(app, DbOp::ReadOnly { on: false }, None);
+            }
+        }
         Confirm::Rerun { doc, sql } => return super::messages::start(app, doc, sql),
         Confirm::DeleteSaved { id, .. } => return send(app, DbOp::DeleteSaved(id), None),
         Confirm::ReplaceSaved { id, name, sql } => {

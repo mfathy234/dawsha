@@ -9,6 +9,24 @@ pub fn friendly_error(
     port: u16,
     file: Option<&str>,
 ) -> String {
+    if engine == Engine::Redis {
+        let upper = message.to_ascii_uppercase();
+        if let Some(code) = upper
+            .split_whitespace()
+            .find(|part| ["WRONGPASS", "NOAUTH", "NOPERM", "MOVED"].contains(part))
+        {
+            return crate::sql_policy::server_message(
+                engine,
+                message,
+                Some(code),
+                None,
+                None,
+                None,
+                None,
+            );
+        }
+        return "The Redis server could not complete the request.".into();
+    }
     let place = if engine == Engine::Sqlite {
         file.unwrap_or("the file").to_owned()
     } else {

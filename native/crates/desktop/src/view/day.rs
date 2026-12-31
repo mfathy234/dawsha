@@ -94,6 +94,7 @@ fn office(app: &App, day: &Day, at: i64) -> Vec<Room> {
         let worker = Worker {
             id: index,
             name: lane.name.clone(),
+            model: None,
             kind: kind_of(&lane.agent),
             state: match stretch {
                 Stretch::Working => State::Working,

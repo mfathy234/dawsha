@@ -35,7 +35,7 @@ pub use beside_room::{Columns, SWITCH};
 pub(crate) use beside_rows::chosen as put_rows;
 pub(crate) use context::{entries as context_entries, Entry as ContextEntry};
 pub use doc::{CellEdit, Doc, DocError, DocKind, Grid, Mode, Resize};
-pub use form::ConnectionForm;
+pub use form::{AgentsChoice, ConnectionForm};
 pub use grid_update::CELL_ID as CELL_TEXT_ID;
 pub(crate) use grid_update::{follow_ids, CELL_ID};
 pub(super) use keys::{dismiss, key};
@@ -117,6 +117,8 @@ pub struct DbState {
     pub schema: String,
     /// Tables of the schema.
     pub tables: Vec<DbTable>,
+    /// Whether Redis scanning stopped before the key list was complete.
+    pub explorer_more: bool,
     /// Whether the table list is being read.
     pub exploring: bool,
     /// Why the explorer could not be read.
@@ -195,6 +197,7 @@ impl Default for DbState {
             schemas: Vec::new(),
             schema: String::new(),
             tables: Vec::new(),
+            explorer_more: false,
             exploring: false,
             explorer_error: None,
             filter: String::new(),
@@ -372,6 +375,7 @@ impl DbState {
         self.schemas.clear();
         self.schema.clear();
         self.tables.clear();
+        self.explorer_more = false;
         self.filter.clear();
         self.expanded.clear();
         self.table_columns.clear();

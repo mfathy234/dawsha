@@ -59,3 +59,33 @@ fn a_claude_permission_prompt_counts_as_waiting() {
     );
     assert_eq!(waiting_count(&[pane]), 1);
 }
+
+#[test]
+fn codex_beside_a_second_column_counts_as_working() {
+    let rows = [
+        "• Waiting for 2 agents",
+        "",
+        "• Working (11s • esc t…",
+        "",
+        "› Ask Codex to do anyt…",
+    ];
+    let lines: Vec<String> = rows
+        .into_iter()
+        .chain(std::iter::repeat_n("", 40))
+        .map(|row| format!("{row:<24}│ "))
+        .collect();
+    let snapshot = dawsha_core::snapshot::Snapshot {
+        session: dawsha_core::ids::SessionId(3),
+        generation: 1,
+        seq: 0,
+        cols: 60,
+        rows: lines.len() as u16,
+        lines,
+        styles: vec![],
+        cursor: dawsha_core::snapshot::Cursor { row: 0, col: 0 },
+    };
+    assert_eq!(
+        dawsha_desktop::pane::read_activity(&Pane::new(snapshot, Kind::Codex), &[]),
+        Some(dawsha_status::rules::RuleState::Working)
+    );
+}
