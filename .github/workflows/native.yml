@@ -27,6 +27,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
@@ -35,7 +37,8 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - run: cargo test --workspace
-      - run: packaging/build-mac.sh
+      - run: packaging/build-mac.sh arm64
+      - run: packaging/build-mac.sh x64
       - name: Name the build
         id: build
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"

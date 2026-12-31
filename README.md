@@ -35,7 +35,7 @@ Windows 10 or 11, 64-bit. From the [latest release](https://github.com/mfathy234
 
 The installer is not code-signed, so Windows may warn before it runs. Every release lists checksums.
 
-On macOS 12 or later with Apple silicon, download the Mac zip and move Dawsha to a folder you can write. The app is not notarised, so the first open is blocked: open System Settings, Privacy & Security, and choose Open Anyway. The app updates itself when it is in a writable folder. Running sessions end during an update, as on Windows.
+On macOS 12 or later, download the Mac zip, `mac-arm64` for Apple silicon or `mac-x64` for an Intel Mac, and move Dawsha to a folder you can write. The app is not notarised, so the first open is blocked: open System Settings, Privacy & Security, and choose Open Anyway. The app updates itself when it is in a writable folder. Running sessions end during an update, as on Windows.
 
 Install and sign in to each agent CLI you want to use. The first-run setup shows which ones it found.
 

@@ -1,6 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
+# Usage: packaging/build-mac.sh [arm64|x64]. Without one it builds for this machine.
+machine="$(uname -m)"
+case "${1:-$machine}" in
+  arm64) arch=arm64; cpu=arm64; triple=aarch64-apple-darwin ;;
+  x64 | x86_64) arch=x64; cpu=x86_64; triple=x86_64-apple-darwin ;;
+  *) echo "Unsupported architecture" >&2; exit 1 ;;
+esac
 native="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$native"
 version="$(awk '/^\[workspace.package\]/{in_package=1; next} /^\[/{in_package=0} in_package && /^version[[:space:]]*=/{gsub(/"/, "", $3); print $3; exit}' Cargo.toml)"
@@ -9,17 +16,23 @@ target="${CARGO_TARGET_DIR:-$native/target}"
 case "$target" in /*) ;; *) target="$native/$target" ;; esac
 export MACOSX_DEPLOYMENT_TARGET=12.0
 export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
-dotnet publish "$native/../tools/RequestFeed/RequestFeed.csproj" -c Release -o "$target/release/request-feed" --nologo
-if [[ "${DAWSHA_SKIP_BUILD:-0}" != 1 ]]; then
-  cargo build --release -p dawsha-desktop -p dawsha-supervisor -p dawsha-cli
+release="$target/release"
+cross=()
+if [[ "$cpu" != "$machine" ]]; then
+  release="$target/$triple/release"
+  cross=(--target "$triple")
 fi
-case "$(uname -m)" in arm64) arch=arm64 ;; x86_64) arch=x64 ;; *) echo "Unsupported architecture" >&2; exit 1 ;; esac
+# It has no program of its own (UseAppHost is off): the same files run on the person's .NET on both architectures.
+dotnet publish "$native/../tools/RequestFeed/RequestFeed.csproj" -c Release -o "$release/request-feed" --nologo
+if [[ "${DAWSHA_SKIP_BUILD:-0}" != 1 ]]; then
+  cargo build --release ${cross[@]+"${cross[@]}"} -p dawsha-desktop -p dawsha-supervisor -p dawsha-cli
+fi
 dist="$target/dist"
-app="$dist/Dawsha.app"
+app="$dist/mac-$arch/Dawsha.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$dist"
-cp "$target/release/dawsha-native" "$target/release/dawsha-supervisor" "$target/release/dawsha" "$app/Contents/MacOS/"
-cp -R "$target/release/request-feed" "$app/Contents/Resources/"
+cp "$release/dawsha-native" "$release/dawsha-supervisor" "$release/dawsha" "$app/Contents/MacOS/"
+cp -R "$release/request-feed" "$app/Contents/Resources/"
 cp "$native/../LICENSE" "$native/../THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/"
 icons="$(mktemp -d "$dist/icons.XXXXXX")"
 trap 'rm -rf "$icons"' EXIT
@@ -51,6 +64,7 @@ identity="${DAWSHA_SIGN_IDENTITY:--}"
 sign_args=(--force --sign "$identity")
 if [[ "$identity" != - ]]; then sign_args+=(--options runtime --timestamp); fi
 for program in dawsha dawsha-supervisor dawsha-native; do
+  lipo "$app/Contents/MacOS/$program" -verify_arch "$cpu"
   codesign "${sign_args[@]}" "$app/Contents/MacOS/$program"
 done
 codesign "${sign_args[@]}" "$app"

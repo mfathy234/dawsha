@@ -127,6 +127,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
@@ -134,12 +136,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Build the Mac bundle
-        working-directory: native
-        run: packaging/build-mac.sh
-      - name: Upload the Mac bundle
+      - name: Build the Mac bundles
         working-directory: native
         run: |
-          case "$(uname -m)" in arm64) arch=arm64 ;; x86_64) arch=x64 ;; *) exit 1 ;; esac
-          zip="target/dist/Dawsha-$VERSION-mac-$arch.zip"
-          gh release upload "v$VERSION" "$zip" "$zip.sha256"
+          packaging/build-mac.sh arm64
+          packaging/build-mac.sh x64
+      - name: Upload the Mac bundles
+        working-directory: native
+        run: |
+          arm="target/dist/Dawsha-$VERSION-mac-arm64.zip"
+          intel="target/dist/Dawsha-$VERSION-mac-x64.zip"
+          gh release upload "v$VERSION" "$arm" "$arm.sha256" "$intel" "$intel.sha256"
