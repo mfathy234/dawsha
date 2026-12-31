@@ -244,22 +244,23 @@ fn body<'a>(
     if let Some(bar) = draft_bar(pane, &look) {
         right = right.push(bar);
     }
-    row![
-        files(
-            view,
-            &pane.selected,
-            &look,
-            if narrow {
-                NARROW_FILES_WIDTH
-            } else {
-                FILES_WIDTH
-            },
-        ),
-        ui::seam_v(&look),
-        right.width(Length::Fill),
-    ]
-    .height(Length::Fill)
-    .into()
+    let left_files = files(
+        view,
+        &pane.selected,
+        &look,
+        if narrow {
+            NARROW_FILES_WIDTH
+        } else {
+            FILES_WIDTH
+        },
+    );
+    let left = match super::delivery_guide::write_action(&page.state.guide, view, &look) {
+        Some(action) => column![action, left_files].spacing(ui::tokens::SP2).into(),
+        None => left_files,
+    };
+    row![left, ui::seam_v(&look), right.width(Length::Fill),]
+        .height(Length::Fill)
+        .into()
 }
 
 /// The review page of the open pull request.
