@@ -297,6 +297,10 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.compare.dialog.is_some() {
         return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
     }
+    if app.delivery.guide.pick.is_some() {
+        let close = super::delivery_guide::GuideMsg::ClosePick;
+        return Some(Msg::Delivery(crate::delivery_ui::DeliveryMsg::Guide(close)));
+    }
     if app.races.cleanup.is_some() {
         return Some(Msg::Race(super::race::RaceMsg::CancelRemove));
     }

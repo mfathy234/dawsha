@@ -2,6 +2,7 @@
 
 use super::{start_flow, App, Msg, LAUNCHERS};
 use crate::app::start_flow::Launch;
+use crate::frame::model::State;
 use crate::model_list::Choice;
 use crate::race::{AgentSlot, RaceEntry, RaceRecord, RaceState};
 use iced::Task;
@@ -36,6 +37,8 @@ pub enum RaceMsg {
     StatsLoaded(String, u64, Vec<Option<crate::race::DiffStats>>),
     Keep(String, usize),
     Open(String, usize),
+    /// Shows the changed files of one copy.
+    Changes(String),
     AskRemove(String),
     CleanupLoaded(String, u64, Result<Vec<crate::race::CleanupRow>, String>),
     RemoveOthers(String),
@@ -140,7 +143,7 @@ fn entry_matches_pane(entry: &RaceEntry, pane: &crate::pane::Pane) -> bool {
 pub fn update(app: &mut App, message: RaceMsg) -> Task<Msg> {
     match message {
         RaceMsg::Loaded(records) => loaded(app, records),
-        RaceMsg::Made(result) => made_new(app, result),
+        RaceMsg::Made(result) => return made_new(app, result),
         RaceMsg::Compare(id) => {
             app.races.compare = Some(id.clone());
             return stats(app, id);
@@ -171,6 +174,13 @@ pub fn update(app: &mut App, message: RaceMsg) -> Task<Msg> {
             }
         }
         RaceMsg::Open(id, index) => return open_entry(app, &id, index),
+        RaceMsg::Changes(folder) => match super::resume::checked_folder(&folder) {
+            Ok(folder) => {
+                app.races.compare = None;
+                return super::update(app, Msg::Turn(super::turns::TurnMsg::Review(folder)));
+            }
+            Err(reason) => app.status = reason,
+        },
         RaceMsg::AskRemove(id) => return ask_remove(app, id),
         RaceMsg::CleanupLoaded(id, request, result) => {
             if let Some(dialog) = app.races.cleanup.as_mut() {
@@ -192,9 +202,12 @@ pub fn update(app: &mut App, message: RaceMsg) -> Task<Msg> {
         RaceMsg::Removed(id, request, rows) => {
             if let Some(dialog) = app.races.cleanup.as_mut() {
                 if dialog.id == id && dialog.request == request {
-                    dialog.rows = Some(rows);
                     dialog.busy = false;
                     dialog.done = true;
+                    let gone = rows.iter().filter(|row| row.safe);
+                    let gone: Vec<String> = gone.map(|row| row.folder.clone()).collect();
+                    dialog.rows = Some(rows);
+                    forget_folders(app, &id, &gone);
                 }
             }
         }
@@ -203,10 +216,29 @@ pub fn update(app: &mut App, message: RaceMsg) -> Task<Msg> {
     Task::none()
 }
 
+/// A removed copy has no folder any more, so nothing offers to open it.
+fn forget_folders(app: &mut App, id: &str, gone: &[String]) {
+    let Some(record) = app.races.records.iter_mut().find(|record| record.id == id) else {
+        return;
+    };
+    for entry in &mut record.entries {
+        if gone.contains(&entry.folder) {
+            entry.folder.clear();
+        }
+    }
+    if let Err(reason) = crate::race::save_record(record) {
+        app.status = reason;
+    }
+}
+
 fn open_folders(app: &App) -> Vec<String> {
     app.panes
         .iter()
-        .filter_map(|pane| pane.launch.as_ref().map(|launch| launch.cwd.clone()))
+        .filter(|pane| !pane.ended())
+        .flat_map(|pane| {
+            let started = pane.launch.as_ref().map(|launch| launch.cwd.clone());
+            started.into_iter().chain(pane.folder.clone())
+        })
         .collect()
 }
 
@@ -331,7 +363,7 @@ fn open_entry(app: &mut App, id: &str, index: usize) -> Task<Msg> {
         chat: None,
         full_access: false,
         account: super::own_account::picked(None),
-        prompt: Some(record.task.clone()),
+        prompt: None,
         model: None,
     };
     app.races.compare = None;
@@ -458,46 +490,86 @@ pub fn made_new(app: &mut App, result: Result<RaceRecord, String>) -> Task<Msg> 
     shown
 }
 
+/// What an entry is doing now. A closed session keeps what it had reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doing {
+    Starting,
+    Working,
+    Waiting,
+    Finished,
+    Closed,
+    Removed,
+    Failed,
+}
+
+pub fn doing(app: &App, entry: &RaceEntry) -> Doing {
+    if entry.state == RaceState::Failed {
+        return Doing::Failed;
+    }
+    if entry.folder.is_empty() {
+        return Doing::Removed;
+    }
+    let pane = app
+        .panes
+        .iter()
+        .find(|pane| entry_matches_pane(entry, pane));
+    match (pane.map(super::sidebar::pane_state), &entry.state) {
+        (None, RaceState::Starting) => Doing::Starting,
+        (None, _) => Doing::Closed,
+        (Some(State::Needs), _) => Doing::Waiting,
+        (Some(_), RaceState::Finished) => Doing::Finished,
+        (Some(State::Working), _) => Doing::Working,
+        (Some(_), _) => Doing::Starting,
+    }
+}
+
+/// Brings one entry up to what its session does now; true when that changed what is saved.
+fn follow(
+    entry: &mut RaceEntry,
+    activity: State,
+    ended: bool,
+    cost: Option<f64>,
+    now: i64,
+) -> bool {
+    let before = entry.clone();
+    let busy = matches!(activity, State::Working | State::Needs);
+    entry.started_at.get_or_insert(now);
+    entry.worked |= busy;
+    entry.cost = cost.or(entry.cost);
+    let state = if ended || (entry.worked && !busy) {
+        RaceState::Finished
+    } else {
+        RaceState::Running
+    };
+    if state == RaceState::Finished && entry.state != RaceState::Finished {
+        entry.finished_at = Some(now);
+    }
+    entry.state = state;
+    *entry != before
+}
+
 /// Reconnects saved entries to their panes and writes changed states.
 pub fn refresh(app: &mut App) {
+    let now = crate::services::now_millis();
+    let statuses = &app.live.statuses;
     for record in &mut app.races.records {
         let mut changed = false;
         for entry in &mut record.entries {
-            let pane = app
+            let Some(pane) = app
                 .panes
                 .iter()
-                .find(|pane| entry_matches_pane(entry, pane));
-            let state = match pane {
-                Some(pane) => {
-                    let activity = super::sidebar::pane_state(pane);
-                    if matches!(
-                        activity,
-                        crate::frame::model::State::Working | crate::frame::model::State::Needs
-                    ) {
-                        if !entry.worked {
-                            entry.worked = true;
-                            changed = true;
-                        }
-                    }
-                    if pane.ended()
-                        || (entry.worked
-                            && matches!(
-                                activity,
-                                crate::frame::model::State::Idle
-                                    | crate::frame::model::State::Exited
-                            ))
-                    {
-                        RaceState::Finished
-                    } else {
-                        RaceState::Running
-                    }
-                }
-                None => entry.state.clone(),
+                .find(|pane| entry_matches_pane(entry, pane))
+            else {
+                continue;
             };
-            if entry.state != state {
-                entry.state = state;
-                changed = true;
-            }
+            // The pane of a setup command is a shell, so this one is the agent itself.
+            let cost = pane
+                .agent_session
+                .as_ref()
+                .and_then(|session| statuses.get(session))
+                .and_then(|status| status.cost_usd);
+            let activity = super::sidebar::pane_state(pane);
+            changed |= follow(entry, activity, pane.ended(), cost, now);
         }
         if changed {
             if let Err(reason) = crate::race::save_record(record) {
@@ -560,14 +632,23 @@ mod tests {
             worked: false,
             failure: None,
             kept: false,
-            files_changed: Vec::new(),
-            lines_added: 0,
-            lines_removed: 0,
-            checks_passed: Vec::new(),
-            elapsed_seconds: None,
+            started_at: None,
+            finished_at: None,
             cost: None,
         };
         assert!(entry_matches_pane(&entry, &pane));
+
+        let mut entry = entry;
+        assert!(follow(&mut entry, State::Idle, false, None, 1_000));
+        assert_eq!(entry.state, RaceState::Running, "idle before it worked");
+        assert!(follow(&mut entry, State::Working, false, None, 2_000));
+        assert!(follow(&mut entry, State::Idle, false, Some(0.4), 61_000));
+        assert_eq!(entry.state, RaceState::Finished);
+        assert_eq!(
+            (entry.started_at, entry.finished_at),
+            (Some(1_000), Some(61_000))
+        );
+        assert!(!follow(&mut entry, State::Idle, false, None, 90_000));
     }
 
     #[test]

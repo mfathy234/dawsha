@@ -2,15 +2,18 @@
 
 use super::home_marks::agent_mark;
 use super::top_bar::limits;
-use crate::app::start_chat::version_name;
+use crate::app::start_chat::{installed, version_name};
 use crate::app::start_flow::StartMsg;
-use crate::app::start_new::{agent_of, matches, NewDialog, NewMsg, AGENTS, SEARCH_ID};
+use crate::app::start_new::{
+    agent_of, matches, NewDialog, NewMsg, AGENTS, RACE_TASK_ID, SEARCH_ID,
+};
 use crate::app::{App, Msg};
 use crate::frame::project::Project;
 use crate::pane::Kind;
 use crate::theme::Palette;
+use crate::ui::picker::{select_field, Choice};
 use crate::ui::start_kit::{choice_card, dialog_shell, inset};
-use crate::ui::tokens::{ICON_MD, SP1, SP2, SP3, SP4, TOP_BAR};
+use crate::ui::tokens::{ICON_MD, SP1, SP2, SP3, SP4, SP5, TOP_BAR};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role, SegStyle, Size};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, mouse_area, opaque, row, stack, Id, Space};
@@ -21,6 +24,9 @@ const PROJECTS: f32 = 382.0;
 /// What the right column leaves inside its padding.
 const AGENT_ROOM: f32 = WIDTH - PROJECTS - 2.0 * SP4 - 4.0;
 const LIST_HEIGHT: f32 = 312.0;
+/// Four lines of a task.
+const TASK_HEIGHT: f32 = 104.0;
+const MOST_AGENTS: usize = 3;
 
 fn act(message: NewMsg) -> Msg {
     Msg::StartUi(StartMsg::New(message))
@@ -229,140 +235,195 @@ fn agents<'a>(
     list.into()
 }
 
-fn race_picker<'a>(
-    app: &App,
-    look: &Look,
-    dialog: &NewDialog,
-    at: usize,
-    model: bool,
-) -> Element<'a, Msg> {
-    let Some(slot) = dialog.race_agents.get(at) else {
-        return Space::new().into();
-    };
-    let selected = if model {
-        slot.model
-            .as_ref()
-            .map(crate::model_list::short_name)
-            .unwrap_or_else(|| "Default model".into())
-    } else {
-        slot.kind.label().to_string()
-    };
-    let open = dialog.race_menu == Some((at, model));
-    let choices: Vec<(
-        String,
-        Option<crate::pane::Kind>,
-        Option<dawsha_models::Model>,
-    )> = if model {
-        let maker = crate::model_list::maker_of(slot.kind, false);
-        let mut choices = vec![("Default model".into(), None, None)];
-        choices.extend(
+/// The models offered for an agent; the first one is "as that agent is set".
+pub(super) fn model_choices(app: &App, kind: Kind) -> Vec<Choice> {
+    let maker = crate::model_list::maker_of(kind, false);
+    std::iter::once(Choice::new("", "Default model"))
+        .chain(
             crate::model_list::shown(&app.models.now(), "")
-                .into_iter()
-                .filter(|entry| entry.maker == maker)
-                .map(|entry| (crate::model_list::short_name(&entry), None, Some(entry))),
-        );
-        choices
-    } else {
-        crate::app::start_new::AGENTS
-            .into_iter()
-            .filter(|kind| crate::app::start_chat::installed(app, *kind))
-            .map(|kind| (kind.label().into(), Some(kind), None))
-            .collect()
-    };
-    let items = choices
-        .into_iter()
-        .map(|(label, kind, choice)| {
-            let message = if model {
-                act(NewMsg::RaceModel(at, choice))
-            } else {
-                act(NewMsg::RaceAgent(at, kind.unwrap_or(slot.kind)))
-            };
-            ui::menu_item(look, ui::Lead::None, label, None, false, Some(message)).into()
-        })
-        .collect();
-    let menu = open.then(|| ui::dropdown_panel(look, AGENT_ROOM, items));
-    let anchor = ui::btn(look, ui::Kind::Default, selected)
-        .trailing(icons::CHEVRON_DOWN)
-        .on_press(act(NewMsg::RaceMenu(if open {
-            None
-        } else {
-            Some((at, model))
-        })));
-    ui::dropdown(anchor, menu, act(NewMsg::RaceMenu(None)))
+                .iter()
+                .filter(|model| model.maker == maker && !model.id.is_empty())
+                .map(|model| Choice::new(model.id.clone(), crate::model_list::short_name(model))),
+        )
+        .collect()
 }
 
-fn race_form<'a>(app: &App, look: &Look, dialog: &NewDialog) -> Element<'a, Msg> {
+/// One agent of a shared task: which one, and its model.
+fn race_agent<'a>(app: &App, look: &Look, dialog: &NewDialog, at: usize) -> Element<'a, Msg> {
+    let slot = &dialog.race_agents[at];
+    let more = dialog.race_agents.len() > 2;
+    let room = AGENT_ROOM - SP2 - if more { ui::tokens::H_SM + SP2 } else { 0.0 };
+    let agents = AGENTS
+        .into_iter()
+        .filter(|kind| installed(app, *kind))
+        .map(|kind| Choice::new(kind.label(), kind.label()))
+        .collect();
+    let agent = select_field(look, agents, slot.kind.label(), room / 2.0, move |label| {
+        let kind = AGENTS.into_iter().find(|kind| kind.label() == label);
+        act(NewMsg::RaceAgent(at, kind.unwrap_or(Kind::Claude)))
+    });
+    let known = app.models.now().models;
+    let maker = crate::model_list::maker_of(slot.kind, false);
+    let chosen = slot.model.as_ref().map_or("", |model| model.id.as_str());
+    let choices = model_choices(app, slot.kind);
+    let model = select_field(look, choices, chosen, room / 2.0, move |id| {
+        let model = known
+            .iter()
+            .find(|model| model.maker == maker && model.id == id && !id.is_empty());
+        act(NewMsg::RaceModel(at, model.cloned()))
+    });
+    let remove = more.then(|| {
+        ui::icon_btn(
+            look,
+            icons::CLOSE,
+            "Remove this agent",
+            IconSize::Sm,
+            false,
+            Some(act(NewMsg::RaceRemove(at))),
+        )
+    });
+    row![agent, model]
+        .push(remove)
+        .spacing(SP2)
+        .align_y(Vertical::Center)
+        .into()
+}
+
+fn race_form<'a>(app: &App, look: &Look, dialog: &'a NewDialog) -> Element<'a, Msg> {
     let back = row![
         ui::icon_btn(
             look,
             icons::ARROW_LEFT,
-            "Back",
+            "Back to one agent",
             IconSize::Sm,
             false,
             Some(act(NewMsg::RaceForm(false))),
         ),
         ui::line(look, Role::Label, Ink::Text, "One task, several agents"),
     ]
-    .spacing(SP2)
+    .spacing(SP1)
     .align_y(Vertical::Center);
-    let mut rows = column![].spacing(SP2);
-    for at in 0..dialog.race_agents.len() {
-        let mut line = row![
-            race_picker(app, look, dialog, at, false),
-            race_picker(app, look, dialog, at, true),
-        ]
-        .spacing(SP1)
-        .align_y(Vertical::Center);
-        if dialog.race_agents.len() == 3 {
-            line = line.push(ui::icon_btn(
-                look,
-                icons::CLOSE,
-                "Remove agent",
-                IconSize::Sm,
-                false,
-                Some(act(NewMsg::RaceRemove(at))),
-            ));
-        }
-        rows = rows.push(line);
-    }
-    let mut form = column![
+    let style = *look;
+    let task = iced::widget::text_editor(&dialog.race_task)
+        .id(Id::new(RACE_TASK_ID))
+        .placeholder("What should they do?")
+        .on_action(|action| act(NewMsg::RaceTask(action)))
+        .size(13)
+        .height(Length::Fixed(TASK_HEIGHT))
+        .padding(Padding::from([10.0, SP3]))
+        .style(move |_, status| ui::field::area_style(&style, status));
+    let agents = (0..dialog.race_agents.len()).map(|at| race_agent(app, look, dialog, at));
+    let add = (dialog.race_agents.len() < MOST_AGENTS).then(|| {
+        ui::btn(look, ui::Kind::Ghost, "Add another")
+            .icon(icons::PLUS)
+            .size(Size::Sm)
+            .on_press(act(NewMsg::RaceAdd))
+    });
+    let error = dialog
+        .race_error
+        .as_ref()
+        .map(|error| ui::callout(look, ui::Severity::Error, error.clone(), None));
+    let form = column![
         back,
-        ui::t(look, Role::Secondary, "Task"),
-        ui::note_box(look, &dialog.race_task, "What should they do?", 88.0, |action| {
-            act(NewMsg::RaceTask(action))
-        }),
+        task,
         ui::t(look, Role::Secondary, "Agents"),
-        rows,
-        ui::line(
-            look,
-            Role::Caption,
-            Ink::Text3,
-            "Each works in its own copy of the project, from the same commit. It uses your limits once for each.",
-        ),
+        iced::widget::Column::with_children(agents).spacing(SP2),
     ]
+    .push(add)
+    .push(error)
     .spacing(SP2);
-    if dialog.race_agents.len() < 3 {
-        form = form.push(
-            ui::btn(look, ui::Kind::Ghost, "Add another")
+    ui::scroll_fit(look, form, LIST_HEIGHT + SP5)
+}
+
+/// True when the project picked in the dialog has git, so its agents can get their own copies.
+fn has_git(dialog: &NewDialog, project: Option<&Project>) -> bool {
+    project.is_some_and(|project| {
+        dialog
+            .race_repo
+            .as_ref()
+            .is_some_and(|(id, found)| id == &project.id && *found)
+    })
+}
+
+/// The row under both sides: one agent's own worktree, or what several copies mean.
+fn copies<'a>(look: &Look, dialog: &NewDialog, project: Option<&Project>) -> Element<'a, Msg> {
+    if dialog.race_form {
+        let words = if has_git(dialog, project) {
+            "Each works in its own copy of the project. It uses your limits once for each."
+        } else {
+            "This project has no git, so its agents can't get their own copies."
+        };
+        return container(ui::line(look, Role::Secondary, Ink::Text3, words))
+            .center_y(Length::Fixed(ui::tokens::H_SM))
+            .into();
+    }
+    let check = ui::check(look, "Use its own worktree", dialog.worktree, |on| {
+        act(NewMsg::Worktree(on))
+    });
+    let several = has_git(dialog, project).then(|| {
+        ui::btn(look, ui::Kind::Ghost, "One task, several agents…")
+            .size(Size::Sm)
+            .on_press(act(NewMsg::RaceForm(true)))
+    });
+    row![container(check).width(Length::Fill)]
+        .push(several)
+        .push(
+            ui::btn(look, ui::Kind::Ghost, "Worktree setup…")
                 .size(Size::Sm)
-                .on_press(act(NewMsg::RaceAdd)),
-        );
+                .on_press_maybe(project.map(|_| act(NewMsg::SetupOpen))),
+        )
+        .spacing(SP2)
+        .align_y(Vertical::Center)
+        .into()
+}
+
+/// The buttons at the foot of the dialog.
+fn actions<'a>(
+    app: &App,
+    look: &Look,
+    dialog: &NewDialog,
+    project: Option<&Project>,
+    narrow: bool,
+) -> Element<'a, Msg> {
+    let hint = (!narrow && !dialog.race_form)
+        .then(|| ui::line(look, Role::Secondary, Ink::Text3, "Tab switches agent"));
+    let cancel = ui::btn(look, ui::Kind::Ghost, "Cancel").on_press(act(NewMsg::Close));
+    let line = row![]
+        .push(hint)
+        .push(Space::new().width(Length::Fill))
+        .spacing(SP2)
+        .align_y(Vertical::Center);
+    if dialog.race_form {
+        let label = if dialog.race_busy {
+            "Making the copies…".to_string()
+        } else {
+            format!("Start {} agents", dialog.race_agents.len())
+        };
+        let ready = !dialog.race_busy
+            && has_git(dialog, project)
+            && app.link.is_some()
+            && !dialog.race_task.text().trim().is_empty();
+        let start = ui::btn(look, ui::Kind::Primary, label)
+            .on_press_maybe(ready.then(|| act(NewMsg::RaceStart)));
+        return line.push(cancel).push(start).into();
     }
-    if let Some(error) = &dialog.race_error {
-        form = form.push(ui::callout(look, ui::Severity::Error, error.clone(), None));
-    }
-    let label = if dialog.race_busy {
-        "Making the copies...".to_string()
-    } else {
-        format!("Start {} agents", dialog.race_agents.len())
-    };
-    form = form.push(
+    let label = project.map_or("Start".to_string(), |project| {
+        let agent = agent_of(dialog, project).label();
+        format!("Start {agent} in {}", ui::fit_text(&project.name, 28))
+    });
+    line.push(
+        ui::btn(look, ui::Kind::Ghost, "Save as preset…")
+            .on_press_maybe(project.map(|_| act(NewMsg::SavePreset))),
+    )
+    .push(cancel)
+    .push(
         ui::btn(look, ui::Kind::Primary, label).on_press_maybe(
-            (!dialog.race_busy && !dialog.race_task.text().trim().is_empty())
-                .then_some(act(NewMsg::RaceStart)),
+            project
+                .filter(|_| app.link.is_some())
+                .map(|_| act(NewMsg::Start(dialog.selected))),
         ),
-    );
-    ui::scroll_fit(look, form, LIST_HEIGHT)
+    )
+    .into()
 }
 
 fn suggestion<'a>(
@@ -441,7 +502,7 @@ fn head<'a>(look: &Look, dialog: &NewDialog) -> Element<'a, Msg> {
     column![top, search].spacing(SP3).into()
 }
 
-fn card<'a>(app: &App, look: &Look, dialog: &NewDialog, narrow: bool) -> Element<'a, Msg> {
+fn card<'a>(app: &App, look: &Look, dialog: &'a NewDialog, narrow: bool) -> Element<'a, Msg> {
     let listed = matches(app, &dialog.query);
     let project = listed.get(dialog.selected);
     let columns = row![
@@ -451,26 +512,8 @@ fn card<'a>(app: &App, look: &Look, dialog: &NewDialog, narrow: bool) -> Element
         container(if dialog.race_form {
             race_form(app, look, dialog)
         } else {
-            let old = agents(app, look, dialog, project);
-            if project.is_some_and(|project| {
-                dialog
-                    .race_repo
-                    .as_ref()
-                    .is_some_and(|(id, found)| id == &project.id && *found)
-            }) {
-                column![
-                    ui::scroll_fit(look, old, LIST_HEIGHT),
-                    ui::btn(look, ui::Kind::Ghost, "Give one task to several agents")
-                        .size(Size::Sm)
-                        .on_press(act(NewMsg::RaceForm(true))),
-                ]
-                .spacing(SP2)
-                .into()
-            } else {
-                old
-            }
+            agents(app, look, dialog, project)
         })
-        .height(Length::Fixed(LIST_HEIGHT))
         .width(Length::FillPortion(100))
         .padding(SP4),
     ];
@@ -481,56 +524,9 @@ fn card<'a>(app: &App, look: &Look, dialog: &NewDialog, narrow: bool) -> Element
         Space::new().width(Length::FillPortion(100)),
     ];
     let columns = stack![columns, line];
-    let setup = project.map(|_| act(NewMsg::SetupOpen));
-    let worktree = row![
-        container(ui::check(
-            look,
-            "Use its own worktree",
-            dialog.worktree,
-            |on| act(NewMsg::Worktree(on))
-        ))
-        .width(Length::Fill),
-        ui::btn(look, ui::Kind::Ghost, "Worktree setup…")
-            .size(Size::Sm)
-            .on_press_maybe(setup),
-    ]
-    .spacing(SP2)
-    .align_y(Vertical::Center);
-    let mut below = column![worktree].spacing(SP2);
+    let mut below = column![copies(look, dialog, project)].spacing(SP2);
     if let Some(found) = suggestion(look, dialog, project) {
         below = below.push(found);
-    }
-    let agent = project.map(|project| (agent_of(dialog, project), project.name.clone()));
-    let start_label = agent.as_ref().map_or("Start".to_string(), |(kind, name)| {
-        format!("Start {} in {}", kind.label(), ui::fit_text(name, 28))
-    });
-    let mut actions = row![].spacing(SP2).align_y(Vertical::Center);
-    if !narrow {
-        actions = actions.push(ui::line(
-            look,
-            Role::Secondary,
-            Ink::Text3,
-            "Tab switches agent",
-        ));
-    }
-    actions = actions.push(Space::new().width(Length::Fill));
-    if !dialog.race_form {
-        actions = actions
-            .push(
-                ui::btn(look, ui::Kind::Ghost, "Save as preset…")
-                    .on_press_maybe(project.map(|_| act(NewMsg::SavePreset))),
-            )
-            .push(ui::btn(look, ui::Kind::Ghost, "Cancel").on_press(act(NewMsg::Close)))
-            .push(
-                ui::btn(look, ui::Kind::Primary, start_label).on_press_maybe(
-                    project
-                        .filter(|_| app.link.is_some())
-                        .map(|_| act(NewMsg::Start(dialog.selected))),
-                ),
-            );
-    } else {
-        actions =
-            actions.push(ui::btn(look, ui::Kind::Ghost, "Cancel").on_press(act(NewMsg::Close)));
     }
     let body = column![
         container(head(look, dialog)).padding(Padding {
@@ -548,7 +544,7 @@ fn card<'a>(app: &App, look: &Look, dialog: &NewDialog, narrow: bool) -> Element
             right: SP4,
         }),
         ui::seam(look),
-        container(actions).padding([SP3, SP4]),
+        container(actions(app, look, dialog, project, narrow)).padding([SP3, SP4]),
     ];
     dialog_shell(look, body, WIDTH)
 }

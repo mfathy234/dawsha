@@ -555,6 +555,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(merge_back::layer(app, p));
     slots.push(compare::layer(app, p));
     slots.push(race::layer(app, p));
+    slots.push(delivery_guide::pick_layer(app, p));
     slots.push(clash::layer(app, p));
     slots.push(chat_box::parked_dialog(app, &crate::ui::Look::new(p)));
     slots.push(group(rewind::layers(app, p)));
@@ -1253,8 +1254,7 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
             .detail
             .as_ref()
             .is_some_and(|pane| app.pr_session(&pane.folder, pane.number).is_some());
-        let models = app.models.now();
-        return delivery::delivery_view(&app.delivery, folder, p, session, &models);
+        return delivery::delivery_view(&app.delivery, folder, p, session);
     }
     if app.layout == Layout::TeamBoard {
         return team_board::view(app, p);

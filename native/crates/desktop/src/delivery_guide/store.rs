@@ -88,7 +88,7 @@ fn valid(saved: &Saved) -> bool {
     !saved.key.trim().is_empty()
         && !saved.head_sha.trim().is_empty()
         && !saved.by.trim().is_empty()
-        && saved.steps.len() <= super::STEPS_MAX
+        && saved.steps.len() <= super::STEPS_MAX + 1
         && saved.reviewed.iter().all(|step| *step < saved.steps.len())
 }
 

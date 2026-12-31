@@ -14,6 +14,7 @@ use std::path::Path;
 use std::time::{Instant, SystemTime};
 
 pub const SEARCH_ID: &str = "start-filter";
+pub const RACE_TASK_ID: &str = "start-race-task";
 pub const AGENTS: [Kind; 3] = [Kind::Claude, Kind::Codex, Kind::Antigravity];
 
 /// The open dialog.
@@ -37,8 +38,6 @@ pub struct NewDialog {
     pub race_task: text_editor::Content,
     /// The requested agent and optional model for each copy.
     pub race_agents: Vec<RaceAgentDraft>,
-    /// The open agent or model menu.
-    pub race_menu: Option<(usize, bool)>,
     /// Whether worktree creation is running.
     pub race_busy: bool,
     /// Error shown when no copy could be made.
@@ -60,8 +59,7 @@ impl Default for NewDialog {
             problem: None,
             race_form: false,
             race_task: text_editor::Content::new(),
-            race_agents: vec![RaceAgentDraft::default(), RaceAgentDraft::default()],
-            race_menu: None,
+            race_agents: Vec::new(),
             race_busy: false,
             race_error: None,
             race_repo: None,
@@ -107,7 +105,6 @@ pub enum NewMsg {
     RaceTask(text_editor::Action),
     RaceAdd,
     RaceRemove(usize),
-    RaceMenu(Option<(usize, bool)>),
     RaceAgent(usize, Kind),
     RaceModel(usize, Option<Model>),
     RaceStart,
@@ -252,6 +249,35 @@ fn open(app: &mut App) -> Task<Msg> {
         probe_race_repo(app),
         super::chat_box::read_models(app),
     ])
+}
+
+/// Turns the agents' side of the dialog into the form for one task and several agents, or back.
+fn show_race(app: &mut App, show: bool) -> Task<Msg> {
+    let ready: Vec<Kind> = AGENTS
+        .into_iter()
+        .filter(|kind| super::start_chat::installed(app, *kind))
+        .collect();
+    let Some(dialog) = app.start.new.as_mut() else {
+        return Task::none();
+    };
+    dialog.race_form = show;
+    dialog.race_error = None;
+    if !show {
+        return iced::widget::operation::focus(Id::new(SEARCH_ID));
+    }
+    if dialog.race_agents.is_empty() {
+        dialog.race_agents = (0..2)
+            .map(|at| RaceAgentDraft {
+                kind: ready
+                    .get(at)
+                    .or(ready.first())
+                    .copied()
+                    .unwrap_or(Kind::Claude),
+                model: None,
+            })
+            .collect();
+    }
+    iced::widget::operation::focus(Id::new(RACE_TASK_ID))
 }
 
 fn probe_race_repo(app: &mut App) -> Task<Msg> {
@@ -445,12 +471,7 @@ pub(super) fn update(app: &mut App, message: NewMsg) -> Task<Msg> {
             }
             answered(app, &id);
         }
-        NewMsg::RaceForm(show) => {
-            if let Some(dialog) = app.start.new.as_mut() {
-                dialog.race_form = show;
-                dialog.race_menu = None;
-            }
-        }
+        NewMsg::RaceForm(show) => return show_race(app, show),
         NewMsg::RaceTask(action) => {
             if let Some(dialog) = app.start.new.as_mut() {
                 dialog.race_task.perform(action);
@@ -471,11 +492,6 @@ pub(super) fn update(app: &mut App, message: NewMsg) -> Task<Msg> {
                 }
             }
         }
-        NewMsg::RaceMenu(menu) => {
-            if let Some(dialog) = app.start.new.as_mut() {
-                dialog.race_menu = menu;
-            }
-        }
         NewMsg::RaceAgent(at, kind) => {
             if let Some(slot) = app
                 .start
@@ -486,9 +502,6 @@ pub(super) fn update(app: &mut App, message: NewMsg) -> Task<Msg> {
                 slot.kind = kind;
                 slot.model = None;
             }
-            if let Some(dialog) = app.start.new.as_mut() {
-                dialog.race_menu = None;
-            }
         }
         NewMsg::RaceModel(at, model) => {
             if let Some(slot) = app
@@ -498,9 +511,6 @@ pub(super) fn update(app: &mut App, message: NewMsg) -> Task<Msg> {
                 .and_then(|d| d.race_agents.get_mut(at))
             {
                 slot.model = model;
-            }
-            if let Some(dialog) = app.start.new.as_mut() {
-                dialog.race_menu = None;
             }
         }
         NewMsg::RaceStart => return super::race::start_from_new(app),
@@ -520,6 +530,15 @@ pub(super) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Task<Msg> {
         .new
         .as_ref()
         .map_or(0, |dialog| matches(app, &dialog.query).len());
+    // The keys belong to the task while it is written: Enter is a new line and starts nothing.
+    if app
+        .start
+        .new
+        .as_ref()
+        .is_some_and(|dialog| dialog.race_form)
+    {
+        return Task::none();
+    }
     match key {
         Key::Character(c) if c.eq_ignore_ascii_case("r") && modifiers.control() => {
             update(app, NewMsg::Resume)

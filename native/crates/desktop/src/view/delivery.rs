@@ -240,14 +240,13 @@ pub fn delivery_view<'a>(
     folder: &str,
     p: Palette,
     session: bool,
-    models: &crate::model_list::Catalog,
 ) -> Element<'a, Msg> {
     let look = Look::new(p);
     if state.pr_tool.open {
         return delivery_pr_tool::page(state, folder, &look);
     }
     if let Some(pane) = state.detail.as_ref() {
-        return delivery_review::page(state, pane, &look, session, models);
+        return delivery_review::page(state, pane, &look, session);
     }
     ui::page(&look, delivery_body(state, &look))
 }

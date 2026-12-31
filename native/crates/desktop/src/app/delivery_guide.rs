@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// The agents that can write a guide.
+pub const AGENTS: [Kind; 2] = [Kind::Claude, Kind::Codex];
+
 /// The agent and model chosen for one guide.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pick {
@@ -55,7 +58,7 @@ pub enum GuideMsg {
     Answered {
         key: String,
         asked: Asked,
-        detail: DetailView,
+        detail: Box<DetailView>,
         by: String,
         result: Result<String, String>,
     },
@@ -105,11 +108,15 @@ fn matches_open(open: Option<Asked>, asked: &Asked) -> bool {
 
 pub(super) fn update(app: &mut App, message: GuideMsg) -> Task<Msg> {
     match message {
-        GuideMsg::OpenPick => open_pick(app),
+        GuideMsg::OpenPick => {
+            open_pick(app);
+            return super::chat_box::read_models(app);
+        }
         GuideMsg::ClosePick => app.delivery.guide.pick = None,
         GuideMsg::Agent(kind) => {
             if let Some(pick) = app.delivery.guide.pick.as_mut() {
                 pick.kind = kind;
+                pick.model = None;
             }
         }
         GuideMsg::Model(model) => {
@@ -130,7 +137,12 @@ pub(super) fn update(app: &mut App, message: GuideMsg) -> Task<Msg> {
             by,
             result,
         } => answered(app, &key, &asked, &detail, &by, result),
-        GuideMsg::Show(shown) => app.delivery.guide.shown = shown,
+        GuideMsg::Show(shown) => {
+            app.delivery.guide.shown = shown;
+            if shown {
+                return reveal_step(app.delivery.guide.step);
+            }
+        }
         GuideMsg::Step(step) => return select_step(app, step),
         GuideMsg::Back => return move_step(app, false),
         GuideMsg::Next => return move_step(app, true),
@@ -139,24 +151,29 @@ pub(super) fn update(app: &mut App, message: GuideMsg) -> Task<Msg> {
 }
 
 fn open_pick(app: &mut App) {
+    let kind = AGENTS
+        .into_iter()
+        .find(|kind| super::start_chat::installed(app, *kind))
+        .unwrap_or(Kind::Claude);
+    app.delivery.guide.pick = Some(Pick { kind, model: None });
+}
+
+/// Shows the guide kept for the pull request that has just been read, when there is one.
+pub(super) fn opened(app: &mut App) {
     let Some((asked, _)) = current(app) else {
-        app.delivery.guide.failed = Some("Wait for the pull request to load.".into());
         return;
     };
-    app.delivery.guide.pick = Some(Pick {
-        kind: Kind::Claude,
-        model: None,
-    });
-    app.delivery.guide.failed = None;
+    if app.delivery.guide.saved.is_some() {
+        return;
+    }
     match guide::load_saved(&dawsha_supervisor::paths::data_dir()) {
         Ok(guides) => {
             app.delivery.guide.saved = guides
                 .into_iter()
                 .filter(|saved| saved.key == key(&asked))
                 .max_by_key(|saved| (saved.head_sha == asked.head_sha, saved.at));
-            app.delivery.guide.step = 0;
         }
-        Err(error) => app.delivery.guide.failed = Some(error),
+        Err(error) => eprintln!("{error}"),
     }
 }
 
@@ -178,7 +195,7 @@ fn write(app: &mut App) -> Task<Msg> {
     app.delivery.guide.pick = None;
     app.delivery.guide.failed = None;
     let (prompt, _omitted) = guide::prompt(&detail);
-    let by = byline(&pick);
+    let by = byline(app, &pick);
     let data = dawsha_supervisor::paths::data_dir();
     let project_folder = app
         .delivery
@@ -192,7 +209,7 @@ fn write(app: &mut App) -> Task<Msg> {
             wrap(GuideMsg::Answered {
                 key: asked_key,
                 asked,
-                detail,
+                detail: Box::new(detail),
                 by,
                 result,
             })
@@ -200,14 +217,16 @@ fn write(app: &mut App) -> Task<Msg> {
     )
 }
 
-fn byline(pick: &Pick) -> String {
-    format!(
-        "{}{}",
-        pick.kind.label(),
-        pick.model
-            .as_deref()
-            .filter(|model| !model.trim().is_empty())
-            .map_or(String::new(), |model| format!(" · {model}"))
+/// Who writes it, in words: "Claude" or "Claude Haiku 5.5".
+fn byline(app: &App, pick: &Pick) -> String {
+    let models = app.models.now().models;
+    let model = pick
+        .model
+        .as_ref()
+        .and_then(|id| models.iter().find(|model| model.id == *id));
+    model.map_or_else(
+        || pick.kind.label().to_string(),
+        crate::model_list::full_name,
     )
 }
 
@@ -369,6 +388,56 @@ fn failed(app: &mut App, asked: &Asked, error: String) {
     }
 }
 
+fn select_step(app: &mut App, step: usize) -> Task<Msg> {
+    if app
+        .delivery
+        .guide
+        .saved
+        .as_ref()
+        .is_some_and(|saved| step < saved.steps.len())
+    {
+        app.delivery.guide.step = step;
+        return reveal_step(step);
+    }
+    Task::none()
+}
+
+fn move_step(app: &mut App, next: bool) -> Task<Msg> {
+    let Some(saved) = app.delivery.guide.saved.as_mut() else {
+        return Task::none();
+    };
+    let last = saved.steps.len().saturating_sub(1);
+    let step = app.delivery.guide.step.min(last);
+    let target_step = if next {
+        if !saved.reviewed.contains(&step) {
+            saved.reviewed.push(step);
+        }
+        (step + 1).min(last)
+    } else {
+        step.saturating_sub(1)
+    };
+    app.delivery.guide.step = target_step;
+    if let Err(error) = guide::save_saved(&dawsha_supervisor::paths::data_dir(), saved) {
+        app.delivery.guide.failed = Some(error);
+    }
+    reveal_step(target_step)
+}
+
+fn reveal_step(step: usize) -> Task<Msg> {
+    let target = iced::widget::Id::from(format!("review-guide-step-{step}"));
+    let scroll = iced::widget::Id::new(crate::delivery_review::SCROLL_ID);
+    let reveal = crate::ui::reveal::Reveal::new(scroll.clone(), target);
+    iced::advanced::widget::operate(reveal).then(move |y| {
+        iced::widget::operation::scroll_to(
+            scroll.clone(),
+            iced::widget::scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(y),
+            },
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -409,65 +478,4 @@ mod tests {
         assert!(matches_open(Some(asked.clone()), &asked));
         assert!(!matches_open(Some(other), &asked));
     }
-}
-
-fn select_step(app: &mut App, step: usize) -> Task<Msg> {
-    if app
-        .delivery
-        .guide
-        .saved
-        .as_ref()
-        .is_some_and(|saved| step < saved.steps.len())
-    {
-        app.delivery.guide.step = step;
-        return reveal_step(step);
-    }
-    Task::none()
-}
-
-fn move_step(app: &mut App, next: bool) -> Task<Msg> {
-    let Some((asked, _)) = current(app) else {
-        return Task::none();
-    };
-    if app.delivery.guide.stale(&asked.head_sha) {
-        return Task::none();
-    }
-    let Some(saved) = app.delivery.guide.saved.as_mut() else {
-        return Task::none();
-    };
-    if next {
-        if app.delivery.guide.step < saved.steps.len() {
-            if !saved.reviewed.contains(&app.delivery.guide.step) {
-                saved.reviewed.push(app.delivery.guide.step);
-                saved.reviewed.sort_unstable();
-            }
-            app.delivery.guide.step = (app.delivery.guide.step + 1).min(saved.steps.len());
-        }
-    } else {
-        app.delivery.guide.step = app.delivery.guide.step.saturating_sub(1);
-    }
-    let target_step = app
-        .delivery
-        .guide
-        .step
-        .min(saved.steps.len().saturating_sub(1));
-    if let Err(error) = guide::save_saved(&dawsha_supervisor::paths::data_dir(), saved) {
-        app.delivery.guide.failed = Some(error);
-    }
-    reveal_step(target_step)
-}
-
-fn reveal_step(step: usize) -> Task<Msg> {
-    let target = iced::widget::Id::new(format!("review-guide-step-{step}"));
-    let scroll = iced::widget::Id::new(crate::delivery_review::SCROLL_ID);
-    let reveal = crate::ui::reveal::Reveal::new(scroll.clone(), target);
-    iced::advanced::widget::operate(reveal).then(move |y| {
-        iced::widget::operation::scroll_to(
-            scroll,
-            iced::widget::scrollable::AbsoluteOffset {
-                x: None,
-                y: Some(y),
-            },
-        )
-    })
 }

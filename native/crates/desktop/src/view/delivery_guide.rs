@@ -1,15 +1,21 @@
 //! The controls for making and following a pull request guide.
 
-use crate::app::delivery_guide::{GuideMsg, GuideState};
-use crate::app::Msg;
-use crate::delivery_detail::{DetailView, FileView};
-use crate::delivery_guide::{GuideFile, GuideStep};
+use crate::app::delivery_guide::{GuideMsg, GuideState, AGENTS};
+use crate::app::{App, Msg};
+use crate::delivery_detail::{DetailPane, DetailView, FileView};
+use crate::delivery_guide::{GuideFile, GuideStep, Saved};
 use crate::delivery_ui::DeliveryMsg;
 use crate::pane::Kind as Agent;
+use crate::theme::Palette;
+use crate::ui::picker::{select_field, Choice};
 use crate::ui::{self, Ink, Kind, Look, Role};
-use dawsha_models::{Maker, Model};
 use iced::widget::{column, container, row, Space};
 use iced::{Element, Length, Padding};
+
+/// A pull request with fewer files needs no guide.
+const LEAST_FILES: usize = 3;
+const PICK_WIDTH: f32 = 460.0;
+const FIELD: f32 = 200.0;
 
 fn act(message: GuideMsg) -> Msg {
     Msg::Delivery(DeliveryMsg::Guide(message))
@@ -44,115 +50,91 @@ pub(super) fn diff_scope<'a>(files: &'a [FileView], step: &'a GuideStep) -> Diff
     }
 }
 
-/// The action that opens the guide picker, when the pull request is large enough.
+/// The button in the page's actions that asks for a guide, for a change worth one.
 pub(super) fn write_action<'a>(
-    state: &'a GuideState,
-    view: &'a DetailView,
-    catalog: &crate::model_list::Catalog,
+    state: &GuideState,
+    pane: &DetailPane,
     look: &Look,
 ) -> Option<Element<'a, Msg>> {
-    if view.files.len() < 3
-        || catalog
-            .models
-            .iter()
-            .all(|model| !matches!(model.maker, Maker::Claude | Maker::Codex))
-        || (state.saved.is_some() && state.pick.is_none())
-        || state.writing.is_some()
-        || state.failed.is_some()
-    {
+    let large = pane
+        .view
+        .as_ref()
+        .is_some_and(|view| view.files.len() >= LEAST_FILES);
+    if !large || state.saved.is_some() || state.writing.is_some() || state.failed.is_some() {
         return None;
     }
-    Some(picker(state, catalog, look, "Write a guide"))
-}
-
-fn picker<'a>(
-    state: &GuideState,
-    catalog: &crate::model_list::Catalog,
-    look: &Look,
-    label: &'static str,
-) -> Element<'a, Msg> {
-    let button = ui::btn(look, Kind::Default, label).on_press(act(GuideMsg::OpenPick));
-    let menu = state.pick.as_ref().map(|pick| {
-        let mut agents = row![].spacing(ui::tokens::SP1);
-        for (kind, maker) in [(Agent::Claude, Maker::Claude), (Agent::Codex, Maker::Codex)] {
-            if catalog.models.iter().any(|model| model.maker == maker) {
-                agents = agents.push(
-                    ui::btn(
-                        look,
-                        if pick.kind == kind {
-                            Kind::Primary
-                        } else {
-                            Kind::Default
-                        },
-                        kind.label(),
-                    )
-                    .on_press(act(GuideMsg::Agent(kind))),
-                );
-            }
-        }
-        let models = catalog
-            .models
-            .iter()
-            .filter(|model| model.maker == crate::model_list::maker_of(pick.kind, false))
-            .collect::<Vec<_>>();
-        let chosen = models
-            .iter()
-            .find(|model| Some(model.id.as_str()) == pick.model.as_deref());
-        let model_label = chosen.map_or("Default model", |model| model.name.as_str());
-        let mut model_choices = column![
-            ui::btn(look, Kind::Default, "Default model").on_press(act(GuideMsg::Model(None))),
-        ]
-        .spacing(ui::tokens::SP1);
-        for model in models {
-            model_choices = model_choices.push(model_choice(look, model, pick.model.as_deref()));
-        }
-        let body = column![
-            ui::t(look, Role::Label, "Agent"),
-            agents,
-            ui::t(look, Role::Label, format!("Model · {model_label}")),
-            model_choices,
-            ui::t(
-                look,
-                Role::Caption,
-                "It reads the changes and uses your limits."
-            ),
-            ui::btn(look, Kind::Primary, "Write the guide").on_press(act(GuideMsg::Write)),
-        ]
-        .spacing(ui::tokens::SP2);
-        container(body)
-            .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP3]))
-            .width(Length::Shrink)
-            .into()
-    });
-    ui::popover::anchored(button, menu, act(GuideMsg::ClosePick))
-}
-
-fn model_choice<'a>(look: &Look, model: &Model, chosen: Option<&str>) -> Element<'a, Msg> {
-    ui::btn(
-        look,
-        if chosen == Some(model.id.as_str()) {
-            Kind::Primary
-        } else {
-            Kind::Default
-        },
-        model.name.clone(),
+    Some(
+        ui::btn(look, Kind::Ghost, "Write a guide")
+            .on_press(act(GuideMsg::OpenPick))
+            .into(),
     )
-    .on_press(act(GuideMsg::Model(Some(model.id.clone()))))
-    .into()
+}
+
+/// The question which agent writes the guide.
+pub(super) fn pick_layer(app: &App, palette: Palette) -> Option<Element<'_, Msg>> {
+    let pick = app.delivery.guide.pick.as_ref()?;
+    app.delivery.detail.as_ref()?;
+    let look = Look::new(palette);
+    let agents = AGENTS
+        .into_iter()
+        .filter(|kind| crate::app::start_chat::installed(app, *kind))
+        .map(|kind| Choice::new(kind.label(), kind.label()))
+        .collect();
+    let picked = |label: String| {
+        let kind = AGENTS.into_iter().find(|kind| kind.label() == label);
+        act(GuideMsg::Agent(kind.unwrap_or(Agent::Claude)))
+    };
+    let model = |id: String| act(GuideMsg::Model((!id.is_empty()).then_some(id)));
+    let field = |label: &'static str, control: Element<'static, Msg>| {
+        column![ui::t(&look, Role::Secondary, label), control].spacing(ui::tokens::SP1)
+    };
+    let agent = select_field(&look, agents, pick.kind.label(), FIELD, picked);
+    let model = select_field(
+        &look,
+        super::start_new::model_choices(app, pick.kind),
+        pick.model.as_deref().unwrap_or_default(),
+        FIELD,
+        model,
+    );
+    let body = column![
+        ui::t(&look, Role::DialogTitle, "Write a guide"),
+        ui::tc(
+            &look,
+            Role::Body,
+            Ink::Text2,
+            "The agent reads the changes, puts them in an order that is easy to follow and says what to look at. It uses your limits and changes nothing.",
+        ),
+        row![field("Agent", agent), field("Model", model)].spacing(ui::tokens::SP3),
+        row![
+            Space::new().width(Length::Fill),
+            ui::btn(&look, Kind::Ghost, "Cancel").on_press(act(GuideMsg::ClosePick)),
+            ui::btn(&look, Kind::Primary, "Write the guide").on_press(act(GuideMsg::Write)),
+        ]
+        .spacing(ui::tokens::SP2),
+    ]
+    .spacing(ui::tokens::SP4);
+    Some(ui::dialog_layer_closing(
+        &look,
+        ui::dialog_card(&look, PICK_WIDTH, body),
+        act(GuideMsg::ClosePick),
+    ))
 }
 
 /// A writing or failed state above the file list.
-pub(super) fn status<'a>(
-    state: &GuideState,
-    catalog: &crate::model_list::Catalog,
-    look: &Look,
-) -> Option<Element<'a, Msg>> {
+fn status<'a>(state: &GuideState, look: &Look) -> Option<Element<'a, Msg>> {
     if state.writing.is_some() {
         return Some(
             row![
                 ui::spinner::spinner(look),
-                ui::line(look, Role::Secondary, Ink::Text3, "Writing the guide..."),
-                ui::btn(look, Kind::Ghost, "Cancel").on_press(act(GuideMsg::Cancel)),
+                ui::fill_line(
+                    look,
+                    Role::Secondary,
+                    Ink::Text3,
+                    "Writing the guide…".into()
+                ),
+                ui::btn(look, Kind::Ghost, "Cancel")
+                    .size(ui::Size::Sm)
+                    .on_press(act(GuideMsg::Cancel)),
             ]
             .spacing(ui::tokens::SP2)
             .align_y(iced::Alignment::Center)
@@ -160,13 +142,13 @@ pub(super) fn status<'a>(
         );
     }
     state.failed.as_ref().map(|reason| {
-        row![
-            ui::t(look, Role::Body, reason.clone()).width(Length::Fill),
-            picker(state, catalog, look, "Try again"),
+        column![
+            ui::tc(look, Role::Secondary, Ink::Danger, reason.clone()),
+            ui::btn(look, Kind::Default, "Try again")
+                .size(ui::Size::Sm)
+                .on_press(act(GuideMsg::OpenPick)),
         ]
         .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center)
-        .wrap()
         .into()
     })
 }
@@ -175,141 +157,129 @@ pub(super) fn status<'a>(
 pub(super) fn panel<'a>(
     state: &'a GuideState,
     view: &'a DetailView,
-    catalog: &crate::model_list::Catalog,
     look: &Look,
     width: f32,
     files: Element<'a, Msg>,
 ) -> Element<'a, Msg> {
-    let Some(saved) = state.saved.as_ref() else {
+    let status = status(state, look);
+    if state.saved.is_none() && status.is_none() {
         return files;
+    }
+    let tabs = state.saved.as_ref().map(|_| {
+        ui::segmented(
+            look,
+            ui::SegStyle::Soft,
+            true,
+            vec![
+                ui::segment("Files", !state.shown, act(GuideMsg::Show(false))),
+                ui::segment("Guide", state.shown, act(GuideMsg::Show(true))),
+            ],
+        )
+    });
+    let head =
+        container(column![].push(status).push(tabs).spacing(ui::tokens::SP2)).padding(Padding {
+            top: ui::tokens::SP3,
+            left: ui::tokens::SP3,
+            right: ui::tokens::SP3,
+            bottom: 0.0,
+        });
+    let content = match state.saved.as_ref().filter(|_| state.shown) {
+        Some(saved) => guide_steps(state, saved, look, &view.head_sha),
+        None => files,
     };
-    let tabs = ui::segmented(
-        look,
-        ui::SegStyle::Soft,
-        true,
-        vec![
-            ui::segment("Files", !state.shown, act(GuideMsg::Show(false))),
-            ui::segment("Guide", state.shown, act(GuideMsg::Show(true))),
-        ],
-    );
-    let content = if state.shown {
-        guide_steps(state, saved.steps.as_slice(), catalog, look, &view.head_sha)
-    } else {
-        files
-    };
-    column![tabs, content]
+    column![head, content]
         .width(Length::Fixed(width))
         .height(Length::Fill)
-        .spacing(ui::tokens::SP2)
         .into()
 }
 
+/// One step: its number and title, how many files, its tick, and its words while it is the current one.
+fn step_row<'a>(look: &Look, saved: &Saved, index: usize, current: bool) -> Element<'a, Msg> {
+    let step = &saved.steps[index];
+    let count = step
+        .files
+        .iter()
+        .map(|file| &file.path)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    let count = if count == 1 {
+        "1 file".to_string()
+    } else {
+        format!("{count} files")
+    };
+    let mut words = column![
+        ui::t(look, Role::Label, step.title.clone()),
+        ui::line(look, Role::Caption, Ink::Text3, count),
+    ]
+    .spacing(ui::tokens::SP_H);
+    if current {
+        for sentence in &step.sentences {
+            words = words.push(ui::tc(look, Role::Secondary, Ink::Text2, sentence.clone()));
+        }
+    }
+    let tick = saved
+        .reviewed
+        .contains(&index)
+        .then(|| ui::icon_ink(look, ui::icons::CHECK, ui::tokens::ICON_SM, Ink::Done));
+    let number = ui::line(look, Role::Label, Ink::Text3, (index + 1).to_string())
+        .width(Length::Fixed(ui::tokens::SP4));
+    let face = row![number, words.width(Length::Fill)]
+        .push(tick)
+        .spacing(ui::tokens::SP1);
+    ui::press_row_calm(look, face, current, act(GuideMsg::Step(index)))
+}
+
 fn guide_steps<'a>(
-    state: &'a GuideState,
-    steps: &'a [GuideStep],
-    catalog: &crate::model_list::Catalog,
+    state: &GuideState,
+    saved: &Saved,
     look: &Look,
     head_sha: &str,
 ) -> Element<'a, Msg> {
-    let current = state.step.min(steps.len().saturating_sub(1));
-    let mut list = column![].spacing(ui::tokens::SP1);
-    for (index, step) in steps.iter().enumerate() {
-        let count = step
-            .files
-            .iter()
-            .map(|file| &file.path)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len();
-        let count = if count == 1 {
-            "1 file".to_string()
-        } else {
-            format!("{count} files")
-        };
-        let mut label = column![
-            ui::t(look, Role::Label, format!("{}. {}", index + 1, step.title)),
-            ui::line(look, Role::Caption, Ink::Text3, count),
-        ]
-        .spacing(ui::tokens::SP_H);
-        if index == current {
-            for sentence in &step.sentences {
-                label = label.push(ui::t(look, Role::Body, sentence.clone()));
-            }
-        }
-        let mut face = row![label.width(Length::Fill)].spacing(ui::tokens::SP2);
-        if state
-            .saved
-            .as_ref()
-            .is_some_and(|saved| saved.reviewed.contains(&index))
-        {
-            face = face.push(ui::icon_ink(
-                look,
-                ui::icons::CHECK,
-                ui::tokens::ICON_SM,
-                Ink::Text3,
-            ));
-        }
-        list = list.push(ui::press_row_calm(
-            look,
-            face,
-            index == current,
-            act(GuideMsg::Step(index)),
-        ));
+    let last = saved.steps.len().saturating_sub(1);
+    let current = state.step.min(last);
+    let byline = format!("Written by {}. It can be wrong.", saved.by);
+    let mut top = column![ui::tc(look, Role::Caption, Ink::Text3, byline)].spacing(ui::tokens::SP2);
+    if state.stale(head_sha) && state.writing.is_none() {
+        let words = "The pull request changed since this was written.";
+        top = top
+            .push(ui::tc(look, Role::Secondary, Ink::Needs, words))
+            .push(
+                ui::btn(look, Kind::Default, "Write it again")
+                    .size(ui::Size::Sm)
+                    .on_press(act(GuideMsg::OpenPick)),
+            );
     }
-    let last = current + 1 == steps.len();
-    let mut footer = row![
+    let mut list = column![].spacing(ui::tokens::SP_H);
+    for index in 0..saved.steps.len() {
+        list = list.push(step_row(look, saved, index, index == current));
+    }
+    let next = if current == last {
+        "Reviewed"
+    } else {
+        "Reviewed, next"
+    };
+    let done = current == last && saved.reviewed.contains(&current);
+    let footer = row![
         ui::btn(look, Kind::Ghost, "Back")
+            .size(ui::Size::Sm)
             .on_press_maybe((current > 0).then_some(act(GuideMsg::Back))),
         Space::new().width(Length::Fill),
-        ui::btn(
-            look,
-            Kind::Primary,
-            if last { "Reviewed" } else { "Reviewed, next" },
-        )
-        .on_press(act(GuideMsg::Next)),
+        ui::btn(look, Kind::Primary, next)
+            .size(ui::Size::Sm)
+            .on_press_maybe((!done).then_some(act(GuideMsg::Next))),
     ]
     .align_y(iced::Alignment::Center);
-    if steps.is_empty() {
-        footer = row![ui::line(
-            look,
-            Role::Body,
-            Ink::Text3,
-            "No guide steps yet."
-        )];
-    }
-    let byline = ui::t(
-        look,
-        Role::Caption,
-        format!(
-            "Written by {}. It can be wrong.",
-            state
-                .saved
-                .as_ref()
-                .map_or("an agent", |saved| saved.by.as_str())
-        ),
-    );
-    let mut content = column![byline].spacing(ui::tokens::SP2);
-    if state.stale(head_sha) {
-        content = content.push(
-            row![
-                ui::tc(
-                    look,
-                    Role::Body,
-                    Ink::Needs,
-                    "The pull request changed since this was written.",
-                ),
-                picker(state, catalog, look, "Write it again"),
-            ]
-            .spacing(ui::tokens::SP2)
-            .align_y(iced::Alignment::Center)
-            .wrap(),
-        );
-    }
-    content = content.push(ui::scroll(look, list));
-    content
-        .push(footer)
-        .height(Length::Fill)
-        .spacing(ui::tokens::SP2)
-        .into()
+    let edge = Padding::from([ui::tokens::SP2, ui::tokens::SP3]);
+    column![
+        container(top).padding(edge),
+        container(ui::scroll(look, list))
+            .padding(Padding::from([0.0, ui::tokens::SP2]))
+            .height(Length::Fill),
+        ui::seam(look),
+        container(footer).padding(edge),
+    ]
+    .height(Length::Fill)
+    .into()
 }
 
 #[cfg(test)]

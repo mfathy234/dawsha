@@ -38,11 +38,14 @@ pub struct RaceEntry {
     pub worked: bool,
     pub failure: Option<String>,
     pub kept: bool,
-    pub files_changed: Vec<String>,
-    pub lines_added: u64,
-    pub lines_removed: u64,
-    pub checks_passed: Vec<String>,
-    pub elapsed_seconds: Option<u64>,
+    /// When its agent started, in milliseconds since 1970.
+    #[serde(default)]
+    pub started_at: Option<i64>,
+    /// When it last stopped working.
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+    /// What the session has cost so far, when its agent reports it.
+    #[serde(default)]
     pub cost: Option<f64>,
 }
 
@@ -63,15 +66,6 @@ pub struct AgentSlot {
     pub model: Option<String>,
 }
 
-/// A launch request for a future caller to pass to the existing launcher.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RaceLaunchRequest {
-    pub kind: crate::pane::Kind,
-    pub model: Option<String>,
-    pub folder: String,
-    pub task: String,
-}
-
 /// Changed files and line totals for one worktree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffStats {
@@ -90,22 +84,6 @@ struct EntryStart<'a> {
     prefix: &'a str,
     planned_folder: &'a str,
     branch: String,
-}
-
-/// Builds one launch request without starting a program or sending the task.
-pub fn launch_request(record: &RaceRecord, index: usize) -> Result<RaceLaunchRequest, String> {
-    let Some(entry) = record.entries.get(index) else {
-        return Err("That agent is not in this race.".into());
-    };
-    if entry.state != RaceState::Starting || entry.folder.is_empty() {
-        return Err("That agent is not ready to start.".into());
-    }
-    Ok(RaceLaunchRequest {
-        kind: entry.kind,
-        model: entry.model.clone(),
-        folder: entry.folder.clone(),
-        task: record.task.clone(),
-    })
 }
 
 /// A record file stored in Dawsha's native data folder.
@@ -186,11 +164,6 @@ fn damaged(path: &Path) -> String {
     }
 }
 
-/// Loads a race by id from the native data folder.
-pub fn load_record(id: &str) -> Result<RaceRecord, String> {
-    load(&record_path(id)?)
-}
-
 /// Makes a short branch prefix from task words and validates it with the existing branch rules.
 pub fn branch_prefix(task: &str) -> String {
     let words: Vec<String> = task
@@ -256,11 +229,8 @@ pub fn create_saved_race(
                 worked: false,
                 failure: None,
                 kept: false,
-                files_changed: Vec::new(),
-                lines_added: 0,
-                lines_removed: 0,
-                checks_passed: Vec::new(),
-                elapsed_seconds: None,
+                started_at: None,
+                finished_at: None,
                 cost: None,
             })
             .collect(),
@@ -341,11 +311,8 @@ fn failed(slot: &AgentSlot, branch: String, reason: &str) -> RaceEntry {
         worked: false,
         failure: Some(reason.to_string()),
         kept: false,
-        files_changed: Vec::new(),
-        lines_added: 0,
-        lines_removed: 0,
-        checks_passed: Vec::new(),
-        elapsed_seconds: None,
+        started_at: None,
+        finished_at: None,
         cost: None,
     }
 }
@@ -368,11 +335,8 @@ fn entry(slot: &AgentSlot, tree: SessionWorktree) -> RaceEntry {
         worked: false,
         failure: None,
         kept: false,
-        files_changed: Vec::new(),
-        lines_added: 0,
-        lines_removed: 0,
-        checks_passed: Vec::new(),
-        elapsed_seconds: None,
+        started_at: None,
+        finished_at: None,
         cost: None,
     }
 }
@@ -561,15 +525,6 @@ pub fn keep_one(record: &mut RaceRecord, index: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Clears the kept mark from one result.
-pub fn unkeep(record: &mut RaceRecord, index: usize) -> Result<(), String> {
-    let Some(entry) = record.entries.get_mut(index) else {
-        return Err("That result is not in this race.".into());
-    };
-    entry.kept = false;
-    Ok(())
-}
-
 fn safe_component(value: &str) -> bool {
     !value.is_empty()
         && value
@@ -590,244 +545,4 @@ fn valid_commit(commit: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn task_words_make_a_valid_branch_prefix() {
-        assert_eq!(branch_prefix("Add small side chat!"), "add-small-side-chat");
-        assert!(
-            branch_name_problem(&format!("item-1-{}", branch_prefix("Add small side chat!")))
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn nul_diff_names_keep_non_latin_rename_paths() {
-        let names = nul_paths("قديم.rs\0جديد.rs\0".as_bytes());
-        let mut stats = b"1\t2\t\0".to_vec();
-        stats.extend_from_slice("قديم.rs".as_bytes());
-        stats.push(0);
-        stats.extend_from_slice("جديد.rs".as_bytes());
-        stats.push(0);
-        let (added, removed) = parse_numstat(&stats).expect("valid rename stats");
-        assert_eq!(names, ["قديم.rs", "جديد.rs"]);
-        assert_eq!((added, removed), (1, 2));
-    }
-
-    #[test]
-    fn two_worktrees_start_and_a_failed_third_keeps_its_reason() {
-        let first_slot = AgentSlot {
-            name: "A".into(),
-            kind: crate::pane::Kind::Claude,
-            model: None,
-        };
-        let good_slot = AgentSlot {
-            name: "B".into(),
-            kind: crate::pane::Kind::Codex,
-            model: None,
-        };
-        let third_slot = AgentSlot {
-            name: "C".into(),
-            kind: crate::pane::Kind::Antigravity,
-            model: None,
-        };
-        let good = entry(
-            &good_slot,
-            SessionWorktree {
-                path: "C:/safe/worktree".into(),
-                branch: "preset/task-b".into(),
-                warning: None,
-            },
-        );
-        let also_good = entry(
-            &first_slot,
-            SessionWorktree {
-                path: "C:/safe/worktree-2".into(),
-                branch: "preset/task-c".into(),
-                warning: None,
-            },
-        );
-        let failed_third = failed(
-            &third_slot,
-            "preset/task-c".into(),
-            "copy could not be made",
-        );
-        assert_eq!(good.state, RaceState::Starting);
-        assert_eq!(also_good.state, RaceState::Starting);
-        assert_eq!(
-            failed_third.failure.as_deref(),
-            Some("copy could not be made")
-        );
-        assert_eq!(good.kind, crate::pane::Kind::Codex);
-        let mut record = RaceRecord {
-            id: "race".into(),
-            task: "task".into(),
-            repo: String::new(),
-            start_commit: String::new(),
-            entries: vec![good, also_good, failed_third],
-        };
-        keep_one(&mut record, 0).expect("keep first result");
-        keep_one(&mut record, 1).expect("keep second result");
-        assert!(!record.entries[0].kept && record.entries[1].kept);
-        assert_eq!(
-            record.entries[2].failure.as_deref(),
-            Some("copy could not be made")
-        );
-    }
-
-    #[test]
-    fn cleanup_never_marks_an_open_session_folder_safe() {
-        use std::fs;
-        use std::time::{SystemTime, UNIX_EPOCH};
-        let folder = std::env::temp_dir().join(format!(
-            "dawsha-race-open-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        fs::create_dir_all(&folder).expect("temporary worktree folder");
-        let slot = AgentSlot {
-            name: "A".into(),
-            kind: crate::pane::Kind::Claude,
-            model: None,
-        };
-        let candidate = entry(
-            &slot,
-            SessionWorktree {
-                path: folder.to_string_lossy().into_owned(),
-                branch: "race/open".into(),
-                warning: None,
-            },
-        );
-        let kept = RaceEntry {
-            kept: true,
-            folder: String::new(),
-            ..candidate.clone()
-        };
-        let record = RaceRecord {
-            id: "race-open".into(),
-            task: "test cleanup".into(),
-            repo: folder.to_string_lossy().into_owned(),
-            start_commit: String::new(),
-            entries: vec![candidate, kept],
-        };
-        let opened = [folder.to_string_lossy().into_owned()];
-        let rows = cleanup_rows(
-            folder.to_str().expect("temp path"),
-            &record.entries,
-            &opened,
-        )
-        .expect("kept race can check cleanup");
-        assert_eq!(rows.len(), 1);
-        assert!(!rows[0].safe);
-        assert_eq!(
-            rows[0].reason.as_deref(),
-            Some("This folder has an open session.")
-        );
-        let removed = remove_others(&record, &opened);
-        assert_eq!(
-            removed[0].reason.as_deref(),
-            Some("This folder has an open session.")
-        );
-        assert!(folder.is_dir());
-        fs::remove_dir_all(folder).expect("remove temporary worktree folder");
-    }
-
-    #[test]
-    fn dirty_folder_is_refused_by_cleanup_check() {
-        use std::fs;
-        use std::time::{SystemTime, UNIX_EPOCH};
-        let root = std::env::temp_dir().join(format!(
-            "dawsha-race-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        let tree = root.join("tree");
-        fs::create_dir_all(&root).expect("temporary repo folder");
-        let git = |folder: &Path, args: &[&str]| {
-            let result = dawsha_git::run_git(folder, args, Duration::from_secs(15))
-                .expect("local git command");
-            assert!(result.status.success(), "git command failed");
-        };
-        git(&root, &["init", "-b", "main"]);
-        git(&root, &["config", "user.name", "Dawsha Test"]);
-        git(&root, &["config", "user.email", "test@example.invalid"]);
-        fs::write(root.join("base.txt"), "base").expect("base file");
-        git(&root, &["add", "base.txt"]);
-        git(&root, &["commit", "-m", "base"]);
-        git(
-            &root,
-            &[
-                "worktree",
-                "add",
-                "-b",
-                "race/test",
-                tree.to_str().expect("temp path"),
-                "HEAD",
-            ],
-        );
-        fs::write(tree.join("base.txt"), "changed").expect("dirty file");
-        let entry = RaceEntry {
-            agent: "A".into(),
-            kind: crate::pane::Kind::Claude,
-            model: None,
-            branch: "race/test".into(),
-            folder: tree.to_string_lossy().into_owned(),
-            state: RaceState::Finished,
-            worked: true,
-            failure: None,
-            kept: false,
-            files_changed: Vec::new(),
-            lines_added: 0,
-            lines_removed: 0,
-            checks_passed: Vec::new(),
-            elapsed_seconds: None,
-            cost: None,
-        };
-        let kept = RaceEntry {
-            kept: true,
-            folder: String::new(),
-            ..entry.clone()
-        };
-        let rows = cleanup_rows(
-            root.to_str().expect("temp path"),
-            &[entry.clone(), kept.clone()],
-            &[],
-        )
-        .expect("kept race can clean up");
-        assert_eq!(rows.len(), 1);
-        assert!(!rows[0].safe);
-        assert!(rows[0]
-            .reason
-            .as_deref()
-            .is_some_and(|reason| reason.contains("uncommitted")));
-        let open = cleanup_rows(
-            root.to_str().expect("temp path"),
-            &[entry, kept],
-            &[tree.to_string_lossy().into_owned()],
-        )
-        .expect("open worktree can be checked");
-        assert_eq!(open.len(), 1);
-        assert!(!open[0].safe);
-        assert_eq!(
-            open[0].reason.as_deref(),
-            Some("This folder has an open session.")
-        );
-        git(
-            &root,
-            &[
-                "worktree",
-                "remove",
-                "--force",
-                tree.to_str().expect("temp path"),
-            ],
-        );
-        fs::remove_dir_all(root).expect("remove test folder");
-    }
-}
+mod tests;

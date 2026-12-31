@@ -54,14 +54,17 @@ fn inspect_removal(
     };
     if open_folders
         .iter()
-        .any(|folder| same_folder(folder, &entry.folder))
+        .any(|folder| holds(&entry.folder, folder))
     {
-        return refused("This folder has an open session.".into());
+        return refused("Its session is still open.".into());
     }
     if !local_folder(repo) || !local_folder(&entry.folder) {
         return refused("The project or worktree folder is not local or cannot be opened.".into());
     }
-    let head = match dawsha_git::run_git(&entry_path(entry), &["rev-parse", "HEAD"], GIT_TIMEOUT) {
+    // The branch stays, so its commits do too; commits that are on no branch count as unsaved.
+    let tip = format!("refs/heads/{}", entry.branch);
+    let asked = ["rev-parse", "--verify", tip.as_str()];
+    let head = match dawsha_git::run_git(Path::new(&entry.folder), &asked, GIT_TIMEOUT) {
         Ok(output) if output.status.success() => {
             String::from_utf8_lossy(&output.stdout).trim().to_string()
         }
@@ -95,10 +98,6 @@ fn inspect_removal(
     }
 }
 
-fn entry_path(entry: &RaceEntry) -> PathBuf {
-    PathBuf::from(&entry.folder)
-}
-
 fn local_folder(folder: &str) -> bool {
     let path = Path::new(folder);
     dawsha_core::local_path::is_local(path)
@@ -106,14 +105,16 @@ fn local_folder(folder: &str) -> bool {
         && path.is_dir()
 }
 
-fn same_folder(left: &str, right: &str) -> bool {
-    std::path::absolute(left)
-        .ok()
-        .zip(std::path::absolute(right).ok())
-        .is_some_and(|(left, right)| {
-            left.to_string_lossy()
-                .eq_ignore_ascii_case(&right.to_string_lossy())
-        })
+/// Whether `inside` is `folder` or lies in it.
+fn holds(folder: &str, inside: &str) -> bool {
+    let plain = |path: &str| {
+        std::path::absolute(path)
+            .map(|path| PathBuf::from(path.to_string_lossy().to_lowercase()))
+            .ok()
+    };
+    plain(folder)
+        .zip(plain(inside))
+        .is_some_and(|(folder, inside)| inside.starts_with(folder))
 }
 
 fn valid_commit(commit: &str) -> bool {

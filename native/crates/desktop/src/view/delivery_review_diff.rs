@@ -100,9 +100,10 @@ impl<'a> Page<'a> {
             .iter()
             .filter(|thread| {
                 !thread.outdated
-                    && thread.anchor.as_ref().is_some_and(|at| {
-                        at.path == path && line.holds(at) && self.guide_holds(path, at.line)
-                    })
+                    && thread
+                        .anchor
+                        .as_ref()
+                        .is_some_and(|at| at.path == path && line.holds(at))
             })
             .map(|thread| self.thread(thread))
             .collect();
@@ -119,14 +120,6 @@ impl<'a> Page<'a> {
         out
     }
 
-    fn guide_holds(&self, path: &str, line: u64) -> bool {
-        self.guide_step.is_none_or(|step| {
-            step.files
-                .iter()
-                .any(|file| file.path == path && file.start <= line && line <= file.end)
-        })
-    }
-
     fn guide_remark(&self, path: &str, line: &DiffLine) -> Option<Element<'a, Msg>> {
         let number = line.new?;
         let remark = super::delivery_guide::diff_scope(&self.view.files, self.guide_step?)
@@ -134,7 +127,7 @@ impl<'a> Page<'a> {
             .iter()
             .find_map(|file| {
                 (file.path == path && file.start == number)
-                    .then(|| file.remark.as_deref())
+                    .then_some(file.remark.as_deref())
                     .flatten()
             })?;
         let body = column![
@@ -156,7 +149,7 @@ impl<'a> Page<'a> {
     }
 
     fn guide_target(&self) -> Id {
-        Id::new(format!("review-guide-step-{}", self.state.guide.step))
+        Id::from(format!("review-guide-step-{}", self.state.guide.step))
     }
 
     fn inset(cards: Vec<Element<'a, Msg>>, left: f32) -> Option<Element<'a, Msg>> {
@@ -221,17 +214,17 @@ impl<'a> Page<'a> {
         let mut out = Vec::new();
         for pair in split_rows(hunk) {
             let (left, right) = (pair.left, pair.right);
-            let pair = ui::diff_pair(
+            let both = ui::diff_pair(
                 &self.look,
                 self.side(&file.path, left, right, true),
                 self.side(&file.path, right, left, false),
             );
-            if left.is_some_and(|side| self.first_guide_line(path, side.line))
-                || right.is_some_and(|side| self.first_guide_line(path, side.line))
+            if left.is_some_and(|side| self.first_guide_line(&file.path, side.line))
+                || right.is_some_and(|side| self.first_guide_line(&file.path, side.line))
             {
-                out.push(container(pair).id(self.guide_target()).into());
+                out.push(container(both).id(self.guide_target()).into());
             } else {
-                out.push(pair);
+                out.push(both);
             }
             let mut cards = Vec::new();
             if let Some(left) = left.filter(|side| side.line.kind == LineKind::Removed) {
@@ -277,21 +270,19 @@ impl<'a> Page<'a> {
 
     fn file_diff(&self, file: &'a FileView) -> Element<'a, Msg> {
         let look = &self.look;
+        let note = |words: &'static str| {
+            container(ui::line(look, Role::Body, Ink::Text3, words))
+                .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP4]))
+        };
         let mut out = column![self.title_bar(&file.path), ui::seam(look)];
         if file.too_large {
-            out = out.push(container(ui::line(
-                look,
-                Role::Body,
-                Ink::Text3,
+            out = out.push(note(
                 "This file is too big to show here. Open it in the browser to see it.",
-            )));
+            ));
         } else if file.hunks.is_empty() {
-            out = out.push(container(ui::line(
-                look,
-                Role::Body,
-                Ink::Text3,
+            out = out.push(note(
                 "There's no text diff for this file, so it is probably binary or only renamed.",
-            )));
+            ));
         }
         for hunk in &file.hunks {
             out = out.push(

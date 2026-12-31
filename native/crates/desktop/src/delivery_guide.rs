@@ -18,7 +18,6 @@ const JSON_BYTES_MAX: usize = 64 * 1024;
 
 /// One line range to read in a changed file.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct GuideFile {
     pub path: String,
     pub start: u64,
@@ -29,7 +28,6 @@ pub struct GuideFile {
 
 /// One ordered part of a review.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct GuideStep {
     pub title: String,
     pub sentences: Vec<String>,
@@ -38,59 +36,86 @@ pub struct GuideStep {
 
 /// A guide the person can follow while reading a pull request.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct ReviewGuide {
     pub steps: Vec<GuideStep>,
 }
 
+/// The JSON object of an answer; agents often put it in a code fence or a sentence.
+fn object_of(text: &str) -> &str {
+    match (text.find('{'), text.rfind('}')) {
+        (Some(start), Some(end)) if start < end => &text[start..=end],
+        _ => text,
+    }
+}
+
 /// Parses and checks a guide against the current pull request's changed lines.
-/// Invalid file ranges are removed; a guide with no usable steps is rejected.
+/// A range is cut to the change it touches; one that touches none is dropped, and so is a step
+/// without files. Files no step names come in a last step, so nothing is left unread.
 pub fn checked_json(text: &str, view: &DetailView) -> Result<ReviewGuide, String> {
     if text.len() > JSON_BYTES_MAX {
         return Err("The guide was larger than the allowed size.".into());
     }
-    let mut guide: ReviewGuide = serde_json::from_str(text)
+    let mut guide: ReviewGuide = serde_json::from_str(object_of(text))
         .map_err(|_| "The guide was not valid JSON in the expected shape.".to_string())?;
-    if !(3..=STEPS_MAX).contains(&guide.steps.len()) {
-        return Err("The guide must have 3 to 8 steps.".into());
-    }
     let ranges = changed_ranges(view);
     let mut remarked = BTreeSet::new();
-    guide.steps.retain_mut(|step| {
-        if !valid_text(&step.title, TITLE_MAX)
-            || !(1..=2).contains(&step.sentences.len())
-            || step
-                .sentences
-                .iter()
-                .any(|line| !valid_text(line, SENTENCE_MAX))
-            || step.files.len() > FILES_MAX
-        {
-            return false;
-        }
-        step.files.retain_mut(|file| {
-            let valid = valid_text(&file.path, 300)
-                && file.start > 0
-                && file.end >= file.start
-                && file
-                    .remark
-                    .as_deref()
-                    .is_none_or(|remark| valid_text(remark, REMARK_MAX))
-                && ranges.get(&file.path).is_some_and(|lines| {
-                    lines
-                        .iter()
-                        .any(|(start, end)| file.start >= *start && file.end <= *end)
-                });
-            if valid && file.remark.is_some() && !remarked.insert(file.path.clone()) {
-                file.remark = None;
-            }
-            valid
-        });
-        !step.files.is_empty()
-    });
+    guide
+        .steps
+        .retain_mut(|step| keep_step(step, &ranges, &mut remarked));
+    guide.steps.truncate(STEPS_MAX);
     if guide.steps.is_empty() {
         return Err("The guide had no steps that match this pull request.".into());
     }
+    guide.steps.extend(everything_else(&guide.steps, view));
     Ok(guide)
+}
+
+type Ranges = BTreeMap<String, Vec<(u64, u64)>>;
+
+fn keep_step(step: &mut GuideStep, ranges: &Ranges, remarked: &mut BTreeSet<String>) -> bool {
+    step.sentences.retain(|line| valid_text(line, SENTENCE_MAX));
+    step.sentences.truncate(2);
+    step.files.truncate(FILES_MAX);
+    step.files.retain_mut(|file| {
+        let touched = ranges.get(&file.path).and_then(|lines| {
+            lines
+                .iter()
+                .find(|(start, end)| file.start <= *end && file.end >= *start)
+        });
+        let Some((start, end)) = touched else {
+            return false;
+        };
+        file.start = file.start.max(*start);
+        file.end = file.end.min(*end);
+        let remark = file.remark.take();
+        file.remark = remark
+            .filter(|remark| valid_text(remark, REMARK_MAX) && remarked.insert(file.path.clone()));
+        file.start <= file.end
+    });
+    valid_text(&step.title, TITLE_MAX) && !step.sentences.is_empty() && !step.files.is_empty()
+}
+
+fn everything_else(steps: &[GuideStep], view: &DetailView) -> Option<GuideStep> {
+    let named: BTreeSet<&str> = steps
+        .iter()
+        .flat_map(|step| step.files.iter().map(|file| file.path.as_str()))
+        .collect();
+    let files: Vec<GuideFile> = view
+        .files
+        .iter()
+        .filter(|file| !named.contains(file.path.as_str()))
+        .map(|file| GuideFile {
+            path: file.path.clone(),
+            start: 0,
+            end: 0,
+            remark: None,
+        })
+        .collect();
+    (!files.is_empty()).then(|| GuideStep {
+        title: "Everything else".into(),
+        sentences: vec!["The guide says nothing about these files. Look at them yourself.".into()],
+        files,
+    })
 }
 
 fn valid_text(text: &str, limit: usize) -> bool {
@@ -169,17 +194,22 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_line_range_outside_its_diff_hunk() {
-        let json = r#"{"steps":[{"title":"Read","sentences":["Follow the change."],"files":[{"path":"src/lib.rs","start":1,"end":10}]}]}"#;
+    fn a_line_range_outside_the_change_is_dropped_and_a_wide_one_is_cut() {
+        let json = r#"{"steps":[{"title":"Read","sentences":["Follow the change."],"files":[{"path":"src/lib.rs","start":1,"end":5}]}]}"#;
         assert!(checked_json(json, &view()).is_err());
+        let wide = json.replace("\"end\":5", "\"end\":900");
+        let guide = checked_json(&format!("Here it is:\n```json\n{wide}\n```"), &view())
+            .expect("a wide range in a fence");
+        assert_eq!(guide.steps[0].files[0].start, 10);
     }
 
     #[test]
-    fn rejects_more_than_eight_steps() {
+    fn keeps_the_first_eight_steps() {
         let step = r#"{"title":"Read","sentences":["Follow the change."],"files":[{"path":"src/lib.rs","start":10,"end":10}]}"#;
         let steps = std::iter::repeat_n(step, 9).collect::<Vec<_>>().join(",");
         let json = format!("{{\"steps\":[{steps}]}}");
-        assert!(checked_json(&json, &view()).is_err());
+        let guide = checked_json(&json, &view()).expect("a long guide");
+        assert_eq!(guide.steps.len(), STEPS_MAX);
     }
 
     #[test]
