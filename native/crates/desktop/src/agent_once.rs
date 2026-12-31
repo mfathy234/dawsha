@@ -1,7 +1,10 @@
 //! One read-only question to an agent, run without opening a window.
 
-use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// The agent and conversation used for one question.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +28,142 @@ pub struct Answer {
 
 /// The reason returned when the caller cancels a question.
 pub const CANCELLED: &str = "The question was cancelled.";
+
+pub(crate) struct ProcessOutput {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub status: ExitStatus,
+}
+
+pub(crate) fn run_process(
+    program: &str,
+    args: &[String],
+    folder: &Path,
+    claude_home: Option<&str>,
+    input: Option<Vec<u8>>,
+    limit: Duration,
+    cancel: Option<&AtomicBool>,
+    stdout_limit: u64,
+    stderr_limit: u64,
+) -> Result<ProcessOutput, String> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(folder)
+        .envs(std::env::vars_os().filter(|(key, _)| !key.to_string_lossy().starts_with("DAWSHA_")))
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(home) = claude_home {
+        command.env("CLAUDE_CONFIG_DIR", Path::new(home).join(".claude"));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|_| "The agent could not start.".to_string())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Agent output was unavailable.".to_string())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "Agent error output was unavailable.".to_string())?;
+    let out_reader = std::thread::spawn(move || read_process_output(stdout, stdout_limit));
+    let err_reader = std::thread::spawn(move || read_process_output(stderr, stderr_limit));
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
+    let status = wait_process(&mut child, limit, cancel)?;
+    let stdout = out_reader
+        .join()
+        .map_err(|_| "Agent output could not be read.".to_string())?
+        .map_err(|_| "Agent output exceeded its limit or could not be read.".to_string())?;
+    let stderr = err_reader
+        .join()
+        .map_err(|_| "Agent error output could not be read.".to_string())?
+        .map_err(|_| "Agent error output exceeded its limit or could not be read.".to_string())?;
+    Ok(ProcessOutput {
+        stdout,
+        stderr,
+        status,
+    })
+}
+
+fn wait_process(
+    child: &mut Child,
+    limit: Duration,
+    cancel: Option<&AtomicBool>,
+) -> Result<ExitStatus, String> {
+    let started = Instant::now();
+    loop {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            end_tree(child);
+            return Err(CANCELLED.into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) => {
+                end_tree(child);
+                return Err("It took too long and was stopped.".into());
+            }
+            Err(_) => {
+                end_tree(child);
+                return Err("The agent stopped without an answer.".into());
+            }
+        }
+    }
+}
+
+fn read_process_output(reader: impl Read, limit: u64) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "output limit exceeded",
+        ));
+    }
+    Ok(bytes)
+}
+
+fn end_tree(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let killer = Command::new("taskkill")
+            .args(["/pid", &child.id().to_string(), "/t", "/f"])
+            .creation_flags(0x0800_0000)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        if let Ok(mut killer) = killer {
+            let started = Instant::now();
+            while matches!(killer.try_wait(), Ok(None))
+                && started.elapsed() < Duration::from_secs(5)
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+    let _ = child.kill();
+    let _ = child.try_wait();
+}
 
 /// Asks one question and waits for the agent to finish.
 pub fn ask(_question: &Question, _cancel: &AtomicBool) -> Result<Answer, String> {

@@ -7,7 +7,6 @@ use crate::pane::Kind;
 use serde_json::Value;
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 const CODEX_CHECK_LIMIT: Duration = Duration::from_secs(10);
@@ -252,100 +251,24 @@ fn run_codex_list(
     home: &Path,
     limit: Duration,
 ) -> Result<String, String> {
-    let mut command = Command::new(program);
-    command
-        .args(args)
-        .current_dir(home)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    let mut child = command
-        .spawn()
-        .map_err(|_| "Codex could not check its MCP servers.".to_string())?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "Codex output was unavailable.".to_string())?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or_else(|| "Codex output was unavailable.".to_string())?;
-    let out_reader = std::thread::spawn(move || read_process_output(stdout));
-    let err_reader = std::thread::spawn(move || read_process_output(stderr));
-    let status = wait_codex_list(&mut child, limit)?;
-    let output = out_reader
-        .join()
-        .map_err(|_| "Codex output could not be read.".to_string())?
-        .map_err(|_| "Codex output could not be read.".to_string())?;
-    err_reader
-        .join()
-        .map_err(|_| "Codex error output could not be read.".to_string())?
-        .map_err(|_| "Codex error output could not be read.".to_string())?;
-    if !status.success() {
+    let output = crate::agent_once::run_process(
+        program,
+        args,
+        home,
+        None,
+        None,
+        limit,
+        None,
+        MAX_CODEX_OUTPUT / 2,
+        MAX_CODEX_OUTPUT / 2,
+    )
+    .map_err(|_| "Codex MCP checks could not finish.".to_string())?;
+    if !output.status.success() {
+        let _stderr = output.stderr;
         return Err("Codex could not list its MCP servers.".into());
     }
-    String::from_utf8(output).map_err(|_| "Codex returned an unreadable MCP server list.".into())
-}
-
-fn wait_codex_list(child: &mut Child, limit: Duration) -> Result<ExitStatus, String> {
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
-            Ok(None) => {
-                end_tree(child);
-                return Err("Codex MCP checks took longer than 10 seconds.".into());
-            }
-            Err(_) => {
-                end_tree(child);
-                return Err("Codex MCP checks could not finish.".into());
-            }
-        }
-    }
-}
-
-fn read_process_output(reader: impl Read) -> std::io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    reader
-        .take(MAX_CODEX_OUTPUT / 2 + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_CODEX_OUTPUT / 2 {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "Codex output exceeded the limit.",
-        ));
-    }
-    Ok(bytes)
-}
-
-fn end_tree(child: &mut Child) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let killer = Command::new("taskkill")
-            .args(["/pid", &child.id().to_string(), "/t", "/f"])
-            .creation_flags(0x0800_0000)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        if let Ok(mut killer) = killer {
-            let started = Instant::now();
-            while matches!(killer.try_wait(), Ok(None))
-                && started.elapsed() < Duration::from_secs(5)
-            {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-        }
-    }
-    let _ = child.kill();
-    let _ = child.try_wait();
+    String::from_utf8(output.stdout)
+        .map_err(|_| "Codex returned an unreadable MCP server list.".into())
 }
 
 /// Finds the earliest Codex fork from a source that began after this copy was launched.
