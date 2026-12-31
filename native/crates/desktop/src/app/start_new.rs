@@ -5,7 +5,9 @@ use super::{change_settings, App, Msg, LAUNCHERS};
 use crate::frame::project::Project;
 use crate::pane::Kind;
 use dawsha_core::local_path::is_local;
+use dawsha_models::Model;
 use iced::keyboard::{key::Named, Key, Modifiers};
+use iced::widget::text_editor;
 use iced::widget::Id;
 use iced::Task;
 use std::path::Path;
@@ -15,7 +17,7 @@ pub const SEARCH_ID: &str = "start-filter";
 pub const AGENTS: [Kind; 3] = [Kind::Claude, Kind::Codex, Kind::Antigravity];
 
 /// The open dialog.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct NewDialog {
     pub query: String,
     pub selected: usize,
@@ -29,6 +31,57 @@ pub struct NewDialog {
     /// The local files a new worktree of a project would not get, by project id.
     pub suggestion: Option<(String, Vec<String>)>,
     pub problem: Option<String>,
+    /// Whether the selected project's shared-task form is shown.
+    pub race_form: bool,
+    /// Shared task text, kept only while this dialog is open.
+    pub race_task: text_editor::Content,
+    /// The requested agent and optional model for each copy.
+    pub race_agents: Vec<RaceAgentDraft>,
+    /// The open agent or model menu.
+    pub race_menu: Option<(usize, bool)>,
+    /// Whether worktree creation is running.
+    pub race_busy: bool,
+    /// Error shown when no copy could be made.
+    pub race_error: Option<String>,
+    /// Git check for the selected project, keyed by project id.
+    pub race_repo: Option<(String, bool)>,
+}
+
+impl Default for NewDialog {
+    fn default() -> Self {
+        Self {
+            query: String::new(),
+            selected: 0,
+            agents: Vec::new(),
+            chat: None,
+            worktree: false,
+            account: None,
+            suggestion: None,
+            problem: None,
+            race_form: false,
+            race_task: text_editor::Content::new(),
+            race_agents: vec![RaceAgentDraft::default(), RaceAgentDraft::default()],
+            race_menu: None,
+            race_busy: false,
+            race_error: None,
+            race_repo: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RaceAgentDraft {
+    pub kind: Kind,
+    pub model: Option<Model>,
+}
+
+impl Default for RaceAgentDraft {
+    fn default() -> Self {
+        Self {
+            kind: Kind::Claude,
+            model: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +103,15 @@ pub enum NewMsg {
     Inspected(String, Vec<String>),
     SaveSuggestion,
     DismissSuggestion,
+    RaceForm(bool),
+    RaceTask(text_editor::Action),
+    RaceAdd,
+    RaceRemove(usize),
+    RaceMenu(Option<(usize, bool)>),
+    RaceAgent(usize, Kind),
+    RaceModel(usize, Option<Model>),
+    RaceStart,
+    RaceRepo(String, bool),
 }
 
 fn send(message: NewMsg) -> Msg {
@@ -187,7 +249,21 @@ fn open(app: &mut App) -> Task<Msg> {
         iced::widget::operation::focus(Id::new(SEARCH_ID)),
         check_agents(app),
         inspect(app),
+        probe_race_repo(app),
+        super::chat_box::read_models(app),
     ])
+}
+
+fn probe_race_repo(app: &mut App) -> Task<Msg> {
+    let Some((project, _)) = selected(app) else {
+        return Task::none();
+    };
+    let folder = project.folder;
+    let id = project.id;
+    crate::work::perform(
+        async move { dawsha_git::repo_root(&folder).is_some() },
+        move |found| send(NewMsg::RaceRepo(id.clone(), found)),
+    )
 }
 
 fn start(app: &mut App, at: usize) -> Task<Msg> {
@@ -252,7 +328,8 @@ pub(super) fn update(app: &mut App, message: NewMsg) -> Task<Msg> {
                 dialog.query = query;
                 dialog.selected = 0;
             }
-            return inspect(app);
+            let found = inspect(app);
+            return Task::batch([found, probe_race_repo(app)]);
         }
         NewMsg::Hover(at) => {
             if let Some(dialog) = app.start.new.as_mut() {
@@ -262,7 +339,8 @@ pub(super) fn update(app: &mut App, message: NewMsg) -> Task<Msg> {
                 dialog.selected = at;
                 dialog.chat = None;
             }
-            return inspect(app);
+            let found = inspect(app);
+            return Task::batch([found, probe_race_repo(app)]);
         }
         NewMsg::Agent(kind) => {
             if let Some((project, _)) = selected(app) {
@@ -366,6 +444,70 @@ pub(super) fn update(app: &mut App, message: NewMsg) -> Task<Msg> {
                 dialog.suggestion = Some((id.clone(), Vec::new()));
             }
             answered(app, &id);
+        }
+        NewMsg::RaceForm(show) => {
+            if let Some(dialog) = app.start.new.as_mut() {
+                dialog.race_form = show;
+                dialog.race_menu = None;
+            }
+        }
+        NewMsg::RaceTask(action) => {
+            if let Some(dialog) = app.start.new.as_mut() {
+                dialog.race_task.perform(action);
+                dialog.race_error = None;
+            }
+        }
+        NewMsg::RaceAdd => {
+            if let Some(dialog) = app.start.new.as_mut() {
+                if dialog.race_agents.len() < 3 {
+                    dialog.race_agents.push(RaceAgentDraft::default());
+                }
+            }
+        }
+        NewMsg::RaceRemove(at) => {
+            if let Some(dialog) = app.start.new.as_mut() {
+                if dialog.race_agents.len() > 2 && at < dialog.race_agents.len() {
+                    dialog.race_agents.remove(at);
+                }
+            }
+        }
+        NewMsg::RaceMenu(menu) => {
+            if let Some(dialog) = app.start.new.as_mut() {
+                dialog.race_menu = menu;
+            }
+        }
+        NewMsg::RaceAgent(at, kind) => {
+            if let Some(slot) = app
+                .start
+                .new
+                .as_mut()
+                .and_then(|d| d.race_agents.get_mut(at))
+            {
+                slot.kind = kind;
+                slot.model = None;
+            }
+            if let Some(dialog) = app.start.new.as_mut() {
+                dialog.race_menu = None;
+            }
+        }
+        NewMsg::RaceModel(at, model) => {
+            if let Some(slot) = app
+                .start
+                .new
+                .as_mut()
+                .and_then(|d| d.race_agents.get_mut(at))
+            {
+                slot.model = model;
+            }
+            if let Some(dialog) = app.start.new.as_mut() {
+                dialog.race_menu = None;
+            }
+        }
+        NewMsg::RaceStart => return super::race::start_from_new(app),
+        NewMsg::RaceRepo(id, found) => {
+            if let Some(dialog) = app.start.new.as_mut() {
+                dialog.race_repo = Some((id, found));
+            }
         }
     }
     Task::none()

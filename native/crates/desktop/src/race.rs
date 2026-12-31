@@ -3,13 +3,16 @@
 use crate::worktree_launch::{create_worktree, short_id};
 use crate::worktree_picker::branch_name_problem;
 use dawsha_git::run_git;
-use dawsha_workspace::{remove_worktree_safely, SafeRemoveRequest, SessionStart, SessionWorktree};
+use dawsha_workspace::{SessionStart, SessionWorktree};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(15);
+
+mod cleanup;
+pub use cleanup::{cleanup_rows, remove_others, CleanupRow};
 
 /// A saved race and the commit shared by all of its worktrees.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,9 +29,13 @@ pub struct RaceRecord {
 pub struct RaceEntry {
     pub agent: String,
     pub kind: crate::pane::Kind,
+    #[serde(default)]
+    pub model: Option<String>,
     pub branch: String,
     pub folder: String,
     pub state: RaceState,
+    #[serde(default)]
+    pub worked: bool,
     pub failure: Option<String>,
     pub kept: bool,
     pub files_changed: Vec<String>,
@@ -53,12 +60,14 @@ pub enum RaceState {
 pub struct AgentSlot {
     pub name: String,
     pub kind: crate::pane::Kind,
+    pub model: Option<String>,
 }
 
 /// A launch request for a future caller to pass to the existing launcher.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RaceLaunchRequest {
     pub kind: crate::pane::Kind,
+    pub model: Option<String>,
     pub folder: String,
     pub task: String,
 }
@@ -93,17 +102,10 @@ pub fn launch_request(record: &RaceRecord, index: usize) -> Result<RaceLaunchReq
     }
     Ok(RaceLaunchRequest {
         kind: entry.kind,
+        model: entry.model.clone(),
         folder: entry.folder.clone(),
         task: record.task.clone(),
     })
-}
-
-/// A cleanup row reports the folder and the guarded result of a dry run.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CleanupRow {
-    pub folder: String,
-    pub safe: bool,
-    pub reason: Option<String>,
 }
 
 /// A record file stored in Dawsha's native data folder.
@@ -247,9 +249,11 @@ pub fn create_saved_race(
             .map(|(slot, (_, folder, branch))| RaceEntry {
                 agent: slot.name.clone(),
                 kind: slot.kind,
+                model: slot.model.clone(),
                 branch: branch.clone(),
                 folder: folder.clone(),
                 state: RaceState::Starting,
+                worked: false,
                 failure: None,
                 kept: false,
                 files_changed: Vec::new(),
@@ -330,9 +334,11 @@ fn failed(slot: &AgentSlot, branch: String, reason: &str) -> RaceEntry {
     RaceEntry {
         agent: slot.name.clone(),
         kind: slot.kind,
+        model: slot.model.clone(),
         branch,
         folder: String::new(),
         state: RaceState::Failed,
+        worked: false,
         failure: Some(reason.to_string()),
         kept: false,
         files_changed: Vec::new(),
@@ -355,9 +361,11 @@ fn entry(slot: &AgentSlot, tree: SessionWorktree) -> RaceEntry {
     RaceEntry {
         agent: slot.name.clone(),
         kind: slot.kind,
+        model: slot.model.clone(),
         branch: tree.branch,
         folder: tree.path,
         state: RaceState::Starting,
+        worked: false,
         failure: None,
         kept: false,
         files_changed: Vec::new(),
@@ -538,95 +546,6 @@ fn read_untracked(path: &Path) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(bytes))
 }
 
-/// Checks every candidate for dirty or unpushed work without removing anything.
-pub fn cleanup_rows(
-    repo: &str,
-    entries: &[RaceEntry],
-    open_folders: &[String],
-) -> Result<Vec<CleanupRow>, String> {
-    if !entries.iter().any(|entry| entry.kept) {
-        return Err("Keep one result before cleaning up the other folders.".into());
-    }
-    Ok(entries
-        .iter()
-        .filter(|entry| !entry.kept && !entry.folder.is_empty())
-        .map(|entry| {
-            if open_folders
-                .iter()
-                .any(|folder| same_folder(folder, &entry.folder))
-            {
-                return CleanupRow {
-                    folder: entry.folder.clone(),
-                    safe: false,
-                    reason: Some("This folder has an open session.".into()),
-                };
-            }
-            if !local_folder(repo) || !local_folder(&entry.folder) {
-                return CleanupRow {
-                    folder: entry.folder.clone(),
-                    safe: false,
-                    reason: Some(
-                        "The project or worktree folder is not local or cannot be opened.".into(),
-                    ),
-                };
-            }
-            let head = match run_git(&entry_path(entry), &["rev-parse", "HEAD"], GIT_TIMEOUT) {
-                Ok(output) if output.status.success() => {
-                    String::from_utf8_lossy(&output.stdout).trim().to_string()
-                }
-                _ => {
-                    return CleanupRow {
-                        folder: entry.folder.clone(),
-                        safe: false,
-                        reason: Some("Could not check which branch this folder uses.".into()),
-                    }
-                }
-            };
-            if !valid_commit(&head) {
-                return CleanupRow {
-                    folder: entry.folder.clone(),
-                    safe: false,
-                    reason: Some("Could not check which branch this folder uses.".into()),
-                };
-            }
-            let request = SafeRemoveRequest {
-                repo: repo.to_string(),
-                path: entry.folder.clone(),
-                branch: entry.branch.clone(),
-                head_sha: Some(head),
-                strict: false,
-                dry_run: true,
-            };
-            match remove_worktree_safely(&request) {
-                Ok(()) => CleanupRow {
-                    folder: entry.folder.clone(),
-                    safe: true,
-                    reason: Some("Its branch stays.".into()),
-                },
-                Err(reason) => CleanupRow {
-                    folder: entry.folder.clone(),
-                    safe: false,
-                    reason: Some(reason),
-                },
-            }
-        })
-        .collect())
-}
-
-fn entry_path(entry: &RaceEntry) -> PathBuf {
-    PathBuf::from(&entry.folder)
-}
-
-fn same_folder(left: &str, right: &str) -> bool {
-    std::path::absolute(left)
-        .ok()
-        .zip(std::path::absolute(right).ok())
-        .is_some_and(|(left, right)| {
-            left.to_string_lossy()
-                .eq_ignore_ascii_case(&right.to_string_lossy())
-        })
-}
-
 /// Marks a chosen result without merging or changing any worktree.
 pub fn keep_one(record: &mut RaceRecord, index: usize) -> Result<(), String> {
     let Some(_) = record.entries.get(index) else {
@@ -697,16 +616,22 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_worktree_does_not_stop_later_slots() {
-        let failed_slot = AgentSlot {
+    fn two_worktrees_start_and_a_failed_third_keeps_its_reason() {
+        let first_slot = AgentSlot {
             name: "A".into(),
             kind: crate::pane::Kind::Claude,
+            model: None,
         };
         let good_slot = AgentSlot {
             name: "B".into(),
             kind: crate::pane::Kind::Codex,
+            model: None,
         };
-        let failed = failed(&failed_slot, "preset/task-a".into(), "setup failed");
+        let third_slot = AgentSlot {
+            name: "C".into(),
+            kind: crate::pane::Kind::Antigravity,
+            model: None,
+        };
         let good = entry(
             &good_slot,
             SessionWorktree {
@@ -715,20 +640,100 @@ mod tests {
                 warning: None,
             },
         );
-        assert_eq!(failed.state, RaceState::Failed);
-        assert_eq!(failed.failure.as_deref(), Some("setup failed"));
+        let also_good = entry(
+            &first_slot,
+            SessionWorktree {
+                path: "C:/safe/worktree-2".into(),
+                branch: "preset/task-c".into(),
+                warning: None,
+            },
+        );
+        let failed_third = failed(
+            &third_slot,
+            "preset/task-c".into(),
+            "copy could not be made",
+        );
         assert_eq!(good.state, RaceState::Starting);
+        assert_eq!(also_good.state, RaceState::Starting);
+        assert_eq!(
+            failed_third.failure.as_deref(),
+            Some("copy could not be made")
+        );
         assert_eq!(good.kind, crate::pane::Kind::Codex);
         let mut record = RaceRecord {
             id: "race".into(),
             task: "task".into(),
             repo: String::new(),
             start_commit: String::new(),
-            entries: vec![failed, good],
+            entries: vec![good, also_good, failed_third],
         };
         keep_one(&mut record, 0).expect("keep first result");
         keep_one(&mut record, 1).expect("keep second result");
         assert!(!record.entries[0].kept && record.entries[1].kept);
+        assert_eq!(
+            record.entries[2].failure.as_deref(),
+            Some("copy could not be made")
+        );
+    }
+
+    #[test]
+    fn cleanup_never_marks_an_open_session_folder_safe() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let folder = std::env::temp_dir().join(format!(
+            "dawsha-race-open-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        fs::create_dir_all(&folder).expect("temporary worktree folder");
+        let slot = AgentSlot {
+            name: "A".into(),
+            kind: crate::pane::Kind::Claude,
+            model: None,
+        };
+        let candidate = entry(
+            &slot,
+            SessionWorktree {
+                path: folder.to_string_lossy().into_owned(),
+                branch: "race/open".into(),
+                warning: None,
+            },
+        );
+        let kept = RaceEntry {
+            kept: true,
+            folder: String::new(),
+            ..candidate.clone()
+        };
+        let record = RaceRecord {
+            id: "race-open".into(),
+            task: "test cleanup".into(),
+            repo: folder.to_string_lossy().into_owned(),
+            start_commit: String::new(),
+            entries: vec![candidate, kept],
+        };
+        let opened = [folder.to_string_lossy().into_owned()];
+        let rows = cleanup_rows(
+            folder.to_str().expect("temp path"),
+            &record.entries,
+            &opened,
+        )
+        .expect("kept race can check cleanup");
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].safe);
+        assert_eq!(
+            rows[0].reason.as_deref(),
+            Some("This folder has an open session.")
+        );
+        let removed = remove_others(&record, &opened);
+        assert_eq!(
+            removed[0].reason.as_deref(),
+            Some("This folder has an open session.")
+        );
+        assert!(folder.is_dir());
+        fs::remove_dir_all(folder).expect("remove temporary worktree folder");
     }
 
     #[test]
@@ -771,9 +776,11 @@ mod tests {
         let entry = RaceEntry {
             agent: "A".into(),
             kind: crate::pane::Kind::Claude,
+            model: None,
             branch: "race/test".into(),
             folder: tree.to_string_lossy().into_owned(),
             state: RaceState::Finished,
+            worked: true,
             failure: None,
             kept: false,
             files_changed: Vec::new(),

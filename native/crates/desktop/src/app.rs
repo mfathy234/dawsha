@@ -149,6 +149,7 @@ mod prefs;
 pub mod project_care;
 pub mod project_icon_dialog;
 pub mod quiet;
+pub mod race;
 mod recordings;
 mod remote;
 pub mod resume_closed;
@@ -729,6 +730,8 @@ pub struct App {
     /// Whether the New session menu is open.
     pub show_new: bool,
     pub start: start_flow::StartState,
+    /// Saved shared-task runs and the current comparison target.
+    pub races: race::Races,
     /// The launcher Enter starts while the New session menu is open for the next agent.
     pub new_other: Option<usize>,
     /// The "Ask agent" question on its way to a session.
@@ -1337,6 +1340,8 @@ pub enum Msg {
     Start(usize),
     /// The New session and New chat dialogs, the first run and the tour.
     StartUi(start_flow::StartMsg),
+    /// Saved multi-agent task lifecycle.
+    Race(race::RaceMsg),
     /// The pane header's "…" menu.
     PaneMenu(pane_menu::PaneMenuMsg),
     Pages(page_bar::PagesMsg),
@@ -2409,6 +2414,7 @@ impl App {
             show_resume: false,
             show_new: false,
             start: Default::default(),
+            races: Default::default(),
             models: Default::default(),
             new_other: None,
             ask: AskState::default(),
@@ -3419,6 +3425,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MainMinimized(minimized) => return windows::minimized(app, minimized),
         Msg::Tick => {
             notes_history::tick(app);
+            race::refresh(app);
             if let Some(replay) = app.recording_replay.as_mut() {
                 replay.advance(std::time::Instant::now());
             }
@@ -4615,6 +4622,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             start(app, i)
         }
         Msg::StartUi(message) => return start_flow::update(app, message),
+        Msg::Race(message) => return race::update(app, message),
         Msg::StartClaude => {
             app.show_new = false;
             self::launch::start_kind(app, Kind::Claude);
