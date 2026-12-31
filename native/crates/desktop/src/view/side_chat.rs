@@ -35,6 +35,27 @@ pub(super) fn panel<'a>(app: &'a App, session: SessionId, look: &Look) -> Option
         ui::btn(look, Kind::Ghost, "×").on_press(Msg::SideChat(SideChatMsg::Close(session)))
     ]
     .spacing(ui::tokens::SP2);
+    let tools: Element<'a, Msg> = ui::btn(look, Kind::Primary, "Send")
+        .on_press(Msg::SideChat(SideChatMsg::Send(session)))
+        .into();
+    let composer = ui::composer(
+        look,
+        &side.draft,
+        iced::widget::Id::new(format!("side-chat-{}", session.0)),
+        "Ask on the side".into(),
+        true,
+        140.0,
+        move |action| Msg::SideChat(SideChatMsg::Edit(session, action)),
+        move |press| {
+            (matches!(
+                press.key,
+                iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)
+            ) && !press.modifiers.shift())
+            .then_some(Msg::SideChat(SideChatMsg::Send(session)))
+        },
+        tools,
+        false,
+    );
     let body = column![
         head,
         ui::t(
@@ -42,7 +63,8 @@ pub(super) fn panel<'a>(app: &'a App, session: SessionId, look: &Look) -> Option
             Role::Secondary,
             "A copy of this conversation. It reads files and changes nothing. It uses your limits."
         ),
-        scrollable(turns).height(Length::Fill)
+        scrollable(turns).height(Length::Fill),
+        composer
     ]
     .spacing(ui::tokens::SP2);
     Some(
