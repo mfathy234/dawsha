@@ -47,8 +47,11 @@ pub(super) fn bar<'a>(
     let mut line = row![picker]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
+    if let Some(info) = doc.and_then(|doc| doc.redis.as_ref()) {
+        line = line.push(ui::chip(look, ui::Tone::Muted, info.kind.name()).size(ui::ChipSize::Sm));
+    }
     let table = doc.filter(|doc| matches!(doc.kind, DocKind::Table { .. }));
-    if let Some(doc) = table {
+    if let Some(doc) = table.filter(|_| app.db.engine() != "redis") {
         let mode = |label: &str, mode: Mode| {
             ui::segment(label, doc.mode == mode, act(GridMsg::Mode(mode)))
         };
@@ -148,7 +151,7 @@ pub(super) fn stale<'a>(look: &Look, agent: &str) -> Element<'a, Msg> {
 }
 
 /// The row filter and Add row, on the line under the bar.
-fn second_bar<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
+fn second_bar<'a>(look: &Look, app: &App, doc: &'a Doc) -> Element<'a, Msg> {
     let filter = ui::field(look, "Filter rows", doc.grid.filter.as_str())
         .search()
         .compact()
@@ -156,12 +159,14 @@ fn second_bar<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
     let mut line = row![container(filter).width(Length::Fill)]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
-    if doc.edits.is_some() {
+    if doc.edits.as_ref().is_some_and(|edits| edits.adds_rows()) {
         line = line.push(
             ui::btn(look, Kind::Default, "Add row")
                 .size(Size::Sm)
                 .on_press(act(GridMsg::AddRow)),
         );
+    } else if app.db.read_only() && doc.notice.is_none() {
+        line = line.push(super::table::read_only_button(look));
     }
     line.into()
 }
@@ -170,7 +175,7 @@ fn second_bar<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
 pub(super) fn table<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
     let mut body = column![].spacing(ui::tokens::SP2);
     if doc.mode == Mode::Data {
-        body = body.push(second_bar(look, doc));
+        body = body.push(second_bar(look, app, doc));
     }
     if let Some(notice) = &doc.notice {
         body = body.push(ui::callout(

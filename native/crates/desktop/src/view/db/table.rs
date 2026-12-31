@@ -91,23 +91,35 @@ fn bar_area<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
 }
 
 fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc, narrow: bool) -> Element<'a, Msg> {
-    let modes = ui::segmented(
-        look,
-        ui::SegStyle::Quiet,
-        true,
-        vec![
-            ui::segment(
-                "Data",
-                doc.mode == Mode::Data,
-                act(GridMsg::Mode(Mode::Data)),
-            ),
-            ui::segment(
-                "Columns",
-                doc.mode == Mode::Columns,
-                act(GridMsg::Mode(Mode::Columns)),
-            ),
-        ],
-    );
+    let modes: Element<'a, Msg> = if app.db.engine() == "redis" {
+        doc.redis.as_ref().map_or_else(
+            || Space::new().into(),
+            |info| {
+                ui::chip(look, ui::Tone::Muted, info.kind.name())
+                    .size(ui::ChipSize::Sm)
+                    .into()
+            },
+        )
+    } else {
+        ui::segmented(
+            look,
+            ui::SegStyle::Quiet,
+            true,
+            vec![
+                ui::segment(
+                    "Data",
+                    doc.mode == Mode::Data,
+                    act(GridMsg::Mode(Mode::Data)),
+                ),
+                ui::segment(
+                    "Columns",
+                    doc.mode == Mode::Columns,
+                    act(GridMsg::Mode(Mode::Columns)),
+                ),
+            ],
+        )
+        .into()
+    };
     let filter = container(
         container(
             ui::field(look, "Filter rows", doc.grid.filter.as_str())
@@ -138,12 +150,14 @@ fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc, narrow: bool) -> Element<'a,
     ]
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
-    if doc.edits.is_some() {
+    if doc.edits.as_ref().is_some_and(|edits| edits.adds_rows()) {
         line = line.push(
             ui::btn(look, Kind::Default, "Add row")
                 .size(Size::Sm)
                 .on_press(act(GridMsg::AddRow)),
         );
+    } else if app.db.read_only() && doc.notice.is_none() {
+        line = line.push(read_only_button(look));
     }
     let query = db(DbMsg::QueryTable);
     let export = doc
@@ -187,6 +201,17 @@ fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc, narrow: bool) -> Element<'a,
         .into()
 }
 
+pub(super) fn read_only_button<'a>(look: &Look) -> Element<'a, Msg> {
+    ui::tip_on(
+        look,
+        ui::btn(look, Kind::Ghost, "Read only")
+            .size(Size::Sm)
+            .icon(icons::LOCK)
+            .on_press(db(DbMsg::ReadOnly(false))),
+        "This connection is read only. Press to allow changes.",
+    )
+}
+
 pub(super) fn changes<'a>(
     look: &Look,
     app: &'a App,
@@ -220,7 +245,12 @@ pub(super) fn changes<'a>(
         return body;
     }
     let summary = doc.edits.as_ref().map_or_else(String::new, |e| e.summary());
-    let (look_at, saving, show_sql) = (*look, doc.saving, app.db.show_sql);
+    let (look_at, saving, show_sql, redis) = (
+        *look,
+        doc.saving,
+        app.db.show_sql,
+        app.db.engine() == "redis",
+    );
     body = body.push(pending(
         look,
         responsive(move |size| {
@@ -228,7 +258,7 @@ pub(super) fn changes<'a>(
                 &look_at,
                 count,
                 summary.clone(),
-                (saving, show_sql),
+                (saving, show_sql, redis),
                 size.width,
             )
         })
@@ -261,7 +291,7 @@ fn pending_bar<'a>(
     look: &Look,
     count: usize,
     summary: String,
-    (saving, show_sql): (bool, bool),
+    (saving, show_sql, redis): (bool, bool, bool),
     width: f32,
 ) -> Element<'a, Msg> {
     let noun = if count == 1 { "change" } else { "changes" };
@@ -284,7 +314,12 @@ fn pending_bar<'a>(
     ]
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
-    let check = ui::check(look, "Show SQL", show_sql, |on| act(GridMsg::ShowSql(on)));
+    let check = ui::check(
+        look,
+        if redis { "Show commands" } else { "Show SQL" },
+        show_sql,
+        |on| act(GridMsg::ShowSql(on)),
+    );
     let discard: Element<'a, Msg> = ui::btn(look, Kind::Ghost, "Discard")
         .size(Size::Sm)
         .on_press_maybe((!saving).then_some(act(GridMsg::Discard)))

@@ -190,14 +190,34 @@ fn action<'a>(look: &Look, doc: &Doc, row: usize) -> Element<'a, Msg> {
             .on_press(act(GridMsg::Undo(row)))
             .into()
     } else if state.hover || doc.grid.picked.is_some_and(|(at, _)| at == row) {
-        ui::icon_btn(
-            look,
-            icons::TRASH,
-            "Delete row",
-            IconSize::Sm,
-            false,
-            Some(act(GridMsg::AskDelete(row))),
-        )
+        let mut buttons = Row::new().spacing(0);
+        if let Some(edits) = doc.edits.as_ref() {
+            let first = doc.result.as_ref().and_then(|result| {
+                (0..result.columns.len())
+                    .find(|column| edits.blocked(doc.rows(), row, *column).is_none())
+            });
+            if let Some(column) = first {
+                buttons = buttons.push(ui::icon_btn(
+                    look,
+                    icons::PENCIL,
+                    "Edit row",
+                    IconSize::Sm,
+                    false,
+                    Some(act(GridMsg::Edit(row, column))),
+                ));
+            }
+            if edits.deletes_rows() {
+                buttons = buttons.push(ui::icon_btn(
+                    look,
+                    icons::TRASH,
+                    "Delete row",
+                    IconSize::Sm,
+                    false,
+                    Some(act(GridMsg::AskDelete(row))),
+                ));
+            }
+        }
+        buttons.into()
     } else {
         Space::new().into()
     };
@@ -208,7 +228,8 @@ fn action<'a>(look: &Look, doc: &Doc, row: usize) -> Element<'a, Msg> {
 }
 
 fn line<'a>(look: &Look, doc: &'a Doc, row: usize) -> Element<'a, Msg> {
-    let editable = doc.edits.is_some();
+    let editable = doc.edits.is_some()
+        || (doc.read_only && doc.info.as_ref().is_some_and(|info| !info.key.is_empty()));
     let editing = doc.grid.editing.as_ref().filter(|c| c.row == row);
     let cells = doc
         .grid
