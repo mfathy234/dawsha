@@ -83,12 +83,12 @@ fn validate_request<'a>(
     request: &'a SideChatRequest,
     codex_mcp_off: Option<&CodexMcpOff>,
 ) -> Result<&'a str, String> {
-    let Some(id) = request.session_id.as_deref() else {
-        return Err("This conversation has no session id yet.".into());
-    };
     if !request.begun {
-        return Err("This conversation has not started yet.".into());
+        return Err("This session has not started yet.".into());
     }
+    let Some(id) = request.session_id.as_deref() else {
+        return Err("This session has not started yet.".into());
+    };
     if !valid_session_id(id) {
         return Err("This conversation id is not valid.".into());
     }
@@ -100,8 +100,8 @@ fn validate_request<'a>(
         return Err("The conversation folder is not a local folder that is still there.".into());
     }
     match request.kind {
-        Kind::Antigravity => return Err("Antigravity cannot open a copy of a conversation.".into()),
-        Kind::Shell => return Err("A shell does not have a conversation to copy.".into()),
+        Kind::Antigravity => return Err("Antigravity cannot copy a conversation.".into()),
+        Kind::Shell => return Err("A shell has no conversation.".into()),
         Kind::Codex if codex_mcp_off.is_none() => {
             return Err("Codex MCP servers must be checked before opening a side chat.".into());
         }
@@ -266,6 +266,36 @@ mod tests {
         assert!(command(&request, Some("codex.exe"), &search(), None).is_err());
         assert!(!valid_session_id("../bad"));
         assert_eq!(add_to_session_text("  answer  "), "answer");
+    }
+
+    #[test]
+    fn explains_sessions_that_cannot_open_a_side_chat() {
+        let base = SideChatRequest {
+            kind: Kind::Claude,
+            session_id: None,
+            begun: false,
+            folder: std::env::temp_dir().to_string_lossy().into_owned(),
+            model: None,
+        };
+        assert_eq!(
+            validate_request(&base, None).expect_err("not started"),
+            "This session has not started yet."
+        );
+        for (kind, reason) in [
+            (Kind::Antigravity, "Antigravity cannot copy a conversation."),
+            (Kind::Shell, "A shell has no conversation."),
+        ] {
+            let request = SideChatRequest {
+                kind,
+                session_id: Some("12345678-1234-1234-1234-123456789abc".into()),
+                begun: true,
+                ..base.clone()
+            };
+            assert_eq!(
+                validate_request(&request, None).expect_err("unsupported kind"),
+                reason
+            );
+        }
     }
 
     #[test]
