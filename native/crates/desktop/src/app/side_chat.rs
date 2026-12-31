@@ -37,10 +37,25 @@ impl Side {
     }
 }
 
-#[derive(Default)]
 pub struct SideChats {
     pub open: HashMap<SessionId, Side>,
     pub markers: Vec<CopyMarker>,
+}
+
+impl Default for SideChats {
+    fn default() -> Self {
+        let markers = match crate::side_chat::load_markers(&crate::side_chat::marker_path()) {
+            Ok(markers) => markers,
+            Err(error) => {
+                tracing::warn!(%error, "could not load side chat copy markers");
+                Vec::new()
+            }
+        };
+        Self {
+            open: HashMap::new(),
+            markers,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
