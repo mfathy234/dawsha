@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="site/assets/logo.svg" width="96" height="96" alt="Dawsha logo: the Arabic letter dal as a terminal prompt with a glowing cursor">
+  <img src="site/assets/logo.svg" width="96" height="96" alt="Dawsha logo: a bar and a terminal prompt that form a D, with a glowing cursor">
 </p>
 
 <h1 align="center">Dawsha</h1>
