@@ -11,6 +11,7 @@ use crate::app::{App, Msg, PaneGitStatus, LAUNCHERS};
 use crate::care::Tag;
 use crate::frame::model::{status_line, State};
 use crate::frame::project::{Project, Sort};
+use crate::frame::rows::Row;
 use crate::theme::Palette;
 use crate::ui::{self, icons, Anchor, Ink, Lead, Look, Role};
 use iced::widget::{column, container, row};
@@ -67,7 +68,16 @@ fn popup<'a>(app: &'a App, look: &Look, menu: &Menu) -> Element<'a, Msg> {
             session_items(app, look, &data, *id),
         ),
         Menu::Pane(id, right, top) => {
-            return super::super::pane_menu::popup(app, look, menu, *id, (*right, *top));
+            let at = app.panes.iter().position(|p| p.snapshot.session.0 == *id);
+            let extras = |i| super::super::pane_menu_extras(app, i);
+            let list = at.map(|i| crate::app::pane_menu::rows(app, i, extras(i)));
+            let list = list.unwrap_or_default();
+            return super::super::pane_menu::popup(app, look, menu, list, (*right, *top));
+        }
+        Menu::Start(launcher, project) => {
+            let list = crate::app::pane_menu::start_rows(app, *launcher);
+            let spot = start_spot(app, &data, project.as_deref());
+            return super::super::pane_menu::popup(app, look, menu, list, spot);
         }
         Menu::Flyout(id, top) => (
             app.sidebar_width() + ui::tokens::SP1,
@@ -81,6 +91,31 @@ fn popup<'a>(app: &'a App, look: &Look, menu: &Menu) -> Element<'a, Msg> {
     let top = top.min(app.window.height - tall - ui::tokens::SP2).max(0.0);
     let close = Msg::Sidebar(SidebarMsg::Menu(menu.clone()));
     ui::popup_layer(ui::menu(look, width, items), Anchor::At(x, top), close)
+}
+
+/// The right edge and top of the accounts a new session can start on: under the project's row when that is in sight, else
+/// where the New session menu was.
+fn start_spot(app: &App, data: &Data, project: Option<&str>) -> (f32, f32) {
+    use super::super::pane_menu::WIDTH;
+    let row = project.and_then(|id| {
+        let is = |row: &Row| matches!(row, Row::Project { id: of, .. } if of == id);
+        data.rows.iter().position(is)
+    });
+    let top = row.map(|at| super::menu_top(app, &data.rows, at, app.sidebar.scroll));
+    let shown = |top: &f32| *top > super::list_top(app) && *top < app.window.height;
+    match top.filter(shown) {
+        Some(top) if !app.sidebar_folded() && !app.show_settings => (ui::tokens::SP6 + WIDTH, top),
+        _ => match super::super::menus::new_anchor(app) {
+            Anchor::At(x, y) => (x + WIDTH, y),
+            _ => {
+                let inset = ui::tokens::SP4 + app.caption_room();
+                (
+                    app.window.width - inset,
+                    ui::tokens::TOP_BAR - ui::tokens::SP1,
+                )
+            }
+        },
+    }
 }
 
 fn item<'a>(look: &Look, label: impl Into<String>, press: Option<Msg>) -> Element<'a, Msg> {

@@ -4,6 +4,7 @@
 use super::pane_words::{branch_of, git_line, note};
 use super::{clash, home_marks, pr_watch};
 use crate::app::carry::{CarryMsg, Thing};
+use crate::app::pane_menu::{PaneMenuMsg, Sub};
 use crate::app::sidebar::{pane_state, Menu, SidebarMsg};
 use crate::app::tabs::TabsMsg;
 use crate::app::{App, Layout, Msg};
@@ -26,6 +27,8 @@ const CHIP_ICON: f32 = 18.0;
 const EDGES: f32 = 18.0;
 /// The least room worth showing a cut agent name in.
 const AGENT_ROOM: f32 = 28.0;
+/// The room a session's title keeps before its account's name takes any.
+const TITLE_ROOM: f32 = 96.0;
 /// Under this width the to-do and expand buttons are in the pane's menu instead.
 const FOLDS_UNDER: f32 = 520.0;
 
@@ -45,8 +48,6 @@ struct Fit {
     origin: bool,
     /// The project's name.
     project: bool,
-    /// The account's name; without it a dot in its colour.
-    account: bool,
 }
 
 fn fit(width: f32, agent: bool, maximized: bool) -> Fit {
@@ -63,7 +64,6 @@ fn fit(width: f32, agent: bool, maximized: bool) -> Fit {
         fresh: width > 720.0,
         origin: width > 560.0,
         project: width > 520.0,
-        account: width >= 440.0,
     }
 }
 
@@ -145,7 +145,8 @@ pub(super) fn pane_header<'a>(
     // One session under the tabs: its tab has the mark, the name and the close button.
     let maximized = crate::app::sessions::single(app.layout);
     let fit = fit(rect.width, pane.kind.agent().is_some(), maximized);
-    let mut used = EDGES + ICON_XL + SP2;
+    // The gaps after the mark and after the title.
+    let mut used = EDGES + ICON_XL + 2.0 * SP2;
     let mut trailing: Vec<Element<'a, Msg>> = Vec::new();
     let mut add = |element: Element<'a, Msg>, width: f32, used: &mut f32| {
         trailing.push(element);
@@ -183,9 +184,13 @@ pub(super) fn pane_header<'a>(
         );
         add(chip, chip_width(words), &mut used);
     }
-    if let Some((badge, width)) = super::own_account::badge(app, &look, pane, fit.account) {
-        add(badge, width, &mut used);
-    }
+    // The account's list hangs from its name, so the name waits until what stands right of it is known.
+    let before_account = used;
+    let account_at = trailing.len();
+    let mut add = |element: Element<'a, Msg>, width: f32, used: &mut f32| {
+        trailing.push(element);
+        *used += width + SP2;
+    };
     let noted = note(pane, fit.long_note);
     // An ended pane's note already says so, and its header has no room to say it twice.
     let told = pane.ended() && noted.is_some();
@@ -312,11 +317,6 @@ pub(super) fn pane_header<'a>(
         );
     }
 
-    if maximized {
-        let room = (rect.width - used).max(0.0);
-        let lead = under_tab(app, pane, i, &look, room, fit);
-        return carried(app, i, session, ui::pane_header(quiet, lead, trailing));
-    }
     let title = if quiet {
         app.shown_name(pane).into_owned()
     } else {
@@ -326,6 +326,24 @@ pub(super) fn pane_header<'a>(
             app.shown_name(pane)
         )
     };
+    let kept = ui::text_width(&title, Role::Name, None).min(TITLE_ROOM);
+    let account_room = rect.width - used - kept;
+    // The list's left edge stands under the name's.
+    let after_account = right + BUTTON + SP2 - (used - before_account);
+    let list = |width: f32| {
+        let list_right = after_account - width + super::pane_menu::WIDTH;
+        Msg::PaneMenu(PaneMenuMsg::List(Sub::Account, session, list_right, top))
+    };
+    if let Some((name, width)) = super::own_account::badge(app, &look, pane, account_room, list) {
+        trailing.insert(account_at, name);
+        used += width + SP2;
+    }
+
+    if maximized {
+        let room = (rect.width - used).max(0.0);
+        let lead = under_tab(app, pane, i, &look, room, fit);
+        return carried(app, i, session, ui::pane_header(quiet, lead, trailing));
+    }
     let room = (rect.width - used).max(0.0);
     let shown = ui::fit_width(&title, room, Role::Name, None);
     // The agent's name takes only what the session's name leaves, so it gives way first.

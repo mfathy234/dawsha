@@ -50,6 +50,33 @@ pub struct AccountRow {
     pub limits: Vec<LimitBar>,
 }
 
+/// An account's round mark: the same initials and colour wherever the account is shown.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Face {
+    pub initials: String,
+    /// The colour name from the vault; empty for a login that is not saved.
+    pub color: String,
+}
+
+impl AccountRow {
+    /// The label, else the email up to its @.
+    pub fn short_name(&self) -> &str {
+        let label = self.label.trim();
+        let local = self.email.split('@').next().unwrap_or_default();
+        [label, local]
+            .into_iter()
+            .find(|name| !name.is_empty())
+            .unwrap_or(&self.name)
+    }
+
+    pub fn face(&self) -> Face {
+        Face {
+            initials: crate::ui::chip::initials(self.short_name()),
+            color: self.color.clone(),
+        }
+    }
+}
+
 /// The Accounts tab's content.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct AccountsView {

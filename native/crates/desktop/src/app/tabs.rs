@@ -3,8 +3,6 @@
 
 use super::panes::{remove_pane, resize_all};
 use super::{change_settings, position, App, Msg};
-use crate::app::pane_menu::{PaneMenu, Sub};
-use crate::app::sidebar::Menu;
 use crate::care::Kept;
 use crate::pane::Pane;
 use crate::worktree_setup::Account;
@@ -69,8 +67,6 @@ pub struct TabsState {
 pub enum TabsMsg {
     /// A new tab of this launcher in the session's pane.
     New(u64, usize),
-    /// Open the pane menu's agent choice under this point.
-    Picker(u64, f32, f32),
     /// Bring this tab to the front.
     Show(u64),
     /// Close the whole pane of this session, asking when it has several tabs.
@@ -644,21 +640,6 @@ pub(super) fn update(app: &mut App, message: TabsMsg) -> iced::Task<Msg> {
             if let Some(i) = position(app, SessionId(session)) {
                 add_tab(app, i, launcher);
             }
-        }
-        TabsMsg::Picker(session, right, top) => {
-            let menu = Menu::Pane(session, right, top);
-            let open = app.pane_menu.picker
-                && app
-                    .sidebar
-                    .menu
-                    .as_ref()
-                    .is_some_and(|m| m.same_target(&menu));
-            app.sidebar.menu = (!open).then_some(menu);
-            app.pane_menu = PaneMenu {
-                sub: Some(Sub::Terminal),
-                picker: true,
-                cursor: 0,
-            };
         }
         TabsMsg::Show(session) => {
             if let Some(i) = position(app, SessionId(session)) {

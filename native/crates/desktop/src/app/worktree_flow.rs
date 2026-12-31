@@ -13,7 +13,9 @@ use crate::worktree_launch::{
     create_existing_worktree, create_worktree, short_id, start_for, started_text, NO_FOLDER,
 };
 use crate::worktree_picker::{list_branches, BranchMsg, BranchPicker, PickRow};
-use crate::worktree_setup::{command_for, forget_pending, setup_result, Opening, SetupRun};
+use crate::worktree_setup::{
+    command_for, forget_pending, setup_result, Account, Opening, SetupRun,
+};
 use dawsha_core::{ids::SessionId, message::Message};
 use dawsha_workspace::{create_setup_command, SetupCommand};
 
@@ -41,7 +43,7 @@ pub struct PendingPrompt {
 }
 
 /// The "In a new worktree" button: lists the folder's branches, and the picker opens with them.
-pub(super) fn start_in_worktree(app: &mut App, index: usize) -> Task<Msg> {
+pub(super) fn start_in_worktree(app: &mut App, index: usize, account: Account) -> Task<Msg> {
     let Some(folder) = app
         .settings
         .folder
@@ -55,6 +57,7 @@ pub(super) fn start_in_worktree(app: &mut App, index: usize) -> Task<Msg> {
     crate::work::perform(async move { list_branches(&listed) }, move |result| {
         Msg::BranchPicker(BranchMsg::Listed {
             index,
+            account,
             folder,
             result,
         })
@@ -66,12 +69,14 @@ pub(super) fn branch_update(app: &mut App, message: BranchMsg) -> Task<Msg> {
     match message {
         BranchMsg::Listed {
             index,
+            account,
             folder,
             result,
         } => match result {
             Ok(list) => {
                 app.branch_picker = Some(BranchPicker {
                     index,
+                    account,
                     folder,
                     list,
                     query: String::new(),
@@ -105,14 +110,14 @@ fn pick(app: &mut App, row: PickRow) -> Task<Msg> {
     app.status = format!("Making a worktree on {}…", row.name());
     let short = short_id(SystemTime::now());
     let folder = picker.folder.clone();
-    let index = picker.index;
+    let (index, account) = (picker.index, picker.account);
     let made_in = picker.folder;
     crate::work::perform(
         async move {
             let start = start_for(&folder, &row)?;
             create_worktree(&folder, &short, Some(&start))
         },
-        move |result| Msg::WorktreeMade(index, made_in, result),
+        move |result| Msg::WorktreeMade(index, account, made_in, result),
     )
 }
 
@@ -127,10 +132,10 @@ fn pick_existing(app: &mut App, row: PickRow) -> Task<Msg> {
     let short = short_id(SystemTime::now());
     let folder = picker.folder;
     let made_in = folder.clone();
-    let index = picker.index;
+    let (index, account) = (picker.index, picker.account);
     crate::work::perform(
         async move { create_existing_worktree(&folder, &short, &name) },
-        move |result| Msg::WorktreeMade(index, made_in, result),
+        move |result| Msg::WorktreeMade(index, account, made_in, result),
     )
 }
 
@@ -138,13 +143,18 @@ fn pick_existing(app: &mut App, row: PickRow) -> Task<Msg> {
 pub(super) fn worktree_made(
     app: &mut App,
     index: usize,
+    account: Account,
     folder: String,
     result: Result<dawsha_workspace::SessionWorktree, String>,
 ) -> Task<Msg> {
     match result {
         Ok(made) => {
             app.status = started_text(&made.branch);
-            launch_in_worktree(app, index, &folder, made.path, None);
+            let opening = Opening {
+                account,
+                ..Opening::default()
+            };
+            launch_in_worktree_as(app, index, &folder, made.path, None, opening);
             Task::none()
         }
         Err(error) => {

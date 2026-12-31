@@ -5,6 +5,7 @@ use super::merge_back::{pane_worktree, MergeMsg};
 use super::sidebar::{Menu, SidebarMsg};
 use super::turns::TurnMsg;
 use super::{App, Layout, Msg, LAUNCHERS};
+use crate::accounts_view::Face;
 use crate::pane::Kind;
 use crate::sessions_prefs::GridStyle;
 use crate::ui::icons::{self, Icon};
@@ -27,7 +28,7 @@ pub enum Sub {
 #[derive(Debug, Default)]
 pub struct PaneMenu {
     pub sub: Option<Sub>,
-    /// The list was opened by the tab row's "+", not by the pane's "…" button.
+    /// The list was opened by a button of its own (the tab row's "+", the account's name), not from the "…" menu.
     pub picker: bool,
     /// Where the arrow keys stand, counted over the rows that can be pressed.
     pub cursor: usize,
@@ -35,7 +36,11 @@ pub struct PaneMenu {
 
 #[derive(Debug, Clone)]
 pub enum PaneMenuMsg {
+    /// The pointer entered this pressable row: the highlight follows it, so that only one row is lit.
+    Point(usize),
     Sub(Sub),
+    /// Opens a list of a session under a button of its own, or closes it: its right edge and top.
+    List(Sub, u64, f32, f32),
     Move(u64, usize),
     Large(u64),
     Pin(u64),
@@ -66,10 +71,14 @@ pub struct Item {
     pub checked: bool,
     /// The agent whose mark leads the row in place of an icon.
     pub mark: Option<Kind>,
+    /// The account whose disc leads the row.
+    pub face: Option<Face>,
 }
 
 pub enum Row {
     Heading(&'static str),
+    /// Why nothing in the list can be pressed now.
+    Refused(&'static str),
     Separator,
     Item(Box<Item>),
 }
@@ -84,6 +93,7 @@ fn item(label: impl Into<String>, icon: Icon, press: Msg) -> Item {
         danger: false,
         checked: false,
         mark: None,
+        face: None,
     }
 }
 
@@ -342,6 +352,7 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
             danger: false,
             checked: false,
             mark: None,
+            face: None,
         });
     }
 
@@ -356,21 +367,36 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
     rows
 }
 
-fn open_session(app: &App) -> Option<(u64, Menu)> {
-    match &app.sidebar.menu {
-        Some(menu @ Menu::Pane(session, ..)) => Some((*session, menu.clone())),
-        _ => None,
-    }
+/// Whether a list of a session hangs under its own button.
+pub fn list_open(app: &App, sub: Sub, session: u64) -> bool {
+    app.pane_menu.picker
+        && app.pane_menu.sub == Some(sub)
+        && matches!(app.sidebar.menu, Some(Menu::Pane(id, ..)) if id == session)
+}
+
+pub use super::pane_menu_sub::start_rows;
+
+/// The open menu that the arrow keys walk, with its rows.
+fn open_rows(app: &App) -> Option<(Menu, Vec<Row>)> {
+    let menu = app.sidebar.menu.as_ref()?;
+    let rows = match menu {
+        Menu::Pane(session, ..) => {
+            let i = position(app, *session)?;
+            rows(app, i, crate::view::pane_menu_extras(app, i))
+        }
+        Menu::Start(launcher, _) => start_rows(app, *launcher),
+        _ => return None,
+    };
+    Some((menu.clone(), rows))
 }
 
 /// The arrows, Enter and Escape of an open menu; no other key reaches the program behind it.
 pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
-    let (session, menu) = open_session(app)?;
     let keyboard::Event::KeyPressed { key, .. } = event else {
         return None;
     };
-    let i = position(app, session)?;
-    let presses: Vec<Msg> = rows(app, i, crate::view::pane_menu_extras(app, i))
+    let (menu, rows) = open_rows(app)?;
+    let presses: Vec<Msg> = rows
         .into_iter()
         .filter_map(|row| match row {
             Row::Item(item) => item.press,
@@ -390,7 +416,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
                 return Some(super::update(app, press));
             }
         }
-        Key::Named(Named::Escape | Named::ArrowLeft) if app.pane_menu.sub.is_some() => {
+        Key::Named(Named::Escape | Named::ArrowLeft)
+            if app.pane_menu.sub.is_some() && !app.pane_menu.picker =>
+        {
             app.pane_menu = PaneMenu::default();
         }
         Key::Named(Named::Escape) => {
@@ -407,9 +435,23 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
 }
 
 pub(super) fn update(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
+    if let PaneMenuMsg::Point(row) = message {
+        app.pane_menu.cursor = row;
+        return Task::none();
+    }
     if let PaneMenuMsg::Sub(sub) = message {
         app.pane_menu.sub = Some(sub);
         app.pane_menu.cursor = 0;
+        return Task::none();
+    }
+    if let PaneMenuMsg::List(sub, session, right, top) = message {
+        let open = list_open(app, sub, session);
+        app.sidebar.menu = (!open).then_some(Menu::Pane(session, right, top));
+        app.pane_menu = PaneMenu {
+            sub: Some(sub),
+            picker: true,
+            cursor: 0,
+        };
         return Task::none();
     }
     match message {

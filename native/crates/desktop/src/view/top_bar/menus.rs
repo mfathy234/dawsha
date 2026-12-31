@@ -5,7 +5,7 @@ use crate::app::{App, Msg, LAUNCHERS};
 use crate::pane::Kind as Agent;
 use crate::theme::{mark, Palette};
 use crate::ui::tokens::{SP1, SP4};
-use crate::ui::{self, icons, Anchor, Kind, Lead, Look, Severity, Size};
+use crate::ui::{self, icons, Anchor, Kind, Lead, Look, Role, Severity, Size};
 use crate::view::sessions::view_items;
 use iced::widget::responsive;
 use iced::Element;
@@ -73,6 +73,9 @@ pub(in crate::view) fn more_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     )
 }
 
+/// The most room the main account's name takes beside Claude Code.
+const ACCOUNT: f32 = 120.0;
+
 /// The New session menu: every agent and the shell, resume, the folder and the worktree option.
 pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
@@ -101,6 +104,11 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
         ui::menu_separator(&look),
         ui::menu_group(&look, "Start"),
     ];
+    // Where a press starts it, once there is more than one account to be on.
+    let main = crate::app::own_account::offered(app)
+        .then(|| crate::view::own_account::main_name(app))
+        .flatten()
+        .map(|name| ui::fit_width(&name, ACCOUNT, Role::Caption, None));
     for (i, (kind, _, _)) in LAUNCHERS.iter().enumerate() {
         let lead = if *kind == Agent::Shell {
             Lead::Icon(icons::TERMINAL)
@@ -112,7 +120,7 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
             &look,
             lead,
             kind.label(),
-            None,
+            main.clone().filter(|_| *kind == Agent::Claude),
             app.new_other == Some(i),
             linked.then_some(Msg::Start(i)),
         ));

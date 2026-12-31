@@ -187,7 +187,7 @@ pub(super) fn bottom<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     if let Some(name) = top_bar::account_name(app) {
         foot = foot.push(nav_row(
             look,
-            ui::icon_sized(icons::KEY, ICON_MD, look.p.text2),
+            top_bar::account_mark(app, look),
             name,
             None,
             app.show_limits,

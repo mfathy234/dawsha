@@ -12,11 +12,13 @@ use crate::ui::{self, tokens::*, Anchor, Ink, Kind, Look, Role, Size};
 use iced::widget::{column, container, row, Space};
 use iced::{Alignment, Element, Length, Padding};
 
-const WIDTH: f32 = 340.0;
+const WIDTH: f32 = 376.0;
 /// How far from the window's end the popover stands, so that it hangs under the rings.
 const INSET: f32 = 170.0;
 const LABEL: f32 = 70.0;
 const PERCENT: f32 = 40.0;
+/// An account's disc, as large as the one on the top bar that opens this.
+const DISC: f32 = ui::account_pill::AVATAR;
 
 /// Does `message` and closes the popover.
 fn then(message: Msg) -> Msg {
@@ -181,7 +183,10 @@ fn account_line<'a>(look: &Look, account: &AccountRow, ready: bool) -> Element<'
     } else {
         Space::new().width(ICON_SM).into()
     };
+    let face = account.face();
+    let tint = ui::account_tint(look, &face.color);
     let line = row![
+        ui::account_disc(look, face.initials, tint, DISC),
         words,
         ui::tc(look, Role::Caption, Ink::Text2, meters(account)),
         mark
@@ -202,6 +207,7 @@ fn account_line<'a>(look: &Look, account: &AccountRow, ready: bool) -> Element<'
     ui::tip_on(
         look,
         ui::press::press(line)
+            .menu_item(look, account.active)
             .width(Length::Fill)
             .padding(Padding::from([SP1, SP2]))
             .on_press_maybe(switch),
