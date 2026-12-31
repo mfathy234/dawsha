@@ -243,6 +243,14 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
         SidebarMsg::Sort(sort) => super::change_settings(app, |s| s.sidebar.sort = sort),
         SidebarMsg::HideEmpty(hide) => super::change_settings(app, |s| s.sidebar.hide_empty = hide),
         SidebarMsg::Fold(id) => super::change_settings(app, |s| s.sidebar.toggle_fold(&id)),
+        SidebarMsg::FinishedFold(id) => super::change_settings(app, |s| {
+            match s.sidebar.finished_open.iter().position(|open| open == &id) {
+                Some(at) => {
+                    s.sidebar.finished_open.remove(at);
+                }
+                None => s.sidebar.finished_open.push(id),
+            }
+        }),
         SidebarMsg::Quiet(id) => {
             if !app.sidebar.open_quiet.remove(&id) {
                 app.sidebar.open_quiet.insert(id);

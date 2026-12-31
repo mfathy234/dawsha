@@ -21,6 +21,7 @@ pub(super) enum Listing {
     Dimmed,
     Waiting,
     Pinned,
+    Finished,
 }
 
 pub(super) fn session<'a>(
@@ -31,7 +32,11 @@ pub(super) fn session<'a>(
     s: usize,
     listing: Listing,
 ) -> Element<'a, Msg> {
-    let session = &data.sessions[s];
+    let session = if listing == Listing::Finished {
+        &data.finished[s]
+    } else {
+        &data.sessions[s]
+    };
     let Some(pane) = app.panes.get(session.pane) else {
         return Space::new().into();
     };
@@ -49,7 +54,7 @@ pub(super) fn session<'a>(
         };
         return care_rows::renaming(look, mark, typed, left);
     }
-    let ink = if listing == Listing::Dimmed {
+    let ink = if matches!(listing, Listing::Dimmed | Listing::Finished) {
         Ink::Text3
     } else {
         Ink::Text
@@ -58,7 +63,7 @@ pub(super) fn session<'a>(
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center);
     let time = session_time(session.state, session.secs);
-    if !hovered && !time.is_empty() && listing != Listing::Dimmed {
+    if !hovered && !time.is_empty() && !matches!(listing, Listing::Dimmed | Listing::Finished) {
         title = title.push(ui::line(look, Role::Caption, Ink::Text3, time));
     }
     let second: Element<'a, Msg> = match listing {
@@ -80,6 +85,7 @@ pub(super) fn session<'a>(
             false,
             None,
         ),
+        Listing::Finished => pill(look, Tone::Muted, "Finished".into(), false, None),
         Listing::Own | Listing::Pinned => {
             let tone = match session.state {
                 State::Needs => Tone::Needs,

@@ -38,7 +38,7 @@ pub fn tick(app: &mut App, now: Instant) {
             idle: sidebar::pane_state(pane) == State::Idle,
             waiting_for_person,
             queued,
-            keep_here: pane.mine.keep_here,
+            keep_here: pane.mine.keep_here || pane.mine.starred || pane.mine.snooze.is_some(),
             quiet_for,
             pull_over_for: pull_request.and_then(|pull| finished::pull_over_for(pull, now_utc)),
         };

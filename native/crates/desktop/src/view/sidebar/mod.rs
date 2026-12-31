@@ -43,6 +43,8 @@ pub(super) struct Data {
     pub rows: Vec<Row>,
     /// Snoozed sessions, which are left out of `sessions`.
     pub snoozed: Vec<Session>,
+    /// Sessions in a project's Finished group.
+    pub finished: Vec<Session>,
 }
 
 /// The recent folder that is this project's folder, as the settings spell it.
@@ -121,7 +123,7 @@ pub(in crate::view) fn folder_lead<'a, M: 'a>(app: &App, folder: &str) -> ui::Le
 
 /// Groups the projects and sessions into rows.
 pub(super) fn data(app: &App) -> Data {
-    let (snoozed, sessions): (Vec<Session>, Vec<Session>) = sessions(app)
+    let (snoozed, open): (Vec<Session>, Vec<Session>) = sessions(app)
         .into_iter()
         .filter(|s| app.orch_run_of(s.id).is_none())
         .partition(|s| {
@@ -129,17 +131,52 @@ pub(super) fn data(app: &App) -> Data {
                 .get(s.pane)
                 .is_some_and(|pane| pane.mine.snooze.is_some())
         });
+    let (finished, mut sessions): (Vec<Session>, Vec<Session>) =
+        open.into_iter().partition(|session| {
+            app.sidebar.finished.contains(&session.id)
+                && !app
+                    .panes
+                    .get(session.pane)
+                    .is_some_and(|pane| pane.mine.starred)
+        });
     let prefs = &app.settings.sidebar;
     let projects = projects(app);
     let sorted = sort_projects(&projects, prefs.sort, &sessions);
     let filter = &app.sidebar.filter;
     let mut zones = zones(&sorted, &sessions, filter, prefs.hide_empty);
+    if !filter.trim().is_empty() {
+        let needle = filter.trim().to_lowercase();
+        for project in &sorted {
+            let named = project.name.to_lowercase().contains(&needle);
+            if !named
+                && !finished.iter().any(|session| {
+                    session.project == project.id && session.title.to_lowercase().contains(&needle)
+                })
+                || zones
+                    .active
+                    .iter()
+                    .any(|entry| entry.project.id == project.id)
+            {
+                continue;
+            }
+            zones.active.push(Entry {
+                project: project.clone(),
+                sessions: Vec::new(),
+            });
+        }
+        zones.active.sort_by_key(|entry| {
+            sorted
+                .iter()
+                .position(|project| project.id == entry.project.id)
+                .unwrap_or(usize::MAX)
+        });
+    }
     let closed = crate::app::tabs::closed_sessions(app);
     let has_closed = |id: &str| closed.iter().any(|k| k.project == id);
     if filter.trim().is_empty() {
         let has_run = |id: &str| run_project(app.orch_runs(), &projects, id);
         keep_open(&mut zones, &sorted, prefs.hide_empty, |id| {
-            has_closed(id) || has_run(id)
+            has_closed(id) || has_run(id) || finished.iter().any(|session| session.project == id)
         });
     }
     // A pinned session is listed once, above the projects.
@@ -167,6 +204,12 @@ pub(super) fn data(app: &App) -> Data {
         filtering: !filter.trim().is_empty(),
         any_project: !projects.is_empty(),
     });
+    add_finished(
+        &mut rows,
+        &finished,
+        &prefs.finished_open,
+        !filter.trim().is_empty(),
+    );
     add_closed(&mut rows, has_closed);
     runs::add(
         &mut rows,
@@ -194,6 +237,58 @@ pub(super) fn data(app: &App) -> Data {
         missing,
         rows,
         snoozed,
+        finished,
+    }
+}
+
+fn add_finished(rows: &mut Vec<Row>, sessions: &[Session], open: &[String], filtering: bool) {
+    if sessions.is_empty() {
+        return;
+    }
+    let mut groups: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+    for (at, session) in sessions.iter().enumerate() {
+        groups.entry(&session.project).or_default().push(at);
+    }
+    let mut out = Vec::with_capacity(rows.len() + sessions.len());
+    let mut project: Option<String> = None;
+    for row in rows.drain(..) {
+        if matches!(row, Row::Project { .. }) {
+            finish_project(&mut out, project.take(), &groups, open, filtering);
+        } else if !matches!(
+            row,
+            Row::Missing(_) | Row::Session { .. } | Row::NoSessions(_)
+        ) {
+            finish_project(&mut out, project.take(), &groups, open, filtering);
+        }
+        if let Row::Project { id, .. } = &row {
+            project = Some(id.clone());
+        }
+        out.push(row);
+    }
+    finish_project(&mut out, project, &groups, open, filtering);
+    *rows = out;
+}
+
+fn finish_project(
+    rows: &mut Vec<Row>,
+    project: Option<String>,
+    groups: &std::collections::HashMap<&str, Vec<usize>>,
+    open: &[String],
+    filtering: bool,
+) {
+    let Some(project) = project else { return };
+    let Some(sessions) = groups.get(project.as_str()) else {
+        return;
+    };
+    if matches!(rows.last(), Some(Row::NoSessions(_))) {
+        rows.pop();
+    }
+    rows.push(Row::FinishedHead {
+        id: project.clone(),
+        count: sessions.len(),
+    });
+    if filtering || open.contains(&project) {
+        rows.extend(sessions.iter().copied().map(Row::Finished));
     }
 }
 
@@ -232,7 +327,11 @@ fn add_closed(rows: &mut Vec<Row>, has: impl Fn(&str) -> bool) {
     for row in rows.drain(..) {
         let inside = matches!(
             row,
-            Row::Session { .. } | Row::NoSessions(_) | Row::Missing(_)
+            Row::Session { .. }
+                | Row::NoSessions(_)
+                | Row::Missing(_)
+                | Row::FinishedHead { .. }
+                | Row::Finished(_)
         );
         if !inside {
             if let Some(id) = project.take().filter(|id| open && has(id)) {
@@ -242,7 +341,10 @@ fn add_closed(rows: &mut Vec<Row>, has: impl Fn(&str) -> bool) {
         }
         match &row {
             Row::Project { id, .. } => project = Some(id.clone()),
-            Row::Session { .. } | Row::NoSessions(_) => open = true,
+            Row::Session { .. }
+            | Row::NoSessions(_)
+            | Row::FinishedHead { .. }
+            | Row::Finished(_) => open = true,
             _ => {}
         }
         out.push(row);

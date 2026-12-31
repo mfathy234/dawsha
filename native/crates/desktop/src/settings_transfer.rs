@@ -77,6 +77,7 @@ pub(crate) const KEYS: &[&str] = &[
     "sidebarSort",
     "sidebarHideEmpty",
     "sidebarCollapsed",
+    "finishedOpenProjects",
     "colorSessionsByTag",
     "warnSharedFile",
 ];

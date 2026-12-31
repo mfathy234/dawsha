@@ -58,6 +58,8 @@ pub enum Hover {
     Project(String),
     /// A session row.
     Session(u64),
+    /// A Finished group head.
+    Finished(String),
 }
 
 /// How long a session has been doing what it does.
@@ -143,6 +145,8 @@ pub enum SidebarMsg {
     HideEmpty(bool),
     /// Fold or open a project's sessions.
     Fold(String),
+    /// Fold or open one project's Finished group.
+    FinishedFold(String),
     /// Open or close a project of the "No sessions" group.
     Quiet(String),
     /// A pane header's Chat: focus the session and open its chat.

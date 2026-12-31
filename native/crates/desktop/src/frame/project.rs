@@ -100,6 +100,8 @@ pub struct SidebarPrefs {
     pub hide_empty: bool,
     /// The ids of the projects whose sessions are folded away.
     pub folded: Vec<String>,
+    /// The ids of projects whose Finished groups are open.
+    pub finished_open: Vec<String>,
     /// Whether the sidebar is folded to the rail.
     pub collapsed: bool,
 }
@@ -147,6 +149,13 @@ impl SidebarPrefs {
                 .map(str::to_string)
                 .collect();
         }
+        if let Some(items) = obj.get("finishedOpenProjects").and_then(Value::as_array) {
+            prefs.finished_open = items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+        }
         prefs
     }
 
@@ -169,6 +178,7 @@ impl SidebarPrefs {
         obj.insert("sidebarSort".into(), json!(self.sort.id()));
         obj.insert("sidebarHideEmpty".into(), json!(self.hide_empty));
         obj.insert("foldedProjects".into(), json!(self.folded));
+        obj.insert("finishedOpenProjects".into(), json!(self.finished_open));
         obj.insert("sidebarCollapsed".into(), json!(self.collapsed));
     }
 
@@ -203,6 +213,7 @@ impl SidebarPrefs {
     pub fn remove(&mut self, id: &str) {
         self.projects.retain(|p| p.id != id);
         self.folded.retain(|f| f != id);
+        self.finished_open.retain(|f| f != id);
     }
 
     /// A drag in any sort: the manual order starts from what is shown, then the project takes
