@@ -85,13 +85,16 @@ pub fn serve_and_save(name: &str, credential: Credential, idle_exit: Duration) -
 
 fn listen(name: &str) -> io::Result<interprocess::local_socket::Listener> {
     #[cfg(target_os = "macos")]
+    let plain = name;
+    let name = dawsha_core::socket_name::private(name)?;
+    #[cfg(target_os = "macos")]
     {
         use std::os::unix::fs::PermissionsExt;
-        let socket = Path::new("/tmp").join(name);
-        let lock = Path::new("/tmp").join(format!("{name}.lock"));
+        let socket = std::path::Path::new(dawsha_core::socket_name::ROOT).join(&name);
+        let lock = socket.with_file_name(format!("{plain}.lock"));
         dawsha_core::local_socket::listen(&socket, &lock, || {
             let listener = ListenerOptions::new()
-                .name(name.to_ns_name::<GenericNamespaced>()?)
+                .name(name.as_str().to_ns_name::<GenericNamespaced>()?)
                 .create_sync()?;
             std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
             Ok(listener)
@@ -99,7 +102,7 @@ fn listen(name: &str) -> io::Result<interprocess::local_socket::Listener> {
     }
     #[cfg(not(target_os = "macos"))]
     ListenerOptions::new()
-        .name(name.to_ns_name::<GenericNamespaced>()?)
+        .name(name.as_str().to_ns_name::<GenericNamespaced>()?)
         .create_sync()
 }
 
@@ -149,8 +152,13 @@ mod hello_tests {
     fn silent_hello_expires() {
         let name = format!("dawsha-supervisor-hello-test-{}", std::process::id());
         let listener = listen(&name).unwrap();
-        let _silent =
-            Stream::connect(name.as_str().to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+        let _silent = Stream::connect(
+            dawsha_core::socket_name::private(&name)
+                .unwrap()
+                .to_ns_name::<GenericNamespaced>()
+                .unwrap(),
+        )
+        .unwrap();
         let stream = listener.accept().unwrap();
         let (events, _) = mpsc::channel();
         let (finished, done) = mpsc::channel();
@@ -963,7 +971,9 @@ pub fn connect(name: &str, credential: Credential) -> io::Result<Connection> {
 
 /// Connects to a running supervisor using the requested protocol version.
 pub fn connect_version(name: &str, credential: Credential, version: u16) -> io::Result<Connection> {
-    let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
+    let stream = Stream::connect(
+        dawsha_core::socket_name::private(name)?.to_ns_name::<GenericNamespaced>()?,
+    )?;
     let (recv, send) = halves(stream);
     let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
     let mut writer = Conn::new(io::empty(), send, MAX_FRAME);

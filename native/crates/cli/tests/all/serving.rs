@@ -30,8 +30,8 @@ fn a_silent_client_and_a_slow_command_do_not_hold_up_the_next_one() {
             }
         });
     });
-    let ns = name
-        .as_str()
+    let ns = dawsha_core::socket_name::private(&name)
+        .expect("folder")
         .to_ns_name::<GenericNamespaced>()
         .expect("name");
     let mut silent = None;
@@ -106,8 +106,8 @@ fn past_the_client_limit_the_answer_is_too_busy_at_once() {
             out: "done".into(),
         });
     });
-    let ns = name
-        .as_str()
+    let ns = dawsha_core::socket_name::private(&name)
+        .expect("folder")
         .to_ns_name::<GenericNamespaced>()
         .expect("name");
     let mut silent = Vec::new();

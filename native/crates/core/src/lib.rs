@@ -20,5 +20,6 @@ pub mod recording;
 pub mod scrollback;
 pub mod seq;
 pub mod snapshot;
+pub mod socket_name;
 pub mod style;
 pub mod wire;

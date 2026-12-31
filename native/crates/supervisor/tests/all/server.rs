@@ -94,8 +94,15 @@ fn a_silent_client_does_not_block_the_next_window() {
     let key = Credential([9u8; 32]);
     let serve_name = name.clone();
     std::thread::spawn(move || serve(&serve_name, Credential([9u8; 32]), Duration::from_secs(30)));
-    let silent =
-        until(|| Stream::connect(name.clone().to_ns_name::<GenericNamespaced>().ok()?).ok());
+    let silent = until(|| {
+        Stream::connect(
+            dawsha_core::socket_name::private(&name)
+                .ok()?
+                .to_ns_name::<GenericNamespaced>()
+                .ok()?,
+        )
+        .ok()
+    });
     let started = Instant::now();
     let (_, _, generation) = until(|| connect(&name, Credential(key.0)).ok());
     assert!(generation >= 1);

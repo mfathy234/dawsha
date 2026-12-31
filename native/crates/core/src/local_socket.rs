@@ -5,9 +5,15 @@ use std::io;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::OnceLock;
 
-/// Creates a listener without displacing a live listener.
-pub fn listen<T>(socket: &Path, lock: &Path, create: impl Fn() -> io::Result<T>) -> io::Result<T> {
+static UID: OnceLock<u32> = OnceLock::new();
+
+/// This user's id, read from a file the process makes.
+pub(crate) fn uid() -> io::Result<u32> {
+    if let Some(uid) = UID.get() {
+        return Ok(*uid);
+    }
     let identity = std::env::temp_dir().join(format!(
         "dawsha-uid-{}-{:?}",
         std::process::id(),
@@ -20,6 +26,12 @@ pub fn listen<T>(socket: &Path, lock: &Path, create: impl Fn() -> io::Result<T>)
         .open(&identity)?;
     let uid = file.metadata()?.uid();
     fs::remove_file(identity)?;
+    Ok(*UID.get_or_init(|| uid))
+}
+
+/// Creates a listener without displacing a live listener.
+pub fn listen<T>(socket: &Path, lock: &Path, create: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    let uid = uid()?;
     let guard = OpenOptions::new()
         .read(true)
         .write(true)
