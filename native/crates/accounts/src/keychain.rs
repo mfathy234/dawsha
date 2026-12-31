@@ -91,7 +91,8 @@ impl KeychainCredentialStore {
             quoted(&self.service),
             quoted(&self.account)
         );
-        // Only this account can see the arguments of its programs, and it can read the item as well.
+        // `security` takes a longer secret only as an argument, which `ps` shows to everyone on this Mac while it runs.
+        // Claude Code falls back to the same. An item made in-process would make its own `security` calls ask the person.
         let output = if line.len() > LINE_MAX {
             self.run("add-generic-password", &["-U", "-X", &hex])?
         } else {
