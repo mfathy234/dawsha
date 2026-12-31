@@ -251,20 +251,18 @@ fn run_codex_list(
     home: &Path,
     limit: Duration,
 ) -> Result<String, String> {
-    let output = crate::agent_once::run_process(
+    let output = crate::agent_once::run_process(crate::agent_once::Run {
         program,
         args,
-        home,
-        None,
-        None,
+        folder: home,
+        claude_home: None,
+        input: None,
         limit,
-        None,
-        MAX_CODEX_OUTPUT / 2,
-        MAX_CODEX_OUTPUT / 2,
-    )
+        cancel: None,
+        most: (MAX_CODEX_OUTPUT / 2, MAX_CODEX_OUTPUT / 2),
+    })
     .map_err(|_| "Codex MCP checks could not finish.".to_string())?;
     if !output.status.success() {
-        let _stderr = output.stderr;
         return Err("Codex could not list its MCP servers.".into());
     }
     String::from_utf8(output.stdout)
@@ -404,10 +402,12 @@ mod tests {
         .expect("Codex args");
         assert!(args
             .windows(2)
-            .any(|pair| pair == ["--sandbox", "read-only"]));
-        assert!(args.windows(2).any(|pair| pair == ["--disable", "plugins"]));
+            .any(|pair| pair[0] == "--sandbox" && pair[1] == "read-only"));
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "--disable" && pair[1] == "plugins"));
         assert_eq!(args.last().map(String::as_str), Some("-"));
-        assert!(crate::agent_once::codex_args(None, Some("bad"), None, &checked).is_err());
+        assert!(crate::agent_once::codex_args(None, Some("bad id"), None, &checked).is_err());
     }
 
     fn temp_folder(label: &str) -> PathBuf {

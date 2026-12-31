@@ -2,6 +2,7 @@
 
 use crate::pane::Kind;
 use crate::side_chat::{valid_session_id, CodexMcpOff};
+use dawsha_supervisor::pane_env::{CLAUDE_HOME_VAR, CLAUDE_LOGIN_VARS, INHERITED_SESSION_VARS};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -136,24 +137,36 @@ pub(crate) struct ProcessOutput {
     pub status: ExitStatus,
 }
 
-pub(crate) fn run_process(
-    program: &str,
-    args: &[String],
-    folder: &Path,
-    claude_home: Option<&str>,
-    input: Option<Vec<u8>>,
-    limit: Duration,
-    cancel: Option<&AtomicBool>,
-    stdout_limit: u64,
-    stderr_limit: u64,
-) -> Result<ProcessOutput, String> {
+/// What one hidden process is started with.
+pub(crate) struct Run<'a> {
+    pub program: &'a str,
+    pub args: &'a [String],
+    pub folder: &'a Path,
+    pub claude_home: Option<&'a str>,
+    /// Written to its input, which is then closed.
+    pub input: Option<Vec<u8>>,
+    pub limit: Duration,
+    pub cancel: Option<&'a AtomicBool>,
+    /// The most bytes taken from its output, and from its error output.
+    pub most: (u64, u64),
+}
+
+pub(crate) fn run_process(run: Run<'_>) -> Result<ProcessOutput, String> {
+    let Run {
+        program,
+        args,
+        folder,
+        claude_home,
+        input,
+        limit,
+        cancel,
+        most: (stdout_limit, stderr_limit),
+    } = run;
     let mut command = Command::new(program);
     command
         .args(args)
         .current_dir(folder)
         .env_clear()
-        .envs(std::env::vars_os().filter(|(key, _)| !key.to_string_lossy().starts_with("DAWSHA_")))
-        .env_remove("CLAUDE_CONFIG_DIR")
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {
@@ -161,8 +174,19 @@ pub(crate) fn run_process(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // The child inherits this window's variables, except the ones that tie a program to a pane or a session.
+    let own = std::env::vars_os().map(|(name, _)| name);
+    for name in own.filter(|name| name.to_string_lossy().starts_with("DAWSHA_")) {
+        command.env_remove(name);
+    }
+    for name in INHERITED_SESSION_VARS {
+        command.env_remove(name);
+    }
     if let Some(home) = claude_home {
-        command.env("CLAUDE_CONFIG_DIR", Path::new(home).join(".claude"));
+        command.env(CLAUDE_HOME_VAR, home);
+        for name in CLAUDE_LOGIN_VARS {
+            command.env_remove(name);
+        }
     }
     #[cfg(windows)]
     {
@@ -181,7 +205,7 @@ pub(crate) fn run_process(
         .take()
         .ok_or_else(|| "Agent error output was unavailable.".to_string())?;
     let out_reader = std::thread::spawn(move || read_process_output(stdout, stdout_limit));
-    let err_reader = std::thread::spawn(move || read_process_output(stderr, stderr_limit));
+    let err_reader = std::thread::spawn(move || read_start(stderr, stderr_limit));
     let input_writer = match (child.stdin.take(), input) {
         (Some(mut stdin), Some(input)) => Some(std::thread::spawn(move || {
             stdin
@@ -203,7 +227,7 @@ pub(crate) fn run_process(
     let stderr = err_reader
         .join()
         .map_err(|_| "Agent error output could not be read.".to_string())?
-        .map_err(|_| "Agent error output exceeded its limit or could not be read.".to_string())?;
+        .map_err(|_| "Agent error output could not be read.".to_string())?;
     Ok(ProcessOutput {
         stdout,
         stderr,
@@ -251,6 +275,14 @@ fn read_process_output(reader: impl Read, limit: u64) -> std::io::Result<Vec<u8>
     Ok(bytes)
 }
 
+/// The start of an output; the rest is read and dropped, so a talkative program is never held up.
+fn read_start(mut reader: impl Read, limit: u64) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.by_ref().take(limit).read_to_end(&mut bytes)?;
+    std::io::copy(&mut reader, &mut std::io::sink())?;
+    Ok(bytes)
+}
+
 fn end_tree(child: &mut Child) {
     #[cfg(windows)]
     {
@@ -288,55 +320,38 @@ pub fn ask(question: &Question, cancel: &AtomicBool) -> Result<Answer, String> {
             "The account's folder is not a local folder that is still there.",
         )?;
     }
-    let safe_args = match question.kind {
-        Kind::Claude => {
-            question.args.iter().any(|arg| arg == "--restricted")
-                && question
-                    .args
-                    .windows(2)
-                    .any(|pair| pair == ["--tools", "Read,Glob,Grep"])
-        }
-        Kind::Codex => question
-            .args
-            .windows(2)
-            .any(|pair| pair == ["--sandbox", "read-only"]),
-        Kind::Antigravity | Kind::Shell => false,
-    };
-    let unsafe_access = question.args.iter().any(|arg| {
-        matches!(
-            arg.as_str(),
-            "--permission-mode"
-                | "--dangerously-skip-permissions"
-                | "--allow-dangerously-skip-permissions"
-                | "--full-auto"
-                | "--yolo"
-                | "--ask-for-approval"
-                | "--dangerously-bypass-approvals-and-sandbox"
-        )
-    });
-    if !safe_args
-        || unsafe_access
-        || (question.kind != Kind::Claude && question.claude_home.is_some())
+    let program = Path::new(&question.program);
+    // An agent installed as a script is started by cmd.exe, with the script's full path in its arguments.
+    let by_script = question.program == "cmd.exe";
+    if !by_script
+        && (!dawsha_core::local_path::is_local(program)
+            || !dawsha_core::local_path::stays_local(program)
+            || !program.is_file())
     {
+        return Err("The agent program is not a local file that is still there.".into());
+    }
+    if !safe_question_args(
+        question.kind,
+        &question.args,
+        question.claude_home.as_deref(),
+    ) {
         return Err("The agent command is missing its read-only settings.".into());
     }
-    let output = run_process(
-        &question.program,
-        &question.args,
+    let output = run_process(Run {
+        program: &question.program,
+        args: &question.args,
         folder,
-        question.claude_home.as_deref(),
-        Some(question.prompt.as_bytes().to_vec()),
-        question.limit,
-        Some(cancel),
-        4 * 1024 * 1024,
-        64 * 1024,
-    )?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if !output.status.success() {
-        return Err(agent_reason(&stderr));
+        claude_home: question.claude_home.as_deref(),
+        input: Some(question.prompt.as_bytes().to_vec()),
+        limit: question.limit,
+        cancel: Some(cancel),
+        most: (4 * 1024 * 1024, 64 * 1024),
+    })?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() && stdout.trim().is_empty() {
+        return Err(stderr_reason(&String::from_utf8_lossy(&output.stderr)));
     }
-    let stdout = String::from_utf8(output.stdout)
-        .map_err(|_| "The agent stopped without an answer.".to_string())?;
+    // An agent that stops with an error still prints its reason as an answer.
     match question.kind {
         Kind::Claude => read_claude_answer(&stdout),
         Kind::Codex => read_codex_answer(&stdout),
@@ -352,6 +367,47 @@ fn check_local_folder(folder: &Path, message: &str) -> Result<(), String> {
         return Err(message.into());
     }
     Ok(())
+}
+
+fn safe_question_args(kind: Kind, args: &[String], claude_home: Option<&str>) -> bool {
+    let has_pair = |name: &str, value: &str| {
+        args.windows(2)
+            .any(|pair| pair[0] == name && pair[1] == value)
+    };
+    let read_only = match kind {
+        Kind::Claude => {
+            args.iter().filter(|arg| *arg == "--restricted").count() == 1
+                && args.iter().filter(|arg| *arg == "--tools").count() == 1
+                && has_pair("--tools", "Read,Glob,Grep")
+                && has_pair("--output-format", "json")
+                && args.iter().any(|arg| arg == "--strict-mcp-config")
+                && args.iter().any(|arg| arg == "-p")
+        }
+        Kind::Codex => {
+            args.iter().filter(|arg| *arg == "--sandbox").count() == 1
+                && has_pair("--sandbox", "read-only")
+                && has_pair("--disable", "plugins")
+                && has_pair("--disable", "apps")
+                && args.iter().any(|arg| arg == "exec")
+                && args.iter().any(|arg| arg == "--json")
+                && args.iter().any(|arg| arg == "--skip-git-repo-check")
+        }
+        Kind::Antigravity | Kind::Shell => false,
+    };
+    let unsafe_access = args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--permission-mode"
+                | "--dangerously-skip-permissions"
+                | "--allow-dangerously-skip-permissions"
+                | "--full-auto"
+                | "--yolo"
+                | "--ask-for-approval"
+                | "--dangerously-bypass-approvals-and-sandbox"
+                | "danger-full-access"
+        )
+    });
+    read_only && !unsafe_access && (kind == Kind::Claude || claude_home.is_none())
 }
 
 /// Reads Claude's JSON result, including its array form.
@@ -453,12 +509,8 @@ pub fn read_codex_answer(output: &str) -> Result<Answer, String> {
 }
 
 fn agent_reason(message: &str) -> String {
-    let lower = message.to_ascii_lowercase();
-    if lower.contains("login") || lower.contains("sign in") || lower.contains("unauthorized") {
-        return "The agent is not signed in.".into();
-    }
-    if lower.contains("rate limit") || lower.contains("usage limit") || lower.contains("quota") {
-        return "The agent's limit is reached.".into();
+    if let Some(reason) = classified_reason(message) {
+        return reason.into();
     }
     let one_line = message.split_whitespace().collect::<Vec<_>>().join(" ");
     let clipped = one_line.chars().take(200).collect::<String>();
@@ -469,9 +521,64 @@ fn agent_reason(message: &str) -> String {
     }
 }
 
+fn stderr_reason(stderr: &str) -> String {
+    classified_reason(stderr)
+        .unwrap_or("The agent stopped without an answer.")
+        .into()
+}
+
+fn classified_reason(message: &str) -> Option<&'static str> {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("login") || lower.contains("sign in") || lower.contains("unauthorized") {
+        Some("The agent is not signed in.")
+    } else if lower.contains("rate limit")
+        || lower.contains("usage limit")
+        || lower.contains("quota")
+    {
+        Some("The agent's limit is reached.")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Started by hand only: asks the real Claude Code, in the folder of DAWSHA_ONCE_FOLDER, about its conversation.
+    #[test]
+    #[ignore = "needs a signed-in Claude Code and a conversation"]
+    fn asks_a_real_copy_twice() {
+        let folder = std::env::var("DAWSHA_ONCE_FOLDER").expect("folder");
+        let source = std::env::var("DAWSHA_ONCE_SESSION").expect("session");
+        let program = std::env::var("DAWSHA_ONCE_PROGRAM").expect("program");
+        let model = Some("claude-haiku-5-5");
+        let new = "0a1b2c3d-1111-4222-8333-444455556666";
+        let ask_with = |args, prompt: &str| {
+            let question = Question {
+                kind: Kind::Claude,
+                program: program.clone(),
+                args,
+                folder: folder.clone(),
+                claude_home: None,
+                prompt: prompt.into(),
+                limit: Duration::from_secs(90),
+            };
+            ask(&question, &AtomicBool::new(false)).expect("answer")
+        };
+        let first = ask_with(
+            claude_args(Some((&source, new)), model).expect("args"),
+            "Which word was I asked to remember? Answer with the word only.",
+        );
+        println!("{first:?}");
+        assert_eq!(first.session_id.as_deref(), Some(new));
+        let second = ask_with(
+            claude_again(new, model).expect("args"),
+            "Create the file made.txt with the word. If you cannot, say so.",
+        );
+        println!("{second:?}");
+        assert!(!Path::new(&folder).join("made.txt").exists());
+    }
 
     const ID: &str = "12345678-1234-1234-1234-123456789abc";
 
