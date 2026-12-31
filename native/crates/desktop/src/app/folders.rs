@@ -44,6 +44,10 @@ pub(super) fn picked(app: &mut App, folder: String) -> Task<Msg> {
 
 pub(super) fn use_folder(app: &mut App, folder: &str) -> iced::Task<Msg> {
     app.show_folders = false;
+    // A start that waits for its account was meant for the folder before.
+    if matches!(app.sidebar.menu, Some(super::sidebar::Menu::Start(..))) {
+        app.sidebar.menu = None;
+    }
     let Some(clean) = crate::recent::clean(folder) else {
         return iced::Task::none();
     };

@@ -1,8 +1,8 @@
 //! Draws the pane header's "…" menu: under its button, above it when there is more room there, and
-//! scrolling inside what room there is.
+//! scrolling inside what room there is. The accounts a new session can start on are drawn the same way.
 
 use super::home_marks;
-use crate::app::pane_menu::{rows, Item, Row, SCROLL_ID};
+use crate::app::pane_menu::{Item, Row, SCROLL_ID};
 use crate::app::sidebar::{Menu, SidebarMsg};
 use crate::app::{App, Msg};
 use crate::ui::tokens::{H_LG, ICON_MD, SP1, SP2, SP_H};
@@ -46,15 +46,9 @@ pub(super) fn popup<'a>(
     app: &'a App,
     look: &Look,
     menu: &Menu,
-    session: u64,
+    list: Vec<Row>,
     (right, under): (f32, f32),
 ) -> Element<'a, Msg> {
-    let list = app
-        .panes
-        .iter()
-        .position(|p| p.snapshot.session.0 == session)
-        .map(|i| rows(app, i, super::pane_head::menu_extras(app, i)))
-        .unwrap_or_default();
     let tall = list.iter().map(|row| height(row) + SP_H).sum::<f32>() - SP_H + 2.0 * SP1;
     let (top, shown) = place(app.window.height, under, tall);
     let mut at = 0;

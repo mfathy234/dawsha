@@ -393,6 +393,29 @@ pub fn starts_with_full_access(access: crate::settings_start::FullAccess, index:
     })
 }
 
+/// Starts a launcher in the folder in use on `account`, in a new worktree when that is switched on.
+pub(crate) fn start_on(
+    app: &mut App,
+    index: usize,
+    account: crate::worktree_setup::Account,
+) -> Task<Msg> {
+    app.show_new = false;
+    app.resume_request = app.resume_request.saturating_add(1);
+    app.resume_check_request = app.resume_check_request.saturating_add(1);
+    app.shell_history.request = app.shell_history.request.saturating_add(1);
+    app.shell_history.open = false;
+    if app.worktree_launch {
+        return start_in_worktree(app, index, account);
+    }
+    let cwd = app.settings.folder.clone().unwrap_or_default();
+    let opening = crate::worktree_setup::Opening {
+        account,
+        ..Default::default()
+    };
+    self::launch::spawn_opening(app, index, cwd, opening);
+    Task::none()
+}
+
 /// Starts a launcher in the focused pane's folder when that pane works in `project`; false when it does
 /// not. Native panes hold one session each, so this opens a pane there instead of a tab.
 pub(crate) fn start_here(app: &mut App, index: usize, project: &str) -> bool {
@@ -1498,6 +1521,7 @@ pub enum Msg {
     /// A worktree for a launcher was made, or could not be; the folder is the one it was made in.
     WorktreeMade(
         usize,
+        crate::worktree_setup::Account,
         String,
         Result<dawsha_workspace::SessionWorktree, String>,
     ),
@@ -4611,17 +4635,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 },
             );
         }
-        Msg::Start(i) => {
-            app.show_new = false;
-            app.resume_request = app.resume_request.saturating_add(1);
-            app.resume_check_request = app.resume_check_request.saturating_add(1);
-            app.shell_history.request = app.shell_history.request.saturating_add(1);
-            app.shell_history.open = false;
-            if app.worktree_launch {
-                return start_in_worktree(app, i);
-            }
-            start(app, i)
-        }
+        Msg::Start(i) => return own_account::start(app, i, None),
         Msg::StartUi(message) => return start_flow::update(app, message),
         Msg::Race(message) => return race::update(app, message),
         Msg::StartClaude => {
@@ -4629,8 +4643,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             self::launch::start_kind(app, Kind::Claude);
         }
         Msg::ToggleWorktreeLaunch => app.worktree_launch = !app.worktree_launch,
-        Msg::WorktreeMade(index, folder, result) => {
-            return worktree_made(app, index, folder, result)
+        Msg::WorktreeMade(index, account, folder, result) => {
+            return worktree_made(app, index, account, folder, result)
         }
         Msg::BranchPicker(message) => return branch_update(app, message),
         Msg::ItemStarted(start) => return item_started(app, start),

@@ -7,11 +7,13 @@ use dawsha_core::snapshot::Snapshot;
 use dawsha_desktop::accounts_view::AccountsView;
 use dawsha_desktop::app::own_account::{Move, OwnMsg};
 use dawsha_desktop::app::pane_menu::{rows, PaneMenuMsg, Row, Sub};
+use dawsha_desktop::app::sidebar::Menu;
 use dawsha_desktop::app::{apply, update, App, Msg};
 use dawsha_desktop::pane::{Kind, Pane};
 use dawsha_desktop::panel::Confirm;
 use dawsha_desktop::services::{now_millis, AccountOp, AccountsLocations};
 use dawsha_desktop::settings::{parse, to_json, Settings};
+use dawsha_desktop::worktree_setup::Account as On;
 use dawsha_supervisor::pane_env::Launch;
 use iced::keyboard::{key::Named, Event, Key, Location, Modifiers};
 use std::path::PathBuf;
@@ -243,6 +245,115 @@ fn the_list_says_why_a_working_session_cannot_move() {
     ));
     let pressable = |row: &Row| matches!(row, Row::Item(item) if item.press.is_some());
     assert!(!rows.iter().any(pressable));
+}
+
+const CLAUDE: usize = 1;
+const CODEX: usize = 2;
+
+/// How many sessions were asked for on the main account.
+fn main_starts(app: &App) -> usize {
+    let plain = |message: &&Message| matches!(message, Message::Spawn { .. });
+    app.unsent.iter().filter(plain).count()
+}
+
+fn asking(app: &App) -> bool {
+    matches!(app.sidebar.menu, Some(Menu::Start(CLAUDE, _)))
+}
+
+#[test]
+fn a_new_session_starts_on_the_main_account_unless_told_to_ask() {
+    let (mut app, _place) = app("start-main");
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(app.sidebar.menu.is_none());
+    assert_eq!(main_starts(&app), 1);
+}
+
+#[test]
+fn a_new_session_asks_for_its_account_first() {
+    let (mut app, place) = app("start-ask");
+    app.settings.account_settings.ask_on_start = true;
+    app.show_new = true;
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(asking(&app) && !app.show_new);
+    drop(dawsha_desktop::view::view(&app, iced::window::Id::unique()));
+    press_key(&mut app, Named::Escape);
+    assert!(app.sidebar.menu.is_none());
+    assert!(app.unsent.is_empty(), "nothing starts without an answer");
+
+    // The main account stands first, so Enter alone starts as before.
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    press_key(&mut app, Named::Enter);
+    assert!(app.sidebar.menu.is_none());
+    assert_eq!(main_starts(&app), 1);
+    assert!(own_starts(&app).is_empty());
+
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    press_key(&mut app, Named::End);
+    press_key(&mut app, Named::Enter);
+    let starts = own_starts(&app);
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0].0, place.home(HOME));
+    assert_eq!(main_starts(&app), 1);
+}
+
+#[test]
+fn only_a_start_with_a_choice_of_account_asks() {
+    let (mut app, _place) = app("start-when");
+    app.settings.account_settings.ask_on_start = true;
+    let _ = update(&mut app, Msg::Start(CODEX));
+    assert!(app.sidebar.menu.is_none(), "Codex has one account");
+
+    // An older background service can only use the main one.
+    app.own.can = false;
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(app.sidebar.menu.is_none());
+    app.own.can = true;
+
+    // Not read yet is not the same as only one.
+    let read = app.panel.accounts.view.take();
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(asking(&app));
+    app.sidebar.menu = None;
+    app.panel.accounts.view = read;
+    let view = app.panel.accounts.view.as_mut().expect("accounts");
+    view.rows.retain(|row| row.active);
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(app.sidebar.menu.is_none(), "one account needs no question");
+}
+
+#[test]
+fn a_start_that_waits_for_its_account_does_not_move_to_another_folder() {
+    let (mut app, place) = app("start-folder");
+    app.settings.account_settings.ask_on_start = true;
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(asking(&app));
+    let folder = place.0.to_string_lossy().into_owned();
+    let _ = update(&mut app, Msg::UseFolder(folder));
+    assert!(app.sidebar.menu.is_none());
+    assert!(app.unsent.is_empty());
+}
+
+#[test]
+fn a_new_worktree_keeps_the_account_picked_for_it() {
+    let (mut app, place) = app("start-worktree");
+    let folder = place.0.to_string_lossy().into_owned();
+    let made = dawsha_workspace::SessionWorktree {
+        path: folder.clone(),
+        branch: "made-up".into(),
+        warning: None,
+    };
+    let on = On::Own(HOME.into());
+    let _ = update(&mut app, Msg::WorktreeMade(CLAUDE, on, folder, Ok(made)));
+    assert_eq!(own_starts(&app)[0].0, place.home(HOME));
+}
+
+#[test]
+fn asking_for_the_account_is_saved() {
+    let mut settings = Settings::default();
+    assert!(!settings.account_settings.ask_on_start);
+    settings.account_settings.ask_on_start = true;
+    let (read, _) = parse(&to_json(&settings));
+    assert!(read.account_settings.ask_on_start);
 }
 
 #[test]

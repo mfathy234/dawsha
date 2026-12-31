@@ -23,7 +23,7 @@ fn main_row(app: &App) -> Option<&AccountRow> {
     rows(app).iter().find(|row| row.active)
 }
 
-fn main_name(app: &App) -> Option<String> {
+pub(super) fn main_name(app: &App) -> Option<String> {
     let live = || app.panel.accounts.view.as_ref()?.live_email.clone();
     main_row(app).map(|row| row.name.clone()).or_else(live)
 }

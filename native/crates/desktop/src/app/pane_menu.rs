@@ -371,21 +371,29 @@ pub fn list_open(app: &App, sub: Sub, session: u64) -> bool {
         && matches!(app.sidebar.menu, Some(Menu::Pane(id, ..)) if id == session)
 }
 
-fn open_session(app: &App) -> Option<(u64, Menu)> {
-    match &app.sidebar.menu {
-        Some(menu @ Menu::Pane(session, ..)) => Some((*session, menu.clone())),
-        _ => None,
-    }
+pub use super::pane_menu_sub::start_rows;
+
+/// The open menu that the arrow keys walk, with its rows.
+fn open_rows(app: &App) -> Option<(Menu, Vec<Row>)> {
+    let menu = app.sidebar.menu.as_ref()?;
+    let rows = match menu {
+        Menu::Pane(session, ..) => {
+            let i = position(app, *session)?;
+            rows(app, i, crate::view::pane_menu_extras(app, i))
+        }
+        Menu::Start(launcher, _) => start_rows(app, *launcher),
+        _ => return None,
+    };
+    Some((menu.clone(), rows))
 }
 
 /// The arrows, Enter and Escape of an open menu; no other key reaches the program behind it.
 pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
-    let (session, menu) = open_session(app)?;
     let keyboard::Event::KeyPressed { key, .. } = event else {
         return None;
     };
-    let i = position(app, session)?;
-    let presses: Vec<Msg> = rows(app, i, crate::view::pane_menu_extras(app, i))
+    let (menu, rows) = open_rows(app)?;
+    let presses: Vec<Msg> = rows
         .into_iter()
         .filter_map(|row| match row {
             Row::Item(item) => item.press,

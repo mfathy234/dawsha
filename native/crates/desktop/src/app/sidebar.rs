@@ -35,6 +35,8 @@ pub enum Menu {
     Flyout(String, f32),
     /// A pane header's actions: the session, and where the menu's right edge and top are.
     Pane(u64, f32, f32),
+    /// The accounts a new Claude session can start on: the launcher, and the project whose row asked.
+    Start(usize, Option<String>),
 }
 
 impl Menu {
@@ -46,6 +48,7 @@ impl Menu {
             | (Menu::Flyout(a, _), Menu::Flyout(b, _)) => a == b,
             (Menu::Session(a, _), Menu::Session(b, _)) => a == b,
             (Menu::Pane(a, ..), Menu::Pane(b, ..)) => a == b,
+            (Menu::Start(..), Menu::Start(..)) => true,
             _ => false,
         }
     }

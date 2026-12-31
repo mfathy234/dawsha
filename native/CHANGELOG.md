@@ -4,6 +4,11 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ## [Unreleased]
 
+### Added
+
+- **Ask which account** a new Claude session uses, in Settings > Accounts > New sessions. Starting one from the New session menu, the sidebar or a project then shows your accounts first. It is off until you choose it, and it is there once you have more than one account.
+- The **New session menu** says which account Claude Code starts on, once you have more than one.
+
 ### Changed
 
 - **The account in a session's header** is a button now: press it to choose another account for that session. The list says which account follows a switch, which ones are only for this session, how used each one is, and why a working session cannot move yet. It looks like a control, no longer like a status.
