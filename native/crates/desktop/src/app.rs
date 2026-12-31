@@ -51,6 +51,7 @@ pub(crate) mod pip_life;
 mod pip_play;
 mod pip_room;
 mod pip_ui;
+pub mod side_chat;
 pub mod tabs;
 mod term_copy;
 pub mod term_decode;
@@ -815,6 +816,7 @@ pub struct App {
     pub merge: Option<merge_back::MergeDialog>,
     /// "Ask two agents": its dialog, the pairs and their confirmations.
     pub compare: compare::CompareState,
+    pub side_chats: side_chat::SideChats,
     /// The notice about leftover worktrees.
     pub nudge: cleanup_nudge::Nudge,
     /// The chat's reply cards and their checks.
@@ -1409,6 +1411,8 @@ pub enum Msg {
     Merge(merge_back::MergeMsg),
     /// "Ask two agents" and its pairs.
     Compare(compare::CompareMsg),
+    /// A question asked in a read-only copy beside one session.
+    SideChat(side_chat::SideChatMsg),
     /// The leftover-worktree notice.
     Nudge(cleanup_nudge::NudgeMsg),
     /// A message of the Delivery layout and its dialogs.
@@ -2451,6 +2455,7 @@ impl App {
             awake: Default::default(),
             merge: None,
             compare: compare::CompareState::default(),
+            side_chats: side_chat::SideChats::default(),
             nudge: cleanup_nudge::Nudge::default(),
             turns: crate::turns_state::Turns::default(),
             drawers: Default::default(),
@@ -3595,6 +3600,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Releases(message) => return release::update(app, message),
         Msg::Merge(message) => return merge_back::update(app, message),
         Msg::Compare(message) => return compare::update(app, message),
+        Msg::SideChat(message) => return side_chat::update(app, message),
         Msg::Nudge(message) => return cleanup_nudge::update(app, message),
         Msg::TeamBoard(message) => return team_board::update(app, message),
         Msg::ConnectedAccounts(message) => return connected_accounts::update(app, message),
