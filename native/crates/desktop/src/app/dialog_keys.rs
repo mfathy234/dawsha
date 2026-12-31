@@ -297,6 +297,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.compare.dialog.is_some() {
         return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
     }
+    if app.races.cleanup.is_some() {
+        return Some(Msg::Race(super::race::RaceMsg::CancelRemove));
+    }
     if app.races.compare.is_some() {
         return Some(Msg::Race(super::race::RaceMsg::CloseCompare));
     }

@@ -3,13 +3,16 @@
 use crate::worktree_launch::{create_worktree, short_id};
 use crate::worktree_picker::branch_name_problem;
 use dawsha_git::run_git;
-use dawsha_workspace::{remove_worktree_safely, SafeRemoveRequest, SessionStart, SessionWorktree};
+use dawsha_workspace::{SessionStart, SessionWorktree};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(15);
+
+mod cleanup;
+pub use cleanup::{cleanup_rows, remove_others, CleanupRow};
 
 /// A saved race and the commit shared by all of its worktrees.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -103,14 +106,6 @@ pub fn launch_request(record: &RaceRecord, index: usize) -> Result<RaceLaunchReq
         folder: entry.folder.clone(),
         task: record.task.clone(),
     })
-}
-
-/// A cleanup row reports the folder and the guarded result of a dry run.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CleanupRow {
-    pub folder: String,
-    pub safe: bool,
-    pub reason: Option<String>,
 }
 
 /// A record file stored in Dawsha's native data folder.
@@ -551,95 +546,6 @@ fn read_untracked(path: &Path) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(bytes))
 }
 
-/// Checks every candidate for dirty or unpushed work without removing anything.
-pub fn cleanup_rows(
-    repo: &str,
-    entries: &[RaceEntry],
-    open_folders: &[String],
-) -> Result<Vec<CleanupRow>, String> {
-    if !entries.iter().any(|entry| entry.kept) {
-        return Err("Keep one result before cleaning up the other folders.".into());
-    }
-    Ok(entries
-        .iter()
-        .filter(|entry| !entry.kept && !entry.folder.is_empty())
-        .map(|entry| {
-            if open_folders
-                .iter()
-                .any(|folder| same_folder(folder, &entry.folder))
-            {
-                return CleanupRow {
-                    folder: entry.folder.clone(),
-                    safe: false,
-                    reason: Some("This folder has an open session.".into()),
-                };
-            }
-            if !local_folder(repo) || !local_folder(&entry.folder) {
-                return CleanupRow {
-                    folder: entry.folder.clone(),
-                    safe: false,
-                    reason: Some(
-                        "The project or worktree folder is not local or cannot be opened.".into(),
-                    ),
-                };
-            }
-            let head = match run_git(&entry_path(entry), &["rev-parse", "HEAD"], GIT_TIMEOUT) {
-                Ok(output) if output.status.success() => {
-                    String::from_utf8_lossy(&output.stdout).trim().to_string()
-                }
-                _ => {
-                    return CleanupRow {
-                        folder: entry.folder.clone(),
-                        safe: false,
-                        reason: Some("Could not check which branch this folder uses.".into()),
-                    }
-                }
-            };
-            if !valid_commit(&head) {
-                return CleanupRow {
-                    folder: entry.folder.clone(),
-                    safe: false,
-                    reason: Some("Could not check which branch this folder uses.".into()),
-                };
-            }
-            let request = SafeRemoveRequest {
-                repo: repo.to_string(),
-                path: entry.folder.clone(),
-                branch: entry.branch.clone(),
-                head_sha: Some(head),
-                strict: false,
-                dry_run: true,
-            };
-            match remove_worktree_safely(&request) {
-                Ok(()) => CleanupRow {
-                    folder: entry.folder.clone(),
-                    safe: true,
-                    reason: Some("Its branch stays.".into()),
-                },
-                Err(reason) => CleanupRow {
-                    folder: entry.folder.clone(),
-                    safe: false,
-                    reason: Some(reason),
-                },
-            }
-        })
-        .collect())
-}
-
-fn entry_path(entry: &RaceEntry) -> PathBuf {
-    PathBuf::from(&entry.folder)
-}
-
-fn same_folder(left: &str, right: &str) -> bool {
-    std::path::absolute(left)
-        .ok()
-        .zip(std::path::absolute(right).ok())
-        .is_some_and(|(left, right)| {
-            left.to_string_lossy()
-                .eq_ignore_ascii_case(&right.to_string_lossy())
-        })
-}
-
 /// Marks a chosen result without merging or changing any worktree.
 pub fn keep_one(record: &mut RaceRecord, index: usize) -> Result<(), String> {
     let Some(_) = record.entries.get(index) else {
@@ -768,6 +674,66 @@ mod tests {
             record.entries[2].failure.as_deref(),
             Some("copy could not be made")
         );
+    }
+
+    #[test]
+    fn cleanup_never_marks_an_open_session_folder_safe() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let folder = std::env::temp_dir().join(format!(
+            "dawsha-race-open-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        fs::create_dir_all(&folder).expect("temporary worktree folder");
+        let slot = AgentSlot {
+            name: "A".into(),
+            kind: crate::pane::Kind::Claude,
+            model: None,
+        };
+        let candidate = entry(
+            &slot,
+            SessionWorktree {
+                path: folder.to_string_lossy().into_owned(),
+                branch: "race/open".into(),
+                warning: None,
+            },
+        );
+        let kept = RaceEntry {
+            kept: true,
+            folder: String::new(),
+            ..candidate.clone()
+        };
+        let record = RaceRecord {
+            id: "race-open".into(),
+            task: "test cleanup".into(),
+            repo: folder.to_string_lossy().into_owned(),
+            start_commit: String::new(),
+            entries: vec![candidate, kept],
+        };
+        let opened = [folder.to_string_lossy().into_owned()];
+        let rows = cleanup_rows(
+            folder.to_str().expect("temp path"),
+            &record.entries,
+            &opened,
+        )
+        .expect("kept race can check cleanup");
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].safe);
+        assert_eq!(
+            rows[0].reason.as_deref(),
+            Some("This folder has an open session.")
+        );
+        let removed = remove_others(&record, &opened);
+        assert_eq!(
+            removed[0].reason.as_deref(),
+            Some("This folder has an open session.")
+        );
+        assert!(folder.is_dir());
+        fs::remove_dir_all(folder).expect("remove temporary worktree folder");
     }
 
     #[test]

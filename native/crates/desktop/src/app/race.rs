@@ -12,6 +12,18 @@ pub struct Races {
     pub compare: Option<String>,
     pub stats_request: u64,
     pub stats: std::collections::HashMap<String, Vec<Option<crate::race::DiffStats>>>,
+    pub cleanup: Option<CleanupDialog>,
+    pub cleanup_request: u64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CleanupDialog {
+    pub id: String,
+    pub rows: Option<Vec<crate::race::CleanupRow>>,
+    pub busy: bool,
+    pub done: bool,
+    pub error: Option<String>,
+    pub request: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -24,6 +36,11 @@ pub enum RaceMsg {
     StatsLoaded(String, u64, Vec<Option<crate::race::DiffStats>>),
     Keep(String, usize),
     Open(String, usize),
+    AskRemove(String),
+    CleanupLoaded(String, u64, Result<Vec<crate::race::CleanupRow>, String>),
+    RemoveOthers(String),
+    Removed(String, u64, Vec<crate::race::CleanupRow>),
+    CancelRemove,
 }
 
 /// Loads saved records outside the window thread.
@@ -52,6 +69,50 @@ pub fn load() -> Vec<RaceRecord> {
 pub fn loaded(app: &mut App, records: Vec<RaceRecord>) {
     app.races.records = records;
     refresh(app);
+    forget_gone(app);
+}
+
+fn forget_gone(app: &mut App) {
+    let gone = app
+        .races
+        .records
+        .iter()
+        .filter(|record| {
+            !record.entries.iter().any(|entry| {
+                let path = std::path::Path::new(&entry.folder);
+                (!entry.folder.is_empty()
+                    && dawsha_core::local_path::is_local(path)
+                    && dawsha_core::local_path::stays_local(path)
+                    && path.is_dir())
+                    || app.panes.iter().any(|pane| entry_matches_pane(entry, pane))
+            })
+        })
+        .map(|record| record.id.clone())
+        .collect::<Vec<_>>();
+    if gone.is_empty() {
+        return;
+    }
+    app.races
+        .records
+        .retain(|record| !gone.contains(&record.id));
+    app.races.stats.retain(|id, _| !gone.contains(id));
+    for id in gone {
+        if let Ok(path) = crate::race::record_path(&id) {
+            if dawsha_core::local_path::is_local(&path)
+                && dawsha_core::local_path::stays_local(&path)
+            {
+                if let Err(reason) = std::fs::remove_file(path) {
+                    if reason.kind() != std::io::ErrorKind::NotFound {
+                        eprintln!("Could not forget an empty race: {reason}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn stats_are_current(open_id: Option<&str>, current: u64, result_id: &str, request: u64) -> bool {
+    open_id == Some(result_id) && current == request
 }
 
 /// Finds the saved race containing a session and its entry index.
@@ -91,7 +152,12 @@ pub fn update(app: &mut App, message: RaceMsg) -> Task<Msg> {
             }
         }
         RaceMsg::StatsLoaded(id, request, values) => {
-            if app.races.compare.as_deref() == Some(&id) && app.races.stats_request == request {
+            if stats_are_current(
+                app.races.compare.as_deref(),
+                app.races.stats_request,
+                &id,
+                request,
+            ) {
                 app.races.stats.insert(id, values);
             }
         }
@@ -105,8 +171,106 @@ pub fn update(app: &mut App, message: RaceMsg) -> Task<Msg> {
             }
         }
         RaceMsg::Open(id, index) => return open_entry(app, &id, index),
+        RaceMsg::AskRemove(id) => return ask_remove(app, id),
+        RaceMsg::CleanupLoaded(id, request, result) => {
+            if let Some(dialog) = app.races.cleanup.as_mut() {
+                if dialog.id == id && dialog.request == request {
+                    match result {
+                        Ok(rows) => {
+                            dialog.busy = false;
+                            dialog.rows = Some(rows);
+                        }
+                        Err(reason) => {
+                            dialog.busy = false;
+                            dialog.error = Some(reason);
+                        }
+                    }
+                }
+            }
+        }
+        RaceMsg::RemoveOthers(id) => return remove_others(app, &id),
+        RaceMsg::Removed(id, request, rows) => {
+            if let Some(dialog) = app.races.cleanup.as_mut() {
+                if dialog.id == id && dialog.request == request {
+                    dialog.rows = Some(rows);
+                    dialog.busy = false;
+                    dialog.done = true;
+                }
+            }
+        }
+        RaceMsg::CancelRemove => app.races.cleanup = None,
     }
     Task::none()
+}
+
+fn open_folders(app: &App) -> Vec<String> {
+    app.panes
+        .iter()
+        .filter_map(|pane| pane.launch.as_ref().map(|launch| launch.cwd.clone()))
+        .collect()
+}
+
+fn ask_remove(app: &mut App, id: String) -> Task<Msg> {
+    let Some(record) = app.races.records.iter().find(|record| record.id == id) else {
+        return Task::none();
+    };
+    if !record.entries.iter().any(|entry| entry.kept) {
+        return Task::none();
+    }
+    app.races.cleanup_request = app.races.cleanup_request.saturating_add(1);
+    let request = app.races.cleanup_request;
+    let repo = record.repo.clone();
+    let entries = record.entries.clone();
+    let opened = open_folders(app);
+    app.races.cleanup = Some(CleanupDialog {
+        id: id.clone(),
+        rows: None,
+        busy: true,
+        done: false,
+        error: None,
+        request,
+    });
+    crate::work::perform(
+        async move { crate::race::cleanup_rows(&repo, &entries, &opened) },
+        move |result| Msg::Race(RaceMsg::CleanupLoaded(id, request, result)),
+    )
+}
+
+fn remove_others(app: &mut App, id: &str) -> Task<Msg> {
+    {
+        let Some(dialog) = app.races.cleanup.as_mut() else {
+            return Task::none();
+        };
+        if dialog.id != id
+            || dialog.busy
+            || dialog.done
+            || !dialog
+                .rows
+                .as_ref()
+                .is_some_and(|rows| rows.iter().any(|row| row.safe))
+        {
+            return Task::none();
+        }
+        app.races.cleanup_request = app.races.cleanup_request.saturating_add(1);
+        dialog.request = app.races.cleanup_request;
+        dialog.busy = true;
+    }
+    let request = app.races.cleanup_request;
+    let Some(record) = app
+        .races
+        .records
+        .iter()
+        .find(|record| record.id == id)
+        .cloned()
+    else {
+        return Task::none();
+    };
+    let opened = open_folders(app);
+    let id = id.to_string();
+    crate::work::perform(
+        async move { crate::race::remove_others(&record, &opened) },
+        move |rows| Msg::Race(RaceMsg::Removed(id, request, rows)),
+    )
 }
 
 fn stats(app: &mut App, id: String) -> Task<Msg> {
@@ -121,7 +285,13 @@ fn stats(app: &mut App, id: String) -> Task<Msg> {
         async move {
             entries
                 .iter()
-                .map(|entry| crate::race::diff_stats(entry, &start).ok())
+                .map(|entry| match crate::race::diff_stats(entry, &start) {
+                    Ok(stats) => Some(stats),
+                    Err(_) => {
+                        eprintln!("Could not read race comparison stats.");
+                        None
+                    }
+                })
                 .collect::<Vec<_>>()
         },
         move |values| Msg::Race(RaceMsg::StatsLoaded(id, request, values)),
@@ -144,6 +314,13 @@ fn open_entry(app: &mut App, id: &str, index: usize) -> Task<Msg> {
         app.races.compare = None;
         return super::update(app, Msg::Sessions(super::sessions::SessionsMsg::Show));
     }
+    let folder = match super::resume::checked_folder(&entry.folder) {
+        Ok(folder) => folder,
+        Err(reason) => {
+            app.status = reason;
+            return Task::none();
+        }
+    };
     let launch = Launch {
         index: LAUNCHERS
             .iter()
@@ -157,7 +334,6 @@ fn open_entry(app: &mut App, id: &str, index: usize) -> Task<Msg> {
         prompt: Some(record.task.clone()),
         model: None,
     };
-    let folder = entry.folder.clone();
     app.races.compare = None;
     let shown = start_flow::show_sessions(app);
     start_flow::launch(app, launch, folder, false);
@@ -392,5 +568,12 @@ mod tests {
             cost: None,
         };
         assert!(entry_matches_pane(&entry, &pane));
+    }
+
+    #[test]
+    fn late_stats_are_rejected_after_switching_races_or_refreshing() {
+        assert!(!stats_are_current(Some("race-b"), 8, "race-a", 7));
+        assert!(!stats_are_current(Some("race-a"), 8, "race-a", 7));
+        assert!(stats_are_current(Some("race-a"), 8, "race-a", 8));
     }
 }
