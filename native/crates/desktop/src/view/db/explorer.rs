@@ -126,12 +126,20 @@ fn tables<'a>(look: &Look, app: &'a App, noun: &str, room: usize) -> Element<'a,
     let mut list = stacked![].spacing(1);
     if state.engine() == "redis" {
         for (prefix, count) in prefixes(&state.tables) {
-            list = list.push(
-                ui::list_row(look, format!("{prefix}:"))
-                    .light()
-                    .secondary(count.to_string())
-                    .on_press(db(DbMsg::Filter(format!("{prefix}:*")))),
-            );
+            list = list.push(tree_row(
+                look,
+                TreeRow {
+                    arrow: None,
+                    indent: 0.0,
+                    icon: icons::FOLDER,
+                    label: format!("{prefix}:"),
+                    detail: count.to_string(),
+                    selected: false,
+                    on_press: Some(db(DbMsg::Filter(format!("{prefix}:*")))),
+                    on_double: None,
+                    on_right: None,
+                },
+            ));
         }
     }
     for table in &state.tables {

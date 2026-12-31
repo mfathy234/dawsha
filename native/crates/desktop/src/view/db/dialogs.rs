@@ -194,7 +194,7 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
             };
             (
                 format!("Delete {name}?"),
-                format!("{name}{key} will be removed from {table} when you save. Until then you can undo it."),
+                format!("This removes {name}{key} from {table} when you save. Until then you can undo it."),
                 format!("Delete {name}"),
                 true,
             )

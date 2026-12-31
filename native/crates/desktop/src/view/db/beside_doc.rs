@@ -29,11 +29,14 @@ pub(super) fn bar<'a>(
     width: f32,
 ) -> Element<'a, Msg> {
     let narrow = width < NARROW;
+    let redis = app.db.engine() == "redis";
     let (icon, label) = match doc {
         Some(doc) => match &doc.kind {
+            DocKind::Table { table, .. } if redis => (icons::KEY, table.clone()),
             DocKind::Table { table, .. } => (icons::TABLE, table.clone()),
             DocKind::Query { .. } => (icons::TERMINAL, doc.title(app.db.engine())),
         },
+        None if redis => (icons::KEY, "Keys".to_owned()),
         None => (icons::TABLE, "Tables".to_owned()),
     };
     let open = app.db.menu == Some(DbMenu::Tables);
@@ -51,7 +54,7 @@ pub(super) fn bar<'a>(
         line = line.push(ui::chip(look, ui::Tone::Muted, info.kind.name()).size(ui::ChipSize::Sm));
     }
     let table = doc.filter(|doc| matches!(doc.kind, DocKind::Table { .. }));
-    if let Some(doc) = table.filter(|_| app.db.engine() != "redis") {
+    if let Some(doc) = table.filter(|_| !redis) {
         let mode = |label: &str, mode: Mode| {
             ui::segment(label, doc.mode == mode, act(GridMsg::Mode(mode)))
         };

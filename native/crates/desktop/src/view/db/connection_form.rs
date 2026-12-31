@@ -235,13 +235,16 @@ fn agents_row<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
             .spacing(ui::tokens::SP3)
             .align_y(iced::Alignment::Center),
         ui::t(look, Role::Caption, agents_caption(app)),
-        ui::t(
-            look,
-            Role::Caption,
-            "Changing where a connection points makes every project ask again."
-        )
     ]
     .spacing(ui::tokens::SP1);
+    // Only a permission that exists can end when the connection moves.
+    if form.agents.is_project() || !form.agents_others.is_empty() {
+        rows = rows.push(ui::t(
+            look,
+            Role::Caption,
+            "Changing where a connection points makes every project ask again.",
+        ));
+    }
     rows = grant_chips(look, form.agents_others.iter(), rows);
     rows.into()
 }

@@ -66,7 +66,9 @@ pub(super) fn tables<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
             items.push(
                 ui::list_row(look, format!("{prefix}:"))
                     .light()
-                    .secondary(count.to_string())
+                    .compact()
+                    .lead(Lead::Icon(icons::FOLDER))
+                    .meta(count.to_string())
                     .on_press(db(DbMsg::Filter(format!("{prefix}:*"))))
                     .into(),
             );
@@ -78,8 +80,9 @@ pub(super) fn tables<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
             items.push(
                 ui::list_row(look, ui::fit_text(&table.name, 30))
                     .light()
+                    .compact()
                     .lead(Lead::Icon(icons::KEY))
-                    .secondary(table.kind.clone())
+                    .meta(table.kind.clone())
                     .selected(shown == Some(table.name.as_str()))
                     .on_press(db(show))
                     .into(),

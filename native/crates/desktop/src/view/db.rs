@@ -60,7 +60,7 @@ pub(super) fn databases_view(app: &App, p: Palette) -> Element<'_, Msg> {
         at_top(ui::empty(
             &look,
             "No database connections yet",
-            "Add a SQL Server, PostgreSQL, MySQL, SQLite or MongoDB connection to browse its tables and run queries.",
+            "Add a SQL Server, PostgreSQL, MySQL, SQLite, MongoDB or Redis connection to browse its tables and run queries.",
             vec![
                 ui::btn(&look, Kind::Primary, "New connection")
                     .on_press(db(DbMsg::OpenForm))
