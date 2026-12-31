@@ -140,6 +140,14 @@ fn add_answer(app: &mut App, session: SessionId, index: usize) {
             format!("{existing}\n\n{answer}")
         };
         app.chat.set_draft(&text);
+    } else if let Some(pane_index) = app
+        .panes
+        .iter()
+        .position(|pane| pane.snapshot.session == session)
+    {
+        if let Err(reason) = super::pr_watch::insert_into_pane(app, pane_index, &answer) {
+            app.status = reason;
+        }
     }
 }
 
