@@ -5,6 +5,7 @@ use super::merge_back::{pane_worktree, MergeMsg};
 use super::sidebar::{Menu, SidebarMsg};
 use super::turns::TurnMsg;
 use super::{App, Layout, Msg, LAUNCHERS};
+use crate::accounts_view::Face;
 use crate::pane::Kind;
 use crate::sessions_prefs::GridStyle;
 use crate::ui::icons::{self, Icon};
@@ -35,6 +36,8 @@ pub struct PaneMenu {
 
 #[derive(Debug, Clone)]
 pub enum PaneMenuMsg {
+    /// The pointer entered this pressable row: the highlight follows it, so that only one row is lit.
+    Point(usize),
     Sub(Sub),
     /// Opens a list of a session under a button of its own, or closes it: its right edge and top.
     List(Sub, u64, f32, f32),
@@ -68,8 +71,8 @@ pub struct Item {
     pub checked: bool,
     /// The agent whose mark leads the row in place of an icon.
     pub mark: Option<Kind>,
-    /// The name of the account colour whose dot leads the row.
-    pub dot: Option<String>,
+    /// The account whose disc leads the row.
+    pub face: Option<Face>,
 }
 
 pub enum Row {
@@ -90,7 +93,7 @@ fn item(label: impl Into<String>, icon: Icon, press: Msg) -> Item {
         danger: false,
         checked: false,
         mark: None,
-        dot: None,
+        face: None,
     }
 }
 
@@ -349,7 +352,7 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
             danger: false,
             checked: false,
             mark: None,
-            dot: None,
+            face: None,
         });
     }
 
@@ -432,6 +435,10 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
 }
 
 pub(super) fn update(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
+    if let PaneMenuMsg::Point(row) = message {
+        app.pane_menu.cursor = row;
+        return Task::none();
+    }
     if let PaneMenuMsg::Sub(sub) = message {
         app.pane_menu.sub = Some(sub);
         app.pane_menu.cursor = 0;

@@ -348,6 +348,32 @@ fn a_new_worktree_keeps_the_account_picked_for_it() {
 }
 
 #[test]
+fn an_account_has_one_face_in_the_bar_and_in_the_lists() {
+    let (mut app, _place) = app("face");
+    claude(&mut app, 1, None, None);
+    press_name(&mut app);
+    let faces: Vec<String> = rows(&app, 0, Vec::new())
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Item(item) => item.face.map(|face| face.initials),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(faces, ["W", "W", "P"]);
+
+    // The keyboard goes on from the row under the pointer, so only one is lit.
+    let _ = update(&mut app, Msg::PaneMenu(PaneMenuMsg::Point(2)));
+    assert_eq!(app.pane_menu.cursor, 2);
+    assert!(app.sidebar.menu.is_some());
+
+    // Without a label the name is the email, but its end says nothing about who it is.
+    let view = app.panel.accounts.view.as_mut().expect("accounts");
+    view.rows[1].label.clear();
+    view.rows[1].email = "sam.lee@example.test".into();
+    assert_eq!(view.rows[1].face().initials, "SL");
+}
+
+#[test]
 fn asking_for_the_account_is_saved() {
     let mut settings = Settings::default();
     assert!(!settings.account_settings.ask_on_start);

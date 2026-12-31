@@ -2,12 +2,12 @@
 //! scrolling inside what room there is. The accounts a new session can start on are drawn the same way.
 
 use super::home_marks;
-use crate::app::pane_menu::{Item, Row, SCROLL_ID};
+use crate::app::pane_menu::{Item, PaneMenuMsg, Row, SCROLL_ID};
 use crate::app::sidebar::{Menu, SidebarMsg};
 use crate::app::{App, Msg};
 use crate::ui::tokens::{H_LG, ICON_MD, SP1, SP2, SP_H};
 use crate::ui::{self, Anchor, Ink, Look, Role};
-use iced::widget::{column, container, Space};
+use iced::widget::{column, container, mouse_area, Space};
 use iced::{Element, Length};
 
 pub(super) const WIDTH: f32 = 280.0;
@@ -69,8 +69,15 @@ pub(super) fn popup<'a>(
                 if item.press.is_some() && at == app.pane_menu.cursor {
                     lit = Some(child);
                 }
-                at += usize::from(item.press.is_some());
-                entry(app, look, *item)
+                let here = item.press.is_some().then_some(at);
+                at += usize::from(here.is_some());
+                let face = entry(app, look, *item);
+                match here {
+                    Some(row) => mouse_area(face)
+                        .on_enter(Msg::PaneMenu(PaneMenuMsg::Point(row)))
+                        .into(),
+                    None => face,
+                }
             }
         });
     }
@@ -95,12 +102,12 @@ fn entry<'a>(app: &App, look: &Look, item: Item) -> Element<'a, Msg> {
         look.p.text3
     };
     // The sub-menus have no icons; this window's own entries keep the column of the others.
-    let dot = item.dot.map(|color| {
-        let tint = ui::account_tint(look, &color);
-        ui::swatch(tint, SP2, SP2, SP2 / 2.0)
+    let disc = item.face.map(|face| {
+        let tint = ui::account_tint(look, &face.color);
+        ui::account_disc(look, face.initials, tint, ICON_MD)
     });
     let lead: Option<Element<'a, Msg>> = match (item.mark, item.icon) {
-        _ if dot.is_some() => dot,
+        _ if disc.is_some() => disc,
         (Some(kind), _) => Some(home_marks::agent_mark(look, kind, app.settings.theme)),
         (None, Some(icon)) => Some(ui::icon_sized(icon, ICON_MD, faint)),
         (None, None) => app.pane_menu.sub.is_none().then(|| Space::new().into()),

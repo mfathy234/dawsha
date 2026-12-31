@@ -43,12 +43,18 @@ pub(super) fn renaming<'a>(
     .into()
 }
 
-/// What hovering a row says when the row itself cannot: the tag, the note and where it is pinned.
-pub(super) fn tip(data: &Data, session: &Session, pane: &Pane, pinned: bool) -> Option<String> {
+/// What hovering a row says when the row itself cannot: the account, the tag, the note and where it is pinned.
+pub(super) fn tip(
+    data: &Data,
+    session: &Session,
+    pane: &Pane,
+    pinned: bool,
+    account: Option<String>,
+) -> Option<String> {
     let mine = &pane.mine;
     let project = data.projects.iter().find(|p| p.id == session.project);
     let project = project.filter(|_| pinned);
-    if mine.tag.is_none() && mine.note.is_none() && project.is_none() {
+    if mine.tag.is_none() && mine.note.is_none() && project.is_none() && account.is_none() {
         return None;
     }
     let mut lines = vec![session.title.clone()];
@@ -56,6 +62,7 @@ pub(super) fn tip(data: &Data, session: &Session, pane: &Pane, pinned: bool) -> 
         lines.push(format!("Tag: {}", tag.label()));
     }
     lines.push(status_line(session.state, 0));
+    lines.extend(account);
     if let Some(note) = &mine.note {
         lines.push(format!("Next: {}", note.text));
     }

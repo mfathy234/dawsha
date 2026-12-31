@@ -5,7 +5,7 @@ use crate::pane::Kind as Agent;
 use crate::theme::mark;
 use crate::ui::account_pill::AVATAR;
 use crate::ui::rings::{Stage, RING};
-use crate::ui::tokens::{ICON_LG, SP2, SP3, SP_H};
+use crate::ui::tokens::{ICON_LG, SP1, SP2, SP3, SP_H};
 
 use crate::ui::{self, Ink, Look, Role};
 use iced::widget::{container, row};
@@ -124,6 +124,9 @@ pub(in crate::view) fn usage_on(app: &App, account: Option<&str>) -> Vec<Usage> 
     all
 }
 
+/// The room at each side of a group inside its hover ground.
+const RING_PAD: f32 = SP3 / 2.0;
+
 /// The width the marks, rings, names and numbers take.
 pub(super) fn width(all: &[Usage], parts: Parts) -> f32 {
     let one = |window: &Window| {
@@ -146,7 +149,7 @@ pub(super) fn width(all: &[Usage], parts: Parts) -> f32 {
             ICON_LG + shown.into_iter().map(one).sum::<f32>() + between
         })
         .sum();
-    groups + SP3 * all.len().saturating_sub(1) as f32
+    groups + 2.0 * RING_PAD * all.len() as f32
 }
 
 /// One pressable group per agent: its mark, then its limits; pressing opens "Limits by agent".
@@ -156,7 +159,8 @@ pub(super) fn rings<'a>(
     all: Vec<Usage>,
     parts: Parts,
 ) -> iced::Element<'a, Msg> {
-    let mut strip = row![].spacing(SP3);
+    // The hover grounds stand side by side: their insides are the gap between the groups.
+    let mut strip = row![];
     for usage in all {
         let (letter, bg, fg) = mark(usage.agent, app.settings.theme);
         let mut group = row![ui::mark(look, letter, bg, fg, ICON_LG)]
@@ -181,8 +185,9 @@ pub(super) fn rings<'a>(
             tip.push_str(&format!(" · {} {}%", window.name, window.percent));
         }
         let face = ui::press::press(group)
-            .padding(Padding::from([2.0, 0.0]))
-            .on_press(Msg::ToggleLimits);
+            .padding(Padding::from([SP1, RING_PAD]))
+            .on_press(Msg::ToggleLimits)
+            .lit_while(look, app.show_limits);
         strip = strip.push(ui::tip_on(look, face, tip));
     }
     strip.align_y(Alignment::Center).into()
@@ -191,7 +196,7 @@ pub(super) fn rings<'a>(
 /// The active Claude account as the bar shows it.
 pub(super) struct Face {
     pub name: String,
-    color: String,
+    pub face: crate::accounts_view::Face,
 }
 
 /// The active Claude account, when one is signed in and Settings show it on the main screen.
@@ -201,16 +206,9 @@ pub(super) fn face(app: &App) -> Option<Face> {
     }
     let view = app.panel.accounts.view.as_ref()?;
     let row = view.rows.iter().find(|row| row.active)?;
-    let label = row.label.trim();
-    let name = if label.is_empty() {
-        row.email.split('@').next().unwrap_or_default()
-    } else {
-        label
-    };
-    let name = if name.is_empty() { &row.name } else { name };
     Some(Face {
-        name: ui::fit_text(name, 22),
-        color: row.color.clone(),
+        name: ui::fit_text(row.short_name(), 22),
+        face: row.face(),
     })
 }
 
@@ -219,8 +217,8 @@ pub(super) const FACE: f32 = AVATAR;
 
 /// The account's round initial; its name is in the tooltip and pressing opens the limits.
 pub(super) fn account_button<'a>(look: &Look, face: &Face, open: bool) -> iced::Element<'a, Msg> {
-    let tint = ui::account_tint(look, &face.color);
-    let initials = ui::chip::initials(&face.name);
+    let tint = ui::account_tint(look, &face.face.color);
+    let initials = face.face.initials.clone();
     let button = ui::account_pill(look, initials, tint, open, Msg::ToggleLimits);
     ui::tip_on(look, button, format!("Claude account: {}", face.name))
 }

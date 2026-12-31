@@ -33,7 +33,7 @@ fn account_rows(app: &App, on: impl Fn(Option<String>) -> (bool, Option<Msg>)) -
             danger: false,
             checked,
             mark: None,
-            dot: Some(each.color),
+            face: Some(each.face),
         })));
     }
     rows
@@ -59,7 +59,7 @@ pub(super) fn rows(app: &App, i: usize, sub: Sub) -> Vec<Row> {
             danger: false,
             checked,
             mark: None,
-            dot: None,
+            face: None,
         }))
     };
     match sub {

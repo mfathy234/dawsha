@@ -1,7 +1,7 @@
 //! The Claude account of a session: the choice in the start dialogs, the badge in the pane's header, the question before a
 //! move and the line on an account's card.
 
-use crate::accounts_view::{AccountRow, LimitBar};
+use crate::accounts_view::{AccountRow, Face, LimitBar};
 use crate::app::own_account::{name_of, offered, rows, sessions_on, OwnMsg, OLD_SERVICE};
 use crate::app::pane_menu::{list_open, Sub};
 use crate::app::{App, Msg};
@@ -15,7 +15,9 @@ use iced::Element;
 
 /// The most room an account's name takes in a header.
 const NAME: f32 = 120.0;
-/// Less of a name than this says nothing: its dot stands alone.
+/// The disc in a session's row, as tall as the state beside it.
+const DISC: f32 = 18.0;
+/// Less of a name than this says nothing: its disc stands alone.
 const NAME_LEAST: f32 = 32.0;
 
 /// The account Claude Code itself is signed in with, when it is a saved one.
@@ -56,7 +58,7 @@ pub(crate) struct Listed {
     /// None is the main account.
     pub id: Option<String>,
     pub name: String,
-    pub color: String,
+    pub face: Face,
     /// The sign-in it still needs, or its fullest limit.
     pub note: Option<String>,
 }
@@ -72,13 +74,13 @@ pub(crate) fn listed(app: &App) -> Vec<Listed> {
     let first = Listed {
         id: None,
         name: main_name(app).unwrap_or_else(|| "Main account".into()),
-        color: main.map(|row| row.color.clone()).unwrap_or_default(),
+        face: main_face(app),
         note: main.and_then(used),
     };
     let own = rows(app).iter().map(|row| Listed {
         id: Some(row.id.clone()),
         name: row.name.clone(),
-        color: row.color.clone(),
+        face: row.face(),
         note: match app.own.logins.get(&row.id) {
             Some(None) => Some("sign in once".into()),
             _ => used(row),
@@ -121,6 +123,70 @@ pub(super) fn field<'a>(
     Some(field.push(note).into())
 }
 
+/// The main account's disc, also for a login that is not saved.
+fn main_face(app: &App) -> Face {
+    let unsaved = || {
+        let email = main_name(app).unwrap_or_else(|| "Main".into());
+        Face {
+            initials: ui::chip::initials(email.split('@').next().unwrap_or_default()),
+            color: String::new(),
+        }
+    };
+    main_row(app).map_or_else(unsaved, AccountRow::face)
+}
+
+/// The saved account a session runs on and what it is called; None is the main one.
+fn on<'a>(app: &'a App, own: Option<&str>) -> (Option<&'a AccountRow>, String) {
+    match own {
+        Some(id) => (rows(app).iter().find(|row| row.id == id), name_of(app, own)),
+        None => {
+            let name = main_name(app).unwrap_or_else(|| "Main account".into());
+            (main_row(app), name)
+        }
+    }
+}
+
+fn face_of(app: &App, own: Option<&str>) -> Face {
+    match (own, on(app, own)) {
+        (None, _) => main_face(app),
+        (_, (Some(row), _)) => row.face(),
+        (_, (None, _)) => Face {
+            initials: "?".into(),
+            color: String::new(),
+        },
+    }
+}
+
+/// "Work (sam@example.com)", or the email alone when that is the name.
+fn whole_name(row: Option<&AccountRow>, name: &str) -> String {
+    match row {
+        Some(row) if row.name != row.email => format!("{name} ({})", row.email),
+        _ => name.to_string(),
+    }
+}
+
+/// The disc of the account a Claude session runs on, and the line that says who it is; None while there is only one account.
+pub(super) fn mark<'a>(app: &App, look: &Look, pane: &Pane) -> Option<(Element<'a, Msg>, String)> {
+    if pane.kind != Kind::Claude || !offered(app) {
+        return None;
+    }
+    let own = pane.account.as_deref();
+    let (row, name) = on(app, own);
+    let face = face_of(app, own);
+    let disc = ui::account_disc(
+        look,
+        face.initials,
+        ui::account_tint(look, &face.color),
+        DISC,
+    );
+    let follows = match own {
+        Some(_) => "only this session",
+        None => "the main account",
+    };
+    let who = format!("Claude account: {}, {follows}", whole_name(row, &name));
+    Some((disc, who))
+}
+
 /// The account a Claude pane runs on, and its width: a button that opens the list of accounts, with as much of the name as
 /// `room` allows. `open` gets the button's width.
 pub(super) fn badge<'a>(
@@ -134,14 +200,7 @@ pub(super) fn badge<'a>(
         return None;
     }
     let own = pane.account.as_deref();
-    let row = match own {
-        Some(id) => rows(app).iter().find(|row| row.id == id),
-        None => main_row(app),
-    };
-    let name = match own {
-        Some(_) => name_of(app, own),
-        None => main_name(app).unwrap_or_else(|| "Main account".into()),
-    };
+    let (row, name) = on(app, own);
     // What is wrong with the sign-in, in place of the name.
     let wrong = match own.and_then(|id| app.own.logins.get(id)) {
         Some(None) => Some(format!("Sign in to {name}")),
@@ -150,10 +209,7 @@ pub(super) fn badge<'a>(
         }
         _ => None,
     };
-    let mut tip = vec![match row {
-        Some(row) if row.name != row.email => format!("{name} ({})", row.email),
-        _ => name.clone(),
-    }];
+    let mut tip = vec![whole_name(row, &name)];
     tip.extend(row.and_then(|row| row.plan.clone()));
     let limits = row.map_or(&[][..], |row| row.limits.as_slice());
     tip.extend(limits.iter().map(|limit| {
@@ -178,7 +234,8 @@ pub(super) fn badge<'a>(
         (whole || room >= NAME_LEAST).then(|| ui::fit_width(shown, room, Role::Secondary, None));
     let width = ui::pane::account_width(shown.as_deref());
     let lit = list_open(app, Sub::Account, pane.snapshot.session.0);
-    let button = ui::pane::account_button(look, tint, shown, wrong.is_some(), lit, open(width));
+    let face = (face_of(app, own).initials, tint);
+    let button = ui::pane::account_button(look, face, shown, wrong.is_some(), lit, open(width));
     tip.push("Press to use another account in this session.".into());
     Some((ui::tip_on(look, button, tip.join("\n")), width))
 }

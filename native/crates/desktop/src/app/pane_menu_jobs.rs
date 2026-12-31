@@ -17,6 +17,7 @@ fn position(app: &App, session: u64) -> Option<usize> {
 pub(super) fn run(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
     let session = match &message {
         PaneMenuMsg::Sub(_)
+        | PaneMenuMsg::Point(_)
         | PaneMenuMsg::List(..)
         | PaneMenuMsg::Exported(_)
         | PaneMenuMsg::HandoffReady(..) => return Task::none(),
@@ -42,6 +43,7 @@ pub(super) fn run(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
     let focus = super::update(app, Msg::Focus(i));
     let next = match message {
         PaneMenuMsg::Sub(_)
+        | PaneMenuMsg::Point(_)
         | PaneMenuMsg::List(..)
         | PaneMenuMsg::Exported(_)
         | PaneMenuMsg::HandoffReady(..) => Task::none(),
