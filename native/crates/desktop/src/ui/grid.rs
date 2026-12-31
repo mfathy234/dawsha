@@ -331,9 +331,8 @@ pub fn pending<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> El
         .padding(Padding::from([SP2, SP3]))
         .style(move |_| container::Style {
             border: Border {
-                color: look.line,
-                width: 1.0,
                 radius: R_TILE.into(),
+                ..Border::default()
             },
             ..fill(alpha(look.p.text, 3.0))
         })

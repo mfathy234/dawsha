@@ -117,6 +117,8 @@ pub struct DbState {
     pub schema: String,
     /// Tables of the schema.
     pub tables: Vec<DbTable>,
+    /// Whether Redis scanning stopped before the key list was complete.
+    pub explorer_more: bool,
     /// Whether the table list is being read.
     pub exploring: bool,
     /// Why the explorer could not be read.
@@ -195,6 +197,7 @@ impl Default for DbState {
             schemas: Vec::new(),
             schema: String::new(),
             tables: Vec::new(),
+            explorer_more: false,
             exploring: false,
             explorer_error: None,
             filter: String::new(),
@@ -372,6 +375,7 @@ impl DbState {
         self.schemas.clear();
         self.schema.clear();
         self.tables.clear();
+        self.explorer_more = false;
         self.filter.clear();
         self.expanded.clear();
         self.table_columns.clear();

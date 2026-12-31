@@ -171,6 +171,7 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
         }
         _ => {}
     }
+    let connection_name = app.db.connection_text("name").to_owned();
     let Some(doc) = app.db.active_doc_mut() else {
         return Task::none();
     };
@@ -259,6 +260,15 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
             doc.grid.picked = Some((row, column));
         }
         GridMsg::Edit(row, column) => {
+            if doc.read_only
+                && doc.edits.is_none()
+                && doc.info.as_ref().is_some_and(|info| !info.key.is_empty())
+            {
+                doc.note = Some(format!(
+                    "{connection_name} is read only. Press Read only above to allow changes."
+                ));
+                return Task::none();
+            }
             if commit(doc) {
                 return begin(doc, row, column);
             }
@@ -312,7 +322,7 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
             return add_row(doc);
         }
         GridMsg::AskDelete(row) => {
-            if busy(doc).is_none() && doc.edits.is_some() {
+            if busy(doc).is_none() && doc.edits.as_ref().is_some_and(|edits| edits.deletes_rows()) {
                 app.db.confirm = Some(Confirm::DeleteRow { doc: id, row });
             }
         }

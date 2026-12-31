@@ -6,6 +6,7 @@ use dawsha_db::{
     mongo_client::MongoClient,
     mysql_client::MysqlClient,
     postgres_client::PostgresClient,
+    redis_client::RedisClient,
     sqlite_client::SqliteClient,
     sqlserver_client::SqlServerClient,
     types::Engine,
@@ -47,5 +48,6 @@ pub(crate) fn edit_info(
                 reason: Some("MongoDB documents are read only here.".into()),
             })
         }
+        Engine::Redis => RedisClient::connect(connection, 10_000)?.edit_info(table),
     }
 }

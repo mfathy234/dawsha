@@ -70,18 +70,22 @@ fn cell_entries(app: &App, row: usize, column: usize) -> Vec<Entry> {
     let mut view = "Enter";
     if let Some(edits) = &doc.edits {
         view = "Shift+Enter";
-        let delete = if edits.is_gone(row) {
-            item("Undo delete", "", grid(GridMsg::Undo(row)))
+        let delete = if !edits.deletes_rows() {
+            None
+        } else if edits.is_gone(row) {
+            Some(item("Undo delete", "", grid(GridMsg::Undo(row))))
         } else {
             let label = format!("Delete {}", edits.label(doc.rows(), row));
-            item(label, "", grid(GridMsg::AskDelete(row)))
+            Some(item(label, "", grid(GridMsg::AskDelete(row))))
         };
-        entries.extend([
-            item("Edit cell", "F2", grid(GridMsg::Edit(row, column))),
-            item("Set NULL", "Delete", grid(GridMsg::SetNull)),
-            delete,
-            Entry::Rule,
-        ]);
+        entries.push(item("Edit cell", "F2", grid(GridMsg::Edit(row, column))));
+        if app.db.engine() != "redis" {
+            entries.push(item("Set NULL", "Delete", grid(GridMsg::SetNull)));
+        }
+        if let Some(delete) = delete {
+            entries.push(delete);
+        }
+        entries.push(Entry::Rule);
     }
     entries.push(item(
         "View value",
@@ -100,10 +104,12 @@ fn table_entries(app: &App, table: &str) -> Vec<Entry> {
             DbMsg::QueryNamed(table.to_owned()),
         ));
     }
-    let open = app.db.expanded.iter().any(|t| t == table);
-    let columns = if open { "Hide columns" } else { "Show columns" };
+    if app.db.engine() != "redis" {
+        let open = app.db.expanded.iter().any(|t| t == table);
+        let columns = if open { "Hide columns" } else { "Show columns" };
+        entries.push(item(columns, "", DbMsg::ToggleTable(table.to_owned())));
+    }
     entries.extend([
-        item(columns, "", DbMsg::ToggleTable(table.to_owned())),
         Entry::Rule,
         item("Copy name", "", DbMsg::CopyText(table.to_owned())),
     ]);
@@ -185,6 +191,18 @@ pub(super) fn run(app: &mut App, send: Option<DbMsg>) -> Task<Msg> {
 
 /// "Query in a new tab": a query on that table.
 pub(super) fn query_table(app: &mut App, table: &str) -> Task<Msg> {
+    if app.db.engine() == "redis" {
+        let kind = app
+            .db
+            .tables
+            .iter()
+            .find(|key| key.name == table)
+            .map_or("string", |key| key.kind.as_str());
+        let text = dawsha_db::redis_command::browse_text(kind, table);
+        super::messages::leave_cell(app);
+        app.db.new_query(&text);
+        return iced::widget::operation::focus(iced::widget::Id::new("db-sql"));
+    }
     let engine = super::source::engine(app.db.engine());
     let Some(engine @ (Engine::Sqlite | Engine::Postgres | Engine::Mysql | Engine::SqlServer)) =
         engine

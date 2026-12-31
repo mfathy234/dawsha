@@ -79,6 +79,11 @@ pub const TRASH: Icon = line(
     16,
     r#"<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>"#,
 );
+/// A pencil for changing a row.
+pub const PENCIL: Icon = line(
+    16,
+    r#"<path d="M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4zM14.5 6.5l3 3"/>"#,
+);
 /// `solution` in the icon set.
 pub const SOLUTION: Icon = line(16, r#"<path d="M17 3l4 2v14l-4 2-10-8zM7 13l-4 3V8l4 3"/>"#);
 /// `terminal` in the icon set.

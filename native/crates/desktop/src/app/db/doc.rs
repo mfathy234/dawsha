@@ -125,8 +125,12 @@ pub struct Doc {
     pub ran: String,
     /// Table columns.
     pub info: Option<EditInfo>,
+    /// Redis key kind and lifetime, when this tab shows a key.
+    pub redis: Option<dawsha_db::redis_edit::RedisKeyInfo>,
     /// Pending changes, when the rows can be edited.
     pub edits: Option<EditModel>,
+    /// Whether this document was loaded while its connection was read only.
+    pub read_only: bool,
     /// The SQL preview of the pending changes.
     pub previews: Vec<(String, bool)>,
     /// Why the rows cannot be edited, when that is worth saying.
@@ -170,7 +174,9 @@ impl Doc {
             result: None,
             ran: String::new(),
             info: None,
+            redis: None,
             edits: None,
+            read_only: false,
             previews: Vec::new(),
             notice: None,
             plan: None,
@@ -217,7 +223,11 @@ impl Doc {
                 .clone()
                 .unwrap_or_else(|| format!("Query {number}")),
             DocKind::Table { schema, table } => {
-                if engine == "sqlite" || engine == "mongodb" || schema.is_empty() {
+                if engine == "sqlite"
+                    || engine == "mongodb"
+                    || engine == "redis"
+                    || schema.is_empty()
+                {
                     table.clone()
                 } else {
                     format!("{schema}.{table}")
@@ -299,6 +309,7 @@ impl Doc {
             ..Grid::default()
         };
         self.result = Some(Arc::new(result));
+        self.redis = None;
         self.read_at = Some(std::time::Instant::now());
         self.edits = None;
         self.previews.clear();

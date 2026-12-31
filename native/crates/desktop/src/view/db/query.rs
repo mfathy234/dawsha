@@ -98,18 +98,22 @@ fn bar_at<'a>(look: &Look, app: &'a App, doc: &'a Doc, narrow: bool) -> Element<
     } else {
         "Writes ask first"
     };
-    let line = row![
-        run,
-        ui::btn(look, Kind::Ghost, "Explain")
-            .size(Size::Sm)
-            .on_press_maybe(ready.then_some(db(DbMsg::Explain))),
-        menu("Saved", icons::FILE, DbMenu::Saved),
-        menu("History", icons::HISTORY, DbMenu::History),
-        note_line(look, note),
-        Space::new().width(Length::Fixed(0.0)),
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(iced::Alignment::Center);
+    let mut line = row![run];
+    if app.db.engine() != "redis" {
+        line = line.push(
+            ui::btn(look, Kind::Ghost, "Explain")
+                .size(Size::Sm)
+                .on_press_maybe(ready.then_some(db(DbMsg::Explain))),
+        );
+    }
+    line = line
+        .push(menu("Saved", icons::FILE, DbMenu::Saved))
+        .push(menu("History", icons::HISTORY, DbMenu::History))
+        .push(note_line(look, note))
+        .push(Space::new().width(Length::Fixed(0.0)));
+    let line = line
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center);
     let mut line = line;
     if doc.edits.is_some() {
         line = line.push(

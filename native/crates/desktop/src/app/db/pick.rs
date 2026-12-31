@@ -93,7 +93,7 @@ fn engine_of<'a>(db: &'a DbState, id: &str) -> &'a str {
 
 /// Whether a connection of this engine is opened on one database at a time.
 pub(super) fn per_database(engine: &str) -> bool {
-    matches!(engine, "sqlserver" | "postgres")
+    matches!(engine, "sqlserver" | "postgres" | "redis")
 }
 
 /// The database in use; empty for a SQLite file.
