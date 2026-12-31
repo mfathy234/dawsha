@@ -1937,7 +1937,6 @@ pub fn to_json(settings: &Settings) -> String {
         "notifyTodoDone": settings.notify_todo_done,
         "notifyTodoStuck": settings.notify_todo_stuck,
         "watchPullRequests": settings.watch_pull_requests,
-        "tidyFinishedSessions": settings.tidy_finished_sessions,
         "savedPrompts": crate::saved_prompts::to_value(&settings.saved_prompts),
         "colorSessionsByTag": settings.color_sessions_by_tag,
         "clipboardHistory": settings.clipboard_history,
@@ -2013,6 +2012,7 @@ pub fn to_json(settings: &Settings) -> String {
         }
     });
     // The macro above is at its limit of keys.
+    val["tidyFinishedSessions"] = json!(settings.tidy_finished_sessions);
     val["warnSharedFile"] = settings.warn_shared_file.into();
     val["snapWindow"] = settings.snap_window.into();
     val["snapWindowKey"] = settings.snap_window_key.clone().into();

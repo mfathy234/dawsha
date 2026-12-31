@@ -137,7 +137,7 @@ pub(super) fn data(app: &App) -> Data {
         .filter(|pane| pane.mine.starred)
         .map(|pane| pane.snapshot.session.0)
         .collect();
-    let (finished, mut sessions) = partition_finished(open, &app.sidebar.finished, &starred_ids);
+    let (finished, sessions) = partition_finished(open, &app.sidebar.finished, &starred_ids);
     let prefs = &app.settings.sidebar;
     let projects = projects(app);
     let sorted = sort_projects(&projects, prefs.sort, &sessions);
@@ -261,9 +261,7 @@ fn add_finished(rows: &mut Vec<Row>, sessions: &[Session], open: &[String], filt
     let mut out = Vec::with_capacity(rows.len() + sessions.len());
     let mut project: Option<String> = None;
     for row in rows.drain(..) {
-        if matches!(row, Row::Project { .. }) {
-            finish_project(&mut out, project.take(), &groups, open, filtering);
-        } else if !matches!(
+        if !matches!(
             row,
             Row::Missing(_) | Row::Session { .. } | Row::NoSessions(_)
         ) {

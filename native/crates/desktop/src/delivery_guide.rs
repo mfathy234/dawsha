@@ -173,10 +173,7 @@ mod tests {
     #[test]
     fn rejects_more_than_twelve_steps() {
         let step = r#"{"title":"Read","sentences":["Follow the change."],"files":[{"path":"src/lib.rs","start":10,"end":10}]}"#;
-        let steps = std::iter::repeat(step)
-            .take(13)
-            .collect::<Vec<_>>()
-            .join(",");
+        let steps = std::iter::repeat_n(step, 13).collect::<Vec<_>>().join(",");
         let json = format!("{{\"steps\":[{steps}]}}");
         assert!(checked_json(&json, &view()).is_err());
     }

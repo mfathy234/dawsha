@@ -85,7 +85,16 @@ pub(super) fn session<'a>(
             false,
             None,
         ),
-        Listing::Finished => pill(look, Tone::Muted, "Finished".into(), false, None),
+        // The group's head says Finished already; the row says why.
+        Listing::Finished => {
+            let pull = app.pr_watch.states.get(&session.id.to_string());
+            cut_line(
+                look,
+                Role::Caption,
+                Ink::Text3,
+                pull.map_or_else(String::new, pr_line),
+            )
+        }
         Listing::Own | Listing::Pinned => {
             let tone = match session.state {
                 State::Needs => Tone::Needs,
