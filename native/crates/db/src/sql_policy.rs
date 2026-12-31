@@ -139,6 +139,12 @@ fn words(plain: &str) -> Vec<String> {
 
 /// Returns whether a statement might change data, structure, or session state.
 pub fn is_write_statement(engine: Engine, sql: &str) -> bool {
+    if engine == Engine::Redis {
+        return matches!(
+            crate::redis_command::class_of(sql),
+            crate::redis_command::RedisClass::Write
+        );
+    }
     if sql.contains("\\'") || sql.contains("\\\"") {
         return true;
     }
@@ -210,6 +216,9 @@ pub fn explain_sql(engine: Engine, sql: &str) -> Result<String, String> {
     if engine == Engine::MongoDb {
         return Err("Execution plans are available for SQL connections.".into());
     }
+    if engine == Engine::Redis {
+        return Err("Redis has no query plan.".into());
+    }
     let body = sql
         .trim()
         .trim_end_matches(|c: char| c == ';' || c.is_whitespace())
@@ -237,6 +246,7 @@ pub fn explain_sql(engine: Engine, sql: &str) -> Result<String, String> {
         Engine::Sqlite => format!("EXPLAIN QUERY PLAN {body}"),
         Engine::SqlServer => body.to_owned(),
         Engine::MongoDb => String::new(),
+        Engine::Redis => String::new(),
     })
 }
 
@@ -250,6 +260,21 @@ pub fn server_message(
     state: Option<u8>,
     detail: Option<&str>,
 ) -> String {
+    if engine == Engine::Redis {
+        let code = code.unwrap_or("");
+        let lower = message.to_ascii_lowercase();
+        if code == "WRONGPASS" || code == "NOAUTH" {
+            return "The server refused the user name or password. Check them and try again."
+                .into();
+        }
+        if code == "NOPERM" {
+            return "The server does not allow this command for this user.".into();
+        }
+        if code == "MOVED" || lower.starts_with("moved ") {
+            return "This is a Redis Cluster node. Cluster is not supported yet.".into();
+        }
+        return "The Redis server could not complete the request.".into();
+    }
     if engine == Engine::SqlServer {
         if let Some(number) = number {
             return format!(

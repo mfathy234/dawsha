@@ -1,9 +1,8 @@
 //! What the pending edits amount to: the counts, the statements, the refusals and row names.
-use super::{is_cut, EditModel, Rows};
+use super::{is_cut, Dialect, EditModel, Rows};
 use crate::edit_apply::{build_statements, Change};
 use crate::edit_parse::preview_statement;
 use crate::grid::cell_text;
-use crate::types::DbCell;
 use std::collections::BTreeMap;
 
 impl EditModel {
@@ -58,21 +57,44 @@ impl EditModel {
     pub fn previews(&self, rows: &Rows) -> Vec<(String, bool)> {
         self.changes(rows)
             .iter()
-            .map(
-                |(_, change)| match preview_statement(self.engine, &self.info, change) {
+            .map(|(_, change)| match &self.engine {
+                Dialect::Sql(engine) => match preview_statement(*engine, &self.info, change) {
                     Ok(sql) => (sql, true),
                     Err(error) => (format!("-- {error}"), false),
                 },
-            )
+                Dialect::Redis(kind) => {
+                    super::redis_report::preview(kind, &self.info.table, change)
+                }
+            })
             .collect()
     }
 
     /// Checks every change the way the server will; marks and describes the first bad one.
     pub fn problem(&mut self, rows: &Rows) -> Option<String> {
-        for (row, change) in self.changes(rows) {
-            if let Err(error) =
-                build_statements(self.engine, &self.info, std::slice::from_ref(&change))
-            {
+        let changes = self.changes(rows);
+        if let Dialect::Redis(kind) = &self.engine {
+            for row in self.gone.iter().copied() {
+                if rows
+                    .get(row)
+                    .is_some_and(|loaded| loaded.iter().any(is_cut))
+                {
+                    self.failed.insert(row);
+                    return Some("This loaded value is cut or binary, so it cannot be deleted here. Edit it in a query instead.".into());
+                }
+            }
+            if let Some((row, problem)) = super::redis_report::problem(kind, rows, &changes) {
+                self.failed.insert(row);
+                return Some(problem);
+            }
+        }
+        for (row, change) in changes {
+            let problem = match &self.engine {
+                Dialect::Sql(engine) => {
+                    build_statements(*engine, &self.info, std::slice::from_ref(&change)).err()
+                }
+                Dialect::Redis(_) => None,
+            };
+            if let Some(error) = problem {
                 self.failed.insert(row);
                 return Some(error);
             }
@@ -89,6 +111,18 @@ impl EditModel {
 
     /// A short name for a row in messages: its first piece of text, else its key.
     pub fn label(&self, rows: &Rows, row: usize) -> String {
+        if let Dialect::Redis(kind) = &self.engine {
+            let value = rows
+                .get(row)
+                .and_then(|row| row.first())
+                .map(cell_text)
+                .unwrap_or_default();
+            return if *kind == RedisKind::List {
+                format!("item {value}")
+            } else {
+                value
+            };
+        }
         let text = (0..self.columns.len())
             .filter(|column| !self.is_key(*column))
             .filter(|column| self.column(*column).is_some_and(|c| c.kind == "text"))

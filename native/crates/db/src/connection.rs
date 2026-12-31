@@ -183,6 +183,12 @@ pub fn resolve_connection(
     if parsed.database.chars().count() > 128 || !valid_database(&parsed.database) {
         return Err("The database name has characters that are not allowed.".into());
     }
+    if input.engine == Engine::Redis
+        && !parsed.database.is_empty()
+        && parsed.database.parse::<u16>().is_err()
+    {
+        return Err("The database number must be a whole number, such as 0.".into());
+    }
     if input.engine == Engine::Postgres && parsed.database.is_empty() {
         return Err("Enter the database name.".into());
     }

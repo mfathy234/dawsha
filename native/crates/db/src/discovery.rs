@@ -44,11 +44,12 @@ pub struct ContainerRow {
     pub ports: String,
 }
 
-const PORTS: [(Engine, u16, &str); 4] = [
+const PORTS: [(Engine, u16, &str); 5] = [
     (Engine::SqlServer, 1433, "SQL Server"),
     (Engine::Postgres, 5432, "PostgreSQL"),
     (Engine::Mysql, 3306, "MySQL"),
     (Engine::MongoDb, 27017, "MongoDB"),
+    (Engine::Redis, 6379, "Redis"),
 ];
 
 /// Merges known listening ports and container port mappings in Dawsha 1's engine order.
@@ -142,6 +143,8 @@ fn image_engine(image: &str) -> Option<(Engine, u16)> {
         Some((Engine::Mysql, 3306))
     } else if lower.contains("mongo") {
         Some((Engine::MongoDb, 27017))
+    } else if lower.contains("redis") || lower.contains("valkey") {
+        Some((Engine::Redis, 6379))
     } else {
         None
     }
