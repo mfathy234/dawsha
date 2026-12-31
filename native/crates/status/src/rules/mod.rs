@@ -8,9 +8,10 @@ mod validation;
 pub use model::{
     AgentRule, Detection, DetectionOptions, Evidence, Matcher, Region, RuleState, Screen,
 };
+pub use pattern::main_column;
 pub use validation::validate_rule_overrides;
 
-use pattern::{evidence_of, last_chars, main_column, matches, prepare, region_text, screen_lines};
+use pattern::{evidence_of, last_chars, matches, prepare, region_text, screen_lines};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
