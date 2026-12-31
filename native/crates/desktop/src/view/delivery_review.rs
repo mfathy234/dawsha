@@ -237,9 +237,13 @@ fn body<'a>(
     view: &'a DetailView,
     page: &Page<'a>,
     look: Look,
-    narrow: bool,
+    width: f32,
 ) -> Element<'a, Msg> {
-    let main = column![page.conversation(), ui::seam(&look), page.diff()];
+    let main = if page.guide_step.is_some() {
+        column![page.diff()]
+    } else {
+        column![page.conversation(), ui::seam(&look), page.diff()]
+    };
     let mut right = column![ui::scroll_named(&look, SCROLL_ID, main)];
     if let Some(bar) = draft_bar(pane, &look) {
         right = right.push(bar);
@@ -248,7 +252,7 @@ fn body<'a>(
         view,
         &pane.selected,
         &look,
-        if narrow {
+        if width < NARROW {
             NARROW_FILES_WIDTH
         } else {
             FILES_WIDTH
@@ -265,16 +269,26 @@ fn body<'a>(
         &page.state.guide,
         view,
         &look,
-        if narrow {
+        if width < NARROW {
             NARROW_FILES_WIDTH
         } else {
             FILES_WIDTH
         },
         left_column.push(left_files).into(),
     );
-    row![left, ui::seam_v(&look), right.width(Length::Fill),]
+    if width < 620.0 {
+        column![
+            container(left).width(Length::Fill),
+            ui::seam(&look),
+            right.width(Length::Fill),
+        ]
         .height(Length::Fill)
         .into()
+    } else {
+        row![left, ui::seam_v(&look), right.width(Length::Fill),]
+            .height(Length::Fill)
+            .into()
+    }
 }
 
 /// The review page of the open pull request.
@@ -291,13 +305,18 @@ pub(super) fn page<'a>(
                 view,
                 state,
                 look: *look,
+                guide_step: state
+                    .guide
+                    .shown
+                    .then(|| state.guide.saved.as_ref()?.steps.get(state.guide.step))
+                    .flatten(),
             };
             let look = *look;
             responsive(move |size| {
                 column![
                     header(pane, view, &look, size.width, session),
                     ui::seam(&look),
-                    body(pane, view, &page, look, size.width < NARROW),
+                    body(pane, view, &page, look, size.width),
                 ]
                 .into()
             })

@@ -2,8 +2,8 @@
 
 use crate::app::delivery_guide::{GuideMsg, GuideState};
 use crate::app::Msg;
-use crate::delivery_detail::DetailView;
-use crate::delivery_guide::GuideStep;
+use crate::delivery_detail::{DetailView, FileView};
+use crate::delivery_guide::{GuideFile, GuideStep};
 use crate::delivery_ui::DeliveryMsg;
 use crate::pane::Kind as Agent;
 use crate::ui::{self, Ink, Kind, Look, Role};
@@ -14,6 +14,35 @@ fn act(message: GuideMsg) -> Msg {
     Msg::Delivery(DeliveryMsg::Guide(message))
 }
 
+pub(super) struct DiffScope<'a> {
+    pub(super) files: Vec<&'a FileView>,
+    pub(super) remarks: Vec<&'a GuideFile>,
+}
+
+/// The files and remarks from one guide step that exist in the current pull request.
+pub(super) fn diff_scope<'a>(files: &'a [FileView], step: &'a GuideStep) -> DiffScope<'a> {
+    let mut paths = std::collections::BTreeSet::new();
+    let chosen: Vec<&FileView> = step
+        .files
+        .iter()
+        .filter_map(|guide_file| {
+            files
+                .iter()
+                .find(|file| file.path == guide_file.path)
+                .filter(|_| paths.insert(guide_file.path.as_str()))
+        })
+        .collect();
+    let remarks = step
+        .files
+        .iter()
+        .filter(|file| file.remark.is_some() && paths.contains(file.path.as_str()))
+        .collect();
+    DiffScope {
+        files: chosen,
+        remarks,
+    }
+}
+
 /// The action that opens the guide picker, when the pull request is large enough.
 pub(super) fn write_action<'a>(
     state: &'a GuideState,
@@ -21,13 +50,17 @@ pub(super) fn write_action<'a>(
     look: &Look,
 ) -> Option<Element<'a, Msg>> {
     if view.files.len() < 3
-        || state.saved.is_some()
+        || (state.saved.is_some() && state.pick.is_none())
         || state.writing.is_some()
         || state.failed.is_some()
     {
         return None;
     }
-    let button = ui::btn(look, Kind::Default, "Write a guide").on_press(act(GuideMsg::OpenPick));
+    Some(picker(state, look, "Write a guide"))
+}
+
+fn picker<'a>(state: &'a GuideState, look: &Look, label: &'static str) -> Element<'a, Msg> {
+    let button = ui::btn(look, Kind::Default, label).on_press(act(GuideMsg::OpenPick));
     let menu = state.pick.as_ref().map(|_| {
         let agents = row![
             ui::btn(look, Kind::Default, "Claude").on_press(act(GuideMsg::Agent(Agent::Claude))),
@@ -53,11 +86,7 @@ pub(super) fn write_action<'a>(
             .width(Length::Shrink)
             .into()
     });
-    Some(ui::popover::anchored(
-        button,
-        menu,
-        act(GuideMsg::ClosePick),
-    ))
+    ui::popover::anchored(button, menu, act(GuideMsg::ClosePick))
 }
 
 /// A writing or failed state above the file list.
@@ -77,7 +106,7 @@ pub(super) fn status<'a>(state: &GuideState, look: &Look) -> Option<Element<'a, 
     state.failed.as_ref().map(|reason| {
         row![
             ui::t(look, Role::Body, reason.clone()).width(Length::Fill),
-            ui::btn(look, Kind::Ghost, "Try again").on_press(act(GuideMsg::OpenPick)),
+            picker(state, look, "Try again"),
         ]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center)
@@ -210,9 +239,7 @@ fn guide_steps<'a>(
                     Ink::Needs,
                     "The pull request changed since this was written.",
                 ),
-                ui::btn(look, Kind::Ghost, "Write it again")
-                    .size(ui::Size::Sm)
-                    .on_press(act(GuideMsg::OpenPick)),
+                picker(state, look, "Write it again"),
             ]
             .spacing(ui::tokens::SP2)
             .align_y(iced::Alignment::Center)
@@ -225,4 +252,62 @@ fn guide_steps<'a>(
         .height(Length::Fill)
         .spacing(ui::tokens::SP2)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diff_scope_keeps_only_step_files_and_remarks() {
+        let files = vec![
+            FileView {
+                path: "src/a.rs".into(),
+                ..FileView::default()
+            },
+            FileView {
+                path: "src/b.rs".into(),
+                ..FileView::default()
+            },
+            FileView {
+                path: "src/other.rs".into(),
+                ..FileView::default()
+            },
+        ];
+        let step = GuideStep {
+            title: "Read the update".into(),
+            sentences: vec!["Follow the new path.".into()],
+            files: vec![
+                GuideFile {
+                    path: "src/b.rs".into(),
+                    start: 8,
+                    end: 9,
+                    remark: Some("This keeps the result stable.".into()),
+                },
+                GuideFile {
+                    path: "src/a.rs".into(),
+                    start: 2,
+                    end: 2,
+                    remark: None,
+                },
+                GuideFile {
+                    path: "missing.rs".into(),
+                    start: 1,
+                    end: 1,
+                    remark: Some("No longer in the change.".into()),
+                },
+            ],
+        };
+        let scope = diff_scope(&files, &step);
+        assert_eq!(
+            scope
+                .files
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<Vec<_>>(),
+            ["src/b.rs", "src/a.rs"]
+        );
+        assert_eq!(scope.remarks.len(), 1);
+        assert_eq!(scope.remarks[0].path, "src/b.rs");
+    }
 }

@@ -100,10 +100,9 @@ impl<'a> Page<'a> {
             .iter()
             .filter(|thread| {
                 !thread.outdated
-                    && thread
-                        .anchor
-                        .as_ref()
-                        .is_some_and(|at| at.path == path && line.holds(at))
+                    && thread.anchor.as_ref().is_some_and(|at| {
+                        at.path == path && line.holds(at) && self.guide_holds(path, at.line)
+                    })
             })
             .map(|thread| self.thread(thread))
             .collect();
@@ -114,7 +113,36 @@ impl<'a> Page<'a> {
                 out.extend(self.composer(&Target::Line(anchor)));
             }
         }
+        if let Some(remark) = self.guide_remark(path, line) {
+            out.push(remark);
+        }
         out
+    }
+
+    fn guide_holds(&self, path: &str, line: u64) -> bool {
+        self.guide_step.is_none_or(|step| {
+            step.files
+                .iter()
+                .any(|file| file.path == path && file.start <= line && line <= file.end)
+        })
+    }
+
+    fn guide_remark(&self, path: &str, line: &DiffLine) -> Option<Element<'a, Msg>> {
+        let number = line.new?;
+        let remark = super::delivery_guide::diff_scope(&self.view.files, self.guide_step?)
+            .remarks
+            .iter()
+            .find_map(|file| {
+                (file.path == path && file.start == number)
+                    .then(|| file.remark.as_deref())
+                    .flatten()
+            })?;
+        let body = column![
+            ui::line(&self.look, Role::CardTitle, Ink::Text2, "Guide"),
+            ui::t(&self.look, Role::Body, remark.to_string()),
+        ]
+        .spacing(ui::tokens::SP_H);
+        Some(ui::thread_card(&self.look, false, body))
     }
 
     fn inset(cards: Vec<Element<'a, Msg>>, left: f32) -> Option<Element<'a, Msg>> {
@@ -193,27 +221,51 @@ impl<'a> Page<'a> {
 
     pub(super) fn diff(&self) -> Element<'a, Msg> {
         let look = &self.look;
-        let note = |words: &'static str| {
-            container(ui::line(look, Role::Body, Ink::Text3, words))
-                .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP4]))
-        };
         let view: &'a crate::delivery_detail::DetailView = self.view;
-        let Some(file) = view
-            .files
-            .iter()
-            .find(|file| file.path == self.pane.selected)
-        else {
-            return note("Pick a file to see its changes").into();
+        let files: Vec<&'a FileView> = match self.guide_step {
+            Some(step) => super::delivery_guide::diff_scope(&view.files, step).files,
+            None => view
+                .files
+                .iter()
+                .find(|file| file.path == self.pane.selected)
+                .into_iter()
+                .collect(),
         };
+        if files.is_empty() {
+            let words = if self.guide_step.is_some() {
+                "No guide files match this pull request."
+            } else {
+                "Pick a file to see its changes"
+            };
+            return container(ui::line(look, Role::Body, Ink::Text3, words))
+                .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP4]))
+                .into();
+        }
+        let mut out = column![];
+        for file in files {
+            out = out.push(self.file_diff(file));
+        }
+        out.push(Space::new().height(Length::Fixed(ui::tokens::SP6)))
+            .into()
+    }
+
+    fn file_diff(&self, file: &'a FileView) -> Element<'a, Msg> {
+        let look = &self.look;
         let mut out = column![self.title_bar(&file.path), ui::seam(look)];
         if file.too_large {
-            out = out.push(note(
+            out = out.push(container(ui::line(
+                look,
+                Role::Body,
+                Ink::Text3,
                 "This file is too big to show here. Open it in the browser to see it.",
-            ));
+            )));
         } else if file.hunks.is_empty() {
-            out = out.push(note(
+            out = out.push(container(ui::line(
+                look,
+                Role::Body,
+                Ink::Text3,
                 "There's no text diff for this file, so it is probably binary or only renamed.",
-            ));
+            )));
         }
         for hunk in &file.hunks {
             out = out.push(
@@ -232,7 +284,6 @@ impl<'a> Page<'a> {
             };
             out = out.push(column(rows));
         }
-        out.push(Space::new().height(Length::Fixed(ui::tokens::SP6)))
-            .into()
+        out.into()
     }
 }

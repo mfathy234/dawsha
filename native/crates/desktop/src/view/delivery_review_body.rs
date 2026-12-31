@@ -3,6 +3,7 @@
 use super::delivery_review::act;
 use crate::app::Msg;
 use crate::delivery_detail::{DetailPane, DetailView, ThreadBlock};
+use crate::delivery_guide::GuideStep;
 use crate::delivery_review::{actionable, thread_id, Draft, ReviewMsg as Rm, Target};
 use crate::delivery_ui::DeliveryState;
 use crate::ui::{self, Ink, Kind, Look, Role};
@@ -15,6 +16,7 @@ pub(super) struct Page<'a> {
     pub(super) view: &'a DetailView,
     pub(super) state: &'a DeliveryState,
     pub(super) look: Look,
+    pub(super) guide_step: Option<&'a GuideStep>,
 }
 
 impl<'a> Page<'a> {
