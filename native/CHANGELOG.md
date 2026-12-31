@@ -6,6 +6,9 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Added
 
+- **Redis** in Databases and beside the terminal. Browse the keys of each database, filter them with a pattern such as `session:*`, open a key as rows, and change, add or delete its values. A save keeps the key's expiry time, and writes nothing when the value changed on the server after you opened it. You can also run one Redis command at a time; commands that can stall or empty a server are refused.
+- **Edit a row** with the pencil beside the bin, on the row under the pointer. A connection that is read only says so where Add row stands: press **Read only** to allow changes, after a question that names the connection.
+- **Agents**, when you add or edit a database: **Off** hides it from every agent, **Ask first** asks you the first time a session reads it, and **Allowed** lets the agents of this project read it without asking. Sessions are told the names of your databases when they start. Agents still never see a password and never change data.
 - **The Workshop** shows the model each agent and helper runs on.
 - **Ask which account** a new Claude session uses, in Settings > Accounts > New sessions. Starting one from the New session menu, the sidebar or a project then shows your accounts first. It is off until you choose it, and it is there once you have more than one account.
 - The **New session menu** says which account Claude Code starts on, once you have more than one.

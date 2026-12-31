@@ -71,17 +71,17 @@ impl From {
     }
 
     /// Every table with its schema, the usual schema first.
-    fn tables(&self, filter: &str) -> Result<(usize, Vec<(String, DbTable)>), String> {
+    fn tables(&self, filter: &str) -> Result<(usize, Vec<(String, DbTable)>, bool), String> {
         let connection = self.open().map_err(|_| self.failed())?;
         let explore =
             |schema: &str| worker::explore(&connection, schema, filter).map_err(|_| self.failed());
-        let (schemas, first, tables) = explore("")?;
+        let (schemas, first, tables, more) = explore("")?;
         let mut all: Vec<_> = tables.into_iter().map(|t| (first.clone(), t)).collect();
         for schema in schemas.iter().filter(|s| **s != first).take(SCHEMAS - 1) {
-            let (_, schema, tables) = explore(schema)?;
+            let (_, schema, tables, _) = explore(schema)?;
             all.extend(tables.into_iter().map(|t| (schema.clone(), t)));
         }
-        Ok((schemas.len(), all))
+        Ok((schemas.len(), all, more))
     }
 
     fn resolve(&self, wanted: &str) -> Result<Found, String> {
@@ -93,7 +93,7 @@ impl From {
                 table: wanted.to_owned(),
             });
         }
-        let (_, all) = self.tables("")?;
+        let (_, all, _) = self.tables("")?;
         let wanted = wanted.to_lowercase();
         let qualified = all
             .iter()
@@ -108,8 +108,8 @@ impl From {
     }
 
     fn list(&self, filter: &str) -> Result<Value, String> {
-        let (schemas, all) = self.tables(filter)?;
-        let cut = all.len() > TABLES || schemas > SCHEMAS;
+        let (schemas, all, more) = self.tables(filter)?;
+        let cut = more || all.len() > TABLES || schemas > SCHEMAS;
         let tables: Vec<Value> = all
             .into_iter()
             .take(TABLES)
