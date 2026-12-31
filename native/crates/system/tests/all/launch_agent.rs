@@ -1,7 +1,7 @@
 //! The macOS login file is made on request only, names the app where it is now, and is valid for macOS.
 
 use dawsha_system::launch_agent::{file, plist, read, write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const LABEL: &str = "io.github.example.app";
 const APP: &str = "/Applications/Dawsha.app";
@@ -57,7 +57,7 @@ fn macos_reads_the_file_as_written() {
     let agents = Agents::new("plutil");
     let app = "/Users/me/A & <B>/Dawsha.app";
     write(&agents.0, LABEL, app, true).expect("written");
-    let value = |key: &str, file: &Path| {
+    let value = |key: &str, file: &std::path::Path| {
         let output = std::process::Command::new("/usr/bin/plutil")
             .args(["-extract", key, "raw", "-o", "-"])
             .arg(file)
