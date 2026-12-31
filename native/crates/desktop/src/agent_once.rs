@@ -270,3 +270,118 @@ fn end_tree(child: &mut Child) {
 pub fn ask(_question: &Question, _cancel: &AtomicBool) -> Result<Answer, String> {
     Err("The agent question runner is not ready.".into())
 }
+
+/// Reads Claude's JSON result, including its array form.
+pub fn read_claude_answer(output: &str) -> Result<Answer, String> {
+    let value: serde_json::Value = serde_json::from_str(output)
+        .map_err(|_| "The agent stopped without an answer.".to_string())?;
+    let result = value
+        .as_array()
+        .and_then(|items| items.last())
+        .unwrap_or(&value);
+    if result.get("type").and_then(serde_json::Value::as_str) != Some("result") {
+        return Err("The agent stopped without an answer.".into());
+    }
+    let text = result
+        .get("result")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if result.get("is_error").and_then(serde_json::Value::as_bool) == Some(true) {
+        return Err(agent_reason(text));
+    }
+    if text.trim().is_empty() {
+        return Err("The agent stopped without an answer.".into());
+    }
+    let session_id = result
+        .get("session_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| valid_session_id(id))
+        .map(str::to_string);
+    let cost = result
+        .get("total_cost_usd")
+        .and_then(serde_json::Value::as_f64)
+        .filter(|cost| cost.is_finite() && *cost >= 0.0);
+    Ok(Answer {
+        text: text.to_string(),
+        session_id,
+        cost,
+    })
+}
+
+/// Reads Codex's JSON event stream and joins completed agent messages.
+pub fn read_codex_answer(output: &str) -> Result<Answer, String> {
+    let mut session_id = None;
+    let mut messages = Vec::new();
+    for line in output.lines() {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        match event.get("type").and_then(serde_json::Value::as_str) {
+            Some("thread.started") => {
+                session_id = event
+                    .get("thread_id")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|id| valid_session_id(id))
+                    .map(str::to_string);
+            }
+            Some("item.completed") => {
+                let item = event.get("item");
+                if item
+                    .and_then(|item| item.get("type"))
+                    .and_then(serde_json::Value::as_str)
+                    == Some("agent_message")
+                {
+                    if let Some(text) = item
+                        .and_then(|item| item.get("text"))
+                        .and_then(serde_json::Value::as_str)
+                    {
+                        if !text.trim().is_empty() {
+                            messages.push(text.to_string());
+                        }
+                    }
+                }
+            }
+            Some("turn.failed") => {
+                let message = event
+                    .get("error")
+                    .and_then(|error| error.get("message"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                return Err(agent_reason(message));
+            }
+            Some("error") => {
+                let message = event
+                    .get("message")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                return Err(agent_reason(message));
+            }
+            _ => {}
+        }
+    }
+    if messages.is_empty() {
+        return Err("The agent stopped without an answer.".into());
+    }
+    Ok(Answer {
+        text: messages.join("\n\n"),
+        session_id,
+        cost: None,
+    })
+}
+
+fn agent_reason(message: &str) -> String {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("login") || lower.contains("sign in") || lower.contains("unauthorized") {
+        return "The agent is not signed in.".into();
+    }
+    if lower.contains("rate limit") || lower.contains("usage limit") || lower.contains("quota") {
+        return "The agent's limit is reached.".into();
+    }
+    let one_line = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clipped = one_line.chars().take(200).collect::<String>();
+    if clipped.is_empty() {
+        "The agent stopped without an answer.".into()
+    } else {
+        clipped
+    }
+}
