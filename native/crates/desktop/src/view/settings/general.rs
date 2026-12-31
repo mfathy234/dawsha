@@ -178,7 +178,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             s.snap_window,
             Some(send(SettingsMsg::SnapWindow(!s.snap_window))),
         )
-        .icon(icons::WINDOW),
+        .icon(icons::CAMERA),
     );
     closing.extend(s.snap_window.then(|| snap_shortcut(app, look)));
     let all = s.show_all_ports;

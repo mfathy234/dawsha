@@ -128,7 +128,8 @@ pub(super) fn finished_head<'a>(
         .finished_is_open(id, !app.sidebar.filter.trim().is_empty());
     let hover = Hover::Finished(id.to_string());
     let face = row![
-        ui::icon_ink(
+        // As wide as the project's icon above, so the words line up with its name.
+        container(ui::icon_ink(
             look,
             if open {
                 icons::CHEVRON_DOWN
@@ -137,8 +138,8 @@ pub(super) fn finished_head<'a>(
             },
             ui::tokens::ICON_SM,
             Ink::Text3,
-        ),
-        iced::widget::Space::new().width(Length::Fixed(6.0)),
+        ))
+        .center_x(Length::Fixed(20.0)),
         container(ui::line(look, Role::Secondary, Ink::Text3, "Finished")).width(Length::Fill),
         ui::line(look, Role::Secondary, Ink::Text3, count.to_string()),
     ]

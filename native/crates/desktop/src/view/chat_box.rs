@@ -126,7 +126,7 @@ fn parked_list<'a>(look: &Look, items: &'a [crate::parked::ParkedMessage]) -> El
     );
     let body = Column::new()
         .push(ui::scroll_fit(look, rows, 260.0))
-        .push(container(help).padding([0.0, ui::tokens::SP2]))
+        .push(help)
         .spacing(ui::tokens::SP2);
     ui::card(look, body)
         .padding(ui::tokens::SP2)
@@ -171,7 +171,7 @@ fn quote_rows<'a>(look: &Look, quotes: &'a crate::quotes::QuoteList) -> Element<
         );
     }
     ui::card(look, ui::scroll_fit(look, list, 168.0))
-        .padding(ui::tokens::SP2)
+        .padding([ui::tokens::SP2, ui::tokens::SP4])
         .width(Length::Fill)
         .into()
 }
