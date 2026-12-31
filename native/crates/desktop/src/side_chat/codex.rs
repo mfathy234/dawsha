@@ -455,7 +455,6 @@ mod tests {
             session_id: Some("12345678-1234-1234-1234-123456789abc".into()),
             begun: true,
             folder: folder.to_string_lossy().into_owned(),
-            account: None,
             model: None,
         };
         let checked = CodexMcpOff {
