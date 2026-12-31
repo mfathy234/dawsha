@@ -35,5 +35,5 @@ pub fn explain_debug_error_for(message: &str, platform: &str) -> String {
 
 /// `explain_debug_error_for` with the platform this build runs on.
 pub fn explain_debug_error(message: &str) -> String {
-    explain_debug_error_for(message, std::env::consts::OS)
+    explain_debug_error_for(message, crate::toolchain::manifest::this_platform())
 }

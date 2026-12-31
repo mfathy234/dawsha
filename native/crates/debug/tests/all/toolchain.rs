@@ -4,14 +4,17 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use crate::support::temp_folder;
+use dawsha_debug::model::ToolchainId;
 use dawsha_debug::toolchain::archive::{entry_target, extract_archive};
 use dawsha_debug::toolchain::download::{
     download_verified, install_artifact, validate_redirect_target, Fetcher, FileFetcher,
     HttpsFetcher, InstallOptions, MARKER,
 };
-use dawsha_debug::toolchain::manifest::{ArchiveKind, Artifact};
+use dawsha_debug::toolchain::manifest::{artifact_for, spec_on, ArchiveKind, Artifact};
+use dawsha_debug::toolchain::{ToolchainOptions, ToolchainService};
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use sha2::{Digest, Sha256};
@@ -225,4 +228,23 @@ fn verified_install_is_marked_and_moved_into_place() {
     assert!(final_dir.join("SharpDbg.Cli.dll").is_file());
     assert!(final_dir.join(MARKER).is_file());
     assert!(!root.join("sharpdbg").join("1.0.0.partial").exists());
+}
+
+#[test]
+fn every_debugger_has_a_download_for_this_computer() {
+    let folder = temp_folder("toolchain-here");
+    let service = ToolchainService::new(ToolchainOptions::new(folder, Arc::new(|_| {})));
+    for tool in service.all() {
+        assert!(tool.platform_supported, "{}", tool.label);
+    }
+}
+
+#[test]
+fn an_intel_mac_gets_the_version_its_archive_holds() {
+    for (key, version) in [("darwin-x64", "3.1.3-1062"), ("darwin-arm64", "3.2.0-1092")] {
+        let spec = spec_on(ToolchainId::NetCoreDbg, key);
+        let (artifact, entry) = artifact_for(&spec, key).expect(key);
+        assert_eq!((spec.version, entry), (version, "netcoredbg"));
+        assert!(artifact.url.contains(version));
+    }
 }
