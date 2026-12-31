@@ -788,10 +788,30 @@ mod tests {
             folder: String::new(),
             ..entry.clone()
         };
-        let rows = cleanup_rows(root.to_str().expect("temp path"), &[entry, kept], &[])
-            .expect("kept race can clean up");
+        let rows = cleanup_rows(
+            root.to_str().expect("temp path"),
+            &[entry.clone(), kept.clone()],
+            &[],
+        )
+        .expect("kept race can clean up");
         assert_eq!(rows.len(), 1);
         assert!(!rows[0].safe);
+        assert!(rows[0]
+            .reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("uncommitted")));
+        let open = cleanup_rows(
+            root.to_str().expect("temp path"),
+            &[entry, kept],
+            &[tree.to_string_lossy().into_owned()],
+        )
+        .expect("open worktree can be checked");
+        assert_eq!(open.len(), 1);
+        assert!(!open[0].safe);
+        assert_eq!(
+            open[0].reason.as_deref(),
+            Some("This folder has an open session.")
+        );
         git(
             &root,
             &[

@@ -12,7 +12,6 @@ pub struct SideChatRequest {
     pub session_id: Option<String>,
     pub begun: bool,
     pub folder: String,
-    pub account: Option<String>,
     pub model: Option<String>,
 }
 
@@ -22,21 +21,8 @@ pub struct SideChatCommand {
     pub program: String,
     pub args: Vec<String>,
     pub folder: String,
-    pub account: Option<String>,
     pub model: Option<String>,
     pub marker: Option<CopyMarker>,
-}
-
-impl SideChatCommand {
-    /// The capped Claude launch settings for the existing account-aware launcher.
-    pub fn claude_opening(&self) -> crate::worktree_setup::Opening {
-        crate::worktree_setup::Opening {
-            capped: true,
-            read_only: true,
-            account: crate::worktree_setup::Account::Same(self.account.clone()),
-            ..crate::worktree_setup::Opening::default()
-        }
-    }
 }
 
 /// The two session ids that tie a copied pane to the conversation it came from.
@@ -73,16 +59,7 @@ pub fn command_at(
     codex_mcp_off: Option<&CodexMcpOff>,
 ) -> Result<SideChatCommand, String> {
     let id = validate_request(request, codex_mcp_off)?;
-    let (mut args, copy_id) = command_args(request.kind, id, request.model.as_deref())?;
-    if let Some(checked) = codex_mcp_off {
-        if request.kind == Kind::Codex {
-            let fork = args
-                .iter()
-                .position(|arg| arg == "fork")
-                .ok_or_else(|| "The Codex copy command is missing its fork action.".to_string())?;
-            args.splice(fork..fork, checked.args().iter().cloned());
-        }
-    }
+    let (args, copy_id) = command_args(request.kind, id, request.model.as_deref(), codex_mcp_off)?;
     let found: AgentProgram = find(request.kind, configured, &args, search)?;
     let marker = copy_id.map(|copy_session_id| CopyMarker {
         source_session_id: id.to_string(),
@@ -97,7 +74,6 @@ pub fn command_at(
         program: found.program,
         args: found.before.into_iter().chain(args).collect(),
         folder: request.folder.clone(),
-        account: request.account.clone(),
         model: request.model.clone(),
         marker,
     })
@@ -154,48 +130,26 @@ fn command_args(
     kind: Kind,
     session_id: &str,
     model: Option<&str>,
+    codex_mcp_off: Option<&CodexMcpOff>,
 ) -> Result<(Vec<String>, Option<String>), String> {
     let copy_id = (kind == Kind::Claude).then(new_copy_id);
-    let mut args = match kind {
-        Kind::Claude => vec![
-            "--resume".into(),
-            session_id.into(),
-            "--fork-session".into(),
-            "--session-id".into(),
-            copy_id.clone().unwrap_or_default(),
-            "--permission-mode".into(),
-            "plan".into(),
-            "--tools".into(),
-            "Read,Glob,Grep".into(),
-            "--restricted".into(),
-            "--strict-mcp-config".into(),
-        ],
-        Kind::Codex => vec![
-            "--disable".into(),
-            "plugins".into(),
-            "--disable".into(),
-            "apps".into(),
-            "fork".into(),
-            session_id.into(),
-            "--sandbox".into(),
-            "read-only".into(),
-            "--ask-for-approval".into(),
-            "never".into(),
-        ],
+    let args = match kind {
+        Kind::Claude => crate::agent_once::claude_args(
+            Some((session_id, copy_id.as_deref().unwrap_or_default())),
+            model,
+        )?,
+        Kind::Codex => crate::agent_once::codex_args(
+            Some(session_id),
+            None,
+            model,
+            codex_mcp_off.ok_or_else(|| {
+                "Codex MCP servers must be checked before opening a side chat.".to_string()
+            })?,
+        )?,
         Kind::Antigravity | Kind::Shell => {
             return Err("This agent cannot open a copy of a conversation.".into())
         }
     };
-    if let Some(model) = model.filter(|model| !model.trim().is_empty()) {
-        if !dawsha_models::valid_id(model) {
-            return Err("That model id is not valid.".into());
-        }
-        match kind {
-            Kind::Claude => args.extend(["--model".into(), model.into()]),
-            Kind::Codex => args.extend(["--model".into(), model.into()]),
-            Kind::Antigravity | Kind::Shell => {}
-        }
-    }
     Ok((args, copy_id))
 }
 
@@ -271,7 +225,6 @@ mod tests {
             session_id: Some("12345678-1234-1234-1234-123456789abc".into()),
             begun: true,
             folder: std::env::temp_dir().to_string_lossy().into_owned(),
-            account: None,
             model: None,
         };
         let program = marker_file.with_extension("exe");
@@ -282,6 +235,13 @@ mod tests {
         assert_eq!(
             claude.args,
             [
+                "-p",
+                "--output-format",
+                "json",
+                "--tools",
+                "Read,Glob,Grep",
+                "--restricted",
+                "--strict-mcp-config",
                 "--resume",
                 "12345678-1234-1234-1234-123456789abc",
                 "--fork-session",
@@ -291,13 +251,7 @@ mod tests {
                     .as_ref()
                     .expect("Claude marker")
                     .copy_session_id
-                    .as_str(),
-                "--permission-mode",
-                "plan",
-                "--tools",
-                "Read,Glob,Grep",
-                "--restricted",
-                "--strict-mcp-config"
+                    .as_str()
             ]
         );
         assert_eq!(load_markers(&marker_file).expect("saved marker").len(), 1);
@@ -312,12 +266,34 @@ mod tests {
             session_id: Some("bad id".into()),
             begun: true,
             folder: String::new(),
-            account: None,
             model: None,
         };
         assert!(command(&request, Some("codex.exe"), &search(), None).is_err());
         assert!(!valid_session_id("../bad"));
         assert_eq!(add_to_session_text("  answer  "), "answer");
+    }
+
+    #[test]
+    fn codex_copy_requires_a_completed_mcp_check() {
+        let markers = std::env::temp_dir().join(format!(
+            "dawsha-side-chat-codex-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let request = SideChatRequest {
+            kind: Kind::Codex,
+            session_id: Some("12345678-1234-1234-1234-123456789abc".into()),
+            begun: true,
+            folder: std::env::temp_dir().to_string_lossy().into_owned(),
+            model: None,
+        };
+        let error = command_at(&request, Some("codex.exe"), &search(), &markers, None)
+            .expect_err("Codex must pass the MCP check before a copy starts");
+        assert!(error.contains("Codex MCP servers must be checked"));
+        assert!(!markers.exists());
     }
 
     #[test]
