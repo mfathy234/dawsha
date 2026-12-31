@@ -131,14 +131,13 @@ pub(super) fn data(app: &App) -> Data {
                 .get(s.pane)
                 .is_some_and(|pane| pane.mine.snooze.is_some())
         });
-    let (finished, mut sessions): (Vec<Session>, Vec<Session>) =
-        open.into_iter().partition(|session| {
-            app.sidebar.finished.contains(&session.id)
-                && !app
-                    .panes
-                    .get(session.pane)
-                    .is_some_and(|pane| pane.mine.starred)
-        });
+    let starred_ids: HashSet<u64> = app
+        .panes
+        .iter()
+        .filter(|pane| pane.mine.starred)
+        .map(|pane| pane.snapshot.session.0)
+        .collect();
+    let (finished, mut sessions) = partition_finished(open, &app.sidebar.finished, &starred_ids);
     let prefs = &app.settings.sidebar;
     let projects = projects(app);
     let sorted = sort_projects(&projects, prefs.sort, &sessions);
@@ -239,6 +238,16 @@ pub(super) fn data(app: &App) -> Data {
         snoozed,
         finished,
     }
+}
+
+fn partition_finished(
+    sessions: Vec<Session>,
+    finished: &HashSet<u64>,
+    starred: &HashSet<u64>,
+) -> (Vec<Session>, Vec<Session>) {
+    sessions
+        .into_iter()
+        .partition(|session| finished.contains(&session.id) && !starred.contains(&session.id))
 }
 
 fn add_finished(rows: &mut Vec<Row>, sessions: &[Session], open: &[String], filtering: bool) {
@@ -609,7 +618,7 @@ fn run_project(
 
 #[cfg(test)]
 mod finished_tests {
-    use super::add_finished;
+    use super::{add_finished, partition_finished};
     use crate::frame::model::{Session, State};
     use crate::frame::rows::Row;
 
@@ -645,5 +654,25 @@ mod finished_tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn finished_sessions_leave_normal_rows_but_starred_sessions_stay() {
+        let session = |id| Session {
+            pane: 0,
+            id,
+            title: format!("Session {id}"),
+            project: "shop".into(),
+            state: State::Idle,
+            secs: 0,
+            at: 0,
+        };
+        let (finished, normal) = partition_finished(
+            vec![session(1), session(2)],
+            &std::collections::HashSet::from([1, 2]),
+            &std::collections::HashSet::from([2]),
+        );
+        assert_eq!(finished.iter().map(|s| s.id).collect::<Vec<_>>(), [1]);
+        assert_eq!(normal.iter().map(|s| s.id).collect::<Vec<_>>(), [2]);
     }
 }
