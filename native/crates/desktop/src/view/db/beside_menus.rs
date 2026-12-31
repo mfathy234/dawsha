@@ -161,7 +161,7 @@ pub(super) fn pane<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
         items.push(entry(look, icon, label, beside(BesideMsg::Large)));
     }
     items.push(ui::menu_group(look, "Database"));
-    if !app.db.read_only() {
+    if !app.db.selected.is_empty() && !app.db.read_only() {
         items.push(ui::menu_item(
             look,
             Lead::Icon(icons::LOCK),
