@@ -82,6 +82,7 @@ fn read_mine(pane: &Value) -> Mine {
         name: tab.and_then(|t| text(t, "name")).and_then(clean_name),
         tag: tab.and_then(|t| text(t, "tag")).and_then(Tag::from_id),
         starred: pane.get("starred") == Some(&Value::Bool(true)),
+        keep_here: pane.get("keepHere") == Some(&Value::Bool(true)),
         pinned: pane.get("pinned") == Some(&Value::Bool(true)),
         note: care.and_then(|c| c.get("note")).and_then(read_note),
         snooze: care.and_then(|c| c.get("snooze")).and_then(read_snooze),
@@ -160,6 +161,12 @@ fn write_pane(pane: &mut Map<String, Value>, mine: &Mine) {
         "starred",
         mine.starred.then_some(Value::Bool(true)),
         old.starred,
+    );
+    put(
+        pane,
+        "keepHere",
+        mine.keep_here.then_some(Value::Bool(true)),
+        old.keep_here,
     );
     put(
         pane,
@@ -559,6 +566,8 @@ fn check(raw: &Map<String, Value>, warnings: &mut Vec<String>) {
                     pane_key(pane).is_none()
                         || tab.and_then(|t| t.get("tag")).is_some() && mine.tag.is_none()
                         || tab.and_then(|t| t.get("name")).is_some() && mine.name.is_none()
+                        || pane.get("keepHere").is_some()
+                            && pane.get("keepHere").and_then(Value::as_bool).is_none()
                         || care.and_then(|c| c.get("note")).is_some() && mine.note.is_none()
                         || care.and_then(|c| c.get("snooze")).is_some() && mine.snooze.is_none()
                         || care.and_then(|c| c.get("rule")).is_some() && mine.rule.is_none()

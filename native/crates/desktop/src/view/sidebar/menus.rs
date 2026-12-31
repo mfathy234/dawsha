@@ -226,7 +226,12 @@ fn arrange_items<'a>(
 
 /// Dawsha 1's session menu in its order.
 fn session_items<'a>(app: &App, look: &Look, data: &Data, id: u64) -> Vec<Element<'a, Msg>> {
-    let Some(session) = data.sessions.iter().find(|s| s.id == id) else {
+    let Some(session) = data
+        .sessions
+        .iter()
+        .chain(&data.finished)
+        .find(|s| s.id == id)
+    else {
         return Vec::new();
     };
     let Some(pane) = app.panes.get(session.pane) else {
@@ -235,6 +240,7 @@ fn session_items<'a>(app: &App, look: &Look, data: &Data, id: u64) -> Vec<Elemen
     let mine = &pane.mine;
     let act = |msg: CareMsg| send(SidebarMsg::Care(msg));
     let pin = if mine.starred { "Unpin" } else { "Pin to top" };
+    let finished = data.finished.iter().any(|session| session.id == id);
     let mut items = vec![
         item(look, "Rename", act(CareMsg::Rename(id))),
         item(
@@ -253,6 +259,18 @@ fn session_items<'a>(app: &App, look: &Look, data: &Data, id: u64) -> Vec<Elemen
         ),
         ui::menu_separator(look),
     ];
+    if mine.keep_here {
+        items.insert(
+            4,
+            item(
+                look,
+                "Let it tidy itself",
+                act(CareMsg::KeepHere(id, false)),
+            ),
+        );
+    } else if finished {
+        items.insert(4, item(look, "Keep here", act(CareMsg::KeepHere(id, true))));
+    }
     items.extend(Tag::ALL.into_iter().map(|tag| {
         let set = Msg::Sidebar(SidebarMsg::Care(CareMsg::Tag(id, Some(tag))));
         ui::tags::menu_tag(look, tag, mine.tag == Some(tag), set)

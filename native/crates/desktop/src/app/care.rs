@@ -47,6 +47,7 @@ pub enum CareMsg {
     RenameText(String),
     RenameSave,
     Pin(u64, bool),
+    KeepHere(u64, bool),
     Tag(u64, Option<Tag>),
     Note(u64),
     NoteText(String),
@@ -310,6 +311,12 @@ pub(super) fn update(app: &mut App, msg: CareMsg) -> Task<Msg> {
         }
         CareMsg::RenameSave => finish_rename(app, true),
         CareMsg::Pin(session, on) => change(app, session, |mine| mine.starred = on),
+        CareMsg::KeepHere(session, on) => {
+            change(app, session, |mine| mine.keep_here = on);
+            if on {
+                app.sidebar.finished.remove(&session);
+            }
+        }
         CareMsg::Tag(session, tag) => change(app, session, |mine| mine.tag = tag),
         CareMsg::Note(session) => {
             if let Some(i) = at(app, session) {
