@@ -36,7 +36,7 @@ fn cleanup_row<'a>(
 ) -> Element<'a, Msg> {
     let path = ui::tip_on(
         look,
-        ui::tc(look, Role::Label, Ink::Text2, middle(&row.folder, 64)),
+        ui::tc(look, Role::Label, Ink::Text, middle(&row.folder, 160)),
         row.folder.clone(),
     );
     let reason = if dialog.done && row.safe {
@@ -163,7 +163,7 @@ fn actions<'a>(look: &Look, id: &str, index: usize, entry: &RaceEntry) -> Elemen
         return Space::new().into();
     }
     let open = ui::btn(look, Kind::Ghost, "Open")
-        .size(ui::button::Size::Sm)
+        .size(ui::Size::Sm)
         .on_press(Msg::Race(RaceMsg::Open(id.into(), index)));
     let keep: Element<'a, Msg> = if entry.kept {
         container(ui::line(look, Role::Label, Ink::Accent, "Kept"))
@@ -171,12 +171,12 @@ fn actions<'a>(look: &Look, id: &str, index: usize, entry: &RaceEntry) -> Elemen
             .into()
     } else {
         ui::btn(look, Kind::Default, "Keep this one")
-            .size(ui::button::Size::Sm)
+            .size(ui::Size::Sm)
             .on_press(Msg::Race(RaceMsg::Keep(id.into(), index)))
             .into()
     };
     let changes = ui::btn(look, Kind::Ghost, "Changes")
-        .size(ui::button::Size::Sm)
+        .size(ui::Size::Sm)
         .on_press(Msg::Race(RaceMsg::Changes(entry.folder.clone())));
     row![changes, open, keep]
         .spacing(ui::tokens::SP1)
@@ -262,7 +262,8 @@ fn row_view<'a>(
     let body: Element<'a, Msg> = match &entry.state {
         RaceState::Failed => column![
             body,
-            ui::tc(
+            // Under the agent's name, past its mark.
+            container(ui::tc(
                 look,
                 Role::Secondary,
                 Ink::Danger,
@@ -270,7 +271,8 @@ fn row_view<'a>(
                     .failure
                     .clone()
                     .unwrap_or_else(|| "This agent could not start.".into())
-            )
+            ))
+            .padding(iced::Padding::ZERO.left(ui::tokens::ICON_XL + ui::tokens::SP2))
         ]
         .spacing(ui::tokens::SP1)
         .into(),
@@ -286,19 +288,19 @@ fn compare_head<'a>(look: &Look, record: &RaceRecord, narrow: bool) -> Element<'
     let title = row![
         ui::t(look, Role::DialogTitle, "Compare"),
         Space::new().width(Length::Fill),
-        ui::button::icon_btn(
+        ui::icon_btn(
             look,
             icons::REFRESH,
             "Refresh comparison",
-            ui::button::IconSize::Md,
+            ui::IconSize::Md,
             false,
             Some(Msg::Race(RaceMsg::RefreshStats))
         ),
-        ui::button::icon_btn(
+        ui::icon_btn(
             look,
             icons::CLOSE,
             "Close comparison",
-            ui::button::IconSize::Md,
+            ui::IconSize::Md,
             false,
             Some(Msg::Race(RaceMsg::CloseCompare))
         ),

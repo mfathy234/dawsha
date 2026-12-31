@@ -2,7 +2,7 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
-## [2.2.0] - Unreleased
+## [2.2.0] - 2026-12-31
 
 ### Added
 
@@ -13,6 +13,14 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **The day in 30 seconds:** play back what your agents did today or on an earlier day, from Home or the command palette. Dawsha keeps names, projects, states, times and merged pull requests on this PC for 30 days, never messages or commands. Stop or delete the record in Settings, Sessions.
 - **Flat Workshop:** the same rooms and agents on a plain page, with Allow, Deny, tasks and helpers. Choose it with View, 3D or Flat. It shows every open session, and a PC that cannot draw the 3D view gets it by itself.
 - **Two agents, one file:** when two sessions change the same file in the same folder, both say so, in red only when they touch the same lines. Press the warning to see both changes or ask the other agent to wait. Turn it off in Settings, Sessions.
+
+- **Ask on the side:** put a quick question next to a working session, from the session's menu. The answer comes from a copy that knows the same conversation, reads files only and changes nothing. The session never sees it, unless you press "Add to the session", which puts the answer in your message box and doesn't send it.
+- **One task, several agents:** in New session, give the same task to two or three agents, each in its own copy of the project. Compare what they changed, how long it took and what it cost, then keep one. Nothing is merged for you. Removing the others asks first, names every folder and leaves out one with unsaved work or an open session.
+- **Quote a reply:** select words in a chat answer and press Quote to answer exactly that part.
+- **Snap a window:** press Ctrl+Alt+S in any program and a picture of that window goes into your message, not sent. Off until you turn it on in Settings, General. A window that forbids pictures is never pictured.
+- **Review guide:** for a pull request with three or more files, an agent puts the changes in an order that is easy to follow and says what to look at. Tick the steps as you go. It can be wrong, and it says so.
+- **Finished sessions** move into their own group in the sidebar once their pull request is merged or closed and they have been quiet for an hour. Turn it off in Settings, Sessions.
+- **Park a message:** put a half-written message aside and take it back later, from the message box.
 
 ### Changed
 

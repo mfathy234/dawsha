@@ -303,15 +303,14 @@ fn race_form<'a>(app: &App, look: &Look, dialog: &'a NewDialog) -> Element<'a, M
     ]
     .spacing(SP1)
     .align_y(Vertical::Center);
-    let style = *look;
-    let task = iced::widget::text_editor(&dialog.race_task)
-        .id(Id::new(RACE_TASK_ID))
-        .placeholder("What should they do?")
-        .on_action(|action| act(NewMsg::RaceTask(action)))
-        .size(13)
-        .height(Length::Fixed(TASK_HEIGHT))
-        .padding(Padding::from([10.0, SP3]))
-        .style(move |_, status| ui::field::area_style(&style, status));
+    let task = ui::message_box(
+        look,
+        &dialog.race_task,
+        RACE_TASK_ID,
+        "What should they do?",
+        |action| act(NewMsg::RaceTask(action)),
+        TASK_HEIGHT,
+    );
     let agents = (0..dialog.race_agents.len()).map(|at| race_agent(app, look, dialog, at));
     let add = (dialog.race_agents.len() < MOST_AGENTS).then(|| {
         ui::btn(look, ui::Kind::Ghost, "Add another")

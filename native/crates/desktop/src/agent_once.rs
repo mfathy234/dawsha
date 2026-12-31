@@ -62,6 +62,9 @@ pub fn claude_args(
             "--session-id".into(),
             new.into(),
         ]);
+    } else {
+        // A question of its own is not a conversation anyone goes back to.
+        args.push("--no-session-persistence".into());
     }
     append_model(&mut args, model)?;
     Ok(args)
@@ -116,6 +119,8 @@ pub fn codex_args(
             return Err("That conversation id is not valid.".into());
         }
         args.extend(["resume".into(), id.into()]);
+    } else {
+        args.push("--ephemeral".into());
     }
     args.push("-".into());
     Ok(args)

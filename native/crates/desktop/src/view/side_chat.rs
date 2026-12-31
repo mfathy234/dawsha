@@ -153,9 +153,9 @@ fn asked<'a>(
                 ),
                 small(look, "Copy", Some(SideChatMsg::Copy(session, index))),
             ]
-            .spacing(ui::tokens::SP1),
+            .spacing(ui::tokens::SP4),
         ]
-        .spacing(ui::tokens::SP1)
+        .spacing(ui::tokens::SP2)
         .into(),
     };
     column![container(question).align_right(Length::Fill), under]
@@ -164,10 +164,7 @@ fn asked<'a>(
 }
 
 fn small<'a>(look: &Look, label: &'static str, press: Option<SideChatMsg>) -> Element<'a, Msg> {
-    ui::btn(look, Kind::Ghost, label)
-        .size(ui::Size::Sm)
-        .on_press_maybe(press.map(send))
-        .into()
+    chat_rows::text_action(look, label, press.map(send))
 }
 
 fn reply(look: &Look, answer: &SideAnswer, room: f32) -> Element<'static, Msg> {

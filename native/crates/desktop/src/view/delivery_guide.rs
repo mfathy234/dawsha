@@ -213,9 +213,11 @@ fn step_row<'a>(look: &Look, saved: &Saved, index: usize, current: bool) -> Elem
     ]
     .spacing(ui::tokens::SP_H);
     if current {
+        let mut told = column![].spacing(ui::tokens::SP1);
         for sentence in &step.sentences {
-            words = words.push(ui::tc(look, Role::Secondary, Ink::Text2, sentence.clone()));
+            told = told.push(ui::tc(look, Role::Secondary, Ink::Text2, sentence.clone()));
         }
+        words = words.push(container(told).padding(Padding::ZERO.top(ui::tokens::SP1)));
     }
     let tick = saved
         .reviewed
@@ -253,6 +255,12 @@ fn guide_steps<'a>(
     for index in 0..saved.steps.len() {
         list = list.push(step_row(look, saved, index, index == current));
     }
+    let lit = ui::slide::Mark::Row {
+        fill: look.press,
+        inset: 0.0,
+        radius: ui::tokens::R_TILE,
+    };
+    let list = ui::slide::glide(list, Some(current), current, lit);
     let next = if current == last {
         "Reviewed"
     } else {

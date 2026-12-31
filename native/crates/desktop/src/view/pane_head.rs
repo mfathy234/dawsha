@@ -156,8 +156,8 @@ pub(super) fn pane_header<'a>(
     if let Some((chip, width)) = clash::chip(app, pane, &look, rect.width) {
         add(chip, width, &mut used);
     }
-    if let Some((record, slot)) = crate::app::race::of(app, pane.snapshot.session) {
-        let words = format!("{} of {}", slot + 1, record.entries.len());
+    if let Some((record, _)) = crate::app::race::of(app, pane.snapshot.session) {
+        let words = format!("Compare {}", record.entries.len());
         let button = ui::btn(&look, ui::Kind::Ghost, words.clone())
             .size(crate::ui::Size::Sm)
             .on_press(Msg::Race(crate::app::race::RaceMsg::Compare(

@@ -27,7 +27,7 @@ fn path_words<'a>(look: &ui::Look, path: String) -> Element<'a, Msg> {
         };
         container(words)
             .width(Length::Fill)
-            .align_x(iced::alignment::Horizontal::Right)
+            .center_y(Length::Fill)
             .into()
     })
     .height(Length::Shrink)
@@ -35,19 +35,24 @@ fn path_words<'a>(look: &ui::Look, path: String) -> Element<'a, Msg> {
 }
 
 impl<'a> Page<'a> {
-    fn title_bar(&self, path: &str) -> Element<'a, Msg> {
+    /// A file's path, and over the first one the choice of layout for them all.
+    fn title_bar(&self, path: &str, first: bool) -> Element<'a, Msg> {
         let look = &self.look;
         let split = self.state.review_split;
-        let layouts = ui::flat_choices(
-            look,
-            ui::tokens::H_SM,
-            vec![
-                ("Unified", !split, act(Rm::Split(false))),
-                ("Side by side", split, act(Rm::Split(true))),
-            ],
-        );
+        let layouts = first.then(|| {
+            ui::flat_choices(
+                look,
+                ui::tokens::H_SM,
+                vec![
+                    ("Unified", !split, act(Rm::Split(false))),
+                    ("Side by side", split, act(Rm::Split(true))),
+                ],
+            )
+        });
         container(
-            row![path_words(look, path.to_string()), layouts,]
+            row![path_words(look, path.to_string())]
+                .push(layouts)
+                .height(Length::Fixed(ui::tokens::H_SM))
                 .spacing(ui::tokens::SP3)
                 .align_y(iced::Alignment::Center),
         )
@@ -261,20 +266,20 @@ impl<'a> Page<'a> {
                 .into();
         }
         let mut out = column![];
-        for file in files {
-            out = out.push(self.file_diff(file));
+        for (index, file) in files.into_iter().enumerate() {
+            out = out.push(self.file_diff(file, index == 0));
         }
         out.push(Space::new().height(Length::Fixed(ui::tokens::SP6)))
             .into()
     }
 
-    fn file_diff(&self, file: &'a FileView) -> Element<'a, Msg> {
+    fn file_diff(&self, file: &'a FileView, first: bool) -> Element<'a, Msg> {
         let look = &self.look;
         let note = |words: &'static str| {
             container(ui::line(look, Role::Body, Ink::Text3, words))
                 .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP4]))
         };
-        let mut out = column![self.title_bar(&file.path), ui::seam(look)];
+        let mut out = column![self.title_bar(&file.path, first), ui::seam(look)];
         if file.too_large {
             out = out.push(note(
                 "This file is too big to show here. Open it in the browser to see it.",

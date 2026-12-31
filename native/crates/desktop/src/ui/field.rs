@@ -533,6 +533,7 @@ pub fn note_box<'a, M: Clone + 'a>(
         .placeholder(placeholder)
         .on_action(on_action)
         .size(13)
+        .font(Role::Body.metrics().2)
         .height(Length::Fixed(height))
         .padding(Padding::from([10.0, SP3]))
         .style(move |_, status| area_style(&look, status))
