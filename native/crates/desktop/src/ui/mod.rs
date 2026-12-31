@@ -177,7 +177,7 @@ pub mod wipe;
 pub mod wizard;
 pub mod zoomed;
 
-pub use account_pill::account_pill;
+pub use account_pill::{account_disc, account_pill};
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};
 pub use blocks::{
@@ -198,7 +198,7 @@ pub use bubble::bubble;
 pub use button::{
     block_row, btn, content_button, detail_select, icon_btn, icon_btn_above, icon_btn_badged,
     icon_btn_menu, icon_btn_unread, icon_toggle, run_button, run_config_picker, split,
-    split_with_icon, tip_on, wide_button, Btn, IconSize, Kind, Size,
+    split_with_icon, tip_beside, tip_on, wide_button, Btn, IconSize, Kind, Size,
 };
 pub use card::{
     anchor, card, card_button, card_headed, card_raised, card_rows, filled, floating_card, region,

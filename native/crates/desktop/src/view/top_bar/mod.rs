@@ -50,6 +50,13 @@ const LAYOUTS: [(&str, Layout, icons::Icon, &str); 3] = [
     ),
 ];
 
+/// The active account's disc, as tall as an icon.
+pub(super) fn account_mark<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let face = limits::face(app).map(|face| face.face).unwrap_or_default();
+    let tint = ui::account_tint(look, &face.color);
+    ui::account_disc(look, face.initials, tint, ui::tokens::ICON_MD)
+}
+
 /// The active account's name, when Settings show it on the main screen.
 pub(super) fn account_name(app: &App) -> Option<String> {
     limits::face(app).map(|face| face.name)

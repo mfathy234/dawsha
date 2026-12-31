@@ -66,6 +66,7 @@ pub(super) fn session<'a>(
     if !hovered && !time.is_empty() && !matches!(listing, Listing::Dimmed | Listing::Finished) {
         title = title.push(ui::line(look, Role::Caption, Ink::Text3, time));
     }
+    let (disc, account) = crate::view::own_account::mark(app, look, pane).unzip();
     let second: Element<'a, Msg> = match listing {
         Listing::Waiting => {
             let lines = pane.reading_lines();
@@ -116,6 +117,9 @@ pub(super) fn session<'a>(
             if pull.is_none() || session.state != State::Idle {
                 let dot = session.state == State::Working;
                 line = line.push(pill(look, tone, words, dot, Some(session.id)));
+            }
+            if let Some(disc) = disc {
+                line = line.push(disc);
             }
             if let Some(pull) = pull {
                 let ink = if pull.failed_count > 0 {
@@ -205,8 +209,9 @@ pub(super) fn session<'a>(
             on_context: Some(menu),
         },
     );
-    let card = match care_rows::tip(data, session, pane, listing == Listing::Pinned) {
-        Some(tip) => ui::tip_on(look, card, tip),
+    let pinned = listing == Listing::Pinned;
+    let card = match care_rows::tip(data, session, pane, pinned, account) {
+        Some(tip) => ui::tip_beside(look, card, tip),
         None => card,
     };
     container(card)

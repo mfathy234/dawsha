@@ -2093,6 +2093,7 @@ fn account_settings_json(settings: &dawsha_accounts::AccountSettings) -> Value {
             OpenTabs::Restart => "restart",
             OpenTabs::Leave => "leave",
         },
+        "askOnStart": settings.ask_on_start,
         "showInTopbar": settings.show_in_topbar,
         "fetchLimits": settings.fetch_limits,
     })

@@ -317,7 +317,7 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
         }
         SidebarMsg::Start(id, launcher) => {
             if let Some(opened) = use_project(app, &id) {
-                let started = super::update(app, Msg::Start(launcher));
+                let started = super::own_account::start(app, launcher, Some(id));
                 let shown = super::update(app, Msg::Sessions(super::sessions::SessionsMsg::Show));
                 return Task::batch([opened, started, shown]);
             }

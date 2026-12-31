@@ -788,6 +788,15 @@ pub fn tip_on<'a, M: 'a>(
     tip_placed(look, content, label, tooltip::Position::Bottom)
 }
 
+/// [`tip_on`] at the end side, for a row in a list: under it, the words would cover the next row.
+pub fn tip_beside<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    label: impl Into<String>,
+) -> Element<'a, M> {
+    tip_placed(look, content, label, tooltip::Position::Right)
+}
+
 fn tip_placed<'a, M: 'a>(
     look: &Look,
     content: impl Into<Element<'a, M>>,

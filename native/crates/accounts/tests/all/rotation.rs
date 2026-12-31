@@ -125,12 +125,13 @@ fn an_automatic_switch_is_skipped_when_open_tabs_are_set_to_ask() {
 #[test]
 fn settings_clean_bad_values_and_clamp_the_threshold() {
     let cleaned = sanitize_account_settings(
-        &json!({"nearLimit": "always", "threshold": 12, "window": "monthly", "openTabs": "restart", "showInTopbar": false}),
+        &json!({"nearLimit": "always", "threshold": 12, "window": "monthly", "openTabs": "restart", "askOnStart": true, "showInTopbar": false}),
     );
     assert_eq!(cleaned.near_limit, NearLimit::Suggest);
     assert_eq!(cleaned.threshold, 50.0);
     assert_eq!(cleaned.window, WindowChoice::Either);
     assert_eq!(cleaned.open_tabs, OpenTabs::Restart);
+    assert!(cleaned.ask_on_start);
     assert!(!cleaned.show_in_topbar);
     assert!(cleaned.fetch_limits);
     assert_eq!(

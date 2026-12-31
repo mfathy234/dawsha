@@ -1,6 +1,7 @@
 //! The branch choice of "In a new worktree": the local branches of the folder filtered by what is typed, and the rule a new
 //! branch name must meet. Pure apart from reading the branch list.
 
+use crate::worktree_setup::Account;
 use dawsha_git::read_head_branch;
 use dawsha_workspace::list_existing_branches;
 use std::path::Path;
@@ -41,6 +42,8 @@ pub struct BranchList {
 pub struct BranchPicker {
     /// The launcher that starts the agent once the worktree is made.
     pub index: usize,
+    /// The Claude account it starts on.
+    pub account: Account,
     /// The folder whose branches are listed.
     pub folder: String,
     /// The branches read when the picker opened.
@@ -54,6 +57,7 @@ pub struct BranchPicker {
 pub enum BranchMsg {
     Listed {
         index: usize,
+        account: Account,
         folder: String,
         result: Result<BranchList, String>,
     },

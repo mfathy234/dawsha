@@ -165,6 +165,31 @@ fn changed(preferences: &AccountSettings, change: impl FnOnce(&mut AccountSettin
     Msg::AccountSettingsChanged(next)
 }
 
+/// Which account a new session starts on.
+fn starting<'a>(app: &App, look: &Look) -> Item<'a> {
+    let s = &app.settings.account_settings;
+    let option = |label, ask| {
+        let pick = changed(s, |next| next.ask_on_start = ask);
+        (label, s.ask_on_start == ask, pick)
+    };
+    let hint = if s.ask_on_start {
+        "Starting one shows your accounts first. The command line, the phone and automations use the main account."
+    } else {
+        "The main account is the one you switch to. A session can still move to another from its header."
+    };
+    choice(
+        look,
+        "New Claude sessions",
+        Some(hint.into()),
+        vec![
+            option("Use the main account", false),
+            option("Ask which account", true),
+        ],
+        true,
+    )
+    .icon(icons::PLUS)
+}
+
 fn preferences<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let s = &app.settings.account_settings;
     let on = s.near_limit != NearLimit::Off;
@@ -285,6 +310,9 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let mut blocks = saved(app, look, &stops);
     // The cards' stops stand before the rows below them.
     blocks.push(Block::Stops(stops.into_presses()));
+    if crate::app::own_account::offered(app) {
+        blocks.push(Block::Group("New sessions", "", vec![starting(app, look)]));
+    }
     blocks.push(Block::Group("Switching", "", preferences(app, look)));
     blocks.push(Block::Free(
         ui::tc(look, Role::Secondary, Ink::Text3, FOOTNOTE).into(),
