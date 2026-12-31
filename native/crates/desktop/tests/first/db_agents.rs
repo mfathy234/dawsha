@@ -353,3 +353,145 @@ fn an_imported_file_cannot_let_agents_read() {
     assert!(applied.db_grants.is_empty());
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn a_connection_set_to_off_is_unknown_to_agents() {
+    let _one = lock();
+    let (mut app, _) = shop("agent-connection-off");
+    let id = app.db.connections[0]["id"]
+        .as_str()
+        .expect("saved connection id")
+        .to_owned();
+    send(&mut app, DbMsg::EditConnection(id));
+    send(&mut app, DbMsg::Field("agents", "off".into()));
+    send(&mut app, DbMsg::Save);
+    let list = ask(&mut app, 1, &["db", "connections"]);
+    let list = told(&list);
+    assert!(list["result"]["connections"]
+        .as_array()
+        .is_some_and(Vec::is_empty));
+    let tables = ask(&mut app, 1, &["db", "tables", "Sales", ""]);
+    assert!(told(&tables)["error"]
+        .as_str()
+        .is_some_and(|why| why.contains("No saved connection")));
+    assert!(app.db.agents.question().is_none());
+}
+
+#[test]
+fn the_form_grants_one_folder_and_a_move_forgets_the_rest() {
+    let _one = lock();
+    let (mut app, _) = shop("agent-form-grant");
+    let id = app.db.connections[0]["id"]
+        .as_str()
+        .expect("saved connection id")
+        .to_owned();
+    let project = home().join("shop").display().to_string();
+    let other = home().join("other").display().to_string();
+    app.settings.db_grants = vec![
+        DbGrant {
+            connection: id.clone(),
+            name: "Shop".into(),
+            project: project.clone(),
+        },
+        DbGrant {
+            connection: id.clone(),
+            name: "Shop".into(),
+            project: other,
+        },
+    ];
+    send(&mut app, DbMsg::EditConnection(id.clone()));
+    send(&mut app, DbMsg::Field("agents", "project".into()));
+    send(
+        &mut app,
+        DbMsg::Field(
+            "file",
+            sqlite("agent-form-moved", SEED).display().to_string(),
+        ),
+    );
+    send(&mut app, DbMsg::Save);
+    assert_eq!(app.settings.db_grants.len(), 1);
+    assert_eq!(app.settings.db_grants[0].connection, id);
+    assert_eq!(app.settings.db_grants[0].project, project);
+
+    send(
+        &mut app,
+        DbMsg::EditConnection(app.settings.db_grants[0].connection.clone()),
+    );
+    send(&mut app, DbMsg::Field("agents", "off".into()));
+    send(&mut app, DbMsg::Save);
+    assert!(app.settings.db_grants.is_empty());
+}
+
+#[test]
+fn a_record_cannot_grant_agents_access() {
+    let _one = lock();
+    let (mut app, _) = shop("agent-record-no-grant");
+    let id = app.db.connections[0]["id"]
+        .as_str()
+        .expect("saved connection id")
+        .to_owned();
+    send(&mut app, DbMsg::EditConnection(id));
+    send(&mut app, DbMsg::Field("agents", "allowed".into()));
+    assert!(app.db.form.agents.is_ask());
+    send(&mut app, DbMsg::Save);
+    let read = ask(&mut app, 1, &["db", "describe", "Sales", "Customers"]);
+    assert!(read.try_recv().is_err());
+    assert!(matches!(
+        app.db.agents.question(),
+        Some(DbQuestion::Read { .. })
+    ));
+}
+
+#[test]
+fn untouched_other_folder_grants_stay_and_a_removed_chip_drops_only_one() {
+    let _one = lock();
+    let (mut app, _) = shop("agent-other-grants");
+    let id = app.db.connections[0]["id"]
+        .as_str()
+        .expect("saved connection id")
+        .to_owned();
+    let first = home().join("first-other").display().to_string();
+    let second = home().join("second-other").display().to_string();
+    app.settings.db_grants = vec![
+        DbGrant {
+            connection: id.clone(),
+            name: "Shop".into(),
+            project: first.clone(),
+        },
+        DbGrant {
+            connection: id.clone(),
+            name: "Shop".into(),
+            project: second.clone(),
+        },
+    ];
+    send(&mut app, DbMsg::EditConnection(id.clone()));
+    assert_eq!(app.db.form.agents_others, [first.clone(), second.clone()]);
+    send(&mut app, DbMsg::Save);
+    assert_eq!(app.settings.db_grants.len(), 2);
+
+    send(&mut app, DbMsg::EditConnection(id.clone()));
+    send(&mut app, DbMsg::Field("agents_forget", first));
+    send(&mut app, DbMsg::Save);
+    assert_eq!(app.settings.db_grants.len(), 1);
+    assert_eq!(app.settings.db_grants[0].project, second);
+}
+
+#[test]
+fn a_new_connection_can_grant_its_project() {
+    let _one = lock();
+    let (mut app, _) = shop("agent-new-project-grant");
+    send(&mut app, DbMsg::OpenForm);
+    assert!(app.db.form.agents_project.is_some());
+    send(&mut app, DbMsg::Field("name", "New shop".into()));
+    send(&mut app, DbMsg::Field("agents", "project".into()));
+    send(&mut app, DbMsg::Save);
+    let id = app
+        .db
+        .connections
+        .iter()
+        .find(|record| record["name"] == "New shop")
+        .and_then(|record| record["id"].as_str())
+        .expect("saved connection id");
+    assert_eq!(app.settings.db_grants.len(), 1);
+    assert_eq!(app.settings.db_grants[0].connection, id);
+}

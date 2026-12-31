@@ -35,7 +35,7 @@ pub use beside_room::{Columns, SWITCH};
 pub(crate) use beside_rows::chosen as put_rows;
 pub(crate) use context::{entries as context_entries, Entry as ContextEntry};
 pub use doc::{CellEdit, Doc, DocError, DocKind, Grid, Mode, Resize};
-pub use form::ConnectionForm;
+pub use form::{AgentsChoice, ConnectionForm};
 pub use grid_update::CELL_ID as CELL_TEXT_ID;
 pub(crate) use grid_update::{follow_ids, CELL_ID};
 pub(super) use keys::{dismiss, key};

@@ -37,6 +37,50 @@ const DENIED: &str = "The person did not let this session use that connection. D
 const GONE: &str = "This session ended.";
 const NO_SQL: &str = "MongoDB connections have no SQL. Use db_tables and db_show_table.";
 
+/// Applies the access choice from a saved connection form.
+pub(crate) fn connection_saved(app: &mut App, form: &super::ConnectionForm, id: &str, moved: bool) {
+    if moved {
+        forget_connection(app, id);
+    }
+    crate::app::prefs::change_settings(app, |settings| {
+        settings.db_grants.retain(|grant| {
+            grant.connection != id
+                || !form
+                    .agents_forget
+                    .iter()
+                    .any(|folder| crate::recent::same(&grant.project, folder))
+        });
+    });
+    match form.agents {
+        super::AgentsChoice::Off => forget_connection(app, id),
+        super::AgentsChoice::Ask => {
+            if let Some(project) = &form.agents_project {
+                crate::app::prefs::change_settings(app, |settings| {
+                    settings.db_grants.retain(|grant| {
+                        grant.connection != id || !crate::recent::same(&grant.project, project)
+                    });
+                });
+            }
+            app.db.agents.take_back(id);
+        }
+        super::AgentsChoice::Project => {
+            if let Some(project) = &form.agents_project {
+                let grant = crate::settings::DbGrant {
+                    connection: id.to_owned(),
+                    name: form.name.clone(),
+                    project: project.clone(),
+                };
+                crate::app::prefs::change_settings(app, |settings| {
+                    settings.db_grants.retain(|held| {
+                        held.connection != id || !crate::recent::same(&held.project, project)
+                    });
+                    settings.db_grants.push(grant);
+                });
+            }
+        }
+    }
+}
+
 /// What an agent asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Op {
@@ -244,6 +288,15 @@ pub(crate) fn request(
     reply: Sender<Reply>,
 ) -> Task<Msg> {
     let access = app.settings.session_tools;
+    if words == ["brief"] {
+        let result = if access.db_tool(0) {
+            Ok(brief(app, folder))
+        } else {
+            Err(OFF.to_owned())
+        };
+        reply_to_agent(app, Some(reply), result);
+        return Task::none();
+    }
     if words == ["result"] {
         let result = if access.db_tool(TOOLS.len() - 1) {
             Ok(place::result(app, session, folder))
@@ -280,12 +333,81 @@ fn find(records: &[Value], wanted: &str) -> Option<Connection> {
     let wanted = wanted.to_lowercase();
     records
         .iter()
+        .filter(|record| record["agents"].as_str() != Some("off"))
         .find(|record| text(record, "id") == wanted)
         .or_else(|| {
-            let mut named = records.iter().filter(|r| text(r, "name") == wanted);
+            let mut named = records
+                .iter()
+                .filter(|r| r["agents"].as_str() != Some("off"))
+                .filter(|r| text(r, "name") == wanted);
             named.next().filter(|_| named.next().is_none())
         })
         .map(Connection::of)
+}
+
+/// Builds the names and access states shared at database session start.
+fn brief(app: &App, folder: &str) -> Value {
+    const INTRO: &str = "Dawsha holds the person's saved databases. Use these tools, not a shell client or a connection string.";
+    let mut always = Vec::new();
+    let mut asked = Vec::new();
+    for record in app
+        .db
+        .connections
+        .iter()
+        .filter(|record| record["agents"].as_str() != Some("off"))
+        .take(12)
+    {
+        let Some((id, item)) = brief_item(record) else {
+            continue;
+        };
+        if app
+            .settings
+            .db_grants
+            .iter()
+            .any(|grant| grant.connection == id && crate::recent::same(&grant.project, folder))
+        {
+            always.push(item);
+        } else {
+            asked.push(item);
+        }
+    }
+    let mut lines = vec![INTRO.to_owned()];
+    if !always.is_empty() {
+        lines.push(format!(
+            "Read without asking in this folder: {}.",
+            always.join(", ")
+        ));
+    }
+    if !asked.is_empty() {
+        lines.push(format!("Asked at first use: {}.", asked.join(", ")));
+    }
+    lines.push("Call db_connections for the current list.".into());
+    json!({"instructions":lines.join(" ")})
+}
+
+fn brief_item(record: &Value) -> Option<(&str, String)> {
+    let name: String = record["name"]
+        .as_str()?
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(44)
+        .collect();
+    if name.is_empty() {
+        return None;
+    }
+    let engine = record["engine"]
+        .as_str()
+        .filter(|engine| {
+            matches!(
+                *engine,
+                "postgres" | "mysql" | "sqlserver" | "sqlite" | "mongodb" | "redis"
+            )
+        })
+        .unwrap_or("database");
+    Some((
+        record["id"].as_str().unwrap_or_default(),
+        format!("{name} ({engine})"),
+    ))
 }
 
 fn listed(app: &mut App, mut call: Box<Call>, records: Result<Vec<Value>, String>) -> Task<Msg> {
@@ -308,7 +430,10 @@ fn listed(app: &mut App, mut call: Box<Call>, records: Result<Vec<Value>, String
             return Task::none();
         }
     };
-    call.records = records;
+    call.records = records
+        .into_iter()
+        .filter(|record| record["agents"].as_str() != Some("off"))
+        .collect();
     if call.op == Op::Connections {
         let result = place::connections(app, &call);
         reply_to_agent(app, call.reply.take(), Ok(result));
