@@ -12,6 +12,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Changed
 
+- **New logo:** a bar and a terminal prompt in green glass that together form a D, with a glowing cursor. It is on the app, the taskbar, the tray, the installer and the website.
 - **The account in a session's header** is a button now: press it to choose another account for that session. The list says which account follows a switch, which ones are only for this session, how used each one is, and why a working session cannot move yet. It looks like a control, no longer like a status.
 - **An account has one icon:** the round initial of the top bar also stands in a session's header, on its row in the sidebar and in the lists where you choose an account. Pointing at a session in the sidebar says which account it runs on.
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="site/assets/logo.svg" width="96" height="96" alt="Dawsha logo: a terminal inside a speech bubble">
+  <img src="site/assets/logo.svg" width="96" height="96" alt="Dawsha logo: a bar and a terminal prompt that form a D, with a glowing cursor">
 </p>
 
 <h1 align="center">Dawsha</h1>
