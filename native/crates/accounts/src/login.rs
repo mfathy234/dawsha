@@ -103,6 +103,12 @@ pub fn write_credentials(path: &Path, text: &str) -> Result<(), String> {
     let mut file = options
         .open(&temp)
         .map_err(|_| "The temporary credential file could not be created.".to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|_| "The temporary credential file could not be secured.".to_string())?;
+    }
     file.write_all(text.as_bytes())
         .map_err(|_| "The temporary credential file could not be written.".to_string())?;
     file.sync_all()

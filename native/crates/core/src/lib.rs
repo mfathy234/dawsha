@@ -8,6 +8,10 @@ pub mod frame;
 pub mod handshake;
 pub mod ids;
 pub mod local_path;
+#[cfg(target_os = "macos")]
+pub mod local_socket;
+#[cfg(target_os = "macos")]
+pub mod mac_env;
 pub mod message;
 pub mod pane_token;
 pub mod portable;

@@ -138,6 +138,18 @@ fn dotnet_owner_detection_accepts_runtime_and_build_paths() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn the_bundle_helper_is_in_resources() {
+    let program = std::path::Path::new("/tmp/My Dawsha.app/Contents/MacOS/dawsha-native");
+    assert_eq!(
+        dawsha_desktop::live_requests::helper_directory_beside(program),
+        Some(std::path::PathBuf::from(
+            "/tmp/My Dawsha.app/Contents/MacOS/../Resources/request-feed"
+        ))
+    );
+}
+
+#[test]
 fn the_helper_is_looked_for_where_the_packages_put_it() {
     let folder = dawsha_desktop::live_requests::helper_directory_beside(std::path::Path::new(
         r"C:\Programs\Dawsha\dawsha-native.exe",

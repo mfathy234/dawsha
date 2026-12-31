@@ -18,7 +18,11 @@ fn rejects_every_path_outside_the_repository_or_under_git() {
         "/etc/passwd",
         "C:\\Windows\\x",
         ".git/config",
-        ".GIT\\config",
+        if cfg!(windows) {
+            ".GIT\\config"
+        } else {
+            ".GIT/config"
+        },
         "",
         ".",
         outside.as_str(),

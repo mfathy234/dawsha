@@ -56,6 +56,7 @@ pub trait PresenceSource {
 /// Reads the local Windows session without consulting the real user profile or data folders.
 #[derive(Default)]
 pub struct SystemPresenceSource {
+    #[cfg(windows)]
     previous: Option<Clocks>,
 }
 

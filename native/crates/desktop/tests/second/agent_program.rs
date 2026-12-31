@@ -54,3 +54,37 @@ fn a_script_gets_nothing_that_would_start_another_command() {
         assert!(found.is_err(), "{word}: {found:?}");
     }
 }
+
+#[test]
+fn unix_does_not_run_windows_scripts_through_cmd() {
+    let tools = folder("unix-shim");
+    let script = tools.join("codex.cmd");
+    fs::write(&script, "script").unwrap();
+    let unix = Search {
+        windows: false,
+        ..Search::default()
+    };
+    assert!(find(Kind::Codex, Some(script.to_str().unwrap()), &[], &unix).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_agents_can_be_symlinks_to_shebang_scripts() {
+    use std::os::unix::fs::symlink;
+    let tools = folder("unix-links");
+    let script = tools.join("tool.js");
+    fs::write(&script, "#!/bin/sh\n").unwrap();
+    for name in ["claude", "codex"] {
+        symlink(&script, tools.join(name)).unwrap();
+    }
+    let unix = Search {
+        windows: false,
+        path_dirs: vec![tools.clone()],
+        ..Search::default()
+    };
+    for (kind, name) in [(Kind::Claude, "claude"), (Kind::Codex, "codex")] {
+        let found = find(kind, None, &[], &unix).unwrap();
+        assert_eq!(PathBuf::from(found.program), tools.join(name));
+        assert!(found.before.is_empty());
+    }
+}

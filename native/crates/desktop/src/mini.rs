@@ -171,6 +171,7 @@ pub fn window_settings(saved: Option<MiniBounds>, folded: bool) -> window::Setti
         decorations: false,
         level: window::Level::AlwaysOnTop,
         exit_on_close_request: false,
+        #[cfg(windows)]
         platform_specific: window::settings::PlatformSpecific {
             skip_taskbar: true,
             ..Default::default()

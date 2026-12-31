@@ -73,6 +73,8 @@ fn apply_tools(app: &mut App, message: ToolsMsg) {
 
 #[test]
 fn saved_key_store_runs_real_dpapi_calls_in_a_temp_folder() {
+    #[cfg(target_os = "macos")]
+    crate::keychain_support::ready();
     let folder = std::env::temp_dir().join(format!(
         "dawsha-tools-state-{}-saved-key-test",
         std::process::id()

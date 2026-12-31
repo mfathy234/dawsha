@@ -1,6 +1,8 @@
 //! End to end through the real supervisor program: shells and the coding agents run in its PTYs, a
 //! window reconnects and still sees them. Needs the agent CLIs installed, so it is ignored by default:
 //!   cargo test -p dawsha-supervisor --test agents -- --ignored --nocapture
+#[cfg(not(windows))]
+use crate::common::one_line;
 use crate::common::{pump_until, spawn, Screens, Supervisor};
 
 #[test]
@@ -10,6 +12,15 @@ fn shells_and_agents_run_and_survive_a_reconnect() {
     let mut conn = sup.connect();
     let mut screens = Screens::default();
 
+    #[cfg(not(windows))]
+    let runs = [
+        ("shell", "echo shell-''ok; sleep 60"),
+        ("claude", "claude --version; sleep 60"),
+        ("codex", "codex --version; sleep 60"),
+        ("agy", "agy --version; sleep 60"),
+    ]
+    .map(|(name, line)| (name, one_line(line)));
+    #[cfg(windows)]
     let runs = [
         (
             "shell",

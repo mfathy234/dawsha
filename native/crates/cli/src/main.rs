@@ -3,6 +3,8 @@
 use std::io::IsTerminal;
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    dawsha_core::mac_env::init(false);
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let server = match args.first().map(String::as_str) {
         Some("--missions-mcp" | "missions-mcp") => Some(McpServer::Missions),

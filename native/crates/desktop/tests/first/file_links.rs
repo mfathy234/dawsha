@@ -60,7 +60,9 @@ fn a_file_named_from_home_or_in_full_is_found_outside_the_project() {
     };
     let real = std::fs::canonicalize(&file).ok();
     assert!(real.is_some());
-    assert_eq!(found(r"~\src\shot.png"), real);
+    // Only Windows reads `\` between folders; elsewhere it is a letter of the name.
+    let windows_spelling = real.clone().filter(|_| cfg!(windows));
+    assert_eq!(found(r"~\src\shot.png"), windows_spelling);
     assert_eq!(found("~/src/shot.png"), real);
     assert_eq!(found(&file.to_string_lossy()), real);
     for none in [

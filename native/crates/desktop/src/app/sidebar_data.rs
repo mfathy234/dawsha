@@ -22,11 +22,12 @@ fn holder<'a>(projects: &'a [Project], folder: &str) -> Option<&'a Project> {
         .iter()
         .filter(|p| {
             let root = p.folder.to_lowercase();
-            let root = root.trim_end_matches('\\');
+            let separator = crate::recent::separator(&root);
+            let root = root.trim_end_matches(separator);
             !root.is_empty()
                 && folder
                     .strip_prefix(root)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(separator))
                 || p.folder.is_empty() && folder.is_empty()
         })
         .max_by_key(|p| p.folder.len())

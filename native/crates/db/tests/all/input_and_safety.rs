@@ -90,7 +90,10 @@ fn parses_engine_connection_string_forms_without_losing_unicode_or_windows_paths
 
 #[test]
 fn resolves_server_defaults_and_rejects_invalid_or_outside_sqlite_paths() {
-    let roots = [PathBuf::from("C:\\Data"), PathBuf::from("/tmp/allowed")];
+    let roots = [
+        PathBuf::from(if cfg!(windows) { "C:\\Data" } else { "/Data" }),
+        PathBuf::from("/tmp/allowed"),
+    ];
     let parsed = resolve_connection(
         &input(
             dawsha_db::types::Engine::Postgres,
@@ -117,13 +120,21 @@ fn resolves_server_defaults_and_rejects_invalid_or_outside_sqlite_paths() {
     bad = input(
         dawsha_db::types::Engine::Sqlite,
         true,
-        "Data Source=C:\\Outside\\db.sqlite",
+        if cfg!(windows) {
+            "Data Source=C:\\Outside\\db.sqlite"
+        } else {
+            "Data Source=/Outside/db.sqlite"
+        },
     );
     assert!(resolve_connection(&bad, &roots).is_err());
     bad = input(
         dawsha_db::types::Engine::Sqlite,
         true,
-        "Data Source=C:\\Data\\child\\db.sqlite",
+        if cfg!(windows) {
+            "Data Source=C:\\Data\\child\\db.sqlite"
+        } else {
+            "Data Source=/Data/child/db.sqlite"
+        },
     );
     assert!(resolve_connection(&bad, &roots).is_ok());
 }

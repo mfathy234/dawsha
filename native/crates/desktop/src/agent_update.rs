@@ -9,6 +9,7 @@ use crate::agent_versions::VersionRow;
 
 /// The reply when nothing is behind.
 pub const UP_TO_DATE: &str = "All installed agents are up to date.";
+#[cfg(not(target_os = "macos"))]
 const CLAUDE_NATIVE_INSTALL: &str = "irm https://claude.ai/install.ps1 | iex";
 const AGY_BY_HAND: &str = "Install Antigravity from https://antigravity.google/, then check again.";
 const NEEDS_NODE: &str = "Needs Node.js 20+ - install from nodejs.org";
@@ -23,7 +24,7 @@ const ODD_FOLDER: &str =
 pub struct Plan {
     /// The agents' names, as the question and its button say them.
     pub names: Vec<&'static str>,
-    /// The words after `cmd.exe /k`.
+    /// The words passed to the shell.
     pub args: Vec<String>,
 }
 
@@ -68,11 +69,14 @@ pub fn claude_folders(path: Option<PathBuf>, home: Option<PathBuf>) -> Vec<PathB
     folders.retain(|folder| {
         let text = folder.to_string_lossy();
         let key = text.trim_end_matches(['\\', '/']).to_ascii_lowercase();
+        let names: &[&str] = if cfg!(target_os = "macos") {
+            &["claude"]
+        } else {
+            &["claude.exe", "claude.cmd"]
+        };
         let found = is_local(folder)
             && !seen.contains(&key)
-            && ["claude.exe", "claude.cmd"]
-                .iter()
-                .any(|name| folder.join(name).is_file());
+            && names.iter().any(|name| folder.join(name).is_file());
         if found {
             seen.push(key);
         }
@@ -83,7 +87,19 @@ pub fn claude_folders(path: Option<PathBuf>, home: Option<PathBuf>) -> Vec<PathB
 
 /// npm's `--prefix` for an install in `folder`, unless the folder's name could change what `cmd.exe` runs.
 fn prefix(folder: &Path) -> Option<[String; 2]> {
+    #[cfg(target_os = "macos")]
+    let folder = if folder.file_name().is_some_and(|name| name == "bin") {
+        folder.parent()?
+    } else {
+        folder
+    };
     let text = folder.to_str()?;
+    #[cfg(target_os = "macos")]
+    return text
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"/._@+ -".contains(&byte))
+        .then(|| ["--prefix".to_string(), format!("'{text}'")]);
+    #[cfg(not(target_os = "macos"))]
     (!text.contains(['"', '%', '&', '^', '|', '<', '>']))
         .then(|| ["--prefix".to_string(), text.to_string()])
 }
@@ -106,7 +122,20 @@ pub fn plan(rows: &[VersionRow], claude: &[PathBuf], npm: bool) -> Result<Option
             .to_vec();
         if row.name == "Claude Code" {
             match claude {
-                [folder] if folder.join("claude.exe").is_file() => {
+                [folder]
+                    if folder
+                        .join(if cfg!(target_os = "macos") {
+                            "claude"
+                        } else {
+                            "claude.exe"
+                        })
+                        .is_file()
+                        && !(cfg!(target_os = "macos")
+                            && folder.join("claude").canonicalize().is_ok_and(|path| {
+                                path.components()
+                                    .any(|part| part.as_os_str() == "node_modules")
+                            })) =>
+                {
                     command = ["claude", "update"].map(str::to_string).to_vec();
                 }
                 [folder] => match prefix(folder) {
@@ -142,6 +171,15 @@ pub fn plan(rows: &[VersionRow], claude: &[PathBuf], npm: bool) -> Result<Option
 
 /// The plan that installs one missing agent, or why Dawsha runs nothing for it.
 pub fn install_plan(name: &'static str, npm: bool) -> Result<Plan, String> {
+    #[cfg(target_os = "macos")]
+    let command: &[&str] = match name {
+        "Claude Code" => &["curl -fsSL https://claude.ai/install.sh | bash"],
+        "Codex CLI" if npm => &["npm", "install", "-g", "@openai/codex@latest"],
+        "Codex CLI" => return Err(NEEDS_NODE.to_string()),
+        "Antigravity CLI" => return Err(AGY_BY_HAND.to_string()),
+        _ => return Err(format!("Dawsha has no installer for {name}.")),
+    };
+    #[cfg(not(target_os = "macos"))]
     let command: &[&str] = match name {
         "Claude Code" => &[
             "powershell",

@@ -113,8 +113,18 @@ pub fn process_exists(pid: u32) -> bool {
     windows_tree::exists(pid)
 }
 
-/// Outside Windows every process is taken to be running.
-#[cfg(not(windows))]
+/// Whether this user has a process with this pid; one that cannot be asked about counts as running.
+#[cfg(target_os = "macos")]
+pub fn process_exists(pid: u32) -> bool {
+    std::process::Command::new("/bin/kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_or(true, |status| status.success())
+}
+
+/// Elsewhere every process is taken to be running.
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn process_exists(_pid: u32) -> bool {
     true
 }

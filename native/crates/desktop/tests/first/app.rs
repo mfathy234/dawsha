@@ -379,7 +379,10 @@ fn a_chosen_folder_is_remembered_and_used_for_new_sessions() {
     let dir = std::env::temp_dir();
     let dir = dir.display().to_string();
     let mut app = app_with(&[]);
-    let _ = update(&mut app, Msg::UseFolder(format!("{dir}\\")));
+    let _ = update(
+        &mut app,
+        Msg::UseFolder(format!("{dir}{}", std::path::MAIN_SEPARATOR)),
+    );
     let clean = dawsha_desktop::recent::clean(&dir).expect("temp dir");
     assert_eq!(app.settings.folder.as_deref(), Some(clean.as_str()));
     assert_eq!(app.settings.recent_folders, vec![clean.clone()]);
@@ -410,9 +413,12 @@ fn store_placeholders_are_not_programs() {
         "an empty placeholder cannot be started"
     );
     assert!(!is_program(&dir.join("missing.exe")));
-    assert!(is_program(std::path::Path::new(
+    let shell = if cfg!(windows) {
         "C:\\Windows\\System32\\cmd.exe"
-    )));
+    } else {
+        "/bin/sh"
+    };
+    assert!(is_program(std::path::Path::new(shell)));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

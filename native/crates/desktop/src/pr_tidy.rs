@@ -31,7 +31,7 @@ impl TidyPlan {
     }
 }
 
-/// The main checkout the folder's repository belongs to, in the plain Windows form settings are keyed by.
+/// The main checkout the folder's repository belongs to, in the plain form settings are keyed by.
 pub fn project_of(folder: &str) -> Option<String> {
     MainCheckouts::new()
         .main_checkout_of(folder, Instant::now())
@@ -68,12 +68,17 @@ pub fn remove(plan: &TidyPlan) -> Result<(), String> {
     }
 }
 
-/// Whether `path` is `folder` itself or lies inside it, comparing as Windows does.
+/// Whether `path` is `folder` itself or lies inside it, ignoring case.
 pub fn inside(path: &str, folder: &str) -> bool {
     let normal = |value: &str| crate::recent::clean(value).map(|value| value.to_lowercase());
     match (normal(path), normal(folder)) {
         (Some(path), Some(folder)) => {
-            path == folder || path.starts_with(&format!("{}\\", folder.trim_end_matches('\\')))
+            let separator = crate::recent::separator(&folder);
+            path == folder
+                || path.starts_with(&format!(
+                    "{}{separator}",
+                    folder.trim_end_matches(separator)
+                ))
         }
         _ => false,
     }

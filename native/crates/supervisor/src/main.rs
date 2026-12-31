@@ -7,6 +7,8 @@ use dawsha_supervisor::server::serve_and_save;
 use std::time::Duration;
 
 fn main() -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    dawsha_core::mac_env::init(false);
     // Everything this process starts inherits the job; when the supervisor ends, however it ends,
     // Windows closes the job and ends those programs too. Kept alive for the whole run.
     #[cfg(windows)]

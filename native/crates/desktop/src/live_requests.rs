@@ -522,6 +522,10 @@ fn helper_directory() -> Option<PathBuf> {
 
 /// The folder the helper is installed in: `request-feed` beside the program, as the installer and the portable zip lay it out.
 pub fn helper_directory_beside(program: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    if program.parent()?.ends_with("Contents/MacOS") {
+        return Some(program.parent()?.join("../Resources").join(HELPER_FOLDER));
+    }
     program.parent().map(|folder| folder.join(HELPER_FOLDER))
 }
 

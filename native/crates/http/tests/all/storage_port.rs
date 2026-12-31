@@ -41,7 +41,14 @@ impl dawsha_http::MachineCipher for XorCipher {
 }
 
 fn temp_root(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("dawsha-http-{label}-{}", crate::support::unique()))
+    // The Mac temp folder is reached through a link, which the storage refuses.
+    let temp = std::env::temp_dir().canonicalize().expect("temp folder");
+    let temp = if cfg!(windows) {
+        std::env::temp_dir()
+    } else {
+        temp
+    };
+    temp.join(format!("dawsha-http-{label}-{}", crate::support::unique()))
 }
 
 fn workspace() -> Value {

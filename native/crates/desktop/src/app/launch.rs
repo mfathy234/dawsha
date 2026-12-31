@@ -144,12 +144,14 @@ fn spawn(
         crate::settings_start::add_full_access(&mut extra, kind, access);
     }
     let (program, args) = match kind {
-        Kind::Shell => (
-            configured
-                .or_else(|| app.settings.shell.clone())
-                .unwrap_or_else(default_shell),
-            extra,
-        ),
+        Kind::Shell => {
+            let selected = configured.or_else(|| app.settings.shell.clone());
+            #[cfg(target_os = "macos")]
+            if selected.is_none() && extra.is_empty() {
+                extra.push("-l".into());
+            }
+            (selected.unwrap_or_else(default_shell), extra)
+        }
         // Nothing can start without the supervisor, so nothing is looked for.
         _ if app.link.is_none() => (default.to_string(), extra),
         _ => {
@@ -217,16 +219,26 @@ pub fn is_program(path: &std::path::Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
-/// PowerShell 7 when it is installed, otherwise the Windows PowerShell every Windows has.
+/// The default shell for this computer.
 fn default_shell() -> String {
-    let on_path = |exe: &str| {
-        std::env::var_os("PATH")
-            .is_some_and(|p| std::env::split_paths(&p).any(|d| is_program(&d.join(exe))))
-    };
-    if on_path("pwsh.exe") {
-        "pwsh.exe".into()
-    } else {
-        "powershell.exe".into()
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var("SHELL")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "/bin/zsh".into())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let on_path = |exe: &str| {
+            std::env::var_os("PATH")
+                .is_some_and(|p| std::env::split_paths(&p).any(|d| is_program(&d.join(exe))))
+        };
+        if on_path("pwsh.exe") {
+            "pwsh.exe".into()
+        } else {
+            "powershell.exe".into()
+        }
     }
 }
 
@@ -238,13 +250,33 @@ pub(super) fn spawn_shell_command(app: &mut App, words: Vec<String>) {
         app.status = "Could not find the home folder, so nothing was run.".to_string();
         return;
     };
-    app.send(Message::Spawn {
-        program: "cmd.exe".to_string(),
-        args: ["/d", "/k"]
+    #[cfg(target_os = "macos")]
+    let (program, args) = (
+        "/bin/zsh".to_string(),
+        vec![
+            "-lc".to_string(),
+            format!(
+                "{}; exec /bin/zsh -l",
+                words
+                    .split(|word| word == "&")
+                    .map(|command| command.join(" "))
+                    .collect::<Vec<_>>()
+                    .join(" && ")
+            ),
+        ],
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (program, args) = (
+        "cmd.exe".to_string(),
+        ["/d", "/k"]
             .map(str::to_string)
             .into_iter()
             .chain(words)
             .collect(),
+    );
+    app.send(Message::Spawn {
+        program,
+        args,
         cols,
         rows,
         cwd,

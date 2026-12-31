@@ -9,6 +9,11 @@ version.workspace = true
 # The built-in browser's WebView2 calls; only that crate pulls them in.
 webview = ["dep:webview2-com", "dep:windows-core"]
 
+[target.'cfg(target_os = "macos")'.dependencies]
+aes-gcm = "0.10"
+base64 = "0.22"
+getrandom = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 webview2-com = { version = "0.39", optional = true }
 windows-core = { version = "0.62", optional = true }

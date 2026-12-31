@@ -1,6 +1,6 @@
 //! Session recording through a real supervisor: sessions are written as cast files that the recordings crate
 //! reads, nothing is written while recording is off, and a window can list and delete recordings.
-use crate::common::{spawn, Client, Supervisor};
+use crate::common::{one_line, spawn, Client, Supervisor, OPEN_SHELL};
 use dawsha_core::message::Message;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_recordings::RecordingStore;
@@ -57,7 +57,7 @@ fn a_recorded_session_is_a_cast_file_the_recordings_crate_reads() {
     let sup = Supervisor::start();
     let mut client = sup.connect();
     set_recording(&mut client, true, &root);
-    spawn(&mut client, &["cmd.exe", "/c", "echo recorded-line"]);
+    spawn(&mut client, &one_line("echo recorded-line"));
     assert!(
         wait_for(&mut client, 30, |m| matches!(m, Message::Exit { .. })).is_some(),
         "session ended"
@@ -89,7 +89,7 @@ fn with_recording_off_no_file_is_created() {
     let sup = Supervisor::start();
     let mut client = sup.connect();
     set_recording(&mut client, false, &root);
-    spawn(&mut client, &["cmd.exe", "/c", "echo off-line"]);
+    spawn(&mut client, &one_line("echo off-line"));
     assert!(
         wait_for(&mut client, 30, |m| matches!(m, Message::Exit { .. })).is_some(),
         "session ended"
@@ -105,7 +105,7 @@ fn turning_recording_off_mid_session_closes_the_file() {
     let sup = Supervisor::start();
     let mut client = sup.connect();
     set_recording(&mut client, true, &root);
-    spawn(&mut client, &["cmd.exe", "/q", "/k"]);
+    spawn(&mut client, OPEN_SHELL);
     assert!(
         wait_for(&mut client, 30, |m| matches!(m, Message::Snapshot(_))).is_some(),
         "session started"
@@ -139,7 +139,7 @@ fn a_live_recording_can_be_paused_and_renamed_by_session_id() {
     let sup = Supervisor::start();
     let mut client = sup.connect();
     set_recording(&mut client, true, &root);
-    spawn(&mut client, &["cmd.exe", "/q", "/k"]);
+    spawn(&mut client, OPEN_SHELL);
     let started = wait_for(&mut client, 10, |message| {
         matches!(message, Message::Started { .. })
     });
@@ -197,7 +197,7 @@ fn delete_only_removes_recordings_inside_the_folder() {
     let sup = Supervisor::start();
     let mut client = sup.connect();
     set_recording(&mut client, true, &root);
-    spawn(&mut client, &["cmd.exe", "/c", "echo deletable"]);
+    spawn(&mut client, &one_line("echo deletable"));
     assert!(
         wait_for(&mut client, 30, |m| matches!(m, Message::Exit { .. })).is_some(),
         "session ended"

@@ -9,6 +9,24 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEMP_ID: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(target_os = "macos")]
+const PROTECT_SECRET: &str = "The secret could not be protected. Secure storage is unavailable.";
+#[cfg(not(target_os = "macos"))]
+const PROTECT_SECRET: &str =
+    "Windows could not protect this secret. Secure storage is unavailable.";
+#[cfg(target_os = "macos")]
+const UNLOCK_SECRET: &str = "The saved secret could not be unlocked.";
+#[cfg(not(target_os = "macos"))]
+const UNLOCK_SECRET: &str = "Windows could not unlock the saved secret.";
+#[cfg(target_os = "macos")]
+const PROTECT_DATA: &str = "The data could not be protected. Secure storage is unavailable.";
+#[cfg(not(target_os = "macos"))]
+const PROTECT_DATA: &str = "Windows could not protect this data. Secure storage is unavailable.";
+#[cfg(target_os = "macos")]
+const UNLOCK_DATA: &str = "The data could not be unlocked.";
+#[cfg(not(target_os = "macos"))]
+const UNLOCK_DATA: &str = "Windows could not unlock this data.";
+
 /// Stores current-user DPAPI protected blobs under one explicitly supplied folder.
 #[derive(Debug, Clone)]
 pub struct WindowsSecretStore {
@@ -67,9 +85,7 @@ impl WindowsSecretStore {
     }
 
     fn write(&self, key: &str, clear: &[u8]) -> Result<(), String> {
-        let protected = dawsha_winsafe::protect(clear).map_err(|_| {
-            "Windows could not protect this secret. Secure storage is unavailable.".to_owned()
-        })?;
+        let protected = dawsha_winsafe::protect(clear).map_err(|_| PROTECT_SECRET.to_owned())?;
         fs::create_dir_all(&self.folder)
             .map_err(|_| "The secure storage folder could not be created.".to_owned())?;
         let target = self.path(key);
@@ -78,8 +94,24 @@ impl WindowsSecretStore {
             std::process::id(),
             TEMP_ID.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::write(&temp, protected)
-            .map_err(|_| "The secret could not be written to secure storage.".to_owned())?;
+        #[cfg(unix)]
+        let written = {
+            use std::io::Write;
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&temp)
+                .and_then(|mut file| {
+                    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+                    file.write_all(&protected)
+                })
+        };
+        #[cfg(not(unix))]
+        let written = fs::write(&temp, protected);
+        written.map_err(|_| "The secret could not be written to secure storage.".to_owned())?;
         if target.exists() {
             fs::remove_file(&target)
                 .map_err(|_| "The saved secret could not be replaced.".to_owned())?;
@@ -99,7 +131,7 @@ impl WindowsSecretStore {
         };
         dawsha_winsafe::unprotect(&protected)
             .map(Some)
-            .map_err(|_| "Windows could not unlock the saved secret.".to_owned())
+            .map_err(|_| UNLOCK_SECRET.to_owned())
     }
 
     fn remove(&self, key: &str) -> Result<(), String> {
@@ -173,29 +205,24 @@ impl SecretProvider for WindowsSecretStore {
 
 impl MachineCipher for WindowsSecretStore {
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, String> {
-        dawsha_winsafe::protect(plaintext).map_err(|_| {
-            "Windows could not protect this data. Secure storage is unavailable.".to_owned()
-        })
+        dawsha_winsafe::protect(plaintext).map_err(|_| PROTECT_DATA.to_owned())
     }
 
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, String> {
-        dawsha_winsafe::unprotect(ciphertext)
-            .map_err(|_| "Windows could not unlock this data.".to_owned())
+        dawsha_winsafe::unprotect(ciphertext).map_err(|_| UNLOCK_DATA.to_owned())
     }
 }
 
 impl DatabaseSecretStore for WindowsSecretStore {
     fn seal(&self, value: &str) -> Result<String, String> {
-        let bytes = dawsha_winsafe::protect(value.as_bytes()).map_err(|_| {
-            "Windows could not protect this secret. Secure storage is unavailable.".to_owned()
-        })?;
+        let bytes =
+            dawsha_winsafe::protect(value.as_bytes()).map_err(|_| PROTECT_SECRET.to_owned())?;
         Ok(hex(&bytes))
     }
 
     fn open(&self, value: &str) -> Result<String, String> {
         let bytes = unhex(value)?;
-        let clear = dawsha_winsafe::unprotect(&bytes)
-            .map_err(|_| "Windows could not unlock the saved secret.".to_owned())?;
+        let clear = dawsha_winsafe::unprotect(&bytes).map_err(|_| UNLOCK_SECRET.to_owned())?;
         String::from_utf8(clear).map_err(|_| "The saved secret is not readable text.".to_owned())
     }
 }

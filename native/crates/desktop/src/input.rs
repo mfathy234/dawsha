@@ -51,6 +51,10 @@ pub fn bytes_for(event: &Event) -> Option<Vec<u8>> {
     else {
         return None;
     };
+    #[cfg(target_os = "macos")]
+    if modifiers.logo() {
+        return None;
+    }
     let mods = Mods {
         ctrl: modifiers.control(),
         alt: modifiers.alt(),

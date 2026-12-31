@@ -52,7 +52,7 @@ fn runs_a_command(arg: &str) -> bool {
     matches!(
         arg.to_ascii_lowercase().as_str(),
         "-c" | "-command" | "-encodedcommand"
-    )
+    ) || (cfg!(target_os = "macos") && arg == "-lc")
 }
 
 fn script_folder() -> Result<ScriptFolder, String> {
@@ -274,6 +274,8 @@ PS0='${PS0:$((__dawsha_ran=1,__dawsha_seconds=SECONDS,__dawsha_start=10#0${EPOCH
 
 const ZSH: &str = r#"
 ZDOTDIR=$DAWSHA_USER_ZDOTDIR
+# The /etc/zshrc of macOS put the history in the injected folder, which goes away with the session.
+[[ $OSTYPE == darwin* && $HISTFILE == $DAWSHA_INJECT_ZDOTDIR/* ]] && HISTFILE=$ZDOTDIR/.zsh_history
 [[ -f $ZDOTDIR/.zshrc ]] && source "$ZDOTDIR/.zshrc"
 autoload -Uz add-zsh-hook
 zmodload zsh/datetime

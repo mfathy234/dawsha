@@ -62,6 +62,9 @@ pub fn find(
 }
 
 fn script_of(name: &str, search: &Search) -> Option<PathBuf> {
+    if !search.windows {
+        return None;
+    }
     let is_script = |path: &Path| {
         path.extension()
             .and_then(|ext| ext.to_str())
@@ -72,7 +75,7 @@ fn script_of(name: &str, search: &Search) -> Option<PathBuf> {
     if direct.is_absolute() {
         return is_script(direct).then(|| direct.to_path_buf());
     }
-    if !search.windows || name.contains(['\\', '/', ':']) {
+    if name.contains(['\\', '/', ':']) {
         return None;
     }
     search

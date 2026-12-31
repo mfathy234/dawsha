@@ -372,6 +372,21 @@ pub fn protect(input: &[u8]) -> Result<Vec<u8>, String> {
     dpapi(input, true)
 }
 
+#[cfg(target_os = "macos")]
+mod macos_secrets;
+
+/// Protects bytes using the current user's login keychain.
+#[cfg(target_os = "macos")]
+pub fn protect(input: &[u8]) -> Result<Vec<u8>, String> {
+    macos_secrets::protect(input)
+}
+
+/// Unprotects bytes using the current user's login keychain.
+#[cfg(target_os = "macos")]
+pub fn unprotect(input: &[u8]) -> Result<Vec<u8>, String> {
+    macos_secrets::unprotect(input)
+}
+
 /// Unprotects bytes with the current Windows user's DPAPI key.
 #[cfg(windows)]
 pub fn unprotect(input: &[u8]) -> Result<Vec<u8>, String> {
@@ -379,13 +394,13 @@ pub fn unprotect(input: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// Returns an unsupported-platform error outside Windows.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn protect(_input: &[u8]) -> Result<Vec<u8>, String> {
     Err("Saved account encryption is available only on Windows.".to_string())
 }
 
 /// Returns an unsupported-platform error outside Windows.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn unprotect(_input: &[u8]) -> Result<Vec<u8>, String> {
     Err("Saved account encryption is available only on Windows.".to_string())
 }

@@ -447,6 +447,7 @@ const DPAPI_RECORD: &[u8] = b"DWSHDPAPI1";
 enum KeystoreMode {
     LocalState(Box<dyn Cipher>),
     NativeDpapi,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Failed(String),
 }
 
@@ -472,7 +473,12 @@ impl Keystore {
                 )),
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            let _ = user_data;
+            Self(KeystoreMode::NativeDpapi)
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = user_data;
             Self(KeystoreMode::Failed(
@@ -509,7 +515,7 @@ impl Cipher for Keystore {
             // Dawsha 1's existing safeStorage implementation.
             KeystoreMode::LocalState(cipher) => cipher.encrypt(plaintext),
             KeystoreMode::NativeDpapi => {
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "macos"))]
                 {
                     let ciphertext = dawsha_winsafe::protect(plaintext)?;
                     let mut record =
@@ -518,7 +524,7 @@ impl Cipher for Keystore {
                     record.extend_from_slice(&ciphertext);
                     Ok(record)
                 }
-                #[cfg(not(windows))]
+                #[cfg(not(any(windows, target_os = "macos")))]
                 {
                     return Err("Windows secure storage is unavailable on this computer.".into());
                 }
@@ -529,9 +535,9 @@ impl Cipher for Keystore {
 
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, String> {
         if let Some(body) = ciphertext.strip_prefix(DPAPI_RECORD) {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             return dawsha_winsafe::unprotect(body);
-            #[cfg(not(windows))]
+            #[cfg(not(any(windows, target_os = "macos")))]
             {
                 let _ = body;
                 return Err("Windows secure storage is unavailable on this computer.".into());

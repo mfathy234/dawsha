@@ -197,6 +197,39 @@ fn blank_credential_files_read_as_none_and_writes_round_trip() {
     assert_eq!(read_credentials(&path).as_deref(), Some("opaque"));
 }
 
+#[cfg(unix)]
+#[test]
+fn secret_files_have_private_permissions_even_with_existing_temp_files() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let base = root("private-files");
+    let credentials = base.join(".credentials.json");
+    let temp = credentials.with_extension("dawsha-tmp");
+    fs::write(&temp, "old").expect("create temp credential");
+    fs::set_permissions(&temp, fs::Permissions::from_mode(0o644)).expect("set temp mode");
+    write_credentials(&credentials, "fake").expect("write credentials");
+    assert_eq!(
+        fs::metadata(&credentials).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    let folder = base.join("vault");
+    fs::create_dir_all(&folder).expect("create vault");
+    let saved = account("private@example.invalid", "blue");
+    let temp = folder.join(format!("{}.tmp", saved.id));
+    fs::write(&temp, "old").expect("create temp login");
+    fs::set_permissions(&temp, fs::Permissions::from_mode(0o644)).expect("set temp mode");
+    let mut vault = AccountVault::new(&folder, FakeCipher { available: true });
+    vault
+        .save(saved.clone(), &login("fake"))
+        .expect("save login");
+    let path = folder.join(format!("{}.bin", saved.id));
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
 #[test]
 fn oauth_writes_keep_every_other_key_and_removing_keeps_the_rest() {
     let base = root("login-config");

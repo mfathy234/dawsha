@@ -84,6 +84,20 @@ pub fn serve_and_save(name: &str, credential: Credential, idle_exit: Duration) -
 }
 
 fn listen(name: &str) -> io::Result<interprocess::local_socket::Listener> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let socket = Path::new("/tmp").join(name);
+        let lock = Path::new("/tmp").join(format!("{name}.lock"));
+        dawsha_core::local_socket::listen(&socket, &lock, || {
+            let listener = ListenerOptions::new()
+                .name(name.to_ns_name::<GenericNamespaced>()?)
+                .create_sync()?;
+            std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+            Ok(listener)
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
     ListenerOptions::new()
         .name(name.to_ns_name::<GenericNamespaced>()?)
         .create_sync()
@@ -124,10 +138,38 @@ fn accept_loop(listener: interprocess::local_socket::Listener, gate: Gate, tx: S
 }
 
 /// How long a client has to begin its hello.
-#[cfg(windows)]
+#[cfg(any(windows, unix))]
 const HELLO_TIME: Duration = Duration::from_secs(10);
 
+#[cfg(all(test, unix))]
+mod hello_tests {
+    use super::*;
+
+    #[test]
+    fn silent_hello_expires() {
+        let name = format!("dawsha-supervisor-hello-test-{}", std::process::id());
+        let listener = listen(&name).unwrap();
+        let _silent =
+            Stream::connect(name.as_str().to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+        let stream = listener.accept().unwrap();
+        let (events, _) = mpsc::channel();
+        let (finished, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            let gate = std::sync::Mutex::new(Gate::new(Credential([0; 32]), PROTOCOL));
+            handshake(stream, &gate, events);
+            finished.send(()).unwrap();
+        });
+        assert!(done
+            .recv_timeout(HELLO_TIME + Duration::from_secs(3))
+            .is_ok());
+    }
+}
+
 fn handshake(stream: Stream, gate: &std::sync::Mutex<Gate>, tx: Sender<Event>) {
+    #[cfg(unix)]
+    if stream.set_recv_timeout(Some(HELLO_TIME)).is_err() {
+        return;
+    }
     #[cfg(windows)]
     {
         let Stream::NamedPipe(pipe) = &stream;
@@ -136,6 +178,8 @@ fn handshake(stream: Stream, gate: &std::sync::Mutex<Gate>, tx: Sender<Event>) {
         }
     }
     let (recv, send) = halves(stream);
+    #[cfg(unix)]
+    let shared = recv.0.clone();
     let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
     let writer = Conn::new(io::empty(), send, MAX_FRAME);
     let Ok(Some(Message::Hello {
@@ -145,6 +189,10 @@ fn handshake(stream: Stream, gate: &std::sync::Mutex<Gate>, tx: Sender<Event>) {
     else {
         return;
     };
+    #[cfg(unix)]
+    if shared.set_recv_timeout(None).is_err() {
+        return;
+    }
     let admitted = gate.lock().map(|mut g| g.admit(version, &credential));
     let Ok(Ok(generation)) = admitted else {
         crate::paths::log("refused a window: wrong version or credential");

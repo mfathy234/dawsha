@@ -394,11 +394,15 @@ pub(super) fn entered(app: &mut App) -> Task<Msg> {
 pub(super) fn open_data_folder() -> Task<Msg> {
     crate::work::perform(
         async move {
-            std::process::Command::new("explorer.exe")
-                .arg(dawsha_supervisor::paths::data_dir())
-                .spawn()
-                .map(|_| ())
-                .map_err(|error| format!("Could not open the data folder: {error}"))
+            std::process::Command::new(if cfg!(target_os = "macos") {
+                "open"
+            } else {
+                "explorer.exe"
+            })
+            .arg(dawsha_supervisor::paths::data_dir())
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Could not open the data folder: {error}"))
         },
         Msg::Notified,
     )

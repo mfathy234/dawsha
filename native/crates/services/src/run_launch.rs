@@ -132,12 +132,13 @@ pub fn launch_command(spec: &LaunchSpec, cwd: &Path) -> Command {
     let mut command = match &spec.shell {
         Some(shell) => {
             let mut built = Command::new(shell);
-            if cfg!(windows) {
+            #[cfg(windows)]
+            {
                 use std::os::windows::process::CommandExt;
                 built.raw_arg(format!("/d /s /c \"{}\"", spec.file));
-            } else {
-                built.arg("-c").arg(&spec.file);
             }
+            #[cfg(not(windows))]
+            built.arg("-c").arg(&spec.file);
             built
         }
         None => {

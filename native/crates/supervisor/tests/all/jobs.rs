@@ -1,23 +1,9 @@
 //! When the supervisor dies, Windows ends every program it started (they share a kill-on-close job),
 //! so agents never linger without a window that can reach them.
-use crate::common::{pump_until, spawn, Screens, Supervisor};
-use std::process::Command;
+//! On macOS the closing terminal hangs up on them instead, which ends all but those that ignore a hang-up or left
+//! the terminal.
+use crate::common::{pump_until, running, spawn, Screens, Supervisor};
 use std::time::{Duration, Instant};
-
-fn running(marker: &str) -> bool {
-    let script = format!(
-        "@(Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{marker}*' -and $_.Name -eq 'powershell.exe' -and $_.ProcessId -ne $PID }}).Count"
-    );
-    let out = Command::new("powershell")
-        .args(["-NoProfile", "-Command", &script])
-        .output()
-        .expect("query processes");
-    String::from_utf8_lossy(&out.stdout)
-        .trim()
-        .parse::<u32>()
-        .unwrap_or(0)
-        > 0
-}
 
 #[test]
 fn programs_end_when_the_supervisor_is_killed() {
@@ -25,11 +11,17 @@ fn programs_end_when_the_supervisor_is_killed() {
     let mut sup = Supervisor::start();
     let mut client = sup.connect();
     let mut screens = Screens::default();
-    let command = format!("Write-Output started; Start-Sleep 120 # {marker}");
-    spawn(
-        &mut client,
-        &["powershell.exe", "-NoProfile", "-Command", &command],
-    );
+    if cfg!(windows) {
+        let command = format!("Write-Output started; Start-Sleep 120 # {marker}");
+        spawn(
+            &mut client,
+            &["powershell.exe", "-NoProfile", "-Command", &command],
+        );
+    } else {
+        // The inner shell stands for what a program starts itself.
+        let command = format!("echo started; sh -c 'sleep 120; : {marker}'; : {marker}");
+        spawn(&mut client, &["/bin/sh", "-c", &command]);
+    }
     assert!(
         pump_until(&mut client, &mut screens, 30, |s| s
             .1

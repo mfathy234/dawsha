@@ -22,22 +22,34 @@ fn run_target(path: &Path, select: bool) -> Result<(), String> {
     let resolved = path
         .canonicalize()
         .map_err(|error| format!("Could not find the item to reveal: {error}"))?;
-    let plain = plain_path(&resolved.to_string_lossy());
-    let argument = if select {
-        select_argument(&plain)
-    } else {
-        format!("\"{plain}\"")
-    };
-    let mut command = Command::new("explorer.exe");
-    #[cfg(windows)]
+    #[cfg(target_os = "macos")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW).raw_arg(argument);
+        let mut command = Command::new("open");
+        if select {
+            command.arg("-R");
+        }
+        command.arg(resolved);
+        start_command(command)
     }
-    #[cfg(not(windows))]
-    command.arg(argument);
-    start_command(command)
+    #[cfg(not(target_os = "macos"))]
+    {
+        let plain = plain_path(&resolved.to_string_lossy());
+        let argument = if select {
+            select_argument(&plain)
+        } else {
+            format!("\"{plain}\"")
+        };
+        let mut command = Command::new("explorer.exe");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW).raw_arg(argument);
+        }
+        #[cfg(not(windows))]
+        command.arg(argument);
+        start_command(command)
+    }
 }
 
 /// Starts a detached command and reports only whether the operating system accepted the start.
@@ -48,6 +60,7 @@ pub fn start_command(mut command: Command) -> Result<(), String> {
         .map_err(|error| format!("Could not open Explorer: {error}"))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn plain_path(path: &str) -> String {
     if let Some(unc) = path.strip_prefix("\\\\?\\UNC\\") {
         return format!("\\\\{unc}");

@@ -1,5 +1,8 @@
 #[path = "../db_support/mod.rs"]
 mod db_support;
+#[cfg(target_os = "macos")]
+#[path = "../keychain_support/mod.rs"]
+mod keychain_support;
 
 mod account_card;
 mod accounts_add_window;

@@ -2,6 +2,17 @@
 
 use dawsha_supervisor::shell_integration::integrated_args;
 
+#[cfg(target_os = "macos")]
+#[test]
+fn zsh_command_does_not_get_interactive_integration() {
+    let args = vec!["-lc".to_string(), "echo test".to_string()];
+    assert!(
+        dawsha_supervisor::shell_integration::integrated_launch("/bin/zsh", &args, "test")
+            .unwrap()
+            .is_none()
+    );
+}
+
 #[test]
 fn powershell_completion_includes_readline_command_and_skips_command_mode() {
     let args = integrated_args("pwsh.exe", &["-NoProfile".into()], "test-secret")

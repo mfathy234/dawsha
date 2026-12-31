@@ -6,6 +6,31 @@ use dawsha_desktop::agent_versions::{
 use std::fs;
 use std::time::Duration;
 
+#[cfg(unix)]
+#[test]
+fn unix_symlink_to_shebang_script_reports_version() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let folder =
+        std::env::temp_dir().join(format!("dawsha-version-symlink-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let script = folder.join("codex.js");
+    fs::write(&script, "#!/bin/sh\necho 4.5.6\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    let link = folder.join("codex");
+    symlink(&script, &link).unwrap();
+    assert_eq!(
+        resolve_executable(link.to_str().unwrap()),
+        Some(link.clone())
+    );
+    assert_eq!(
+        run_path(&link, &["--version"])
+            .as_deref()
+            .and_then(parse_version),
+        Some("4.5.6".into())
+    );
+    fs::remove_dir_all(folder).unwrap();
+}
+
 #[cfg(windows)]
 fn spaced_folder(name: &str) -> std::path::PathBuf {
     let folder = std::env::temp_dir().join(format!("dawsha agent {name} {}", std::process::id()));

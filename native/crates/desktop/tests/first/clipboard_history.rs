@@ -54,6 +54,8 @@ fn nothing_is_stored_or_written_while_the_setting_is_off() {
 
 #[test]
 fn clips_survive_a_reopen_and_saved_secrets_are_dropped_on_load() {
+    #[cfg(target_os = "macos")]
+    crate::keychain_support::ready();
     let folder = temp_folder("reopen");
     let mut history = ClipboardHistory::open(&folder);
     history.record(true, "kept text", 5).expect("record");
@@ -69,6 +71,8 @@ fn clips_survive_a_reopen_and_saved_secrets_are_dropped_on_load() {
 
 #[test]
 fn a_copy_again_writes_the_text_and_moves_the_clip_to_the_top() {
+    #[cfg(target_os = "macos")]
+    crate::keychain_support::ready();
     let folder = temp_folder("copy");
     let mut history = ClipboardHistory::open(&folder);
     history.record(true, "alpha", 1).expect("record");
@@ -84,6 +88,8 @@ fn a_copy_again_writes_the_text_and_moves_the_clip_to_the_top() {
 
 #[test]
 fn delete_one_removes_only_that_clip_and_clear_unpinned_keeps_pinned() {
+    #[cfg(target_os = "macos")]
+    crate::keychain_support::ready();
     let folder = temp_folder("delete");
     let mut history = ClipboardHistory::open(&folder);
     history.record(true, "one", 1).expect("record");
@@ -104,6 +110,8 @@ fn delete_one_removes_only_that_clip_and_clear_unpinned_keeps_pinned() {
 
 #[test]
 fn saved_history_is_encrypted_on_disk() {
+    #[cfg(target_os = "macos")]
+    crate::keychain_support::ready();
     let dir = std::env::temp_dir().join(format!("dawsha-clip-enc-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut history = dawsha_desktop::clipboard_history::ClipboardHistory::open(&dir);

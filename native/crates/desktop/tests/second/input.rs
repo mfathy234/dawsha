@@ -59,6 +59,21 @@ fn enter_and_ctrl_c() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn command_keys_never_reach_the_terminal() {
+    let command = Modifiers::CTRL | Modifiers::LOGO;
+    assert_eq!(
+        bytes_for(&press(Key::Character("c".into()), command, None)),
+        None
+    );
+    assert_eq!(
+        bytes_for(&press(Key::Character("a".into()), command, Some("a"))),
+        None
+    );
+    assert!(is_paste(&press(Key::Character("v".into()), command, None)));
+}
+
 #[test]
 fn shift_enter_is_a_new_line() {
     let e = press(Key::Named(Named::Enter), Modifiers::SHIFT, Some("\r"));

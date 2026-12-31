@@ -2090,6 +2090,9 @@ dependencies = [
 name = "dawsha-winsafe"
 version = "2.2.0"
 dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "getrandom 0.2.17",
  "webview2-com",
  "windows 0.61.3",
  "windows-core 0.62.2",

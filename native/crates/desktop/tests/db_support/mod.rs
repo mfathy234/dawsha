@@ -27,6 +27,8 @@ pub fn lock() -> MutexGuard<'static, ()> {
     let guard = ONE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(target_os = "macos")]
+    crate::keychain_support::ready();
     let dir = data_dir();
     let entries = std::fs::read_dir(&dir).into_iter().flatten().flatten();
     for entry in entries {

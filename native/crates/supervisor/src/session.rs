@@ -188,6 +188,10 @@ impl Session {
                 builder.env_remove(name);
             }
         }
+        // Dawsha started from Apple's Terminal is not that terminal, whose shell scripts keep a history of their own.
+        if cfg!(target_os = "macos") {
+            builder.env_remove("TERM_PROGRAM");
+        }
         // Agents read these to choose full colour.
         builder.env("TERM", "xterm-256color");
         builder.env("COLORTERM", "truecolor");

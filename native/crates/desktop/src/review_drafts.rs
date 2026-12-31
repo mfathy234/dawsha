@@ -184,9 +184,12 @@ pub fn keep(drafts: &mut Vec<ReviewDraft>) {
     }
 }
 
+/// Whether a path stays inside its checkout, read as Windows does on every system: the drafts may come from there.
 fn relative(path: &str) -> bool {
+    let slashed = path.replace('\\', "/");
     !path.is_empty()
-        && Path::new(path)
+        && !dawsha_git::is_absolute_path(path)
+        && Path::new(&slashed)
             .components()
             .all(|part| matches!(part, Component::Normal(_)))
 }

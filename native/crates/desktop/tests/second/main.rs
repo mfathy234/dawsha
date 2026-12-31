@@ -34,6 +34,9 @@ mod http_screen;
 mod http_websocket_frame;
 mod input;
 mod instruction_files;
+#[cfg(target_os = "macos")]
+#[path = "../keychain_support/mod.rs"]
+mod keychain_support;
 mod keystore;
 mod knowledge;
 mod knowledge_screens;

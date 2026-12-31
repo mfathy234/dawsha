@@ -211,7 +211,7 @@ pub fn key_press(key: &Key, physical: key::Physical, modifiers: Modifiers) -> Op
         ctrl: modifiers.control(),
         shift: modifiers.shift(),
         alt: modifiers.alt(),
-        meta: modifiers.logo(),
+        meta: modifiers.logo() && !cfg!(target_os = "macos"),
     })
 }
 

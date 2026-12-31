@@ -8,4 +8,5 @@ mod server;
 mod session;
 mod shell_integration;
 mod shell_integration_live;
+mod shell_integration_zsh;
 mod test_home;
