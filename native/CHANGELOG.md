@@ -21,6 +21,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Fixed
 
+- **Codex sessions show Working while they work.** The status was missed in a narrow pane, with a second column open beside the conversation, under a long list of queued messages, or when the timer was not shown.
 - **Limits in the top bar** and the **accounts to switch to** under them light up under the pointer, and the account in use is marked. Neither showed that it could be pressed.
 - **A session on its own account** no longer asks you to sign in to an account you already saved in Dawsha. It uses the saved login, and when Claude renews that login, every place that uses it gets the new one. An account whose saved login stopped working still asks.
 - **Escape** in a list opened from its own button, such as the "+" beside a pane's tabs, closes the list. It opened the whole "…" menu.

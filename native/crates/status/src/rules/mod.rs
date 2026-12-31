@@ -10,7 +10,7 @@ pub use model::{
 };
 pub use validation::validate_rule_overrides;
 
-use pattern::{evidence_of, last_chars, matches, prepare, region_text, screen_lines};
+use pattern::{evidence_of, last_chars, main_column, matches, prepare, region_text, screen_lines};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -194,6 +194,11 @@ fn active_rules(agent: &str, options: &DetectionOptions) -> Vec<AgentRule> {
 
 fn detect(agent: &str, title: &str, text: &str, options: &DetectionOptions) -> Option<Detection> {
     let lines = screen_lines(text);
+    let lines = if agent == "codex" {
+        main_column(lines)
+    } else {
+        lines
+    };
     for rule in active_rules(agent, options) {
         let rule_key = format!("{}.{}", rule.agent, rule.id);
         if lock(&SLOW).is_off(&rule_key) {
