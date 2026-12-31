@@ -83,7 +83,7 @@ pub fn show(
         subtitle: text.attribution.clone(),
         body: text.body.clone(),
         silent,
-        answerable: prompt.is_some(),
+        answerable: prompt.is_some() && banner_shows_whole(&text.body),
     };
     if let Ok(mut shown) = SHOWN.lock() {
         remember(&mut shown, notice.id.clone(), session, prompt);
@@ -93,6 +93,13 @@ pub fn show(
         Ok(mut last) => told_once(&mut last, result),
         Err(_) => result,
     }
+}
+
+/// Whether a macOS banner shows all of `body` before it is opened, which is about two lines. Only then may it offer
+/// Allow; otherwise a click opens the session. Other alphabets and invisible characters could hide a part.
+#[cfg(target_os = "macos")]
+fn banner_shows_whole(body: &str) -> bool {
+    body.len() <= 50 && body.bytes().all(|byte| matches!(byte, b' '..=b'~'))
 }
 
 /// How many notifications a click is still understood for.
@@ -187,6 +194,17 @@ mod tests {
         };
         assert_eq!(activation(&mut shown, "a", Some(true)), Some(expected));
         assert_eq!(activation(&mut shown, "a", Some(true)), None);
+    }
+
+    #[test]
+    fn allow_is_offered_only_for_text_the_banner_shows_whole() {
+        assert!(banner_shows_whole("Wants to run npm run build"));
+        assert!(!banner_shows_whole(&format!(
+            "Wants to run {}",
+            "a".repeat(38)
+        )));
+        assert!(!banner_shows_whole("Wants to run a\nrm -rf b"));
+        assert!(!banner_shows_whole("Wants to run a\u{202e}b"));
     }
 
     #[test]
