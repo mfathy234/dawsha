@@ -6,12 +6,16 @@ use dawsha_core::message::Message;
 use dawsha_core::snapshot::Snapshot;
 use dawsha_desktop::accounts_view::AccountsView;
 use dawsha_desktop::app::own_account::{Move, OwnMsg};
+use dawsha_desktop::app::pane_menu::{rows, PaneMenuMsg, Row, Sub};
+use dawsha_desktop::app::sidebar::Menu;
 use dawsha_desktop::app::{apply, update, App, Msg};
 use dawsha_desktop::pane::{Kind, Pane};
 use dawsha_desktop::panel::Confirm;
 use dawsha_desktop::services::{now_millis, AccountOp, AccountsLocations};
 use dawsha_desktop::settings::{parse, to_json, Settings};
+use dawsha_desktop::worktree_setup::Account as On;
 use dawsha_supervisor::pane_env::Launch;
+use iced::keyboard::{key::Named, Event, Key, Location, Modifiers};
 use std::path::PathBuf;
 
 const WORK: &str = "1111111111111111";
@@ -148,7 +152,7 @@ fn a_session_moves_in_a_copy_after_a_yes_and_keeps_its_place() {
     let starts = own_starts(&app);
     assert_eq!(starts.len(), 1);
     assert_eq!(starts[0].0, place.home(HOME));
-    // Nobody is signed in there yet, so Claude is told to ask, before any flag.
+    // Dawsha has no login for it, so Claude is told to ask, before any flag.
     assert_eq!(starts[0].1[..3], ["/login", "-r", "talk"]);
     let killed = |m: &Message| matches!(m, Message::Kill { session } if session.0 == 1);
     assert!(app.unsent.iter().any(killed));
@@ -170,6 +174,249 @@ fn a_session_moves_in_a_copy_after_a_yes_and_keeps_its_place() {
     let (read, warnings) = parse(&to_json(&app.settings));
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(read.account_of("copy"), Some(HOME));
+}
+
+/// Keeps a made-up login for an account, as Dawsha does when it is added.
+#[cfg(windows)]
+fn save_login(place: &Place, account: Account) {
+    use dawsha_accounts::{AccountVault, SavedLogin};
+    let oauth = serde_json::json!({"emailAddress": account.email, "accountUuid": "made-up"});
+    let login = serde_json::json!({"claudeAiOauth": {
+        "accessToken": "a", "refreshToken": "r", "expiresAt": 9_999_999_999_999_i64, "accountUuid": "made-up"
+    }});
+    let login = SavedLogin {
+        credentials: login.to_string(),
+        oauth_account: oauth.as_object().expect("object").clone(),
+    };
+    let data = place.0.join("data");
+    let keystore = dawsha_desktop::services::Keystore::open(&data);
+    let mut vault = AccountVault::new(&data.join("accounts"), keystore);
+    vault.save(account, &login).expect("save");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_session_moves_to_a_saved_account_without_a_second_sign_in() {
+    let (mut app, place) = app("saved");
+    save_login(&place, account(HOME, "Personal"));
+    claude(&mut app, 1, Some("talk"), None);
+    ask(&mut app, 1, Some(HOME));
+    let _ = update(&mut app, Msg::Own(OwnMsg::Confirm));
+    let starts = own_starts(&app);
+    assert_eq!(starts[0].0, place.home(HOME));
+    assert_eq!(starts[0].1[..2], ["-r", "talk"], "no /login");
+    let who = dawsha_accounts::homes::signed_in(starts[0].0.as_ref(), now_millis());
+    assert_eq!(who.expect("signed in").email, "Personal@example.test");
+}
+
+/// What a press on the account's name in session 1's header sends.
+fn press_name(app: &mut App) {
+    let list = PaneMenuMsg::List(Sub::Account, 1, 900.0, 100.0);
+    let _ = update(app, Msg::PaneMenu(list));
+}
+
+fn press_key(app: &mut App, named: Named) {
+    let key = Key::Named(named);
+    let event = Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: iced::keyboard::key::Physical::Unidentified(
+            iced::keyboard::key::NativeCode::Unidentified,
+        ),
+        location: Location::Standard,
+        modifiers: Modifiers::empty(),
+        text: None,
+        repeat: false,
+    };
+    let _ = update(app, Msg::Key(event));
+}
+
+#[test]
+fn the_account_name_opens_the_list_that_moves_the_session() {
+    let (mut app, _place) = app("name");
+    claude(&mut app, 1, Some("talk"), None);
+    app.own.logins.insert(WORK.into(), None);
+    app.own.logins.insert(HOME.into(), None);
+    // Only an account whose saved login stopped working asks for a sign-in.
+    let view = app.panel.accounts.view.as_mut().expect("accounts");
+    view.rows[1].needs_login = true;
+    press_name(&mut app);
+    let shown: Vec<(String, bool, Option<String>)> = rows(&app, 0, Vec::new())
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Item(item) => Some((item.label, item.checked, item.hint)),
+            _ => None,
+        })
+        .collect();
+    let main = ("Work".to_string(), true, None);
+    let work = ("Work".to_string(), false, None);
+    let home = ("Personal".to_string(), false, Some("sign in once".into()));
+    assert_eq!(shown, [main, work, home]);
+    drop(dawsha_desktop::view::view(&app, iced::window::Id::unique()));
+
+    // Escape closes the list; it does not lead to the "…" menu, which was never open.
+    press_key(&mut app, Named::Escape);
+    assert!(app.sidebar.menu.is_none());
+    press_name(&mut app);
+    press_name(&mut app);
+    assert!(app.sidebar.menu.is_none(), "a second press closes it");
+
+    press_name(&mut app);
+    press_key(&mut app, Named::ArrowDown);
+    press_key(&mut app, Named::Enter);
+    assert!(app.sidebar.menu.is_none());
+    let asked = app.own.moving.as_ref().expect("the question");
+    assert_eq!(asked.to.as_deref(), Some(HOME));
+}
+
+#[test]
+fn the_list_says_why_a_working_session_cannot_move() {
+    let (mut app, _place) = app("name-busy");
+    claude(&mut app, 1, None, None);
+    app.panes[0].activity = Some(dawsha_status::rules::RuleState::Working);
+    press_name(&mut app);
+    let rows = rows(&app, 0, Vec::new());
+    assert!(matches!(
+        rows[0],
+        Row::Refused("Wait until this session has finished")
+    ));
+    let pressable = |row: &Row| matches!(row, Row::Item(item) if item.press.is_some());
+    assert!(!rows.iter().any(pressable));
+}
+
+const CLAUDE: usize = 1;
+const CODEX: usize = 2;
+
+/// How many sessions were asked for on the main account.
+fn main_starts(app: &App) -> usize {
+    let plain = |message: &&Message| matches!(message, Message::Spawn { .. });
+    app.unsent.iter().filter(plain).count()
+}
+
+fn asking(app: &App) -> bool {
+    matches!(app.sidebar.menu, Some(Menu::Start(CLAUDE, _)))
+}
+
+#[test]
+fn a_new_session_starts_on_the_main_account_unless_told_to_ask() {
+    let (mut app, _place) = app("start-main");
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(app.sidebar.menu.is_none());
+    assert_eq!(main_starts(&app), 1);
+}
+
+#[test]
+fn a_new_session_asks_for_its_account_first() {
+    let (mut app, place) = app("start-ask");
+    app.settings.account_settings.ask_on_start = true;
+    app.show_new = true;
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(asking(&app) && !app.show_new);
+    drop(dawsha_desktop::view::view(&app, iced::window::Id::unique()));
+    press_key(&mut app, Named::Escape);
+    assert!(app.sidebar.menu.is_none());
+    assert!(app.unsent.is_empty(), "nothing starts without an answer");
+
+    // The main account stands first, so Enter alone starts as before.
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    press_key(&mut app, Named::Enter);
+    assert!(app.sidebar.menu.is_none());
+    assert_eq!(main_starts(&app), 1);
+    assert!(own_starts(&app).is_empty());
+
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    press_key(&mut app, Named::End);
+    press_key(&mut app, Named::Enter);
+    let starts = own_starts(&app);
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0].0, place.home(HOME));
+    assert_eq!(main_starts(&app), 1);
+}
+
+#[test]
+fn only_a_start_with_a_choice_of_account_asks() {
+    let (mut app, _place) = app("start-when");
+    app.settings.account_settings.ask_on_start = true;
+    let _ = update(&mut app, Msg::Start(CODEX));
+    assert!(app.sidebar.menu.is_none(), "Codex has one account");
+
+    // An older background service can only use the main one.
+    app.own.can = false;
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(app.sidebar.menu.is_none());
+    app.own.can = true;
+
+    // Not read yet is not the same as only one.
+    let read = app.panel.accounts.view.take();
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(asking(&app));
+    app.sidebar.menu = None;
+    app.panel.accounts.view = read;
+    let view = app.panel.accounts.view.as_mut().expect("accounts");
+    view.rows.retain(|row| row.active);
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(app.sidebar.menu.is_none(), "one account needs no question");
+}
+
+#[test]
+fn a_start_that_waits_for_its_account_does_not_move_to_another_folder() {
+    let (mut app, place) = app("start-folder");
+    app.settings.account_settings.ask_on_start = true;
+    let _ = update(&mut app, Msg::Start(CLAUDE));
+    assert!(asking(&app));
+    let folder = place.0.to_string_lossy().into_owned();
+    let _ = update(&mut app, Msg::UseFolder(folder));
+    assert!(app.sidebar.menu.is_none());
+    assert!(app.unsent.is_empty());
+}
+
+#[test]
+fn a_new_worktree_keeps_the_account_picked_for_it() {
+    let (mut app, place) = app("start-worktree");
+    let folder = place.0.to_string_lossy().into_owned();
+    let made = dawsha_workspace::SessionWorktree {
+        path: folder.clone(),
+        branch: "made-up".into(),
+        warning: None,
+    };
+    let on = On::Own(HOME.into());
+    let _ = update(&mut app, Msg::WorktreeMade(CLAUDE, on, folder, Ok(made)));
+    assert_eq!(own_starts(&app)[0].0, place.home(HOME));
+}
+
+#[test]
+fn an_account_has_one_face_in_the_bar_and_in_the_lists() {
+    let (mut app, _place) = app("face");
+    claude(&mut app, 1, None, None);
+    press_name(&mut app);
+    let faces: Vec<String> = rows(&app, 0, Vec::new())
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Item(item) => item.face.map(|face| face.initials),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(faces, ["W", "W", "P"]);
+
+    // The keyboard goes on from the row under the pointer, so only one is lit.
+    let _ = update(&mut app, Msg::PaneMenu(PaneMenuMsg::Point(2)));
+    assert_eq!(app.pane_menu.cursor, 2);
+    assert!(app.sidebar.menu.is_some());
+
+    // Without a label the name is the email, but its end says nothing about who it is.
+    let view = app.panel.accounts.view.as_mut().expect("accounts");
+    view.rows[1].label.clear();
+    view.rows[1].email = "sam.lee@example.test".into();
+    assert_eq!(view.rows[1].face().initials, "SL");
+}
+
+#[test]
+fn asking_for_the_account_is_saved() {
+    let mut settings = Settings::default();
+    assert!(!settings.account_settings.ask_on_start);
+    settings.account_settings.ask_on_start = true;
+    let (read, _) = parse(&to_json(&settings));
+    assert!(read.account_settings.ask_on_start);
 }
 
 #[test]

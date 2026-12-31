@@ -15,6 +15,7 @@ pub mod warnings;
 
 mod add;
 mod refresh;
+mod shared_login;
 
 pub use agents::{
     agy_account, claude_account, claude_config_paths, claude_plan, codex_account,
@@ -38,6 +39,7 @@ pub use service::{
     AccountPatch, AccountsReport, AccountsService, AccountsServiceDeps, Changed, StatusReading,
     ADD_TIMEOUT_MS, GUARD_MS, LIMITS_FETCH_MIN_MS, LIMITS_FETCH_MS,
 };
+pub use shared_login::sign_in_home;
 pub use usage::{
     access_expired, api_base_from_env, fetch_usage, oauth_fields, parse_usage, refresh_credentials,
     HttpMethod, HttpReply, HttpRequest, HttpSend, LimitEntry, LimitWindow, OauthFields,

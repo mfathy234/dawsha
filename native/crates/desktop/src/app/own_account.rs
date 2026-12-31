@@ -1,6 +1,8 @@
 //! Claude sessions on an account of their own: which account a start uses, who each account's folder is signed in as, and
 //! moving a session to another account. The supervisor says which folder each session runs with, so nothing here is guessed.
 
+use super::pane_menu::{PaneMenu, Sub};
+use super::sidebar::Menu;
 use super::{account_resume, change_settings, position, App, Msg};
 use crate::accounts_view::AccountRow;
 use crate::pane::{Kind, Pane};
@@ -51,6 +53,8 @@ pub enum OwnMsg {
     Ask(Move),
     Confirm,
     Cancel,
+    /// Starts this launcher on the account picked for it; None is the main one.
+    Start(usize, Option<String>),
 }
 
 pub fn rows(app: &App) -> &[AccountRow] {
@@ -64,6 +68,33 @@ pub fn rows(app: &App) -> &[AccountRow] {
 /// Whether there is more than the main account to run a session on.
 pub fn offered(app: &App) -> bool {
     rows(app).iter().any(|row| !row.active) || app.panes.iter().any(|pane| pane.account.is_some())
+}
+
+/// Whether a new session of `launcher` asks for its account first. Until the accounts are read it asks too, so that it
+/// never starts on the main one unasked.
+fn asks(app: &App, launcher: usize) -> bool {
+    app.settings.account_settings.ask_on_start
+        && app.own.can
+        && super::LAUNCHERS
+            .get(launcher)
+            .is_some_and(|(kind, ..)| *kind == Kind::Claude)
+        && (offered(app) || app.panel.accounts.view.is_none())
+}
+
+/// Starts a launcher the person pressed, or opens the list of accounts when it asks; `project` is the one whose row was
+/// pressed.
+pub(super) fn start(app: &mut App, launcher: usize, project: Option<String>) -> Task<Msg> {
+    if !asks(app, launcher) {
+        return super::start_on(app, launcher, Account::Kept);
+    }
+    app.show_new = false;
+    app.sidebar.menu = Some(Menu::Start(launcher, project));
+    app.pane_menu = PaneMenu {
+        sub: Some(Sub::Account),
+        picker: true,
+        cursor: 0,
+    };
+    Task::none()
 }
 
 /// What an account is called in a sentence and on a badge.
@@ -131,8 +162,9 @@ pub(super) fn folder_for(
     }
     let home = home(app, &id)?;
     let locations = app.locations.accounts.as_ref();
-    let main = &locations.ok_or(crate::services::NO_HOME)?.login;
-    homes::prepare(main, &home)?;
+    let locations = locations.ok_or(crate::services::NO_HOME)?;
+    homes::prepare(&locations.login, &home)?;
+    crate::services::sign_in_home(locations, &id, &home);
     let folder = home
         .to_str()
         .ok_or("The account's folder has no usable name.")?;
@@ -142,6 +174,11 @@ pub(super) fn folder_for(
 /// Whether a session on this config folder has to sign in first.
 pub(super) fn signs_in(folder: &str) -> bool {
     homes::signed_in(Path::new(folder), now_millis()).is_none()
+}
+
+/// Whether Claude will ask for a sign-in when a session starts on this account: Dawsha has no login that works.
+pub(crate) fn asks_to_sign_in(app: &App, row: &AccountRow) -> bool {
+    row.needs_login && matches!(app.own.logins.get(&row.id), Some(None))
 }
 
 /// Whether a session waits for the sign-in to its own account, as far as is known.
@@ -212,7 +249,10 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         .filter(|pane| !pane.ended())
         .filter_map(|pane| pane.account.clone())
         .collect();
-    let choosing = app.start.new.is_some() || app.start.chat.is_some() || app.show_settings;
+    let listed = app.sidebar.menu.is_some() && app.pane_menu.sub == Some(Sub::Account);
+    let dialog = app.start.new.is_some() || app.start.chat.is_some();
+    let unread = app.settings.account_settings.ask_on_start && app.panel.accounts.view.is_none();
+    let choosing = dialog || listed || unread || app.show_settings;
     if app.own.looking || (used.is_empty() && !choosing) {
         return Task::none();
     }
@@ -287,6 +327,10 @@ pub(super) fn update(app: &mut App, message: OwnMsg) -> Task<Msg> {
             }
         }
         OwnMsg::Cancel => app.own.moving = None,
+        OwnMsg::Start(launcher, to) => {
+            app.sidebar.menu = None;
+            return super::start_on(app, launcher, picked(to));
+        }
     }
     Task::none()
 }

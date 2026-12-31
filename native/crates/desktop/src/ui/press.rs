@@ -96,6 +96,28 @@ impl<'a, M> Press<'a, M> {
             ..Style::default()
         })
     }
+    /// Lights up under the pointer, and stays lit while what it opens is `open`.
+    pub fn lit_while(self, look: &super::Look, open: bool) -> Self {
+        let (hover, press) = (look.hover, look.press);
+        self.style(move |_, status| Style {
+            background: match status {
+                Status::Pressed => Some(press.into()),
+                Status::Hovered => Some(hover.into()),
+                _ => open.then_some(hover.into()),
+            },
+            border: Border {
+                radius: R_CONTROL.into(),
+                ..Border::default()
+            },
+            ..Style::default()
+        })
+    }
+    /// A row of a menu with the grounds of [`super::menu::item_style`].
+    pub fn menu_item(self, look: &super::Look, checked: bool) -> Self {
+        let look = *look;
+        self.menu_row()
+            .style(move |_, status| super::menu::item_style(&look, checked, status))
+    }
     /// Takes content's own width and height, as iced's button does.
     pub fn hug(mut self) -> Self {
         let size = self.content.as_widget().size_hint();

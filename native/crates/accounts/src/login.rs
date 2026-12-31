@@ -88,9 +88,11 @@ pub fn live_store(paths: &LoginPaths) -> Box<dyn CredentialStore> {
 
 /// Where Claude Code keeps the login of a config folder of its own.
 pub fn folder_store(folder: &Path) -> Box<dyn CredentialStore> {
+    // With a Claude folder of its own, as in tests, Dawsha leaves the person's keychain alone.
     #[cfg(target_os = "macos")]
-    return Box::new(crate::keychain::KeychainCredentialStore::of_folder(folder));
-    #[cfg(not(target_os = "macos"))]
+    if std::env::var_os("DAWSHA_CLAUDE_HOME").is_none_or(|value| value.is_empty()) {
+        return Box::new(crate::keychain::KeychainCredentialStore::of_folder(folder));
+    }
     Box::new(FileCredentialStore::new(&folder.join(".credentials.json")))
 }
 

@@ -72,6 +72,14 @@ impl AccountsLocations {
     }
 }
 
+/// Signs an account's own config folder in with its saved login. When that fails, Claude asks in the session.
+pub(crate) fn sign_in_home(loc: &AccountsLocations, id: &str, home: &Path) {
+    let mut vault = AccountVault::new(&loc.accounts_dir(), Keystore::open(&loc.user_data));
+    let _ = vault
+        .load()
+        .and_then(|()| dawsha_accounts::sign_in_home(&vault, home, id));
+}
+
 /// After an account was removed, its own config folder and sign-in go too. The conversations stay.
 pub(crate) fn forget_home(loc: &AccountsLocations, op: &AccountOp, update: &mut AccountsUpdate) {
     let AccountOp::Remove(id) = op else { return };

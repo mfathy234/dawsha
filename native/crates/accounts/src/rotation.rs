@@ -60,6 +60,8 @@ pub struct AccountSettings {
     pub pick_by: PickBy,
     /// What a switch does to open tabs.
     pub open_tabs: OpenTabs,
+    /// Whether a new Claude session asks for its account; otherwise it runs on the main one.
+    pub ask_on_start: bool,
     /// Whether the switcher button shows on the main screen.
     pub show_in_topbar: bool,
     /// Whether Dawsha asks Anthropic for every saved account's limits.
@@ -74,6 +76,7 @@ pub fn default_account_settings() -> AccountSettings {
         window: WindowChoice::Either,
         pick_by: PickBy::Headroom,
         open_tabs: OpenTabs::Ask,
+        ask_on_start: false,
         show_in_topbar: true,
         fetch_limits: true,
     }
@@ -116,6 +119,7 @@ pub fn sanitize_account_settings(value: &Value) -> AccountSettings {
             Some("leave") => OpenTabs::Leave,
             _ => defaults.open_tabs,
         },
+        ask_on_start: flag("askOnStart", defaults.ask_on_start),
         show_in_topbar: flag("showInTopbar", defaults.show_in_topbar),
         fetch_limits: flag("fetchLimits", defaults.fetch_limits),
     }

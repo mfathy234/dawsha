@@ -13,6 +13,39 @@ fn act(message: PaneMenuMsg) -> Msg {
     Msg::PaneMenu(message)
 }
 
+/// The accounts to choose from: the main one, then each saved one. `on` says whether one is in use and what its press does.
+fn account_rows(app: &App, on: impl Fn(Option<String>) -> (bool, Option<Msg>)) -> Vec<Row> {
+    let mut rows = vec![Row::Heading("Main account, changes when you switch")];
+    for (n, each) in crate::view::own_account::listed(app)
+        .into_iter()
+        .enumerate()
+    {
+        if n == 1 {
+            rows.push(Row::Heading("Only this session"));
+        }
+        let (checked, press) = on(each.id);
+        rows.push(Row::Item(Box::new(Item {
+            label: each.name,
+            icon: None,
+            hint: each.note,
+            press,
+            reason: None,
+            danger: false,
+            checked,
+            mark: None,
+            face: Some(each.face),
+        })));
+    }
+    rows
+}
+
+/// The accounts a new session of `launcher` can start on.
+pub fn start_rows(app: &App, launcher: usize) -> Vec<Row> {
+    account_rows(app, |to| {
+        (false, Some(Msg::Own(OwnMsg::Start(launcher, to))))
+    })
+}
+
 pub(super) fn rows(app: &App, i: usize, sub: Sub) -> Vec<Row> {
     let pane = &app.panes[i];
     let session = pane.snapshot.session.0;
@@ -26,6 +59,7 @@ pub(super) fn rows(app: &App, i: usize, sub: Sub) -> Vec<Row> {
             danger: false,
             checked,
             mark: None,
+            face: None,
         }))
     };
     match sub {
@@ -62,20 +96,14 @@ pub(super) fn rows(app: &App, i: usize, sub: Sub) -> Vec<Row> {
         }
         Sub::Account => {
             let refused = super::own_account::move_refused(app, pane);
-            crate::view::own_account::choices(app)
-                .into_iter()
-                .map(|(to, label)| {
-                    let here = pane.account == to;
-                    let session = pane.snapshot.session;
-                    let ask = OwnMsg::Ask(Move { session, to });
-                    let press = (!here && refused.is_none()).then_some(Msg::Own(ask));
-                    let mut row = plain(label, press, here);
-                    if let (Row::Item(item), false) = (&mut row, here) {
-                        item.reason = refused;
-                    }
-                    row
-                })
-                .collect()
+            let mut rows: Vec<Row> = refused.map(Row::Refused).into_iter().collect();
+            let session = pane.snapshot.session;
+            rows.extend(account_rows(app, |to| {
+                let here = pane.account == to;
+                let ask = Msg::Own(OwnMsg::Ask(Move { session, to }));
+                (here, (!here && refused.is_none()).then_some(ask))
+            }));
+            rows
         }
         Sub::Terminal => {
             let shells = |shell: bool| {

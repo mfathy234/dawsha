@@ -81,7 +81,7 @@ fn index(section: SettingsSection) -> &'static str {
         S::History => "Search and clipboard Search your chats Clipboard history Recordings Record sessions Keep recordings for days Maximum total size Saved recordings open recordings folder delete",
         S::Agents => "Full access Claude Codex Antigravity approval prompts Tools Path to agy Orchestrator Versions installed versions Installs update check Models on this PC local servers LM Studio Ollama address Session presets",
         S::AgentStatus => "Detection rules file agent-rules.json Rules file Agents controlling Dawsha Let agents control Dawsha allowed agents ask before opens pane types skill",
-        S::Accounts => "Claude accounts switch login add save rename colour remove Switching When an account nears its limit suggest automatically At threshold Watch 5-hour weekly Move to Open Claude tabs on a switch Fetch limits for every account Account switcher on the main screen",
+        S::Accounts => "Claude accounts switch login add save rename colour remove New sessions New Claude sessions Use the main account Ask which account Switching When an account nears its limit suggest automatically At threshold Watch 5-hour weekly Move to Open Claude tabs on a switch Fetch limits for every account Account switcher on the main screen",
         S::Mcp => "MCP servers agent add edit remove",
         S::ClaudeFeatures => "Switches To-do tools Task tools settings.json env",
         S::Instructions => "CLAUDE.md AGENTS.md instruction files",

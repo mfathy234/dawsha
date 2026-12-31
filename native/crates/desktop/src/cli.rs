@@ -181,7 +181,8 @@ fn start_command(
     } else {
         (
             app::update(app, Msg::UseFolder(folder)),
-            app::update(app, Msg::Start(index)),
+            // Nobody may be at the window to answer, so it never asks for an account.
+            app::start_on(app, index, Default::default()),
         )
     };
     let name = match target {

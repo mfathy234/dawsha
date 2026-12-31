@@ -39,6 +39,8 @@ InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ShowInstDetails nevershow
+Icon "..\crates\desktop\assets\icon.ico"
+UninstallIcon "..\crates\desktop\assets\icon.ico"
 
 Page directory
 Page instfiles

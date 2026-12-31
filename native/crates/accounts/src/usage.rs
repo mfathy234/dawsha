@@ -279,7 +279,7 @@ pub fn refresh_credentials(
     }
 }
 
-fn claude_oauth(credentials: &str) -> Option<(Map<String, Value>, Map<String, Value>)> {
+pub(crate) fn claude_oauth(credentials: &str) -> Option<(Map<String, Value>, Map<String, Value>)> {
     let Value::Object(data) = serde_json::from_str::<Value>(credentials).ok()? else {
         return None;
     };
