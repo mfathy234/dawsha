@@ -261,7 +261,17 @@ fn body<'a>(
     if let Some(status) = super::delivery_guide::status(&page.state.guide, &look) {
         left_column = left_column.push(status);
     }
-    let left = left_column.push(left_files);
+    let left = super::delivery_guide::panel(
+        &page.state.guide,
+        view,
+        &look,
+        if narrow {
+            NARROW_FILES_WIDTH
+        } else {
+            FILES_WIDTH
+        },
+        left_column.push(left_files).into(),
+    );
     row![left, ui::seam_v(&look), right.width(Length::Fill),]
         .height(Length::Fill)
         .into()

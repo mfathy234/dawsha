@@ -338,6 +338,7 @@ fn answered(
     if same_open(app, asked) {
         app.delivery.guide.saved = Some(saved);
         app.delivery.guide.step = 0;
+        app.delivery.guide.shown = true;
         app.delivery.guide.failed = None;
     }
 }
