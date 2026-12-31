@@ -40,6 +40,7 @@ mod day;
 mod db;
 mod db_beside;
 pub mod delivery;
+mod delivery_guide;
 mod delivery_pr_tool;
 mod delivery_review;
 mod delivery_review_body;

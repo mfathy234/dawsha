@@ -239,6 +239,8 @@ pub struct DeliveryState {
     pub armed: Option<Armed>,
     pub merging: bool,
     pub detail: Option<crate::delivery_detail::DetailPane>,
+    /// The guide for the pull request open in the review pane.
+    pub guide: crate::app::delivery_guide::GuideState,
     pub read_at: Option<std::time::Instant>,
     /// The work item and agent waiting for the user's choice.
     pub item_choice: Option<ItemAgentChoice>,
@@ -442,6 +444,7 @@ impl Default for DeliveryState {
             armed: None,
             merging: false,
             detail: None,
+            guide: crate::app::delivery_guide::GuideState::default(),
             read_at: None,
             item_choice: None,
             review_request: 0,
@@ -554,6 +557,8 @@ pub enum DeliveryMsg {
     },
     /// Something done on the review screen.
     Review(crate::delivery_review::ReviewMsg),
+    /// A read-only guide for the open pull request.
+    Guide(crate::app::delivery_guide::GuideMsg),
     /// Refreshed PR detail after a successful write.
     ReviewDetailRead {
         /// Project folder the result belongs to.
