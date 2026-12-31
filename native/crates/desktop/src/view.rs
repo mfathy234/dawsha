@@ -1249,7 +1249,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
             .detail
             .as_ref()
             .is_some_and(|pane| app.pr_session(&pane.folder, pane.number).is_some());
-        return delivery::delivery_view(&app.delivery, folder, p, session);
+        let models = app.models.now();
+        return delivery::delivery_view(&app.delivery, folder, p, session, &models);
     }
     if app.layout == Layout::TeamBoard {
         return team_board::view(app, p);
