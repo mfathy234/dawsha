@@ -10,6 +10,8 @@ use iced::Task;
 pub struct Races {
     pub records: Vec<RaceRecord>,
     pub compare: Option<String>,
+    pub stats_request: u64,
+    pub stats: std::collections::HashMap<String, Vec<Option<crate::race::DiffStats>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -17,6 +19,11 @@ pub enum RaceMsg {
     Loaded(Vec<RaceRecord>),
     Made(Result<RaceRecord, String>),
     Compare(String),
+    CloseCompare,
+    RefreshStats,
+    StatsLoaded(String, u64, Vec<Option<crate::race::DiffStats>>),
+    Keep(String, usize),
+    Open(String, usize),
 }
 
 /// Loads saved records outside the window thread.
@@ -73,9 +80,88 @@ pub fn update(app: &mut App, message: RaceMsg) -> Task<Msg> {
     match message {
         RaceMsg::Loaded(records) => loaded(app, records),
         RaceMsg::Made(result) => made_new(app, result),
-        RaceMsg::Compare(id) => app.races.compare = Some(id),
+        RaceMsg::Compare(id) => {
+            app.races.compare = Some(id.clone());
+            return stats(app, id);
+        }
+        RaceMsg::CloseCompare => app.races.compare = None,
+        RaceMsg::RefreshStats => {
+            if let Some(id) = app.races.compare.clone() {
+                return stats(app, id);
+            }
+        }
+        RaceMsg::StatsLoaded(id, request, values) => {
+            if app.races.compare.as_deref() == Some(&id) && app.races.stats_request == request {
+                app.races.stats.insert(id, values);
+            }
+        }
+        RaceMsg::Keep(id, index) => {
+            if let Some(record) = app.races.records.iter_mut().find(|record| record.id == id) {
+                if let Err(reason) = crate::race::keep_one(record, index) {
+                    app.status = reason;
+                } else if let Err(reason) = crate::race::save_record(record) {
+                    app.status = reason;
+                }
+            }
+        }
+        RaceMsg::Open(id, index) => return open_entry(app, &id, index),
     }
     Task::none()
+}
+
+fn stats(app: &mut App, id: String) -> Task<Msg> {
+    let Some(record) = app.races.records.iter().find(|record| record.id == id) else {
+        return Task::none();
+    };
+    app.races.stats_request = app.races.stats_request.saturating_add(1);
+    let request = app.races.stats_request;
+    let entries = record.entries.clone();
+    let start = record.start_commit.clone();
+    crate::work::perform(
+        async move {
+            entries
+                .iter()
+                .map(|entry| crate::race::diff_stats(entry, &start).ok())
+                .collect::<Vec<_>>()
+        },
+        move |values| Msg::Race(RaceMsg::StatsLoaded(id, request, values)),
+    )
+}
+
+fn open_entry(app: &mut App, id: &str, index: usize) -> Task<Msg> {
+    let Some(record) = app.races.records.iter().find(|record| record.id == id) else {
+        return Task::none();
+    };
+    let Some(entry) = record.entries.get(index) else {
+        return Task::none();
+    };
+    if let Some(pane_index) = app
+        .panes
+        .iter()
+        .position(|pane| entry_matches_pane(entry, pane))
+    {
+        app.focused = pane_index;
+        app.races.compare = None;
+        return super::update(app, Msg::Sessions(super::sessions::SessionsMsg::Show));
+    }
+    let launch = Launch {
+        index: LAUNCHERS
+            .iter()
+            .position(|(kind, ..)| *kind == entry.kind)
+            .unwrap_or(0),
+        folder: entry.folder.clone(),
+        kind: entry.kind,
+        chat: None,
+        full_access: false,
+        account: super::own_account::picked(None),
+        prompt: Some(record.task.clone()),
+        model: None,
+    };
+    let folder = entry.folder.clone();
+    app.races.compare = None;
+    let shown = start_flow::show_sessions(app);
+    start_flow::launch(app, launch, folder, false);
+    shown
 }
 
 pub fn start_from_new(app: &mut App) -> Task<Msg> {

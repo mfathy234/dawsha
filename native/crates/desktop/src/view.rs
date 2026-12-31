@@ -160,6 +160,7 @@ mod pip_over;
 mod plan_dialog;
 mod pr_watch;
 pub(crate) mod presets;
+mod race;
 mod release_notes;
 mod replay;
 mod restore;
@@ -551,6 +552,7 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(chat_head::dialogs(app, p));
     slots.push(merge_back::layer(app, p));
     slots.push(compare::layer(app, p));
+    slots.push(race::layer(app, p));
     slots.push(clash::layer(app, p));
     slots.push(group(rewind::layers(app, p)));
     slots.push(nudge_toast(app, p).and_then(|toast| notice(app, toast)));
