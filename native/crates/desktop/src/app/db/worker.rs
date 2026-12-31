@@ -39,7 +39,11 @@ fn safe_resolve(input: &ConnectionInput, roots: &[PathBuf]) -> Result<ResolvedCo
     }
     let path = PathBuf::from(&input.file);
     if !path.is_absolute() {
-        return Err("Use the full path of the database file, such as C:\\Data\\store.db.".into());
+        return Err(crate::system_words::on(
+            "Use the full path of the database file, such as C:\\Data\\store.db.",
+            "Use the full path of the database file, such as /Users/me/store.db.",
+        )
+        .into());
     }
     let canonical = match path.canonicalize() {
         Ok(path) => path,

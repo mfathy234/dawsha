@@ -2,17 +2,22 @@
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::{Cursor, Snapshot};
+use dawsha_desktop::app::files::editor::EditorDocument;
 use dawsha_desktop::app::palette::CommandMsg;
-use dawsha_desktop::app::{apply, update, App, Msg};
-use dawsha_desktop::input::PRIMARY;
+use dawsha_desktop::app::{apply, update, App, Layout, Msg};
+use dawsha_desktop::files_ui::TabBody;
+use dawsha_desktop::input::{bytes_for, is_paste, meant, PRIMARY};
 use dawsha_desktop::selection::{Point, Selection};
 use dawsha_desktop::settings::Settings;
+use dawsha_desktop::shortcuts::{self, bind, Conflict};
+use dawsha_editor::Selections;
 use iced::advanced::clipboard::{self, Clipboard};
 use iced::advanced::mouse;
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::operation::{focusable, Operation};
 use iced::futures::{FutureExt, StreamExt};
 use iced::keyboard::{self, key, key::Named, Key, Location, Modifiers};
+use iced::widget::text_editor;
 use iced::{event, window, Pixels, Size};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
@@ -260,4 +265,299 @@ fn named_keys_with_control_keep_working() {
         }),
     );
     assert_eq!(sent(&app), b"\x1b[1;5D");
+}
+
+fn full(key: Key, code: key::Code, modifiers: Modifiers, text: Option<&str>) -> keyboard::Event {
+    keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: key::Physical::Code(code),
+        location: Location::Standard,
+        modifiers,
+        text: text.map(Into::into),
+        repeat: false,
+    }
+}
+
+fn named(named: Named, modifiers: Modifiers) -> keyboard::Event {
+    let code = key::Code::F24;
+    full(Key::Named(named), code, modifiers, None)
+}
+
+/// Files with one open text and the keyboard in it.
+fn editing(text: &str) -> App {
+    let mut app = app();
+    app.layout = Layout::Files;
+    let (index, _) = app.files.open_tab("note.txt", None);
+    app.files.tabs[index].body = TabBody::Loading;
+    let document = EditorDocument::from_bytes(text.as_bytes(), "note.txt").expect("loads");
+    app.files.editors.insert("note.txt".into(), document);
+    app.files.editor_focus = true;
+    let end = Selections::at(text.chars().count());
+    app.files
+        .editors
+        .get_mut("note.txt")
+        .expect("open")
+        .editor
+        .set_selections(end);
+    app
+}
+
+fn head(app: &App) -> usize {
+    app.files.editors["note.txt"]
+        .editor
+        .selections()
+        .primary()
+        .head
+}
+
+fn content(app: &App) -> String {
+    app.files.editors["note.txt"].editor.text()
+}
+
+#[test]
+fn an_option_shortcut_is_read_from_the_key_and_not_from_the_letter_option_makes() {
+    // What the window library reports for Option+R on a US keyboard.
+    let press = shortcuts::key_press(
+        &Key::Character("r".into()),
+        key::Physical::Code(key::Code::KeyR),
+        Modifiers::ALT,
+    )
+    .expect("a key");
+    assert!(shortcuts::matches_binding(&press, &bind("Alt+R")));
+}
+
+#[test]
+fn a_shortcut_typed_with_option_is_understood() {
+    let read = |text| shortcuts::parse_shortcut(text).map(|key| shortcuts::format_shortcut(&key));
+    assert_eq!(read("Cmd+Option+K").as_deref(), Some("Ctrl+Alt+K"));
+    assert_eq!(read("option+5").as_deref(), Some("Alt+5"));
+}
+
+#[test]
+fn keys_macos_keeps_cannot_be_given_to_a_command() {
+    for (letter, extra) in [
+        ("q", Modifiers::empty()),
+        ("h", Modifiers::empty()),
+        ("h", Modifiers::ALT),
+        ("m", Modifiers::empty()),
+        ("c", Modifiers::empty()),
+        ("4", Modifiers::SHIFT),
+    ] {
+        let mut app = app();
+        app.show_settings = true;
+        let record = CommandMsg::Record("view.home".into());
+        let _ = update(&mut app, Msg::Commands(record));
+        let _ = press(&mut app, letter, PRIMARY | extra);
+        let pending = app.keyboard.settings.pending.as_ref();
+        assert!(
+            pending.is_some_and(|p| matches!(p.conflicts[0], Conflict::Reserved { .. })),
+            "{letter}"
+        );
+        assert!(app.settings.keybindings.is_empty(), "{letter}");
+    }
+}
+
+#[test]
+fn option_with_an_accent_key_alone_cannot_be_recorded() {
+    let mut app = app();
+    app.show_settings = true;
+    let _ = update(
+        &mut app,
+        Msg::Commands(CommandMsg::Record("view.home".into())),
+    );
+    let _ = press(&mut app, "e", Modifiers::ALT);
+    assert!(app.keyboard.settings.notice.is_some());
+    let _ = press(&mut app, "e", PRIMARY | Modifiers::ALT | Modifiers::SHIFT);
+    assert_eq!(app.settings.keybindings["view.home"], "Ctrl+Shift+Alt+E");
+}
+
+#[test]
+fn no_default_needs_a_key_macos_keeps() {
+    let kept = shortcuts::reserved_keys("");
+    for def in dawsha_desktop::commands::DEFS {
+        let first = dawsha_desktop::commands::default_keys(def)
+            .into_iter()
+            .next();
+        let Some(first) = first else { continue };
+        assert!(
+            !kept.iter().any(|item| item.keys.contains(&first)),
+            "{}",
+            def.id
+        );
+        let desktop = ["F11", "Shift+F11"].map(bind);
+        assert!(!desktop.contains(&first), "{}", def.id);
+    }
+}
+
+#[test]
+fn an_arabic_keyboard_keeps_command_and_control_keys() {
+    let paste = full(Key::Character("ر".into()), key::Code::KeyV, PRIMARY, None);
+    assert!(is_paste(&meant(paste)));
+    let stop = full(
+        Key::Character("ؤ".into()),
+        key::Code::KeyC,
+        Modifiers::CTRL,
+        Some("\u{3}"),
+    );
+    assert_eq!(bytes_for(&meant(stop)), Some(vec![3]));
+    let settings = full(Key::Character("و".into()), key::Code::Comma, PRIMARY, None);
+    let mut app = app();
+    let _ = update(&mut app, Msg::Key(meant(settings)));
+    assert!(app.show_settings);
+    let typed = full(
+        Key::Character("ر".into()),
+        key::Code::KeyV,
+        Modifiers::empty(),
+        Some("ر"),
+    );
+    assert_eq!(bytes_for(&meant(typed)), Some("ر".as_bytes().to_vec()));
+}
+
+#[test]
+fn the_editor_moves_and_deletes_as_every_mac_text_does() {
+    let text = "one two\nthree four";
+    let shift = Modifiers::SHIFT;
+    for (key, modifiers, at) in [
+        (Named::ArrowLeft, PRIMARY, 8),
+        (Named::ArrowLeft, Modifiers::ALT, 14),
+        (Named::ArrowUp, PRIMARY, 0),
+        (Named::ArrowLeft, Modifiers::ALT | shift, 14),
+    ] {
+        let mut app = editing(text);
+        let _ = update(&mut app, Msg::Key(named(key, modifiers)));
+        assert_eq!(head(&app), at, "{key:?} {modifiers:?}");
+        let selected = !app.files.editors["note.txt"]
+            .editor
+            .selections()
+            .primary()
+            .is_empty();
+        assert_eq!(selected, modifiers.shift());
+    }
+    let mut app = editing(text);
+    for (key, modifiers, at) in [
+        (Named::ArrowUp, PRIMARY, 0),
+        (Named::ArrowRight, PRIMARY, 7),
+        (Named::ArrowDown, PRIMARY, 18),
+    ] {
+        let _ = update(&mut app, Msg::Key(named(key, modifiers)));
+        assert_eq!(head(&app), at, "{key:?}");
+    }
+    for (modifiers, left) in [
+        (Modifiers::ALT, "one two\nthree "),
+        (PRIMARY, "one two\n"),
+        (Modifiers::empty(), "one two\nthree fou"),
+    ] {
+        let mut app = editing(text);
+        let _ = update(&mut app, Msg::Key(named(Named::Backspace, modifiers)));
+        assert_eq!(content(&app), left, "{modifiers:?}");
+    }
+}
+
+#[test]
+fn the_editor_takes_what_option_types() {
+    // Option+5 is "[" on a German keyboard.
+    let mut app = editing("a");
+    let bracket = full(
+        Key::Character("5".into()),
+        key::Code::Digit5,
+        Modifiers::ALT,
+        Some("["),
+    );
+    let _ = update(&mut app, Msg::Key(bracket));
+    assert_eq!(content(&app), "a[");
+}
+
+#[test]
+fn command_option_f_replaces_because_command_h_hides_the_app() {
+    let mut app = editing("a");
+    let _ = press(&mut app, "f", PRIMARY | Modifiers::ALT);
+    assert!(app.files.find_open && app.files.editor_ui.replace_shown);
+}
+
+#[test]
+fn command_shift_z_does_again_what_command_z_undid() {
+    let mut app = editing("a");
+    let typed = full(
+        Key::Character("b".into()),
+        key::Code::KeyB,
+        Modifiers::empty(),
+        Some("b"),
+    );
+    let _ = update(&mut app, Msg::Key(typed));
+    let _ = press(&mut app, "z", PRIMARY);
+    assert_eq!(content(&app), "a");
+    let _ = press(&mut app, "z", PRIMARY | Modifiers::SHIFT);
+    assert_eq!(content(&app), "ab");
+}
+
+#[test]
+fn command_delete_asks_to_delete_a_file_as_in_finder() {
+    let mut app = app();
+    app.layout = Layout::Files;
+    app.files.listing = Some(dawsha_files::ExplorerListing {
+        files: vec!["a.ts".into()],
+        truncated: false,
+        repo: false,
+        prefix: String::new(),
+        ignored: Vec::new(),
+        ignored_more: 0,
+    });
+    app.files.selected = Some("a.ts".into());
+    let task = update(&mut app, Msg::Key(named(Named::Backspace, PRIMARY)));
+    assert_eq!(task.units(), 1);
+}
+
+/// What a text box holds after `press`, with its caret at the end first.
+fn in_box(text: &str, press: keyboard::Event) -> (String, (usize, usize)) {
+    let look =
+        dawsha_desktop::ui::Look::new(dawsha_desktop::theme::palette_of(&Settings::default()));
+    let mut held = text_editor::Content::with_text(text);
+    held.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+    let mut renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+        Default::default(),
+        Pixels(13.0),
+        Some("tiny-skia"),
+    ))
+    .expect("software renderer");
+    let mut actions = Vec::new();
+    {
+        let view = dawsha_desktop::ui::message_box(&look, &held, "box", "", |action| action, 90.0);
+        let mut ui =
+            UserInterface::build(view, Size::new(400.0, 100.0), Cache::new(), &mut renderer);
+        let mut to: Box<dyn Operation<()>> = Box::new(focusable::focus("box".into()));
+        ui.operate(&renderer, to.as_mut());
+        let _ = ui.update(
+            &[iced::Event::Keyboard(press)],
+            mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut Board(None),
+            &mut actions,
+        );
+    }
+    for action in actions {
+        held.perform(action);
+    }
+    let at = held.cursor().position;
+    (held.text(), (at.line, at.column))
+}
+
+#[test]
+fn a_text_box_moves_and_deletes_as_every_mac_text_does() {
+    let text = "one two\nthree four";
+    for (modifiers, left) in [
+        (Modifiers::empty(), "one two\nthree fou"),
+        (Modifiers::ALT, "one two\nthree "),
+        (PRIMARY, "one two\n"),
+    ] {
+        let (now, _) = in_box(text, named(Named::Backspace, modifiers));
+        assert_eq!(now, left, "{modifiers:?}");
+    }
+    for (key, modifiers, at) in [
+        (Named::ArrowLeft, PRIMARY, (1, 0)),
+        (Named::ArrowLeft, Modifiers::ALT, (1, 6)),
+        (Named::ArrowUp, PRIMARY, (0, 0)),
+    ] {
+        assert_eq!(in_box(text, named(key, modifiers)).1, at, "{key:?}");
+    }
 }

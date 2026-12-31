@@ -15,7 +15,7 @@ fn kept<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         toggle(
             look,
             "Search your chats",
-            Some("Keeps an index of your messages and the agents' answers on this PC. Turning it off deletes it.".into()),
+            Some(crate::system_words::on("Keeps an index of your messages and the agents' answers on this PC. Turning it off deletes it.", "Keeps an index of your messages and the agents' answers on this Mac. Turning it off deletes it.").into()),
             s.chat_search,
             Some(Msg::Commands(CommandMsg::Chats(SearchMsg::Enable(
                 !s.chat_search,
@@ -35,7 +35,7 @@ fn recordings<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let on = app.settings.record_sessions;
     let supported = link_records(app.link.as_ref());
     let hint = unavailable_note(supported).map_or_else(
-        || "Recordings keep everything a terminal prints, including secrets you display, in plain text on this PC. Pause one terminal from its pane menu.".to_string(),
+        || crate::system_words::on("Recordings keep everything a terminal prints, including secrets you display, in plain text on this PC. Pause one terminal from its pane menu.", "Recordings keep everything a terminal prints, including secrets you display, in plain text on this Mac. Pause one terminal from its pane menu.").to_string(),
         str::to_string,
     );
     let count = app.panel.recordings.entries.as_ref().map_or(0, |entries| {

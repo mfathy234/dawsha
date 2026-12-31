@@ -110,7 +110,12 @@ where
     }
     let rows = if let Some(path) = &options.data_file {
         if !dawsha_core::local_path::is_local(path) {
-            return Err("The runner data file must be a file on this PC.".into());
+            return Err(if cfg!(target_os = "macos") {
+                "The runner data file must be a file on this Mac."
+            } else {
+                "The runner data file must be a file on this PC."
+            }
+            .into());
         }
         let data = std::fs::read_to_string(path)
             .map_err(|_| "The runner data file could not be read.".to_owned())?;

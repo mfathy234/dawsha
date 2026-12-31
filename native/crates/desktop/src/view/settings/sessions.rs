@@ -162,7 +162,13 @@ fn day<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         toggle(
             look,
             "Record your day",
-            Some("Names, times, states and what was merged, kept on this PC for 30 days.".into()),
+            Some(
+                crate::system_words::on(
+                    "Names, times, states and what was merged, kept on this PC for 30 days.",
+                    "Names, times, states and what was merged, kept on this Mac for 30 days.",
+                )
+                .into(),
+            ),
             on,
             Some(Msg::Day(DayMsg::Record(!on))),
         )
@@ -170,7 +176,13 @@ fn day<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         action(
             look,
             "Delete the record",
-            Some("Removes every saved day from this PC.".into()),
+            Some(
+                crate::system_words::on(
+                    "Removes every saved day from this PC.",
+                    "Removes every saved day from this Mac.",
+                )
+                .into(),
+            ),
             "Delete the record",
             Some(Msg::Day(DayMsg::AskDelete)),
         )

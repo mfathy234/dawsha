@@ -411,6 +411,9 @@ fn shortcut(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         return None;
     }
     let chord = press.ctrl && !press.alt && !press.shift;
+    if editing && crate::app::files::editor::keeps_on_mac(key, *modifiers) {
+        return None;
+    }
     if editing && (app.files.nav_ctrl_k || chord && matches!(press.key.as_str(), "k" | "/")) {
         return None;
     }

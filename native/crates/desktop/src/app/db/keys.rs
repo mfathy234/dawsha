@@ -97,7 +97,8 @@ pub(crate) fn dismiss(app: &App) -> Option<Msg> {
 
 fn grid_key(app: &App, key: &Key, modifiers: Modifiers) -> Option<DbMsg> {
     let doc = app.db.active_doc()?;
-    if modifiers.control() {
+    let nulls = crate::input::command_delete(key, modifiers);
+    if modifiers.control() && !nulls {
         return match key {
             Key::Character(c) if c.eq_ignore_ascii_case("s") => Some(DbMsg::Grid(GridMsg::Save)),
             Key::Named(Named::Enter) if matches!(doc.kind, DocKind::Query { .. }) => {
@@ -135,7 +136,11 @@ fn grid_key(app: &App, key: &Key, modifiers: Modifiers) -> Option<DbMsg> {
         } else {
             GridMsg::Inspect(row, column)
         })),
-        Key::Named(Named::Delete) if doc.edits.is_some() => Some(DbMsg::Grid(GridMsg::SetNull)),
+        Key::Named(Named::Delete | Named::Backspace)
+            if doc.edits.is_some() && (nulls || *key == Key::Named(Named::Delete)) =>
+        {
+            Some(DbMsg::Grid(GridMsg::SetNull))
+        }
         _ => None,
     }
 }

@@ -625,7 +625,8 @@ pub(crate) fn key(app: &mut App, event: &iced::keyboard::Event) -> Option<Task<M
     }
     let tree = !app.files.editor_focus && app.files.mode == FilesMode::Explorer;
     if tree && !app.files.shell.marked.is_empty() && app.files.dialog.is_none() {
-        if matches!(key, Key::Named(Named::Delete)) {
+        let delete = matches!(key, Key::Named(Named::Delete));
+        if delete || crate::input::command_delete(key, *modifiers) {
             ask_delete(&mut app.files);
             return Some(Task::none());
         }

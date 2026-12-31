@@ -235,7 +235,7 @@ pub fn code<'a, M: Clone + 'a>(
             if leaves {
                 Some(text_editor::Binding::Custom(escape.clone()))
             } else {
-                text_editor::Binding::from_key_press(press)
+                crate::input::text_key(code.content, press)
             }
         })
         .style(move |_, _| text_editor::Style {

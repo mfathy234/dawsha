@@ -92,7 +92,7 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
             vec![off()],
         ),
         RemotePhase::Reachable => (
-            "Your phone can reach this PC",
+            crate::system_words::on("Your phone can reach this PC", "Your phone can reach this Mac"),
             if app.settings.remote_pin_email.is_empty() {
                 "Dawsha pairing is required. Keep this public tunnel URL and its short-lived code private.".to_owned()
             } else {
@@ -111,7 +111,7 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         ),
         RemotePhase::Dropped => (
             "The tunnel dropped",
-            "Your phone cannot reach this PC. Reconnecting gives a new link, so re-scan the code."
+            crate::system_words::on("Your phone cannot reach this PC. Reconnecting gives a new link, so re-scan the code.", "Your phone cannot reach this Mac. Reconnecting gives a new link, so re-scan the code.")
                 .to_owned(),
             vec![again("Reconnect"), off()],
         ),
@@ -211,9 +211,11 @@ fn connect<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
             muted(
                 look,
                 match app.settings.remote_pin_email.as_str() {
-                    "" => {
-                        "Anyone with the link still needs a pairing code from this PC.".to_owned()
-                    }
+                    "" => crate::system_words::on(
+                        "Anyone with the link still needs a pairing code from this PC.",
+                        "Anyone with the link still needs a pairing code from this Mac.",
+                    )
+                    .to_owned(),
                     email => format!(
                         "Cloudflare emails a PIN to {email} first, then Dawsha asks for the code."
                     ),

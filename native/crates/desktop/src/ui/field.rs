@@ -385,6 +385,7 @@ pub fn code_editor_with_id<'a, M: Clone + 'a>(
     let look = *look;
     let (size, line_px, font) = Role::Mono.metrics();
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .id(iced::widget::Id::new(id))
         .on_action(on_action)
         .font(font)
@@ -447,6 +448,7 @@ pub fn send_box<'a, M: Clone + 'a>(
     let look = *look;
     let (size, line_px, font) = Role::Body.metrics();
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .id(iced::widget::Id::new(id))
         .on_action(on_action)
         .font(font)
@@ -464,7 +466,7 @@ pub fn send_box<'a, M: Clone + 'a>(
             if send {
                 Some(text_editor::Binding::Custom(on_send.clone()))
             } else {
-                text_editor::Binding::from_key_press(press)
+                crate::input::text_key(content, press)
             }
         })
         .style(move |_, status| area_style(&look, status))
@@ -483,6 +485,7 @@ pub fn message_box<'a, M: Clone + 'a>(
     let look = *look;
     let (size, _, font) = Role::Body.metrics();
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .id(id)
         .on_action(on_action)
         .placeholder(placeholder)
@@ -504,7 +507,9 @@ fn editor<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let (size, line_px, font) = role.metrics();
-    let editor = text_editor(content).on_action(on_action);
+    let editor = text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
+        .on_action(on_action);
     let editor = if let Some(placeholder) = placeholder {
         editor.placeholder(placeholder)
     } else {
@@ -530,6 +535,7 @@ pub fn note_box<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .placeholder(placeholder)
         .on_action(on_action)
         .size(13)

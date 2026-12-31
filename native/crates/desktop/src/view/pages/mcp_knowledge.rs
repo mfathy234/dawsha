@@ -357,6 +357,6 @@ fn section_head(look: &Look) -> Column<'static, Msg> {
     heading(
         look,
         "Knowledge",
-        "Short facts about each project, shared by every session of it. Agents suggest, you keep. Nothing leaves this PC.",
+        crate::system_words::on("Short facts about each project, shared by every session of it. Agents suggest, you keep. Nothing leaves this PC.", "Short facts about each project, shared by every session of it. Agents suggest, you keep. Nothing leaves this Mac."),
     )
 }

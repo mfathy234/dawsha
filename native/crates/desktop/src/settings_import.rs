@@ -4,6 +4,7 @@
 mod lists;
 
 use crate::settings_transfer::KEYS;
+use crate::system_words::THIS_PC;
 use lists::{layouts, projects};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -209,13 +210,13 @@ pub(crate) fn plan(
         }
         if outcome.missing > 0 {
             lines.push(format!(
-                "{} not found on this PC",
+                "{} not found on {THIS_PC}",
                 plural(outcome.missing, "folder")
             ));
         }
         if outcome.refused > 0 {
             left_out.push(format!(
-                "{} that are not on this PC's drives",
+                "{} that are not on {THIS_PC}'s drives",
                 plural(outcome.refused, "project folder")
             ));
         }

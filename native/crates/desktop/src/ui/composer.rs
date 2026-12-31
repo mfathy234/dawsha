@@ -38,7 +38,7 @@ pub fn composer<'a, M: Clone + 'a>(
             }
             match keys(&press) {
                 Some(message) => Some(Binding::Custom(message)),
-                None => Binding::from_key_press(press),
+                None => crate::input::text_key(content, press),
             }
         })
         .style(move |_, _| text_editor::Style {

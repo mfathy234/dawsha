@@ -118,7 +118,10 @@ pub(super) fn alerts<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     let away = row![
         ui::check(
             look,
-            "Only when this PC has been idle for",
+            crate::system_words::on(
+                "Only when this PC has been idle for",
+                "Only when this Mac has been idle for"
+            ),
             remote.approvals_only_when_away,
             |on| Msg::Remote(RemoteUiMsg::OnlyAway(on)),
         ),

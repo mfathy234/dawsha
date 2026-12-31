@@ -33,7 +33,11 @@ pub(super) fn pick(app: &mut App, format: &'static str) -> Task<Msg> {
 /// Reads a picked file: one on this PC, not a link, and not over the limit.
 fn read_import(format: &str, path: &std::path::Path) -> Result<Value, String> {
     if !dawsha_core::local_path::is_local(path) {
-        return Err("Only files on this PC can be imported.".to_owned());
+        return Err(crate::system_words::on(
+            "Only files on this PC can be imported.",
+            "Only files on this Mac can be imported.",
+        )
+        .to_owned());
     }
     let unreadable = |_| "The file could not be read.".to_owned();
     let details = std::fs::symlink_metadata(path).map_err(unreadable)?;

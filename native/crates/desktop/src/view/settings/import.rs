@@ -43,7 +43,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         look,
         "Bring everything over from Dawsha 1",
         Some(
-            "Lists what Dawsha 1 has on this PC and copies what you tick. Its files are only read, and you can undo."
+            crate::system_words::on("Lists what Dawsha 1 has on this PC and copies what you tick. Its files are only read, and you can undo.", "Lists what Dawsha 1 has on this Mac and copies what you tick. Its files are only read, and you can undo.")
                 .into(),
         ),
         everything,
@@ -70,6 +70,10 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     ).icon(icons::FILE);
     vec![
         Block::Group("Dawsha 1", "", rows),
-        Block::Group("Another PC", "", vec![file]),
+        Block::Group(
+            crate::system_words::on("Another PC", "Another Mac"),
+            "",
+            vec![file],
+        ),
     ]
 }

@@ -13,8 +13,26 @@ use iced::Task;
 /// The text a key press types: what the layout produced, so Shift, Caps Lock, AltGr and Arabic come through.
 pub fn typed_text(text: Option<&str>, modifiers: Modifiers) -> Option<&str> {
     let text = text.filter(|text| !text.is_empty() && !text.chars().any(char::is_control))?;
-    let shortcut = modifiers.control() != modifiers.alt() || modifiers.logo();
+    // Option types characters on a Mac, such as [ and @ on a German keyboard.
+    let option = cfg!(target_os = "macos") && modifiers.alt();
+    let shortcut = modifiers.control() != modifiers.alt() && !option || modifiers.logo();
     (!shortcut).then_some(text)
+}
+
+fn is_mac_replace(latin: Option<char>, modifiers: Modifiers) -> bool {
+    modifiers.macos_command() && modifiers.alt() && !modifiers.shift() && latin == Some('f')
+}
+
+/// Whether the focused editor keeps a press that is also a command's on a Mac: Option with an arrow moves by a word.
+pub(in crate::app) fn keeps_on_mac(key: &Key, modifiers: Modifiers) -> bool {
+    let word = matches!(key, Key::Named(Named::ArrowLeft | Named::ArrowRight))
+        && modifiers.alt()
+        && !modifiers.control();
+    let latin = match key.as_ref() {
+        Key::Character(value) => value.chars().next(),
+        _ => None,
+    };
+    cfg!(target_os = "macos") && word || is_mac_replace(latin, modifiers)
 }
 
 fn send(message: FilesMsg) -> Option<Task<Msg>> {
@@ -112,10 +130,12 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             return send(FilesMsg::NavigationHover);
         }
     }
-    if chord && matches!(latin, Some('f' | 'h')) {
+    // Command+H hides the app on a Mac, so replacing is Command+Option+F there, as in other Mac editors.
+    let replace = is_mac_replace(latin, modifiers);
+    if chord && matches!(latin, Some('f' | 'h')) || replace {
         app.files.find_open = true;
         app.files.editor_focus = false;
-        app.files.editor_ui.replace_shown |= latin == Some('h');
+        app.files.editor_ui.replace_shown |= replace || latin == Some('h');
         if let Some(document) = active_document_for_reading(&mut app.files) {
             let selection = document.editor.selections().primary();
             let chosen = document
@@ -226,6 +246,13 @@ pub(in crate::app) fn edit_key(
     let shift = modifiers.shift();
     let alt = modifiers.alt();
     let chord = control && !alt;
+    // On a Mac Option goes by words and Command to the end of the line or the text.
+    let edge = modifiers.macos_command();
+    let word = if cfg!(target_os = "macos") {
+        !edge && (alt || control)
+    } else {
+        control
+    };
     let mut document = document;
     if let Some(typed) = typed.filter(|_| !matches!(key, Key::Named(Named::Enter | Named::Tab))) {
         let _ = document.editor.insert_text(typed);
@@ -275,9 +302,19 @@ pub(in crate::app) fn edit_key(
     }
     match key {
         Key::Named(Named::Backspace) => {
+            if edge {
+                reach(document.editor, Motion::Home);
+            } else if alt && word {
+                reach(document.editor, Motion::WordLeft);
+            }
             let _ = document.editor.delete_backward();
         }
         Key::Named(Named::Delete) => {
+            if edge {
+                reach(document.editor, Motion::End);
+            } else if alt && word {
+                reach(document.editor, Motion::WordRight);
+            }
             let _ = document.editor.delete_forward();
         }
         Key::Named(Named::Enter) => {
@@ -297,7 +334,9 @@ pub(in crate::app) fn edit_key(
             let _ = document.editor.apply(edit);
         }
         Key::Named(Named::ArrowLeft) => document.editor.move_cursors(
-            if control {
+            if edge {
+                Motion::Home
+            } else if word {
                 Motion::WordLeft
             } else {
                 Motion::Left
@@ -305,7 +344,9 @@ pub(in crate::app) fn edit_key(
             shift,
         ),
         Key::Named(Named::ArrowRight) => document.editor.move_cursors(
-            if control {
+            if edge {
+                Motion::End
+            } else if word {
                 Motion::WordRight
             } else {
                 Motion::Right
@@ -314,6 +355,12 @@ pub(in crate::app) fn edit_key(
         ),
         Key::Named(Named::ArrowUp) if alt => apply_line_command(&mut document, shift, true),
         Key::Named(Named::ArrowDown) if alt => apply_line_command(&mut document, shift, false),
+        Key::Named(Named::ArrowUp) if edge => {
+            document.editor.move_cursors(Motion::DocumentStart, shift);
+        }
+        Key::Named(Named::ArrowDown) if edge => {
+            document.editor.move_cursors(Motion::DocumentEnd, shift);
+        }
         Key::Named(Named::ArrowUp) => vertical(&mut document, -1, shift),
         Key::Named(Named::ArrowDown) => vertical(&mut document, 1, shift),
         Key::Named(Named::Home) => document.editor.move_cursors(
@@ -337,6 +384,13 @@ pub(in crate::app) fn edit_key(
         _ => return KeyDone::Pass,
     }
     KeyDone::Done
+}
+
+/// Selects up to `motion` where nothing is selected, for a delete that takes more than a character.
+fn reach(editor: &mut Editor, motion: Motion) {
+    if editor.selections().items().iter().all(Selection::is_empty) {
+        editor.move_cursors(motion, true);
+    }
 }
 
 fn move_page(document: &mut Surface<'_>, motion: Motion, rows: usize, extend: bool) {

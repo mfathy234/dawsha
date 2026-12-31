@@ -366,6 +366,7 @@ pub fn area<'a, M: Clone + 'a>(
         _ => 240.0,
     };
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .placeholder(placeholder)
         .on_action(on_action)
         .font(font)

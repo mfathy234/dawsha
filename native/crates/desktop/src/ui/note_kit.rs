@@ -340,6 +340,7 @@ pub fn title_box<'a, M: Clone + 'a>(
     let look = *look;
     let (size, _, font) = Role::Body.metrics();
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .id(iced::widget::Id::new(TITLE_ID))
         .on_action(on_action)
         .size(size)
@@ -359,6 +360,7 @@ pub fn body_box<'a, M: Clone + 'a>(
     let look = *look;
     let (size, _, font) = Role::Body.metrics();
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .placeholder("Write the note")
         .on_action(on_action)
         .size(size)
@@ -377,6 +379,7 @@ pub fn sheet_title<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .id(iced::widget::Id::new(TITLE_ID))
         .on_action(on_action)
         .size(NOTE_TITLE)
@@ -394,6 +397,7 @@ pub fn sheet_body<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .placeholder("Write the note")
         .on_action(on_action)
         .size(NOTE_BODY)
@@ -414,6 +418,7 @@ pub fn sheet_words<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .placeholder(if first { "Write the note" } else { "" })
         .on_action(on_action)
         .size(NOTE_BODY)

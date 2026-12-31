@@ -321,11 +321,15 @@ fn subscription(app: &App) -> Subscription<Msg> {
     if let Some(main) = app.main_window {
         let quits = iced::event::listen_with(|event, _status, _window| match event {
             iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Character(key),
+                key,
+                physical_key,
                 modifiers,
                 repeat: false,
                 ..
-            }) => (modifiers.logo() && key == "q").then_some(()),
+            }) => {
+                let latin = dawsha_desktop::input::latin(&key, physical_key);
+                (modifiers.logo() && latin == Some('q')).then_some(())
+            }
             _ => None,
         });
         parts.push(

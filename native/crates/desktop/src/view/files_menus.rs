@@ -214,7 +214,7 @@ fn row_menu(app: &App, menu: &RowMenu, items: &mut Items<'static>) {
     if marked > 1 && app.files.shell.marked.contains(&path) {
         items.entry(
             &format!("Delete {marked} items…"),
-            Some("Del"),
+            Some(crate::system_words::on("Del", "Ctrl+Delete")),
             FilesMsg::Shell(ShellMsg::AskDeleteMarked),
         );
     }

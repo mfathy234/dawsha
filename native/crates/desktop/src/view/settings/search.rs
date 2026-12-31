@@ -1,6 +1,7 @@
 //! "Find in Settings": which sections hold the words typed.
 
 use crate::app::SettingsSection;
+use crate::system_words::on;
 
 /// A section's title and sentence.
 pub(super) fn heading(section: SettingsSection) -> (&'static str, &'static str) {
@@ -12,7 +13,7 @@ pub(super) fn heading(section: SettingsSection) -> (&'static str, &'static str) 
         SettingsSection::Appearance => ("Appearance", "How Dawsha looks. Changes apply at once."),
         SettingsSection::Shortcuts => (
             "Keyboard shortcuts",
-            crate::system_words::on(
+            on(
                 "Choose a shortcut, then press a key combination. Esc cancels, Backspace removes it. Ctrl+Shift+P always opens the command palette.",
                 "Choose a shortcut, then press a key combination. Esc cancels, Delete removes it. Cmd+Shift+P always opens the command palette.",
             ),
@@ -25,7 +26,7 @@ pub(super) fn heading(section: SettingsSection) -> (&'static str, &'static str) 
         SettingsSection::Terminal => ("Terminal", "The shell and how its output reads."),
         SettingsSection::History => (
             "History and recordings",
-            "What Dawsha keeps on this PC so you can find it again.",
+            on("What Dawsha keeps on this PC so you can find it again.", "What Dawsha keeps on this Mac so you can find it again."),
         ),
         SettingsSection::Agents => ("Agents", "How new sessions start for each agent."),
         SettingsSection::AgentStatus => (
@@ -103,6 +104,17 @@ pub(super) fn matches(query: &str, text: &str) -> bool {
         .all(|word| text.contains(word))
 }
 
+/// The words a Mac shows instead of the ones in [`index`].
+fn mac_index(section: SettingsSection) -> &'static str {
+    match section {
+        SettingsSection::General => on("", "Start hidden in the menu bar Keep the Mac awake"),
+        SettingsSection::Terminal => on("", "login shell zsh"),
+        SettingsSection::Agents => on("", "Models on this Mac"),
+        SettingsSection::Import => on("", "Another Mac"),
+        _ => "",
+    }
+}
+
 /// Whether the section's own name or sentence matches, which shows all of its rows.
 pub(super) fn heading_matches(query: &str, section: SettingsSection) -> bool {
     let (title, lede) = heading(section);
@@ -111,7 +123,8 @@ pub(super) fn heading_matches(query: &str, section: SettingsSection) -> bool {
 
 fn section_matches(query: &str, section: SettingsSection) -> bool {
     let (title, lede) = heading(section);
-    matches(query, &format!("{title} {lede} {}", index(section)))
+    let more = mac_index(section);
+    matches(query, &format!("{title} {lede} {} {more}", index(section)))
 }
 
 /// The sections the query finds, in menu order.

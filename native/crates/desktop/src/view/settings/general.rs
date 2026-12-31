@@ -178,7 +178,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         .icon(icons::MINI_WINDOW),
     );
     closing.push(behaviour::keep_awake(app, look));
-    let snap_hint = "Press the shortcut in any program to put a picture of its window in your message. It is not sent, and it stays on this PC.";
+    let snap_hint = crate::system_words::on("Press the shortcut in any program to put a picture of its window in your message. It is not sent, and it stays on this PC.", "Press the shortcut in any program to put a picture of its window in your message. It is not sent, and it stays on this Mac.");
     closing.push(
         toggle(
             look,

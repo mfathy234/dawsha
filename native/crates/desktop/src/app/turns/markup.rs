@@ -180,6 +180,9 @@ pub(in crate::app) fn key(app: &App, event: &keyboard::Event) -> Option<Msg> {
     match key {
         Key::Named(Named::ArrowLeft | Named::ArrowRight) => Some(msg(MarkupMsg::Cleared)),
         Key::Character(c) if modifiers.control() => match c.to_lowercase().as_str() {
+            "z" if cfg!(target_os = "macos") && modifiers.shift() => {
+                Some(msg(MarkupMsg::Edit(EditorMsg::Redo)))
+            }
             "z" => Some(msg(MarkupMsg::Edit(EditorMsg::Undo))),
             "y" => Some(msg(MarkupMsg::Edit(EditorMsg::Redo))),
             _ => None,

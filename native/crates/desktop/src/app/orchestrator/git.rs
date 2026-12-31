@@ -494,7 +494,11 @@ pub fn model_args(agent: &Agent, more: &crate::settings_more::More) -> Result<Ve
     };
     let Some(id) = agent.model.as_deref().filter(|id| !id.is_empty()) else {
         if maker == Maker::Local {
-            return Err("Choose which model on this PC to use.".into());
+            return Err(crate::system_words::on(
+                "Choose which model on this PC to use.",
+                "Choose which model on this Mac to use.",
+            )
+            .into());
         }
         return Ok(Vec::new());
     };

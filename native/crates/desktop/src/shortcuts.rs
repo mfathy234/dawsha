@@ -84,7 +84,7 @@ fn parse(text: &str, need_modifier: bool) -> Option<KeyBinding> {
         match part.to_ascii_lowercase().as_str() {
             "ctrl" | "control" | "cmd" | "command" | "meta" => ctrl = true,
             "shift" => shift = true,
-            "alt" => alt = true,
+            "alt" | "option" => alt = true,
             _ => return None,
         }
     }
@@ -225,13 +225,13 @@ fn named(named: key::Named) -> Option<&'static str> {
     })
 }
 
-/// The press iced reports. A letter typed on another alphabet counts as its Latin key.
+/// The press iced reports. A letter typed on another alphabet counts as its Latin key. `key` is what the key gives
+/// without modifiers, so Option shortcuts match on a Mac whatever letter Option makes.
 pub fn key_press(key: &Key, physical: key::Physical, modifiers: Modifiers) -> Option<KeyPress> {
     let name = match key.as_ref() {
         Key::Named(value) => named(value)?.to_string(),
         Key::Character(text) if text.is_ascii() => text.to_string(),
-        Key::Character(text) => key
-            .to_latin(physical)
+        Key::Character(text) => crate::input::latin(key, physical)
             .map_or_else(|| text.to_string(), |latin| latin.to_string()),
         Key::Unidentified => return None,
     };
@@ -302,6 +302,10 @@ pub fn record_combo(press: &KeyPress) -> Recorded {
     }
     if press.meta || (!press.ctrl && !press.alt) {
         return Recorded::Invalid("Use Ctrl or Alt with a key.");
+    }
+    let accent = matches!(key_name(press).as_str(), "e" | "i" | "n" | "u" | "`");
+    if cfg!(target_os = "macos") && !press.ctrl && !press.shift && accent {
+        return Recorded::Invalid("macOS types accents with this key. Add Ctrl.");
     }
     match normalize_key(&key_name(press)) {
         Some(key) => Recorded::Binding(KeyBinding {
@@ -433,5 +437,25 @@ pub fn reserved_keys(palette_shortcut: &str) -> Vec<ReservedKey> {
                 vec![bind("Ctrl+V"), bind("Ctrl+Shift+C")],
             ),
         ])
+        .chain(
+            MAC_KEYS
+                .iter()
+                .filter(|_| cfg!(target_os = "macos"))
+                .map(|(title, keys)| reserved(title, keys.iter().map(|key| bind(key)).collect())),
+        )
         .collect()
 }
+
+/// Keys that mean the same in every Mac app, or never reach one.
+const MAC_KEYS: [(&str, &[&str]); 7] = [
+    ("Copy", &["Ctrl+C"]),
+    ("Quit Dawsha", &["Ctrl+Q"]),
+    ("Hide Dawsha or the other apps", &["Ctrl+H", "Ctrl+Alt+H"]),
+    ("Minimize the window", &["Ctrl+M"]),
+    (
+        "Take a screenshot",
+        &["Ctrl+Shift+3", "Ctrl+Shift+4", "Ctrl+Shift+5"],
+    ),
+    ("VoiceOver and accessibility", &["Ctrl+F5", "Ctrl+Alt+F5"]),
+    ("Show or hide the Dock", &["Ctrl+Alt+D"]),
+];

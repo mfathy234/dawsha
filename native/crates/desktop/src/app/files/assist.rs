@@ -633,6 +633,11 @@ pub(super) fn key(
     let control = modifiers.control() && !modifiers.alt();
     let shift = modifiers.shift();
     let plain = !modifiers.control() && !modifiers.alt() && !shift;
+    // macOS changes the keyboard with Control+Space, so Option+Escape asks as well.
+    let option = cfg!(target_os = "macos") && modifiers.alt() && !modifiers.control();
+    if option && !shift && matches!(key, Key::Named(Named::Escape)) {
+        return Some(ask_completion(app, None, true));
+    }
     if control && matches!(key, Key::Named(Named::Space)) {
         return Some(if shift {
             ask_signature(app, true)

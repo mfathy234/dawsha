@@ -285,7 +285,7 @@ pub(super) fn keep_awake<'a>(app: &App, look: &Look) -> Item<'a> {
         Some("Only when plugged in. Background commands count for up to 2 hours. The display can still turn off.".into()),
         on,
         Some(send(MoreMsg::KeepAwake(!on))),
-    ).icon(icons::LAPTOP).also("Keep the PC awake while agents work")
+    ).icon(icons::LAPTOP).also(crate::system_words::on("Keep the PC awake while agents work", "Keep the Mac awake while agents work"))
 }
 
 pub(super) fn relay_in_menu<'a>(app: &App, look: &Look) -> Item<'a> {

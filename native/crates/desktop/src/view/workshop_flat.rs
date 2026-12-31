@@ -393,7 +393,10 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let held = (rooms.as_slice(), projects.as_slice());
     let head = super::workshop::head(app, &look, &rooms, 0);
     let note = app.workshop.no_card.then(|| {
-        let words = "This PC cannot draw the 3D view, so this is the flat one.";
+        let words = crate::system_words::on(
+            "This PC cannot draw the 3D view, so this is the flat one.",
+            "This Mac cannot draw the 3D view, so this is the flat one.",
+        );
         let words = ui::tc(&look, Role::Secondary, Ink::Text2, words).wrapping(Wrapping::Word);
         container(words).padding(Padding::from([0.0, SP2]))
     });

@@ -122,7 +122,7 @@ pub fn maker_name(maker: Maker) -> &'static str {
         Maker::Claude => "Claude",
         Maker::Codex => "Codex",
         Maker::Antigravity => "Antigravity",
-        Maker::Local => "On this PC",
+        Maker::Local => crate::system_words::on("On this PC", "On this Mac"),
     }
 }
 

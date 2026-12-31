@@ -254,6 +254,7 @@ pub fn area<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .on_action(on_action)
         .font(fonts::ui())
         .size(FS2)

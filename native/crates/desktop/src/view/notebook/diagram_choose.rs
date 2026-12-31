@@ -40,7 +40,10 @@ fn preview(app: &App, look: &Look, start: Start) -> Element<'static, Msg> {
 
 /// Where the diagram will go, in words.
 fn line(app: &App, goal: &Goal) -> String {
-    let kept = "Made on this PC, kept with the note.";
+    let kept = crate::system_words::on(
+        "Made on this PC, kept with the note.",
+        "Made on this Mac, kept with the note.",
+    );
     match goal {
         Goal::Into(id) => {
             let title = notebook::find(app, id).map_or("", |item| item.text.as_str());

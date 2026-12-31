@@ -78,7 +78,11 @@ fn cell_entries(app: &App, row: usize, column: usize) -> Vec<Entry> {
         };
         entries.extend([
             item("Edit cell", "F2", grid(GridMsg::Edit(row, column))),
-            item("Set NULL", "Delete", grid(GridMsg::SetNull)),
+            item(
+                "Set NULL",
+                crate::system_words::on("Delete", "Ctrl+Delete"),
+                grid(GridMsg::SetNull),
+            ),
             delete,
             Entry::Rule,
         ]);

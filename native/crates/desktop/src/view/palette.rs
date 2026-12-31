@@ -276,7 +276,7 @@ fn foot<'a>(look: &Look, recordings: bool) -> Element<'a, Msg> {
             look,
             Role::Secondary,
             Ink::Text3,
-            "Searched on this PC only",
+            crate::system_words::on("Searched on this PC only", "Searched on this Mac only"),
         ))
         .height(Length::Fixed(FOOT_HEIGHT - 1.0))
         .width(Length::Fill)

@@ -434,7 +434,10 @@ fn font_preview<'a>(app: &App, look: &Look) -> Item<'a> {
                 Role::Mono,
                 code_font,
                 size,
-                "PS C:\\demo-project> cargo test -q"
+                crate::system_words::on(
+                    "PS C:\\demo-project> cargo test -q",
+                    "demo-project % cargo test -q"
+                )
             ),
             ui::sample(look, Role::Mono, code_font, size, "running 412 tests"),
             ui::sample(

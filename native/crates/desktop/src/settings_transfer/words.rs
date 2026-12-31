@@ -115,7 +115,10 @@ fn setting_label(key: &str) -> &str {
         "appearance" => "Appearance",
         "hiddenPages" => "Pages hidden from the bar",
         "showRecap" => "Session recap",
-        "keepAwake" => "Keep the PC awake while agents work",
+        "keepAwake" => crate::system_words::on(
+            "Keep the PC awake while agents work",
+            "Keep the Mac awake while agents work",
+        ),
         "liveActivityMotion" => "Live activity motion",
         "reduceMotion" => "Reduce motion",
         "shellDrawerHeight" => "Shell drawer height",

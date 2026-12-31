@@ -6,7 +6,7 @@ use dawsha_agents::scan::Agent;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_sessions::{Project, ResumeQuery, ResumeSession, SessionHomes};
-use iced::keyboard::{self, key::Named, Key};
+use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::Task;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -318,7 +318,7 @@ pub(super) fn load_details(app: &mut App) -> Task<Msg> {
 }
 
 /// The keys that act on closed sessions, and the keys their field and questions take.
-fn closed_key(app: &mut App, key: &Key) -> Option<Task<Msg>> {
+fn closed_key(app: &mut App, key: &Key, modifiers: Modifiers) -> Option<Task<Msg>> {
     let escape = matches!(key, Key::Named(Named::Escape));
     let ui = &mut app.resume_ui.closed;
     if ui.ask.is_some() || ui.menu.is_some() {
@@ -342,7 +342,11 @@ fn closed_key(app: &mut App, key: &Key) -> Option<Task<Msg>> {
     let message = match named {
         Named::F2 => ClosedMsg::Rename(entry),
         Named::ContextMenu => ClosedMsg::Menu(entry),
-        Named::Delete if app.resume_query.is_empty() => ClosedMsg::Ask(Ask::Remove(entry)),
+        _ if app.resume_query.is_empty()
+            && (*named == Named::Delete || crate::input::command_delete(key, modifiers)) =>
+        {
+            ClosedMsg::Ask(Ask::Remove(entry))
+        }
         _ => return None,
     };
     Some(super::resume_closed::update(app, message))
@@ -374,7 +378,7 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     if tab_key {
         return Some(update(app, PickerMsg::New));
     }
-    if let Some(task) = closed_key(app, key) {
+    if let Some(task) = closed_key(app, key, *modifiers) {
         return Some(task);
     }
     let Key::Named(named) = key else {

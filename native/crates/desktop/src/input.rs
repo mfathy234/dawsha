@@ -1,10 +1,13 @@
 //! Converts window keyboard events into terminal bytes.
 
 use dawsha_terminal::keys::{encode_key, Key, Mods};
-use iced::keyboard::{key::Named, Event, Key as IcedKey, Location, Modifiers};
+use iced::keyboard::key::{Code, Named, Physical};
+use iced::keyboard::{Event, Key as IcedKey, Location, Modifiers};
+use iced::widget::text_editor::{Binding, Content, KeyPress, Motion, Status};
 
 /// The event as the person meant it. With Num Lock on, the window library names a numpad digit after the key's
-/// other half (1 is End, 0 is Insert) and keeps the digit itself only in `modified_key`.
+/// other half (1 is End, 0 is Insert) and keeps the digit itself only in `modified_key`. On a Mac a letter of another
+/// alphabet pressed with Command or Control is its Latin key, as in every Mac app.
 pub fn meant(event: Event) -> Event {
     match event {
         Event::KeyPressed {
@@ -24,7 +27,96 @@ pub fn meant(event: Event) -> Event {
             text,
             repeat,
         },
+        Event::KeyPressed {
+            key,
+            modified_key,
+            physical_key,
+            location,
+            modifiers,
+            text,
+            repeat,
+        } if cfg!(target_os = "macos") && modifiers.control() => Event::KeyPressed {
+            key: latin(&key, physical_key)
+                .map_or(key, |latin| IcedKey::Character(latin.to_string().into())),
+            modified_key,
+            physical_key,
+            location,
+            modifiers,
+            text,
+            repeat,
+        },
         other => other,
+    }
+}
+
+/// The Latin character of a key on any alphabet; on a Mac its punctuation too.
+pub fn latin(key: &IcedKey, physical: Physical) -> Option<char> {
+    let known = key.to_latin(physical);
+    if known.is_some() || !cfg!(target_os = "macos") || !matches!(key, IcedKey::Character(_)) {
+        return known;
+    }
+    let Physical::Code(code) = physical else {
+        return None;
+    };
+    Some(match code {
+        Code::Comma => ',',
+        Code::Period => '.',
+        Code::Slash => '/',
+        Code::Semicolon => ';',
+        Code::Quote => '\'',
+        Code::Backquote => '`',
+        Code::Minus => '-',
+        Code::Equal => '=',
+        Code::BracketLeft => '[',
+        Code::BracketRight => ']',
+        Code::Backslash => '\\',
+        _ => return None,
+    })
+}
+
+/// Command with the delete key, which stands for Delete on a chosen row as in Finder. Mac laptops have no Delete key.
+pub fn command_delete(key: &IcedKey, modifiers: Modifiers) -> bool {
+    matches!(key, IcedKey::Named(Named::Backspace))
+        && modifiers.macos_command()
+        && !modifiers.alt()
+        && !modifiers.shift()
+}
+
+/// What a press does in a text box. The library leaves out some keys every Mac text has: Option and Command with the
+/// delete keys, and Command with the up and down arrows.
+pub fn text_key<M>(content: &Content, press: KeyPress) -> Option<Binding<M>> {
+    mac_text_key(content, &press).or_else(|| Binding::from_key_press(press))
+}
+
+fn mac_text_key<M>(content: &Content, press: &KeyPress) -> Option<Binding<M>> {
+    if !cfg!(target_os = "macos") || !matches!(press.status, Status::Focused { .. }) {
+        return None;
+    }
+    let (command, option) = (press.modifiers.logo(), press.modifiers.alt());
+    let IcedKey::Named(named) = press.key else {
+        return None;
+    };
+    let edge = match named {
+        Named::ArrowUp => Motion::DocumentStart,
+        Named::ArrowDown => Motion::DocumentEnd,
+        Named::Backspace if command => Motion::Home,
+        Named::Backspace => Motion::WordLeft,
+        Named::Delete if command => Motion::End,
+        Named::Delete => Motion::WordRight,
+        _ => return None,
+    };
+    let removes = match named {
+        Named::Backspace => Some(Binding::Backspace),
+        Named::Delete => Some(Binding::Delete),
+        _ => None,
+    };
+    match removes {
+        Some(remove) if (command || option) && content.selection().is_none() => {
+            Some(Binding::Sequence(vec![Binding::Select(edge), remove]))
+        }
+        None if command && press.modifiers.shift() => Some(Binding::Select(edge)),
+        None if command => Some(Binding::Move(edge)),
+        _ => None,
     }
 }
 
