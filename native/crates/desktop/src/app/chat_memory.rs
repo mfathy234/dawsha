@@ -83,6 +83,9 @@ pub(super) fn hydrate(app: &mut App, session: SessionId) -> Task<Msg> {
     let Some((conversation, _)) = identity(app, session) else {
         return Task::none();
     };
+    if let Err(error) = super::chat_park::migrate_waiting(app, session, &conversation) {
+        app.chat.error = Some(error);
+    }
     let Some(saved) = app.chat.memory.saved.clone() else {
         return Task::none();
     };

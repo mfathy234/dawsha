@@ -165,6 +165,10 @@ pub enum SettingsMsg {
     UpdateChannel(crate::update_check::Channel),
     /// Put `dawsha-native` on PATH, or take it off.
     CliOnPath(bool),
+    /// Whether the global window-picture shortcut is on.
+    SnapWindow(bool),
+    /// The global window-picture shortcut text.
+    SnapWindowKey(String),
     /// Warm greys or the theme's own.
     WarmTone(bool),
     /// A Lantern colour or its glass switch.
@@ -264,6 +268,14 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
             }
             Err(error) => app.settings_screen.error = Some(error),
         },
+        SettingsMsg::SnapWindow(on) => {
+            app.settings_screen.error = None;
+            super::change_settings(app, |s| s.snap_window = on)
+        }
+        SettingsMsg::SnapWindowKey(key) => {
+            app.settings_screen.error = None;
+            super::change_settings(app, |s| s.snap_window_key = key);
+        }
         SettingsMsg::WarmTone(on) => super::change_settings(app, |s| s.warm_tone = on),
         SettingsMsg::Lantern(change) => super::change_settings(app, |s| {
             let member = crate::theme::lantern::Member::of(s.theme);

@@ -193,6 +193,16 @@ pub struct ChatState {
     pub handover_file: Option<PathBuf>,
     /// Validated image attachments for the next message.
     pub attachments: Vec<ChatAttachment>,
+    /// Quoted replies and comments kept with each session's draft.
+    pub quotes: HashMap<SessionId, crate::quotes::QuoteList>,
+    /// Drafts parked before this session has a conversation id.
+    pub parked_waiting: HashMap<SessionId, Vec<crate::parked::ParkedMessage>>,
+    /// Whether the parked list is open above the message box.
+    pub parked_open: bool,
+    /// The parked message awaiting removal confirmation.
+    pub parked_remove: Option<String>,
+    /// A quote comment field has the keyboard focus.
+    pub quote_comment_focused: bool,
     /// Pictures captured for a session while another session had the composer.
     pub snap_attachments: HashMap<SessionId, Vec<ChatAttachment>>,
     /// The image shown in the large view, if one is open.

@@ -14,17 +14,49 @@ use std::collections::HashSet;
 pub(super) fn update(app: &mut App, message: SelectMsg) -> Task<Msg> {
     let select = &mut app.chat.view.select;
     match message {
-        SelectMsg::Press { from, to, shift } => {
+        SelectMsg::Press {
+            from,
+            to,
+            shift,
+            at,
+        } => {
             select.press(from, to, shift);
+            select.at = Some(at);
             // Focusing an id no widget has takes the caret out of the message box.
             return operation::focus(Id::new("chat-thread-selection"));
         }
-        SelectMsg::Drag(to) => select.drag(to),
-        SelectMsg::Outside => select.clear(),
+        SelectMsg::Drag { to, at } => {
+            select.drag(to);
+            select.at = Some(at);
+        }
+        SelectMsg::Outside => {
+            select.clear();
+            select.at = None;
+        }
         SelectMsg::Menu(at) => select.menu = select.range().map(|_| at),
         SelectMsg::Copy => {
             select.menu = None;
             return copy(app);
+        }
+        SelectMsg::Quote => {
+            select.menu = None;
+            let quote = selected_text(app);
+            if !quote.trim().is_empty() {
+                if let Some(session) = app.chat.active_session() {
+                    let quotes = app
+                        .chat
+                        .quotes
+                        .entry(session)
+                        .or_insert_with(|| crate::quotes::QuoteList::new(session));
+                    quotes.add(quote);
+                    app.chat.quote_comment_focused = true;
+                    let index = quotes.items.len().saturating_sub(1);
+                    return operation::focus(Id::new(format!(
+                        "chat-quote-comment-{}-{index}",
+                        session.0
+                    )));
+                }
+            }
         }
         SelectMsg::Keep => {
             select.menu = None;

@@ -145,6 +145,46 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         .icon(icons::MINI_WINDOW),
     );
     closing.push(behaviour::keep_awake(app, look));
+    let snap_hint = "Press the shortcut in any program to put a picture of its window in your message. It is not sent, and it stays on this PC.";
+    closing.push(
+        toggle(
+            look,
+            "Snap a window",
+            Some(snap_hint.into()),
+            s.snap_window,
+            Some(send(SettingsMsg::SnapWindow(!s.snap_window))),
+        )
+        .icon(icons::WINDOW),
+    );
+    if s.snap_window {
+        let field = ui::field(
+            look,
+            crate::snap::DEFAULT_SHORTCUT,
+            s.snap_window_key.clone(),
+        )
+        .on_input(|key| send(SettingsMsg::SnapWindowKey(key)));
+        closing.push(line(
+            look,
+            "Shortcut",
+            Some("Use Ctrl, Alt or Win with one key.".into()),
+            field,
+            Keys::default(),
+        ));
+        if app
+            .settings_screen
+            .error
+            .as_deref()
+            .is_some_and(|error| error == "Another program uses this shortcut. Choose another one.")
+        {
+            closing.push(line(
+                look,
+                "Shortcut status",
+                Some("Another program uses this shortcut. Choose another one.".into()),
+                ui::empty_line(look, "Choose another shortcut."),
+                Keys::default(),
+            ));
+        }
+    }
     let all = s.show_all_ports;
     vec![
         Block::Group("Startup & background", "", closing),

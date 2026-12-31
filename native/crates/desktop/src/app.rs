@@ -32,6 +32,7 @@ mod chat_box;
 mod chat_dock;
 pub(crate) mod chat_memory;
 mod chat_panes;
+pub(crate) mod chat_park;
 mod chat_queue;
 pub(crate) mod chat_reader;
 pub mod chat_select;
@@ -1355,6 +1356,8 @@ pub enum Msg {
     SnapWindow,
     /// A window picture was captured for the active message box.
     SnapCaptured(SessionId, bool, Result<std::path::PathBuf, String>),
+    /// A captured chat picture passed the normal image checks.
+    SnapChatImagePicked(SessionId, Result<crate::chat::ChatAttachment, String>),
     /// Windows could not register the saved window-picture shortcut.
     SnapShortcutError(String),
     /// Marks the next agent in the open New session menu, so Enter starts it.
@@ -4688,6 +4691,12 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.panel.accounts.editing_id = None;
                 return Task::none();
             }
+            if app.chat.quote_comment_focused && is_escape(&event) {
+                app.chat.quote_comment_focused = false;
+                if let Some(session) = app.chat.active_session() {
+                    return iced::widget::operation::focus(composer_id(session));
+                }
+            }
             return key(app, &event);
         }
         Msg::ImeCommit(text) => return keys::send_input(app, text.into_bytes()),
@@ -4705,8 +4714,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 paste::target(app).map(|session| (session, false))
             };
             let Some((session, chat)) = target else {
-                app.status = "Choose a message box before taking a window picture.".into();
-                return Task::none();
+                app.status = "Open a session first.".into();
+                return chat::snap_notice(app, "Open a session first.".into(), None);
             };
             return crate::work::perform(
                 async { crate::snap::capture_to_paste() },
@@ -4722,14 +4731,40 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             {
                 app.status = "The session for that picture is no longer here.".into()
             }
-            Ok(path) if chat => self::chat::snap_captured(app, session, path),
-            Ok(path) if !chat => paste::image_saved(app, session, Ok(Some(path))),
+            Ok(path) if chat => return self::chat::snap_captured(app, session, path),
+            Ok(path) if !chat => {
+                let name = app
+                    .panes
+                    .iter()
+                    .find(|pane| pane.snapshot.session == session)
+                    .map_or_else(|| "session".to_owned(), |pane| pane.name.clone());
+                app.status = format!("Picture added to {name}");
+                return Task::batch([
+                    paste::image_saved(app, session, Ok(Some(path))),
+                    chat::snap_notice(app, app.status.clone(), Some(session)),
+                ]);
+            }
             Ok(_) => {
                 app.status = "The active message box changed before the picture was ready.".into()
             }
-            Err(error) => app.status = error,
+            Err(error) => {
+                let message = if error == "This window does not allow capture." {
+                    "This window does not allow pictures.".to_owned()
+                } else {
+                    error
+                };
+                app.status.clone_from(&message);
+                return self::chat::snap_notice(app, message, Some(session));
+            }
         },
-        Msg::SnapShortcutError(error) => app.status = error,
+        Msg::SnapShortcutError(error) => {
+            app.status = error;
+            app.settings_screen.error =
+                Some("Another program uses this shortcut. Choose another one.".into());
+        }
+        Msg::SnapChatImagePicked(session, result) => {
+            return self::chat::snap_image_picked(app, session, result);
+        }
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
             if visible && !app.window_visible {

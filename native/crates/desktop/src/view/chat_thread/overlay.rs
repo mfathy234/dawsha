@@ -87,6 +87,12 @@ pub(super) fn copy_menu<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg
         Some("Ctrl+C".into()),
         copy,
     )];
+    entries.push((
+        ui::icons::READING,
+        "Quote".to_string(),
+        None,
+        crate::app::chat_select::msg(SelectMsg::Quote),
+    ));
     if keeps_facts(app) {
         let keep = crate::app::chat_select::msg(SelectMsg::Keep);
         entries.push((ui::icons::READING, "Keep as knowledge".into(), None, keep));
@@ -95,6 +101,32 @@ pub(super) fn copy_menu<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg
     Some(
         container(card)
             .padding(iced::Padding::ZERO.top(at.y).left(at.x))
+            .into(),
+    )
+}
+
+/// Copy and Quote beside the pointer at the end of a selected passage.
+pub(super) fn selection_bar<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
+    let select = &app.chat.view.select;
+    let at = select
+        .at
+        .filter(|_| select.range().is_some() && select.menu.is_none())?;
+    let (width, _) = super::super::chat::pane_size(app)?;
+    let bar_width = 144.0;
+    let left = at.x.min((width - bar_width).max(0.0)).max(0.0);
+    let top = at.y + ui::tokens::H_MD;
+    let bar = row![
+        ui::btn(look, ui::Kind::Ghost, "Quote")
+            .size(ui::Size::Sm)
+            .on_press(crate::app::chat_select::msg(SelectMsg::Quote)),
+        ui::btn(look, ui::Kind::Ghost, "Copy")
+            .size(ui::Size::Sm)
+            .on_press(crate::app::chat_select::msg(SelectMsg::Copy)),
+    ]
+    .spacing(ui::tokens::SP1);
+    Some(
+        container(bar)
+            .padding(iced::Padding::ZERO.top(top).left(left))
             .into(),
     )
 }

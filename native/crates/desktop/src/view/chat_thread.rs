@@ -134,6 +134,8 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     }
     if let Some(menu) = overlay::copy_menu(app, &look) {
         layers = layers.push(menu);
+    } else if let Some(bar) = overlay::selection_bar(app, &look) {
+        layers = layers.push(bar);
     }
     if let Some(bar) = overlay::find_bar(app, &look) {
         layers = layers.push(bar);
