@@ -6,6 +6,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Added
 
+- **The Workshop** shows the model each agent and helper runs on.
 - **Ask which account** a new Claude session uses, in Settings > Accounts > New sessions. Starting one from the New session menu, the sidebar or a project then shows your accounts first. It is off until you choose it, and it is there once you have more than one account.
 - The **New session menu** says which account Claude Code starts on, once you have more than one.
 

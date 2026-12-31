@@ -172,6 +172,28 @@ fn tasks(worker: &Worker) -> Option<(String, f32)> {
     ))
 }
 
+fn name_plate(worker: &Worker) -> String {
+    let mut words = fit_width(&worker.name, NAME, Role::Secondary, None);
+    if let Some(model) = worker.model.as_deref() {
+        words.push_str(" · ");
+        words.push_str(model);
+    }
+    if let Some(team) = worker.team() {
+        words.push_str(" · ");
+        words.push_str(&team);
+    }
+    words
+}
+
+fn helper_plate(helper: &super::facts::Helper) -> String {
+    let mut words = fit_width(&helper.name, NAME, Role::Secondary, None);
+    if let Some(model) = helper.model.as_deref() {
+        words.push_str(" · ");
+        words.push_str(model);
+    }
+    words
+}
+
 fn of_worker(
     lens: &Lens<'_>,
     plan: &Plan,
@@ -202,9 +224,7 @@ fn of_worker(
         let mut name = label(&worker.name, Role::Secondary, Color::WHITE, DARK, at);
         name.who = Some(Who::lead(worker.id));
         name.key = (worker.id, 1);
-        if let Some(team) = worker.team() {
-            name.words = format!("{} \u{b7} {team}", name.words);
-        }
+        name.words = name_plate(worker);
         name
     }));
     let head = lens.place([man.walk.x, high, man.walk.z]);
@@ -235,6 +255,23 @@ fn of_worker(
         }));
     }
     labels
+}
+
+/// The name and the model of a helper, over its own head for whoever stands near it.
+fn of_helper(lens: &Lens<'_>, rooms: &[Room], who: Who, (x, z): (f32, f32)) -> Option<Label> {
+    let key = who.helper?;
+    let far = lens.inside.map(|(px, pz)| (px - x).hypot(pz - z))?;
+    let mut all = rooms.iter().flat_map(|room| &room.desks);
+    let lead = all.find(|worker| worker.id == who.session)?;
+    let helper = lead.helpers.iter().find(|helper| helper.key == key)?;
+    let at = lens
+        .place([x, 21.0 + lens.tall, z])
+        .filter(|_| (TOO_NEAR..NAMED).contains(&far))?;
+    Some(Label {
+        words: helper_plate(helper),
+        key: (key, 5),
+        ..label("", Role::Secondary, Color::WHITE, DARK, at)
+    })
 }
 
 /// How far the tasks of the one on the step are, right over the head.
@@ -320,6 +357,7 @@ pub fn labels(
     }
     for (who, [x, _, z]) in crew.everybody(rooms, plan) {
         let cry = crew.cry(who).filter(|_| who.helper.is_some());
+        labels.extend(of_helper(lens, rooms, who, (x, z)).filter(|_| turn.is_none()));
         let place = cry.and_then(|words| Some((words, lens.place([x, 17.0 + lens.tall, z])?)));
         labels.extend(place.map(|(words, at)| Label {
             key: (who.helper.unwrap_or(who.session), 4),
@@ -617,6 +655,27 @@ pub fn aim(renderer: &mut Renderer, area: Rectangle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_plate_shows_a_known_model_and_omits_an_unknown_one() {
+        let mut worker = Worker {
+            id: 1,
+            name: "Checkout bug".into(),
+            model: None,
+            kind: crate::pane::Kind::Claude,
+            state: State::Working,
+            limited: false,
+            done: 0,
+            total: 0,
+            notes: 0,
+            kept: false,
+            helpers: Vec::new(),
+        };
+        worker.model = Some("Opus 5.6".into());
+        assert_eq!(name_plate(&worker), "Checkout bug · Opus 5.6");
+        worker.model = None;
+        assert_eq!(name_plate(&worker), "Checkout bug");
+    }
 
     #[test]
     fn plates_of_two_sessions_with_one_name_come_to_rest() {
