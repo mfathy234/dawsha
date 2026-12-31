@@ -86,10 +86,9 @@ pub(super) fn update(app: &mut App, message: SideChatMsg) -> Task<Msg> {
         }
         SideChatMsg::Send(session) => return ask(app, session, None),
         SideChatMsg::Retry(session, turn) => return ask(app, session, Some(turn)),
-        SideChatMsg::Add(_, _)
-        | SideChatMsg::Copy(_, _)
-        | SideChatMsg::Drag(_, _)
-        | SideChatMsg::DragEnd(_) => {}
+        SideChatMsg::Add(session, index) => add_answer(app, session, index),
+        SideChatMsg::Copy(session, index) => return copy_answer(app, session, index),
+        SideChatMsg::Drag(_, _) | SideChatMsg::DragEnd(_) => {}
         SideChatMsg::Stop(session) => {
             if let Some(side) = app.side_chats.open.get(&session) {
                 side.cancel
@@ -110,6 +109,38 @@ pub(super) fn update(app: &mut App, message: SideChatMsg) -> Task<Msg> {
         }
     }
     Task::none()
+}
+
+fn answer_at(app: &App, session: SessionId, index: usize) -> Option<String> {
+    app.side_chats
+        .open
+        .get(&session)?
+        .turns
+        .get(index)?
+        .answer
+        .as_ref()?
+        .as_ref()
+        .ok()
+        .cloned()
+}
+
+fn copy_answer(app: &App, session: SessionId, index: usize) -> Task<Msg> {
+    answer_at(app, session, index).map_or_else(Task::none, iced::clipboard::write)
+}
+
+fn add_answer(app: &mut App, session: SessionId, index: usize) {
+    let Some(answer) = answer_at(app, session, index) else {
+        return;
+    };
+    if app.chat.active_session() == Some(session) {
+        let existing = app.chat.draft.trim();
+        let text = if existing.is_empty() {
+            answer
+        } else {
+            format!("{existing}\n\n{answer}")
+        };
+        app.chat.set_draft(&text);
+    }
 }
 
 fn ask(app: &mut App, session: SessionId, retry: Option<usize>) -> Task<Msg> {

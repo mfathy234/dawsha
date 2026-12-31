@@ -9,7 +9,7 @@ use iced::{Element, Length};
 pub(super) fn panel<'a>(app: &'a App, session: SessionId, look: &Look) -> Option<Element<'a, Msg>> {
     let side = app.side_chats.open.get(&session)?;
     let mut turns = column![].spacing(ui::tokens::SP2);
-    for turn in &side.turns {
+    for (index, turn) in side.turns.iter().enumerate() {
         turns = turns.push(
             container(ui::t(look, Role::Body, turn.question.clone())).padding(ui::tokens::SP2),
         );
@@ -18,6 +18,17 @@ pub(super) fn panel<'a>(app: &'a App, session: SessionId, look: &Look) -> Option
                 Ok(text) => ui::t(look, Role::Body, text.clone()).into(),
                 Err(reason) => ui::t(look, Role::Secondary, reason.clone()).into(),
             });
+            if answer.is_ok() {
+                turns = turns.push(
+                    row![
+                        ui::btn(look, Kind::Ghost, "Add to the session")
+                            .on_press(Msg::SideChat(SideChatMsg::Add(session, index))),
+                        ui::btn(look, Kind::Ghost, "Copy")
+                            .on_press(Msg::SideChat(SideChatMsg::Copy(session, index)))
+                    ]
+                    .spacing(ui::tokens::SP1),
+                );
+            }
         } else {
             turns = turns.push(ui::t(look, Role::Secondary, "Working…"));
         }
