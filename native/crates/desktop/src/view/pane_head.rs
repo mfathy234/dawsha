@@ -156,6 +156,16 @@ pub(super) fn pane_header<'a>(
     if let Some((chip, width)) = clash::chip(app, pane, &look, rect.width) {
         add(chip, width, &mut used);
     }
+    if let Some((record, slot)) = crate::app::race::of(app, pane.snapshot.session) {
+        let words = format!("{} of {}", slot + 1, record.entries.len());
+        let button = ui::btn(&look, ui::Kind::Ghost, words.clone())
+            .size(crate::ui::Size::Sm)
+            .on_press(Msg::Race(crate::app::race::RaceMsg::Compare(
+                record.id.clone(),
+            )));
+        let button = ui::tip_on(&look, button, record.task.clone());
+        add(button, chip_width(&words), &mut used);
+    }
     if fit.pull_request {
         if let Some((words, chip)) = pr_watch::header_chip(app, pane, &look) {
             add(chip, chip_width(&words) + CHIP_ICON, &mut used);
