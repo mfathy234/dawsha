@@ -71,12 +71,14 @@ pub(super) fn update(app: &mut App, message: SideChatMsg) -> Task<Msg> {
                 .any(|pane| pane.snapshot.session == session)
             {
                 app.side_chats.open.entry(session).or_insert_with(Side::new);
+                super::panes::resize_all(app);
             }
         }
         SideChatMsg::Close(session) => {
             if let Some(side) = app.side_chats.open.remove(&session) {
                 side.cancel
                     .store(true, std::sync::atomic::Ordering::Relaxed);
+                super::panes::resize_all(app);
             }
         }
         SideChatMsg::Edit(session, action) => {
