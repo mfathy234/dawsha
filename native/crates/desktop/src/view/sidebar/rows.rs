@@ -69,10 +69,12 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
         Row::Pinned(s) => session(app, look, data, at, *s, Listing::Pinned),
         Row::SnoozedHead(count) => care_rows::snoozed_head(app, look, *count),
         Row::FinishedHead { id, count } => {
-            let selected = app.sidebar.filter.trim().is_empty()
-                && !app.settings.sidebar.finished_open.contains(id)
+            let selected = !app
+                .settings
+                .sidebar
+                .finished_is_open(id, !app.sidebar.filter.trim().is_empty())
                 && data.finished.iter().any(|session| {
-                    session.project == *id
+                    session.project == id.as_str()
                         && app
                             .panes
                             .get(app.focused)

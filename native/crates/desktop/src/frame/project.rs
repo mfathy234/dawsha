@@ -107,6 +107,11 @@ pub struct SidebarPrefs {
 }
 
 impl SidebarPrefs {
+    /// Whether a project's Finished group is open, including while finding text.
+    pub fn finished_is_open(&self, id: &str, filtering: bool) -> bool {
+        filtering || self.finished_open.iter().any(|open| open == id)
+    }
+
     /// Reads the sidebar's keys. A file written before projects were kept lists its folders as
     /// projects.
     pub fn parse(

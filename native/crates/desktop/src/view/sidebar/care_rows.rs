@@ -122,8 +122,10 @@ pub(super) fn finished_head<'a>(
     count: usize,
     selected: bool,
 ) -> Element<'a, Msg> {
-    let open = !app.settings.sidebar.finished_open.contains(&id.to_string())
-        || !app.sidebar.filter.trim().is_empty();
+    let open = app
+        .settings
+        .sidebar
+        .finished_is_open(id, !app.sidebar.filter.trim().is_empty());
     let hover = Hover::Finished(id.to_string());
     let face = row![
         ui::icon_ink(
