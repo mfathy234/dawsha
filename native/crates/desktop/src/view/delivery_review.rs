@@ -254,10 +254,14 @@ fn body<'a>(
             FILES_WIDTH
         },
     );
-    let left = match super::delivery_guide::write_action(&page.state.guide, view, &look) {
-        Some(action) => column![action, left_files].spacing(ui::tokens::SP2).into(),
-        None => left_files,
-    };
+    let mut left_column = column![].spacing(ui::tokens::SP2);
+    if let Some(action) = super::delivery_guide::write_action(&page.state.guide, view, &look) {
+        left_column = left_column.push(action);
+    }
+    if let Some(status) = super::delivery_guide::status(&page.state.guide, &look) {
+        left_column = left_column.push(status);
+    }
+    let left = left_column.push(left_files);
     row![left, ui::seam_v(&look), right.width(Length::Fill),]
         .height(Length::Fill)
         .into()

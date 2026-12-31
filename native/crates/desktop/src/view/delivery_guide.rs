@@ -5,7 +5,7 @@ use crate::app::Msg;
 use crate::delivery_detail::DetailView;
 use crate::delivery_ui::DeliveryMsg;
 use crate::pane::Kind as Agent;
-use crate::ui::{self, Kind, Look, Role};
+use crate::ui::{self, Ink, Kind, Look, Role};
 use iced::widget::{column, container, row};
 use iced::{Element, Length, Padding};
 
@@ -19,7 +19,11 @@ pub(super) fn write_action<'a>(
     view: &'a DetailView,
     look: &Look,
 ) -> Option<Element<'a, Msg>> {
-    if view.files.len() < 3 || state.saved.is_some() {
+    if view.files.len() < 3
+        || state.saved.is_some()
+        || state.writing.is_some()
+        || state.failed.is_some()
+    {
         return None;
     }
     let button = ui::btn(look, Kind::Default, "Write a guide").on_press(act(GuideMsg::OpenPick));
@@ -53,4 +57,30 @@ pub(super) fn write_action<'a>(
         menu,
         act(GuideMsg::ClosePick),
     ))
+}
+
+/// A writing or failed state above the file list.
+pub(super) fn status<'a>(state: &GuideState, look: &Look) -> Option<Element<'a, Msg>> {
+    if state.writing.is_some() {
+        return Some(
+            row![
+                ui::spinner::spinner(look),
+                ui::line(look, Role::Secondary, Ink::Text3, "Writing the guide..."),
+                ui::btn(look, Kind::Ghost, "Cancel").on_press(act(GuideMsg::Cancel)),
+            ]
+            .spacing(ui::tokens::SP2)
+            .align_y(iced::Alignment::Center)
+            .into(),
+        );
+    }
+    state.failed.as_ref().map(|reason| {
+        row![
+            ui::t(look, Role::Body, reason.clone()).width(Length::Fill),
+            ui::btn(look, Kind::Ghost, "Try again").on_press(act(GuideMsg::OpenPick)),
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center)
+        .wrap()
+        .into()
+    })
 }
