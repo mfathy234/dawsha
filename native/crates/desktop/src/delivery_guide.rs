@@ -4,6 +4,9 @@ use crate::delivery_detail::DetailView;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+mod ask;
+pub use ask::prompt;
+
 const STEPS_MAX: usize = 12;
 const TITLE_MAX: usize = 120;
 const SENTENCE_MAX: usize = 500;
