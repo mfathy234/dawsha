@@ -22,6 +22,8 @@ pub mod sound;
 pub mod taskbar;
 #[cfg(unix)]
 mod unix_processes;
+#[cfg(all(target_os = "macos", feature = "webview"))]
+pub mod webkit;
 #[cfg(all(windows, feature = "webview"))]
 pub mod webview;
 

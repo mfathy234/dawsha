@@ -1606,10 +1606,15 @@ version = "2.2.0"
 dependencies = [
  "base64 0.22.1",
  "dawsha-winsafe",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
  "regex",
  "serde_json",
  "tokio",
  "url",
+ "winit",
  "wry",
 ]
 
@@ -2105,6 +2110,8 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "objc2-user-notifications 0.3.2",
+ "objc2-web-kit",
+ "raw-window-handle",
  "webview2-com",
  "windows 0.61.3",
  "windows-core 0.62.2",

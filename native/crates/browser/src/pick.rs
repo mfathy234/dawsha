@@ -4,6 +4,12 @@ use serde_json::Value;
 
 const INVALID: &str = "That element could not be described. Pick it again.";
 
+pub(crate) const PICK_FAILED: &str =
+    "Could not pick that element. Try again after the page has loaded.";
+pub(crate) const OUTSIDE: &str =
+    "That element is outside the visible page. Scroll to it and try again.";
+pub(crate) const NOTHING_THERE: &str = "The page has nothing to capture yet.";
+
 /// A rectangle in the page's CSS pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageBounds {

@@ -57,6 +57,7 @@ cat > "$app/Contents/Info.plist" <<EOF
 <key>NSHighResolutionCapable</key><true/>
 <key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 EOF
 plutil -lint "$app/Contents/Info.plist"

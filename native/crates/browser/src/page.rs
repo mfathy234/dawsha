@@ -1,18 +1,18 @@
 //! What runs over the DevTools protocol: the picker in a world of its own, pictures of the page, and the console.
 //! The answers come back to our own calls, never through anything the page can write to.
 
-use crate::windows::publish;
+use crate::pick::{NOTHING_THERE, OUTSIDE, PICK_FAILED};
+use crate::publish;
+use crate::text::allowed;
 use crate::{clip_element, read_picked_element, BrowserEvent, PaneId, Picked, PickedElement};
 use base64::Engine;
 use dawsha_winsafe::webview::{call_devtools, on_devtools_event, ICoreWebView2};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 const PICKER: &str = include_str!("picker.js");
-const PICK_FAILED: &str = "Could not pick that element. Try again after the page has loaded.";
-const EVENTS_PER_SECOND: u32 = 20;
 
 /// The pick in progress: its generation, and the world its script waits in.
 #[derive(Default)]
@@ -136,9 +136,7 @@ fn picture(job: Job, element: PickedElement) {
         let size = |key: &str| view[key].as_f64().unwrap_or(0.0);
         let Some(clip) = clip_element(element.bounds, size("clientWidth"), size("clientHeight"))
         else {
-            return job.end(Err(
-                "That element is outside the visible page. Scroll to it and try again.".to_string(),
-            ));
+            return job.end(Err(OUTSIDE.to_string()));
         };
         // The clip is measured from the top of the document, the element from the top of the view.
         let params = json!({ "format": "png", "clip": {
@@ -161,7 +159,7 @@ fn png(answer: &Value) -> Result<Vec<u8>, String> {
         .as_str()
         .and_then(|data| base64::engine::general_purpose::STANDARD.decode(data).ok())
         .filter(|bytes| !bytes.is_empty())
-        .ok_or_else(|| "The page has nothing to capture yet.".to_string())
+        .ok_or_else(|| NOTHING_THERE.to_string())
 }
 
 /// Takes a picture of the visible page; it arrives as [`BrowserEvent::Captured`].
@@ -172,7 +170,7 @@ pub(crate) fn screenshot(id: PaneId, webview: &ICoreWebView2, request: u64) {
         json!({ "format": "png" }),
         move |answer| {
             let result = answer
-                .map_err(|_| "The page has nothing to capture yet.".to_string())
+                .map_err(|_| NOTHING_THERE.to_string())
                 .and_then(|answer| png(&answer));
             publish(id, BrowserEvent::Captured(request, result));
         },
@@ -244,16 +242,6 @@ fn console_line(event: &str, params: &Value) -> Option<String> {
             ))
         }
     }
-}
-
-/// Lets at most a handful of lines a second through, so a page that logs in a loop cannot flood the window.
-fn allowed(rate: &RefCell<(Instant, u32)>) -> bool {
-    let mut rate = rate.borrow_mut();
-    if rate.0.elapsed() >= Duration::from_secs(1) {
-        *rate = (Instant::now(), 0);
-    }
-    rate.1 = rate.1.saturating_add(1);
-    rate.1 <= EVENTS_PER_SECOND
 }
 
 /// Reports the page's console errors, read by the engine, so nothing is added to the page.

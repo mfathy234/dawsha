@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 /// The made-up origin a preview is served from; nothing is listening there and nothing leaves the machine.
-const ORIGIN: &str = "http://dawsha-preview.localhost/";
+pub(crate) const ORIGIN: &str = "http://dawsha-preview.localhost/";
 /// The address of the previewed page. Relative addresses in it resolve beside it.
 pub(crate) const DOCUMENT: &str = "http://dawsha-preview.localhost/?dawsha-page";
 
@@ -72,6 +72,7 @@ fn decoded(part: &str) -> Option<String> {
 }
 
 /// Whether a request may be answered at all: the preview's own, and data carried inside the page.
+#[cfg(windows)]
 pub(crate) fn may_load(url: &str) -> bool {
     url.starts_with("data:") || url == "about:blank" || load_of(url) != Load::Blocked
 }
@@ -87,11 +88,43 @@ pub(crate) fn leaves_for_web(url: &str) -> bool {
 }
 
 /// The content security policy of every answer: the second lock behind the request filter.
-pub(crate) fn policy(beside: bool) -> String {
+fn policy(beside: bool) -> String {
     let own = if beside { ORIGIN } else { "" };
     format!(
         "sandbox allow-popups; default-src 'none'; script-src 'none'; style-src 'unsafe-inline' {own}; \
          img-src data: {own}; font-src data: {own}; media-src data: {own}; connect-src 'none'; \
          base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
     )
+}
+
+/// One answered request.
+pub(crate) struct Answer {
+    pub(crate) status: u16,
+    pub(crate) headers: Vec<(&'static str, String)>,
+    pub(crate) body: Vec<u8>,
+}
+
+/// Answers a request of the preview: the page, a file beside it, or nothing.
+pub(crate) fn answer(page: &PreviewPage, url: &str) -> Answer {
+    let found = match load_of(url) {
+        Load::Document => Some(("text/html; charset=utf-8", page.html.as_bytes().to_vec())),
+        Load::Asset(path) => page.files.as_ref().and_then(|read| read(&path)),
+        Load::Blocked => None,
+    };
+    let status = if found.is_some() { 200 } else { 404 };
+    let (kind, body) = found.unwrap_or(("text/plain", Vec::new()));
+    let headers = vec![
+        ("content-type", kind.to_string()),
+        ("content-security-policy", policy(page.files.is_some())),
+        ("x-content-type-options", "nosniff".to_string()),
+        ("x-dns-prefetch-control", "off".to_string()),
+        ("cache-control", "no-store".to_string()),
+        // The sandboxed page has no origin of its own, which fonts need allowed.
+        ("access-control-allow-origin", "*".to_string()),
+    ];
+    Answer {
+        status,
+        headers,
+        body,
+    }
 }
