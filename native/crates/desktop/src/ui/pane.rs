@@ -26,6 +26,9 @@ pub const STATE_PAD: f32 = 8.0;
 /// The branch link's side padding.
 const BRANCH_PAD: f32 = 6.0;
 
+/// Between the dot, the name and the chevron of a session's account.
+const ACCOUNT_GAP: f32 = 6.0;
+
 /// What a pane's outline says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ring {
@@ -320,6 +323,77 @@ pub fn branch_link<'a, M: Clone + 'a>(
         }
     })
     .into()
+}
+
+/// The account a session runs on, as a control: a dot in the account's colour, its name when there is room and a chevron,
+/// which say that a press opens a list. `wrong` is for a sign-in that needs the person.
+pub fn account_button<'a, M: Clone + 'a>(
+    look: &Look,
+    tint: Color,
+    words: Option<String>,
+    wrong: bool,
+    open: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let (fill, ink, dot) = if wrong {
+        (look.needs_soft, look.needs_ink, look.p.needs)
+    } else {
+        (look.fill_neutral, look.p.text2, tint)
+    };
+    let mut content = row![super::swatch(dot, 8.0, 8.0, 4.0)]
+        .spacing(ACCOUNT_GAP)
+        .align_y(iced::Alignment::Center);
+    if let Some(words) = words {
+        content = content.push(super::typo::plain(Role::Secondary, words));
+    }
+    let chevron = if wrong { ink } else { look.p.text3 };
+    content = content.push(super::icon_sized(
+        super::icons::CHEVRON_DOWN,
+        ICON_SM,
+        chevron,
+    ));
+    super::press::press(
+        container(content)
+            .height(Length::Fill)
+            .align_y(iced::alignment::Vertical::Center),
+    )
+    .height(Length::Fixed(STATE_HEIGHT))
+    .padding(Padding::from([0.0, STATE_PAD]))
+    .on_press(on_press)
+    .style(move |_, status| {
+        use iced::widget::button::Status;
+        let share = match status {
+            Status::Pressed => 18.0,
+            Status::Hovered => 14.0,
+            _ if open => 14.0,
+            _ => 0.0,
+        };
+        let lit = share > 0.0;
+        let ground = match (lit, wrong) {
+            (false, _) => fill,
+            (true, true) => super::look::mix(ink, fill, share),
+            (true, false) => alpha(look.p.text, share),
+        };
+        iced::widget::button::Style {
+            background: Some(Background::Color(ground)),
+            text_color: if lit && !wrong { look.p.text } else { ink },
+            border: Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+            ..iced::widget::button::Style::default()
+        }
+    })
+    .into()
+}
+
+/// The width of [`account_button`] around `words`.
+pub fn account_width(words: Option<&str>) -> f32 {
+    let words = words.map_or(0.0, |words| {
+        super::typo::text_width(words, Role::Secondary, None) + ACCOUNT_GAP
+    });
+    words + 8.0 + ACCOUNT_GAP + ICON_SM + 2.0 * STATE_PAD
 }
 
 /// Quiet words of a pane's header, slanted on Front page.

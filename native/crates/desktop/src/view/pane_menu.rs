@@ -10,7 +10,7 @@ use crate::ui::{self, Anchor, Ink, Look, Role};
 use iced::widget::{column, container, Space};
 use iced::{Element, Length};
 
-const WIDTH: f32 = 280.0;
+pub(super) const WIDTH: f32 = 280.0;
 const HEADING: f32 = 28.0;
 const SEPARATOR: f32 = 9.0;
 /// The gap to the button and to the window's edge.
@@ -36,7 +36,7 @@ fn place(window: f32, under: f32, tall: f32) -> (f32, f32) {
 
 fn height(row: &Row) -> f32 {
     match row {
-        Row::Heading(_) => HEADING,
+        Row::Heading(_) | Row::Refused(_) => HEADING,
         Row::Separator => SEPARATOR,
         Row::Item(_) => H_LG,
     }
@@ -63,6 +63,10 @@ pub(super) fn popup<'a>(
     for (child, each) in list.into_iter().enumerate() {
         items = items.push(match each {
             Row::Heading(words) => container(ui::line(look, Role::Caption, Ink::Text3, words))
+                .padding([0.0, SP2])
+                .center_y(Length::Fixed(HEADING))
+                .into(),
+            Row::Refused(words) => container(ui::line(look, Role::Caption, Ink::Needs, words))
                 .padding([0.0, SP2])
                 .center_y(Length::Fixed(HEADING))
                 .into(),
@@ -97,7 +101,12 @@ fn entry<'a>(app: &App, look: &Look, item: Item) -> Element<'a, Msg> {
         look.p.text3
     };
     // The sub-menus have no icons; this window's own entries keep the column of the others.
+    let dot = item.dot.map(|color| {
+        let tint = ui::account_tint(look, &color);
+        ui::swatch(tint, SP2, SP2, SP2 / 2.0)
+    });
     let lead: Option<Element<'a, Msg>> = match (item.mark, item.icon) {
+        _ if dot.is_some() => dot,
         (Some(kind), _) => Some(home_marks::agent_mark(look, kind, app.settings.theme)),
         (None, Some(icon)) => Some(ui::icon_sized(icon, ICON_MD, faint)),
         (None, None) => app.pane_menu.sub.is_none().then(|| Space::new().into()),

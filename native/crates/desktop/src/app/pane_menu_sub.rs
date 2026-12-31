@@ -26,6 +26,7 @@ pub(super) fn rows(app: &App, i: usize, sub: Sub) -> Vec<Row> {
             danger: false,
             checked,
             mark: None,
+            dot: None,
         }))
     };
     match sub {
@@ -62,20 +63,30 @@ pub(super) fn rows(app: &App, i: usize, sub: Sub) -> Vec<Row> {
         }
         Sub::Account => {
             let refused = super::own_account::move_refused(app, pane);
-            crate::view::own_account::choices(app)
+            let mut rows: Vec<Row> = refused.map(Row::Refused).into_iter().collect();
+            rows.push(Row::Heading("Main account, changes when you switch"));
+            for (n, each) in crate::view::own_account::listed(app)
                 .into_iter()
-                .map(|(to, label)| {
-                    let here = pane.account == to;
-                    let session = pane.snapshot.session;
-                    let ask = OwnMsg::Ask(Move { session, to });
-                    let press = (!here && refused.is_none()).then_some(Msg::Own(ask));
-                    let mut row = plain(label, press, here);
-                    if let (Row::Item(item), false) = (&mut row, here) {
-                        item.reason = refused;
-                    }
-                    row
-                })
-                .collect()
+                .enumerate()
+            {
+                if n == 1 {
+                    rows.push(Row::Heading("Only this session"));
+                }
+                let here = pane.account == each.id;
+                let session = pane.snapshot.session;
+                let ask = OwnMsg::Ask(Move {
+                    session,
+                    to: each.id,
+                });
+                let press = (!here && refused.is_none()).then_some(Msg::Own(ask));
+                let mut row = plain(each.name, press, here);
+                if let Row::Item(item) = &mut row {
+                    item.hint = each.note;
+                    item.dot = Some(each.color);
+                }
+                rows.push(row);
+            }
+            rows
         }
         Sub::Terminal => {
             let shells = |shell: bool| {

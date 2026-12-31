@@ -6,12 +6,14 @@ use dawsha_core::message::Message;
 use dawsha_core::snapshot::Snapshot;
 use dawsha_desktop::accounts_view::AccountsView;
 use dawsha_desktop::app::own_account::{Move, OwnMsg};
+use dawsha_desktop::app::pane_menu::{rows, PaneMenuMsg, Row, Sub};
 use dawsha_desktop::app::{apply, update, App, Msg};
 use dawsha_desktop::pane::{Kind, Pane};
 use dawsha_desktop::panel::Confirm;
 use dawsha_desktop::services::{now_millis, AccountOp, AccountsLocations};
 use dawsha_desktop::settings::{parse, to_json, Settings};
 use dawsha_supervisor::pane_env::Launch;
+use iced::keyboard::{key::Named, Event, Key, Location, Modifiers};
 use std::path::PathBuf;
 
 const WORK: &str = "1111111111111111";
@@ -170,6 +172,77 @@ fn a_session_moves_in_a_copy_after_a_yes_and_keeps_its_place() {
     let (read, warnings) = parse(&to_json(&app.settings));
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(read.account_of("copy"), Some(HOME));
+}
+
+/// What a press on the account's name in session 1's header sends.
+fn press_name(app: &mut App) {
+    let list = PaneMenuMsg::List(Sub::Account, 1, 900.0, 100.0);
+    let _ = update(app, Msg::PaneMenu(list));
+}
+
+fn press_key(app: &mut App, named: Named) {
+    let key = Key::Named(named);
+    let event = Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: iced::keyboard::key::Physical::Unidentified(
+            iced::keyboard::key::NativeCode::Unidentified,
+        ),
+        location: Location::Standard,
+        modifiers: Modifiers::empty(),
+        text: None,
+        repeat: false,
+    };
+    let _ = update(app, Msg::Key(event));
+}
+
+#[test]
+fn the_account_name_opens_the_list_that_moves_the_session() {
+    let (mut app, _place) = app("name");
+    claude(&mut app, 1, Some("talk"), None);
+    app.own.logins.insert(HOME.into(), None);
+    press_name(&mut app);
+    let shown: Vec<(String, bool, Option<String>)> = rows(&app, 0, Vec::new())
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Item(item) => Some((item.label, item.checked, item.hint)),
+            _ => None,
+        })
+        .collect();
+    let main = ("Work".to_string(), true, None);
+    let work = ("Work".to_string(), false, None);
+    let home = ("Personal".to_string(), false, Some("sign in once".into()));
+    assert_eq!(shown, [main, work, home]);
+    drop(dawsha_desktop::view::view(&app, iced::window::Id::unique()));
+
+    // Escape closes the list; it does not lead to the "…" menu, which was never open.
+    press_key(&mut app, Named::Escape);
+    assert!(app.sidebar.menu.is_none());
+    press_name(&mut app);
+    press_name(&mut app);
+    assert!(app.sidebar.menu.is_none(), "a second press closes it");
+
+    press_name(&mut app);
+    press_key(&mut app, Named::ArrowDown);
+    press_key(&mut app, Named::Enter);
+    assert!(app.sidebar.menu.is_none());
+    let asked = app.own.moving.as_ref().expect("the question");
+    assert_eq!(asked.to.as_deref(), Some(HOME));
+}
+
+#[test]
+fn the_list_says_why_a_working_session_cannot_move() {
+    let (mut app, _place) = app("name-busy");
+    claude(&mut app, 1, None, None);
+    app.panes[0].activity = Some(dawsha_status::rules::RuleState::Working);
+    press_name(&mut app);
+    let rows = rows(&app, 0, Vec::new());
+    assert!(matches!(
+        rows[0],
+        Row::Refused("Wait until this session has finished")
+    ));
+    let pressable = |row: &Row| matches!(row, Row::Item(item) if item.press.is_some());
+    assert!(!rows.iter().any(pressable));
 }
 
 #[test]

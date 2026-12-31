@@ -1,20 +1,22 @@
 //! The Claude account of a session: the choice in the start dialogs, the badge in the pane's header, the question before a
 //! move and the line on an account's card.
 
-use crate::accounts_view::AccountRow;
+use crate::accounts_view::{AccountRow, LimitBar};
 use crate::app::own_account::{name_of, offered, rows, sessions_on, OwnMsg, OLD_SERVICE};
+use crate::app::pane_menu::{list_open, Sub};
 use crate::app::{App, Msg};
 use crate::pane::{Kind, Pane};
 use crate::theme::Palette;
 use crate::ui::picker::{select_field, Choice};
 use crate::ui::tokens::{SP1, SP2};
-use crate::ui::{self, Ink, Look, Role, Tone};
+use crate::ui::{self, Ink, Look, Role};
 use iced::widget::column;
 use iced::Element;
 
-const DOT: f32 = 8.0;
 /// The most room an account's name takes in a header.
 const NAME: f32 = 120.0;
+/// Less of a name than this says nothing: its dot stands alone.
+const NAME_LEAST: f32 = 32.0;
 
 /// The account Claude Code itself is signed in with, when it is a saved one.
 fn main_row(app: &App) -> Option<&AccountRow> {
@@ -42,11 +44,47 @@ fn own_label(app: &App, row: &AccountRow) -> String {
 }
 
 /// Every account a session can run on, by id; None is the main one.
-pub(crate) fn choices(app: &App) -> Vec<(Option<String>, String)> {
+fn choices(app: &App) -> Vec<(Option<String>, String)> {
     let own = rows(app).iter();
     std::iter::once((None, main_label(app)))
         .chain(own.map(|row| (Some(row.id.clone()), own_label(app, row))))
         .collect()
+}
+
+/// An account in the list that moves a session.
+pub(crate) struct Listed {
+    /// None is the main account.
+    pub id: Option<String>,
+    pub name: String,
+    pub color: String,
+    /// The sign-in it still needs, or its fullest limit.
+    pub note: Option<String>,
+}
+
+/// The accounts a session can move to: the main one, then each saved one.
+pub(crate) fn listed(app: &App) -> Vec<Listed> {
+    let used = |row: &AccountRow| {
+        let fullest = |a: &&LimitBar, b: &&LimitBar| a.percent.total_cmp(&b.percent);
+        let limit = row.limits.iter().max_by(fullest)?;
+        Some(format!("{} {}%", limit.label, limit.percent.round()))
+    };
+    let main = main_row(app);
+    let first = Listed {
+        id: None,
+        name: main_name(app).unwrap_or_else(|| "Main account".into()),
+        color: main.map(|row| row.color.clone()).unwrap_or_default(),
+        note: main.and_then(used),
+    };
+    let own = rows(app).iter().map(|row| Listed {
+        id: Some(row.id.clone()),
+        name: row.name.clone(),
+        color: row.color.clone(),
+        note: match app.own.logins.get(&row.id) {
+            Some(None) => Some("sign in once".into()),
+            _ => used(row),
+        },
+    });
+    std::iter::once(first).chain(own).collect()
 }
 
 /// The Account choice of a dialog that starts Claude; None while there is only one account to use.
@@ -83,12 +121,14 @@ pub(super) fn field<'a>(
     Some(field.push(note).into())
 }
 
-/// The account a Claude pane runs on, and its width: its name in its colour, or only a dot when `words` is false.
+/// The account a Claude pane runs on, and its width: a button that opens the list of accounts, with as much of the name as
+/// `room` allows. `open` gets the button's width.
 pub(super) fn badge<'a>(
     app: &App,
     look: &Look,
     pane: &Pane,
-    words: bool,
+    room: f32,
+    open: impl FnOnce(f32) -> Msg,
 ) -> Option<(Element<'a, Msg>, f32)> {
     if pane.kind != Kind::Claude || !offered(app) {
         return None;
@@ -104,7 +144,7 @@ pub(super) fn badge<'a>(
     };
     // What is wrong with the sign-in, in place of the name.
     let wrong = match own.and_then(|id| app.own.logins.get(id)) {
-        Some(None) => Some(format!("{name}: sign in")),
+        Some(None) => Some(format!("Sign in to {name}")),
         Some(Some(email)) if row.is_some_and(|row| !row.email.eq_ignore_ascii_case(email)) => {
             Some(email.clone())
         }
@@ -131,17 +171,16 @@ pub(super) fn badge<'a>(
         (Some(_), None) => "Only this session: a switch leaves it alone.".into(),
     });
     let tint = row.map_or(look.p.text3, |row| ui::account_tint(look, &row.color));
-    let shown = ui::fit_width(wrong.as_ref().unwrap_or(&name), NAME, Role::Caption, None);
-    let width = ui::text_width(&shown, Role::Caption, None) + 2.0 * SP2;
-    let (mark, width): (Element<'a, Msg>, f32) = match (words, wrong.is_some()) {
-        (true, true) => (ui::chip(look, Tone::Needs, shown).into(), width),
-        (true, false) => (ui::chip::tinted(look, tint, shown), width),
-        (false, wrong) => {
-            let color = if wrong { look.p.needs } else { tint };
-            (ui::swatch(color, DOT, DOT, DOT / 2.0), DOT)
-        }
-    };
-    Some((ui::tip_on(look, mark, tip.join("\n")), width))
+    let shown = wrong.as_ref().unwrap_or(&name);
+    let room = (room - ui::pane::account_width(Some(""))).min(NAME);
+    let whole = ui::text_width(shown, Role::Secondary, None) <= room;
+    let shown =
+        (whole || room >= NAME_LEAST).then(|| ui::fit_width(shown, room, Role::Secondary, None));
+    let width = ui::pane::account_width(shown.as_deref());
+    let lit = list_open(app, Sub::Account, pane.snapshot.session.0);
+    let button = ui::pane::account_button(look, tint, shown, wrong.is_some(), lit, open(width));
+    tip.push("Press to use another account in this session.".into());
+    Some((ui::tip_on(look, button, tip.join("\n")), width))
 }
 
 /// Asks before a conversation is shared with another account.

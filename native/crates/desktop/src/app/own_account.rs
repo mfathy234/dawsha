@@ -1,6 +1,7 @@
 //! Claude sessions on an account of their own: which account a start uses, who each account's folder is signed in as, and
 //! moving a session to another account. The supervisor says which folder each session runs with, so nothing here is guessed.
 
+use super::pane_menu::Sub;
 use super::{account_resume, change_settings, position, App, Msg};
 use crate::accounts_view::AccountRow;
 use crate::pane::{Kind, Pane};
@@ -212,7 +213,9 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         .filter(|pane| !pane.ended())
         .filter_map(|pane| pane.account.clone())
         .collect();
-    let choosing = app.start.new.is_some() || app.start.chat.is_some() || app.show_settings;
+    let listed = app.sidebar.menu.is_some() && app.pane_menu.sub == Some(Sub::Account);
+    let dialog = app.start.new.is_some() || app.start.chat.is_some();
+    let choosing = dialog || listed || app.show_settings;
     if app.own.looking || (used.is_empty() && !choosing) {
         return Task::none();
     }

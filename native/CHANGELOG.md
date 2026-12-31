@@ -2,6 +2,17 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [Unreleased]
+
+### Changed
+
+- **The account in a session's header** is a button now: press it to choose another account for that session. The list says which account follows a switch, which ones are only for this session, how used each one is, and why a working session cannot move yet. It looks like a control, no longer like a status.
+
+### Fixed
+
+- **Escape** in a list opened from its own button, such as the "+" beside a pane's tabs, closes the list. It opened the whole "…" menu.
+- **A session's title** keeps its room beside a long account name. It was cut to "1 · …".
+
 ## [2.2.0] - 2026-12-31
 
 ### Added

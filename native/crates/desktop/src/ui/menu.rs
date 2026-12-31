@@ -413,7 +413,9 @@ pub fn menu_action<'a, M: Clone + 'a>(
     action: Action<M>,
 ) -> Element<'a, M> {
     let look = *look;
-    let ink = match (action.press.is_none(), action.danger) {
+    // The current choice cannot be pressed either, yet it is not off.
+    let off = action.press.is_none() && !action.checked;
+    let ink = match (off, action.danger) {
         (true, _) => Ink::Text3,
         (false, true) => Ink::Danger,
         (false, false) => Ink::Text,

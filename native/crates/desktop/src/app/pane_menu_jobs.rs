@@ -16,9 +16,10 @@ fn position(app: &App, session: u64) -> Option<usize> {
 
 pub(super) fn run(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
     let session = match &message {
-        PaneMenuMsg::Sub(_) | PaneMenuMsg::Exported(_) | PaneMenuMsg::HandoffReady(..) => {
-            return Task::none()
-        }
+        PaneMenuMsg::Sub(_)
+        | PaneMenuMsg::List(..)
+        | PaneMenuMsg::Exported(_)
+        | PaneMenuMsg::HandoffReady(..) => return Task::none(),
         PaneMenuMsg::Move(s, _)
         | PaneMenuMsg::Large(s)
         | PaneMenuMsg::Pin(s)
@@ -40,9 +41,10 @@ pub(super) fn run(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
     let id = SessionId(session);
     let focus = super::update(app, Msg::Focus(i));
     let next = match message {
-        PaneMenuMsg::Sub(_) | PaneMenuMsg::Exported(_) | PaneMenuMsg::HandoffReady(..) => {
-            Task::none()
-        }
+        PaneMenuMsg::Sub(_)
+        | PaneMenuMsg::List(..)
+        | PaneMenuMsg::Exported(_)
+        | PaneMenuMsg::HandoffReady(..) => Task::none(),
         PaneMenuMsg::Move(_, to) => {
             super::tabs::move_pane(app, id, to);
             Task::none()
