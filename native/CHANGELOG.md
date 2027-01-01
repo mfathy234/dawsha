@@ -2,6 +2,13 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.3.1] - 2027-01-01
+
+### Fixed
+
+- **Codex sessions show Working while they work**, also with the lines the newest Codex draws round its message box. With them the status was never seen.
+- **Session tabs** after a chat that has another agent in the background show the right session again. The last tab was an empty outline, and the ones before it could show another session's state.
+
 ## [2.3.0] - 2027-01-01
 
 ### Added

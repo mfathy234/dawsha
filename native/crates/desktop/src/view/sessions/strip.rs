@@ -161,7 +161,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         *look
     };
     let slanted = ui::fonts::slanted().filter(|_| !selected);
-    let state = sidebar::sessions(app).get(i).map(|s| s.state)?;
+    let state = crate::view::pane_head::state_of(app, pane);
     let close = (selected && width >= SELECTED).then(|| {
         ui::icon_btn(
             &own,
@@ -316,4 +316,37 @@ pub(super) fn more_list<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> 
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Settings;
+    use dawsha_core::ids::SessionId;
+    use dawsha_core::message::Message;
+    use dawsha_core::snapshot::{Cursor, Snapshot};
+
+    #[test]
+    fn a_session_after_a_chats_hidden_agent_keeps_its_tab() {
+        let mut app = App::new(None, String::new(), Settings::default());
+        for session in 1..=3 {
+            let snapshot = Snapshot {
+                session: SessionId(session),
+                generation: 1,
+                seq: 0,
+                cols: 80,
+                rows: 24,
+                lines: Vec::new(),
+                styles: Vec::new(),
+                cursor: Cursor { row: 0, col: 0 },
+            };
+            crate::app::apply(&mut app, Message::Snapshot(snapshot));
+        }
+        assert_eq!(app.panes.len(), 3);
+        app.panes[1].aside = true;
+        app.panes[1].behind = true;
+        let look = Look::new(crate::theme::lantern::palette_of(&app.settings));
+        assert_eq!(tabs(&app, 1200.0).shown, [0, 2]);
+        assert!(tab(&app, &look, 2, WIDEST).is_some());
+    }
 }
