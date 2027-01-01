@@ -38,6 +38,7 @@ pub(super) fn terminal_text<'a>(
                 .launch
                 .as_ref()
                 .map(|launch| (pane_index, launch.cwd.as_str())),
+            pane: Some(pane),
         },
         p,
     )
@@ -66,6 +67,8 @@ pub(super) struct Links<'a> {
     web: Option<(usize, crate::web_links::Found)>,
     /// The pane's place and folder, for the files its rows name.
     files: Option<(usize, &'a str)>,
+    /// The pane itself, for the hyperlinks its program printed.
+    pane: Option<&'a Pane>,
 }
 
 /// Draws a terminal snapshot, with its cursor or without.
@@ -84,6 +87,7 @@ pub(super) fn terminal_snapshot<'a>(
         found,
         web,
         files: links,
+        pane,
     } = links;
     let size = zoom.unwrap_or(app.settings.font_size);
     let cell_h = crate::ui::paper::terminal_row(size);
@@ -106,6 +110,15 @@ pub(super) fn terminal_snapshot<'a>(
         });
         let mut file_refs = Vec::new();
         let mut file_ranges = Vec::new();
+        // The program's own links go first: where a path in the words overlaps one, the link counts.
+        if let (Some((_, folder)), Some(pane)) = (links, pane) {
+            for (start, end, file) in
+                crate::file_links::hyperlinked(&app.file_link_cache, folder, pane, r)
+            {
+                file_ranges.push((start, end, file_refs.len()));
+                file_refs.push(file);
+            }
+        }
         if let Some(segments) = &file_segments {
             let mut offset = 0usize;
             for segment in segments {

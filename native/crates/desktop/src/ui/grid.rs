@@ -27,7 +27,7 @@ fn fill(color: Color) -> container::Style {
 
 /// The header's own surface.
 pub fn head_color(look: &Look) -> Color {
-    super::look::mix(look.p.text, look.p.chrome, 5.0)
+    look.head_fill()
 }
 
 /// What a header cell shows.
@@ -219,7 +219,7 @@ pub fn cell<'a, M: Clone + 'a>(
     // A cell draws one line; the whole value is in the editor and the inspector.
     let shown: String = text
         .chars()
-        .take(200)
+        .take(400)
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     // Data stays in print: a 1 is not an l there.

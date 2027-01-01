@@ -3,7 +3,7 @@
 use dawsha_db::{
     edit_apply::{EditColumn, EditInfo},
     edit_model::EditModel,
-    grid::{cell_text, column_widths, compare_cells},
+    grid::{cell_text, column_widths, compare_cells, last_wants},
     types::{DbCell, QueryResult},
 };
 use iced::widget::text_editor;
@@ -66,6 +66,10 @@ pub struct Resize {
 pub struct Grid {
     /// Column widths.
     pub widths: Vec<f32>,
+    /// The width at which the last column shows its values whole; 0 once the person set its width.
+    pub last_wants: f32,
+    /// What the last column got of the free room beside it when it was last drawn.
+    pub stretched: std::cell::Cell<f32>,
     /// Sorted column and whether ascending.
     pub sort: Option<(usize, bool)>,
     /// Filter text.
@@ -291,6 +295,7 @@ impl Doc {
                 })
             })
             .collect();
+        self.grid.last_wants = last_wants(&result.columns, &result.rows);
         let widths = column_widths(&result.columns, &result.rows, &[]);
         self.grid.widths = widths
             .into_iter()

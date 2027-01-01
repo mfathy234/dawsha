@@ -357,6 +357,12 @@ impl Look {
         self.p.chrome
     }
 
+    /// The fill of a table's header. The chrome of a glass theme is see-through, so it is laid on the page first.
+    pub fn head_fill(&self) -> Color {
+        let chrome = crate::theme::lantern::over(self.p.bg, self.p.chrome, self.p.chrome.a);
+        mix(self.p.text, chrome, 5.0)
+    }
+
     /// Windows high contrast: every edge and the focus ring in colours that stand out.
     fn contrasted(self) -> Self {
         let edge = mix(self.p.text, self.p.surface, 60.0);

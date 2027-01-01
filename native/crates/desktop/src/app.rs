@@ -3068,6 +3068,11 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
             .iter()
             .map(|line| pane.display_line(line))
             .filter(|text| crate::file_links::has_path_candidate(text))
+            .chain(
+                pane.links
+                    .iter()
+                    .filter_map(|link| crate::file_links::hyperlink_row(&link.url)),
+            )
             .filter(|text| {
                 !app.file_link_cache.contains(&folder, text)
                     && app.file_link_pending.insert((folder.clone(), text.clone()))

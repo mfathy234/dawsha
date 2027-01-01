@@ -99,9 +99,6 @@ pub(super) fn file_link_resolved(
     if number != app.file_link_click_number {
         return Task::none();
     }
-    if app.files.folder.is_some() && !app.files.shows_folder(Some(&folder)) {
-        return Task::none();
-    }
     let found = result.ok().and_then(|entries| {
         entries.into_iter().find(|entry| {
             entry.path == file.path && entry.kind == Some(dawsha_files::EntryKind::File)

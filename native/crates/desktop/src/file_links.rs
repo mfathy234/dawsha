@@ -1,6 +1,7 @@
 //! Existing project-file references found in terminal and chat text.
 
 use dawsha_core::local_path::{is_local, stays_local};
+use dawsha_core::snapshot::LinkRun;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -118,6 +119,79 @@ pub fn cached_segments<'a>(
         .get(root)
         .and_then(|rows| rows.get(text))
         .map(|(_, segments, _)| segments.as_slice())
+}
+
+/// The row under which a hyperlink's file is looked up and cached: its whole path in quotes.
+pub fn hyperlink_row(address: &str) -> Option<String> {
+    let path = dawsha_terminal::osc::file_path(address)?;
+    (!path.contains(['"', '\''])).then(|| format!("\"{path}\""))
+}
+
+/// The files the program's own hyperlinks lead to in screen row `row`, by their characters. Only files that were found
+/// are given, and the line comes from the words, which may go on in the next row.
+pub fn hyperlinked(
+    cache: &LinkSegmentCache,
+    folder: &str,
+    pane: &crate::pane::Pane,
+    row: usize,
+) -> Vec<(usize, usize, FileRef)> {
+    let here = |link: &LinkRun| usize::from(link.row) == row;
+    if !pane.links.iter().any(here) {
+        return Vec::new();
+    }
+    let lines = &pane.snapshot.lines;
+    // A reordered row no longer lines up with the columns the links name.
+    if lines
+        .get(row)
+        .is_none_or(|raw| pane.display_line(raw) != *raw)
+    {
+        return Vec::new();
+    }
+    let links = pane.links.iter().enumerate();
+    links
+        .filter(|(_, link)| here(link))
+        .filter_map(|(at, link)| {
+            let asked = hyperlink_row(&link.url)?;
+            let found = cached_segments(cache, folder, &asked)?;
+            let file = found.iter().find_map(|segment| segment.link.clone())?;
+            let words = words_of(pane, at);
+            let (line, column) =
+                split_location(&words).map_or((None, None), |(_, line, column)| (line, column));
+            let start = usize::from(link.col);
+            let end = start + usize::from(link.len);
+            Some((
+                start,
+                end,
+                FileRef {
+                    line,
+                    column,
+                    ..file
+                },
+            ))
+        })
+        .collect()
+}
+
+/// The words of link `at`, with the parts of it in the rows before and after.
+fn words_of(pane: &crate::pane::Pane, at: usize) -> String {
+    let links = &pane.links;
+    let goes_on = |one: &LinkRun, next: &LinkRun| one.url == next.url && one.row + 1 == next.row;
+    let mut first = at;
+    while first > 0 && goes_on(&links[first - 1], &links[first]) {
+        first -= 1;
+    }
+    let mut last = at;
+    while last + 1 < links.len() && goes_on(&links[last], &links[last + 1]) {
+        last += 1;
+    }
+    links[first..=last]
+        .iter()
+        .filter_map(|link| {
+            let line = pane.snapshot.lines.get(usize::from(link.row))?;
+            let words = line.chars().skip(usize::from(link.col));
+            Some(words.take(usize::from(link.len)).collect::<String>())
+        })
+        .collect()
 }
 
 /// The file a text names at its start. Nothing is looked at here; opening it checks the path.

@@ -212,7 +212,13 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
             doc.arrange();
         }
         GridMsg::ResizeStart(column) => {
-            if let Some(width) = doc.grid.widths.get(column).copied() {
+            let columns = doc.grid.widths.len();
+            if let Some(width) = doc.grid.widths.get_mut(column) {
+                if column + 1 == columns {
+                    *width += doc.grid.stretched.take();
+                    doc.grid.last_wants = 0.0;
+                }
+                let width = *width;
                 doc.grid.resizing = Some(Resize {
                     column,
                     from: None,

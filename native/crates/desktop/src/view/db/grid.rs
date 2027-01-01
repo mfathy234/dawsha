@@ -35,7 +35,11 @@ fn sized(look: Look, doc: &Doc, size: iced::Size) -> Element<'_, Msg> {
         0.0
     };
     let columns: f32 = doc.grid.widths.iter().sum();
-    let rest = (size.width - GRID_GUTTER - pinned - BAR_ROOM - columns).max(0.0);
+    let free = (size.width - GRID_GUTTER - pinned - BAR_ROOM - columns).max(0.0);
+    let last = doc.grid.widths.last().copied().unwrap_or(0.0);
+    let more = (doc.grid.last_wants - last).clamp(0.0, free);
+    doc.grid.stretched.set(more);
+    let rest = free - more;
     let total = doc.grid.order.len();
     let (first, last) = visible_range(doc.grid.scroll.1, height - GRID_HEAD, total);
     let shown = &doc.grid.order[first..last];
@@ -58,13 +62,13 @@ fn sized(look: Look, doc: &Doc, size: iced::Size) -> Element<'_, Msg> {
     let cells = shown
         .iter()
         .fold(column![spacer(above)], |list: Column<'_, Msg>, row| {
-            list.push(line(&look, doc, *row, rest))
+            list.push(line(&look, doc, *row, (rest, more)))
         })
         .push(spacer(below));
     let mut body = column![
         grid::head_band(
             &look,
-            grid::follower(header(&look, doc), head_id, true).width(Length::Fill)
+            grid::follower(header(&look, doc, more), head_id, true).width(Length::Fill)
         ),
         grid::body_scroll(
             &look,
@@ -119,7 +123,16 @@ fn pixels(rows: usize) -> f32 {
     f32::from(u16::try_from(rows).unwrap_or(u16::MAX)) * GRID_ROW
 }
 
-fn header<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
+/// The width column `index` is drawn at, when the last one gets `more`.
+fn drawn(doc: &Doc, index: usize, width: f32, more: f32) -> f32 {
+    if index + 1 == doc.grid.widths.len() {
+        width + more
+    } else {
+        width
+    }
+}
+
+fn header<'a>(look: &Look, doc: &'a Doc, more: f32) -> Element<'a, Msg> {
     let Some(result) = doc.result.as_ref() else {
         return Space::new().into();
     };
@@ -138,7 +151,7 @@ fn header<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
                     .map_or_else(String::new, |(c, _)| c.type_name.clone()),
                 key: known.is_some_and(|(_, key)| key),
                 sort: doc.grid.sort.filter(|s| s.0 == index).map(|s| s.1),
-                width: *width,
+                width: drawn(doc, index, *width, more),
             };
             line.push(grid::head_cell(
                 look,
@@ -239,7 +252,7 @@ fn action<'a>(look: &Look, doc: &Doc, row: usize) -> Element<'a, Msg> {
         .into()
 }
 
-fn line<'a>(look: &Look, doc: &'a Doc, row: usize, rest: f32) -> Element<'a, Msg> {
+fn line<'a>(look: &Look, doc: &'a Doc, row: usize, (rest, more): (f32, f32)) -> Element<'a, Msg> {
     let editable = doc.edits.is_some()
         || (doc.read_only && doc.info.as_ref().is_some_and(|info| !info.key.is_empty()));
     let editing = doc.grid.editing.as_ref().filter(|c| c.row == row);
@@ -249,12 +262,13 @@ fn line<'a>(look: &Look, doc: &'a Doc, row: usize, rest: f32) -> Element<'a, Msg
         .iter()
         .enumerate()
         .fold(Row::new(), |cells, (column, width)| {
+            let width = drawn(doc, column, *width, more);
             if let Some(cell) = editing.filter(|c| c.column == column) {
                 return cells.push(cell_editor(
                     look,
                     &cell.content,
                     iced::widget::Id::new(CELL_ID),
-                    *width,
+                    width,
                     cell.error.is_some(),
                     |action| act(GridMsg::CellText(action)),
                     CellKeys {
@@ -285,7 +299,7 @@ fn line<'a>(look: &Look, doc: &'a Doc, row: usize, rest: f32) -> Element<'a, Msg
                 text,
                 kind,
                 state(doc, row, Some(column)),
-                *width,
+                width,
                 grid::CellPresses {
                     pick: act(GridMsg::Pick(row, column)),
                     open: act(open),

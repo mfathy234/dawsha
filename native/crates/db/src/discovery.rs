@@ -52,6 +52,11 @@ const PORTS: [(Engine, u16, &str); 5] = [
     (Engine::Redis, 6379, "Redis"),
 ];
 
+/// The ports a local database server usually listens on.
+pub fn known_ports() -> [u16; PORTS.len()] {
+    PORTS.map(|(_, port, _)| port)
+}
+
 /// Merges known listening ports and container port mappings in Dawsha 1's engine order.
 pub fn merge_candidates(open: &[u16], docker: &[Candidate]) -> Vec<Candidate> {
     let mut out = docker.to_vec();
