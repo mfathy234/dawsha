@@ -2,6 +2,13 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [Unreleased]
+
+### Fixed
+
+- **Taking a project off a database** also ends what its running sessions were allowed. A session you had already let read the database could go on reading it.
+- **Long Redis values** are refused before they are read, for every command that reads strings or hash fields by name. Only `GET` was checked, so `MGET`, `HGET` or `GETRANGE` could fill the memory.
+
 ## [2.2.1] - 2026-12-31
 
 ### Added

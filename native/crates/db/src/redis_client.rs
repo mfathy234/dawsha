@@ -101,6 +101,24 @@ impl RedisClient {
         }
     }
 
+    /// Runs several commands in one round trip. An error of one command is its reply.
+    pub(crate) fn run_all(&self, commands: &[Vec<Vec<u8>>]) -> Result<Vec<Value>, String> {
+        let mut pipe = redis::pipe();
+        for args in commands {
+            let mut command = redis::Cmd::new();
+            for arg in args {
+                command.arg(arg);
+            }
+            pipe.add_command(command);
+        }
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| "The Redis connection is not available.".to_owned())?;
+        conn.req_packed_commands(&pipe.get_packed_pipeline(), 0, commands.len())
+            .map_err(server_error)
+    }
+
     /// Lists the non-empty databases and always includes the saved database.
     pub fn databases(&self) -> Result<Vec<String>, String> {
         let info = match self.run(&[b"INFO".to_vec(), b"keyspace".to_vec()]) {
@@ -496,17 +514,7 @@ impl RedisClient {
                 return Err(format!("This key has {count} fields. Use HSCAN."));
             }
         }
-        if name.eq_ignore_ascii_case(b"GET") {
-            let key = args.get(1).ok_or("GET needs a key.")?;
-            let length = match self.run(&[b"STRLEN".to_vec(), key.clone()])? {
-                Value::Int(length) if length > 0 => length as u64,
-                _ => 0,
-            };
-            if length > 1_000_000 {
-                return Err(format!("This value has {length} bytes. Use GETRANGE."));
-            }
-        }
-        Ok(())
+        crate::redis_size::check(self, args)
     }
 }
 
