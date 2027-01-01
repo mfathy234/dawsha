@@ -19,8 +19,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mac:
+  # The tests and the two apps run side by side. Each keeps its own compiled libraries: tests and apps are compiled
+  # differently, and a name they shared held only what was saved first.
+  mac-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: desktop
+            packages: -p dawsha-desktop
+          - name: crates
+            packages: --workspace --exclude dawsha-desktop
+    name: mac test (${{ matrix.name }})
     runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+          shared-key: mac-test-${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: cargo test --no-fail-fast ${{ matrix.packages }}
+
+  mac-app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+          - arch: x64
+            target: x86_64-apple-darwin
+    name: mac app (${{ matrix.arch }})
+    runs-on: macos-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: native
@@ -28,24 +69,26 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          key: mac
+          shared-key: mac-app-${{ matrix.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - run: cargo test --workspace
-      - run: packaging/build-mac.sh arm64
-      - run: packaging/build-mac.sh x64
+      - run: packaging/build-mac.sh ${{ matrix.arch }}
+      # Named after the exact files it was built from, so the release can use this build (packaging/reuse-build.ps1).
       - name: Name the build
         id: build
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: dawsha-mac-${{ steps.build.outputs.tree }}
-          path: native/target/dist/Dawsha-*-mac-*.zip*
+          name: dawsha-mac-${{ matrix.arch }}-${{ steps.build.outputs.tree }}
+          overwrite: true
+          path: native/target/dist/Dawsha-*-mac-${{ matrix.arch }}.zip*
+          if-no-files-found: error
           retention-days: 14
 
   lint:
