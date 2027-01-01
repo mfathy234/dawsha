@@ -9,7 +9,7 @@
 <p align="center"><a href="https://dawsha.pages.dev/">Website</a> · <a href="https://github.com/mfathy234/dawsha/releases/latest">Download</a> · <a href="native/CHANGELOG.md">What's new</a></p>
 
 <p align="center">
-  A native Windows app that runs Claude Code, Codex and Antigravity side by side in large, readable
+  A native Windows and macOS app that runs Claude Code, Codex and Antigravity side by side in large, readable
   terminals, one session per task, and tells you which one needs you.
 </p>
 
@@ -28,6 +28,12 @@ Dawsha runs the agent CLIs you installed, with your own sign-ins. Version 2.0 is
 
 ## Install
 
+**[Windows](#windows)** · **[macOS](#macos)**
+
+Install and sign in to each agent CLI you want to use. The first-run setup shows which ones it found.
+
+### Windows
+
 Windows 10 or 11, 64-bit. From the [latest release](https://github.com/mfathy234/dawsha/releases/latest), take one of:
 
 - **The installer (.exe).** Dawsha then tells you about new versions and installs them when you say so.
@@ -35,9 +41,62 @@ Windows 10 or 11, 64-bit. From the [latest release](https://github.com/mfathy234
 
 The installer is not code-signed, so Windows may warn before it runs. Every release lists checksums.
 
-On macOS 12 or later, download the Mac zip, `mac-arm64` for Apple silicon or `mac-x64` for an Intel Mac, and move Dawsha to a folder you can write. The app is not notarised, so the first open is blocked: open System Settings, Privacy & Security, and choose Open Anyway. The app updates itself when it is in a writable folder. Running sessions end during an update, as on Windows.
+### macOS
 
-Install and sign in to each agent CLI you want to use. The first-run setup shows which ones it found.
+macOS 12 or later. From the [latest release](https://github.com/mfathy234/dawsha/releases/latest), take the zip for your Mac. Apple menu, **About This Mac** shows which one you have.
+
+| Your Mac | Download |
+|---|---|
+| Apple silicon (M1 or later) | `Dawsha-<version>-mac-arm64.zip` |
+| Intel | `Dawsha-<version>-mac-x64.zip` |
+
+Dawsha is not notarised by Apple, so macOS blocks it the first time. You allow it once:
+
+<p align="center">
+  <img src="site/assets/mac-install.gif" width="900" alt="Animation of the five steps: drag Dawsha to Applications, open it and click Done on the warning, click Open Anyway in Privacy and Security, confirm with your password, and Dawsha opens">
+</p>
+
+1. **Move it.** Double-click the zip, then drag **Dawsha** to **Applications**. Do this before you open it, or it cannot update itself.
+2. **Open it, then click Done.** macOS says *"Dawsha" Not Opened*. The blue button is **Move to Trash**, so don't press Return.
+3. **Click Open Anyway.** Go to **System Settings, Privacy & Security** and scroll down to **Security**. The button stays for about an hour; if it is gone, open Dawsha again.
+4. **Confirm.** Click **Open Anyway** once more and enter your password or use Touch ID.
+
+From then on Dawsha opens like any other app and tells you about new versions. Running sessions end during an update, as on Windows.
+
+> [!IMPORTANT]
+> This skips Apple's malware check for this one app. Do it only for a zip from [this repository's releases](https://github.com/mfathy234/dawsha/releases), and leave Gatekeeper on for everything else.
+
+<details>
+<summary><strong>Check the download first</strong> (recommended)</summary>
+
+<br>
+
+Download the `.sha256` file next to the zip too, then run this in Terminal:
+
+```
+cd ~/Downloads
+shasum -a 256 -c Dawsha-*-mac-*.zip.sha256
+```
+
+It must say `OK`. If it says `FAILED`, delete the zip and download it again. If Safari unzipped the download and moved the zip to the Trash, put the zip back first.
+
+</details>
+
+<details>
+<summary><strong>No Open Anyway button, or you prefer Terminal</strong></summary>
+
+<br>
+
+After checking the download and moving Dawsha to Applications, this removes the download mark from Dawsha only:
+
+```
+xattr -dr com.apple.quarantine /Applications/Dawsha.app
+open /Applications/Dawsha.app
+```
+
+On macOS 12 the button is in **System Preferences, Security & Privacy, General**. On a Mac managed by a company, the button may be turned off; ask your IT team.
+
+</details>
 
 ### Coming from Dawsha 1
 
