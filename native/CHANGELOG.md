@@ -6,8 +6,8 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Fixed
 
-- **Codex sessions show Working while they work**, also with the lines the newest Codex draws round its message box. With them the status was never seen.
-- **Session tabs** after a chat that has another agent in the background show the right session again. The last tab was an empty outline, and the ones before it could show another session's state.
+- **Session tabs** after a chat that has another agent in the background show the right session again. They showed the state of the session next to them, so a working Codex could look idle, and the last tab was an empty outline.
+- **Codex sessions show Working** also when Codex draws lines round its message box, as its newest version can.
 - **Links to files** that an agent prints open with Ctrl+click, also when the name is not a path or is broken over two rows. Codex puts the full path behind such a name, and it was not used.
 - **A file link clicked while Files shows another project** opens that file. Nothing happened before.
 - **The header of a table** can be read on glass themes such as Crystal. It was white on white.

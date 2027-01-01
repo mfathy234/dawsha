@@ -202,6 +202,29 @@ fn a_hyperlink_to_a_file_works_on_both_rows_it_is_broken_over() {
     assert_eq!(at(0), [(12, 16, page.clone())]);
     assert_eq!(at(1), [(2, 16, page)]);
 
+    // The same path in plain words, without a hyperlink.
+    let links = Vec::new();
+    app::apply(&mut app, Message::Links { session, links });
+    std::fs::write(root.join("src").join("long_name.tsx"), "x").expect("temp file");
+    app.panes[0].snapshot.lines = vec!["  see src/long_".into(), "  name.tsx:7, then".into()];
+    let asked = dawsha_desktop::file_links::screen_rows(&app.panes[0]);
+    assert_eq!(asked, ["\"src/long_name.tsx:7\""]);
+    let found = existing_file_segments(&root, &asked[0]);
+    app.file_link_cache.insert(
+        folder.clone(),
+        asked[0].clone(),
+        found,
+        std::time::Instant::now(),
+    );
+    let at = |row| hyperlinked(&app.file_link_cache, &folder, &app.panes[0], row);
+    let long = FileRef {
+        path: "src/long_name.tsx".into(),
+        line: Some(7),
+        column: None,
+    };
+    assert_eq!(at(0), [(6, 15, long.clone())]);
+    assert_eq!(at(1), [(2, 12, long)]);
+
     for refused in [
         "file://server/share/a.rs",
         "file:////server/share/a.rs",
