@@ -19,20 +19,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The tests and the two apps run side by side. Each keeps its own compiled libraries: tests and apps are compiled
-  # differently, and a name they shared held only what was saved first.
+  # The tests and the two apps run side by side, in no more jobs than that: GitHub has few Macs to give. Each keeps its
+  # own compiled libraries: tests and apps are compiled differently, and a name they shared held only what was saved first.
   mac-test:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: desktop
-            packages: -p dawsha-desktop
-          - name: crates
-            packages: --workspace --exclude dawsha-desktop
-    name: mac test (${{ matrix.name }})
+    name: mac test
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: native
@@ -42,13 +34,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-          shared-key: mac-test-${{ matrix.name }}
+          shared-key: mac-test
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - run: cargo test --no-fail-fast ${{ matrix.packages }}
+      - run: cargo test --no-fail-fast --workspace
 
   mac-app:
     strategy:

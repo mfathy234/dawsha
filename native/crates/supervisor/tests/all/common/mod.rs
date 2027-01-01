@@ -27,8 +27,12 @@ pub fn one_line(line: &str) -> [&str; 3] {
     }
 }
 
-/// A command as the program and the arguments a message carries.
+/// A command as the program and the arguments a message carries. Its made-up home folder is there first: on macOS a
+/// program without a folder of its own starts in it, and does not start at all when it is missing.
 pub fn parts(command: &[&str]) -> (String, Vec<String>) {
+    if let Some(home) = std::env::var_os("HOME") {
+        std::fs::create_dir_all(home).expect("make the test home");
+    }
     let args = command[1..].iter().map(|a| a.to_string()).collect();
     (command[0].into(), args)
 }

@@ -1,8 +1,10 @@
 //! The milestone-1 promise: a window can disconnect and reconnect while sessions keep running.
 use crate::common::{one_line, parts, OPEN_SHELL};
+use dawsha_core::conn::Conn;
 use dawsha_core::handshake::Credential;
 use dawsha_core::message::Message;
-use dawsha_supervisor::server::{connect, serve};
+use dawsha_supervisor::server::{connect, serve, Half};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 fn until<T>(mut f: impl FnMut() -> Option<T>) -> T {
@@ -15,13 +17,31 @@ fn until<T>(mut f: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// The messages of a window, read on a thread of their own, so that waiting for one that never comes ends.
+fn inbox(mut reader: Conn<Half, std::io::Sink>) -> Receiver<Message> {
+    let (tx, inbox) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while let Ok(Some(message)) = reader.recv() {
+            if tx.send(message).is_err() {
+                return;
+            }
+        }
+    });
+    inbox
+}
+
+fn next(inbox: &Receiver<Message>) -> Option<Message> {
+    inbox.recv_timeout(Duration::from_millis(100)).ok()
+}
+
 #[test]
 fn sessions_survive_a_window_reconnect_and_old_windows_are_revoked() {
     let name = format!("dawsha-native-test-{}", std::process::id());
     let key = Credential([5u8; 32]);
     let (n, k) = (name.clone(), key.clone());
     std::thread::spawn(move || serve(&n, k, Duration::from_secs(60)).unwrap());
-    let (mut r1, mut w1, g1) = until(|| connect(&name, key.clone()).ok());
+    let (r1, mut w1, g1) = until(|| connect(&name, key.clone()).ok());
+    let r1 = inbox(r1);
     let (program, args) = parts(OPEN_SHELL);
     w1.send(&Message::Spawn {
         program,
@@ -31,7 +51,7 @@ fn sessions_survive_a_window_reconnect_and_old_windows_are_revoked() {
         cwd: String::new(),
     })
     .unwrap();
-    let session = until(|| match r1.recv().unwrap() {
+    let session = until(|| match next(&r1) {
         Some(Message::Snapshot(s)) => Some(s.session),
         _ => None,
     });
@@ -40,16 +60,17 @@ fn sessions_survive_a_window_reconnect_and_old_windows_are_revoked() {
         bytes: b"echo before-restart\r\n".to_vec(),
     })
     .unwrap();
-    until(|| match r1.recv().unwrap() {
+    until(|| match next(&r1) {
         Some(Message::Delta(d)) if d.rows.iter().any(|(_, t)| t.contains("before-restart")) => {
             Some(())
         }
         _ => None,
     });
 
-    let (mut r2, mut w2, g2) = connect(&name, key.clone()).unwrap();
+    let (r2, mut w2, g2) = connect(&name, key.clone()).unwrap();
+    let r2 = inbox(r2);
     assert!(g2 > g1);
-    let snap = until(|| match r2.recv().unwrap() {
+    let snap = until(|| match next(&r2) {
         Some(Message::Snapshot(s)) => Some(s),
         _ => None,
     });
@@ -58,7 +79,7 @@ fn sessions_survive_a_window_reconnect_and_old_windows_are_revoked() {
         snap.lines.iter().any(|l| l.contains("before-restart")),
         "screen kept across reconnect"
     );
-    assert_eq!(until(|| r1.recv().ok()), Some(Message::Bye));
+    until(|| (next(&r1)? == Message::Bye).then_some(()));
 
     // A pane made taller must tell the window, or everything drawn on the new rows is lost.
     w2.send(&Message::Resize {
@@ -67,7 +88,7 @@ fn sessions_survive_a_window_reconnect_and_old_windows_are_revoked() {
         rows: 40,
     })
     .unwrap();
-    until(|| match r2.recv().unwrap() {
+    until(|| match next(&r2) {
         Some(Message::Snapshot(s)) if (s.cols, s.rows) == (100, 40) => Some(()),
         _ => None,
     });
@@ -77,7 +98,7 @@ fn sessions_survive_a_window_reconnect_and_old_windows_are_revoked() {
         bytes: b"echo after-restart\r\nexit 0\r\n".to_vec(),
     })
     .unwrap();
-    until(|| match r2.recv().unwrap() {
+    until(|| match next(&r2) {
         Some(Message::Exit { session: s, code }) if s == session => Some(code),
         _ => None,
     });
