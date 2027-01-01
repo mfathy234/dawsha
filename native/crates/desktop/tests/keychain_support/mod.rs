@@ -6,7 +6,7 @@ use std::sync::Once;
 
 static READY: Once = Once::new();
 
-/// Makes and unlocks the test keychain. Fails rather than touch a real home folder.
+/// Makes a new test keychain. Fails rather than touch a real home folder.
 pub fn ready() {
     READY.call_once(|| {
         let home = PathBuf::from(std::env::var_os("HOME").expect("home folder"));
@@ -24,17 +24,14 @@ pub fn ready() {
                 .output()
                 .is_ok_and(|output| output.status.success())
         };
-        let unlock = ["unlock-keychain", "-p", "test"];
-        // On a new machine macOS can make this keychain first, with a password of its own.
-        if keychain.exists() && !security(&unlock) {
+        // A new keychain is unlocked. macOS 26.7 refuses the password of a login keychain it did not make itself,
+        // so one from an earlier run could not be unlocked again.
+        if keychain.exists() {
             assert!(security(&["delete-keychain"]), "delete-keychain");
         }
-        if !keychain.exists() {
-            assert!(
-                security(&["create-keychain", "-p", "test"]),
-                "create-keychain"
-            );
-        }
-        assert!(security(&unlock), "unlock-keychain");
+        assert!(
+            security(&["create-keychain", "-p", "test"]),
+            "create-keychain"
+        );
     });
 }
