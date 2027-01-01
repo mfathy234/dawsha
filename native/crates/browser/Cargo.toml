@@ -10,11 +10,26 @@ wry = { version = "0.57", default-features = false, features = ["devtools"] }
 dawsha-winsafe = { path = "../winsafe", features = ["webview"] }
 base64 = "0.22"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+raw-window-handle = "0.6"
+dawsha-winsafe = { path = "../winsafe", features = ["webview"] }
+
 [dependencies]
 url = "2"
 regex = "1"
 tokio = { version = "1", features = ["sync"] }
 serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSEnumerator", "NSGeometry", "NSString", "objc2-core-foundation"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+# WebKit works only on the main thread, which the test harness keeps for itself.
+[[test]]
+name = "mac_pages"
+harness = false
 
 [lints]
 workspace = true

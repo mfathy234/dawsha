@@ -496,3 +496,33 @@ fn a_new_connection_can_grant_its_project() {
     assert_eq!(app.settings.db_grants.len(), 1);
     assert_eq!(app.settings.db_grants[0].connection, id);
 }
+
+#[test]
+fn a_removed_folder_also_ends_what_its_running_session_was_allowed() {
+    let _one = lock();
+    let (mut app, _file) = shop("agent-forget-live");
+    let first = ask(&mut app, 1, &["db", "describe", "Sales", "Customers"]);
+    let Some(DbQuestion::Read { id, .. }) = app.db.agents.question() else {
+        panic!("no question");
+    };
+    std::thread::sleep(DB_ARM_AFTER);
+    press(&mut app, DbAgentMsg::Always(id));
+    assert_eq!(told(&first)["ok"], json!(true));
+
+    // The form is opened for another project, which stays allowed.
+    let shop = app.settings.db_grants[0].project.clone();
+    let connection = app.settings.db_grants[0].connection.clone();
+    let other = home().join("other").display().to_string();
+    send(&mut app, DbMsg::EditConnection(connection));
+    app.db.form.agents_project = Some(other.clone());
+    app.db.form.agents_others = vec![shop.clone()];
+    send(&mut app, DbMsg::Field("agents", "project".into()));
+    send(&mut app, DbMsg::Field("agents_forget", shop));
+    send(&mut app, DbMsg::Save);
+    assert_eq!(app.settings.db_grants.len(), 1);
+    assert_eq!(app.settings.db_grants[0].project, other);
+
+    let again = ask(&mut app, 1, &["db", "describe", "Sales", "Customers"]);
+    assert!(again.try_recv().is_err(), "read without asking");
+    assert!(app.db.agents.question().is_some());
+}

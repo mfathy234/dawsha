@@ -120,10 +120,13 @@ fn explorer_receives_an_unquoted_argument_value_for_a_path_with_spaces() {
     let calls = fake.0.lock().expect("calls should be readable");
     let expected_path =
         dawsha_desktop::path_utils::plain_path(&file.canonicalize().expect("file exists"));
+    #[cfg(windows)]
     assert_eq!(
         calls[0].1,
         vec![format!("/select,{}", expected_path.display())]
     );
+    #[cfg(target_os = "macos")]
+    assert_eq!(calls[0].1, vec!["-R", expected_path.to_str().unwrap()]);
 }
 
 #[test]
@@ -192,16 +195,13 @@ fn executable_open_is_revealed_and_quick_open_actions_use_the_project_root() {
         .lock()
         .expect("fake launch records should be readable");
     assert_eq!(calls.len(), 4);
-    assert_eq!(
-        calls[0].1,
-        vec![format!(
-            "/select,{}",
-            dawsha_desktop::path_utils::plain_path(
-                &root.join("tool.exe").canonicalize().expect("file exists"),
-            )
-            .display()
-        )]
+    let tool = dawsha_desktop::path_utils::plain_path(
+        &root.join("tool.exe").canonicalize().expect("file exists"),
     );
+    #[cfg(windows)]
+    assert_eq!(calls[0].1, vec![format!("/select,{}", tool.display())]);
+    #[cfg(target_os = "macos")]
+    assert_eq!(calls[0].1, vec!["-R", tool.to_str().unwrap()]);
     assert_eq!(
         calls[1].1,
         vec![
@@ -213,6 +213,36 @@ fn executable_open_is_revealed_and_quick_open_actions_use_the_project_root() {
     assert_eq!(calls[2].0, "code");
     assert_eq!(calls[2].1[0], "--reuse-window");
     assert!(calls[3].1[0].ends_with("project.sln"));
+}
+
+#[test]
+fn a_clicked_file_outside_the_project_opens_from_its_own_folder() {
+    use dawsha_desktop::file_links::{existing_outside_file, FileRef};
+    use iced::futures::StreamExt;
+    let root = temp_root();
+    let file = root.join("outside shot.png");
+    std::fs::write(&file, "x").expect("temp file should be writable");
+    let path = existing_outside_file(None, &file.to_string_lossy()).expect("the file is found");
+    let fake = Arc::new(FakeLauncher::default());
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.file_launcher = fake.clone();
+    app.modifiers = iced::keyboard::Modifiers::COMMAND;
+
+    let link = FileRef {
+        path,
+        line: None,
+        column: None,
+    };
+    let task = app::update(&mut app, Msg::FileLinkClick("project".into(), link));
+    let mut work = iced_runtime::task::into_stream(task).expect("the file is opened");
+    tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(async { while work.next().await.is_some() {} });
+
+    let calls = fake.0.lock().expect("calls should be readable");
+    let real = dawsha_desktop::path_utils::plain_path(&file.canonicalize().expect("file exists"));
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].1, vec![real.to_string_lossy().into_owned()]);
 }
 
 #[test]

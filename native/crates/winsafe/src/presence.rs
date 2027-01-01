@@ -1,11 +1,11 @@
-//! Windows idle, input desktop and resume sampling behind a replaceable source.
+//! Idle, lock and resume sampling behind a replaceable source.
 
 /// System facts used by the desktop's away watcher.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PresenceFacts {
     /// Seconds since the last keyboard or mouse input.
     pub idle_seconds: u64,
-    /// Whether the active input desktop is the Windows lock desktop.
+    /// Whether the screen is locked: on Windows the lock desktop has the input.
     pub locked: bool,
     /// Whether the system resumed from a sleep interval since the previous sample.
     pub suspended: bool,
@@ -20,9 +20,9 @@ const SLEEP_MIN_MS: u64 = 10_000;
 /// Two clocks read together: one counts the time asleep, the other does not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Clocks {
-    /// Milliseconds since Windows started, sleep included.
+    /// Milliseconds since the system started, sleep included.
     pub total_ms: u64,
-    /// Milliseconds Windows was awake since it started.
+    /// Milliseconds the system was awake since it started.
     pub awake_ms: u64,
 }
 
@@ -53,17 +53,21 @@ pub trait PresenceSource {
     fn read(&mut self) -> Result<PresenceFacts, String>;
 }
 
-/// Reads the local Windows session without consulting the real user profile or data folders.
+/// Reads the local session without consulting the real user profile or data folders.
 #[derive(Default)]
 pub struct SystemPresenceSource {
+    #[cfg(any(windows, target_os = "macos"))]
     previous: Option<Clocks>,
 }
 
 impl PresenceSource for SystemPresenceSource {
     fn read(&mut self) -> Result<PresenceFacts, String> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
+            #[cfg(windows)]
             let (idle_seconds, locked, now) = windows_sample()?;
+            #[cfg(target_os = "macos")]
+            let (idle_seconds, locked, now) = macos_sample()?;
             let slept = self.previous.map_or(0, |before| slept_ms(before, now));
             self.previous = Some(now);
             Ok(PresenceFacts {
@@ -73,7 +77,7 @@ impl PresenceSource for SystemPresenceSource {
                 suspended: slept > 0,
             })
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             Ok(PresenceFacts {
                 idle_seconds: 0,
@@ -81,6 +85,84 @@ impl PresenceSource for SystemPresenceSource {
                 suspended: false,
             })
         }
+    }
+}
+
+/// Whether a Mac is locked, from two values of its session. macOS leaves the first out while the screen is not locked.
+/// Another person's session at the screen counts as locked, as it does on Windows.
+#[cfg(target_os = "macos")]
+fn mac_locked(screen_locked: Option<bool>, at_screen: Option<bool>) -> bool {
+    screen_locked == Some(true) || at_screen == Some(false)
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_sample() -> Result<(u64, bool, Clocks), String> {
+    use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
+    use objc2_core_graphics::{
+        CGEventSource, CGEventSourceStateID, CGEventType, CGSessionCopyCurrentDictionary,
+    };
+    /// kCGAnyInputEventType
+    const ANY_INPUT: CGEventType = CGEventType(u32::MAX);
+
+    let session = CGSessionCopyCurrentDictionary()
+        .ok_or_else(|| "macOS could not read the session lock state.".to_string())?;
+    // SAFETY: the keys of this dictionary are texts, and any Core Foundation value is a CFType.
+    let session: CFRetained<CFDictionary<CFString, CFType>> =
+        unsafe { CFRetained::cast_unchecked(session) };
+    let flag = |name: &'static str| {
+        let value = session.get(&CFString::from_static_str(name))?;
+        value.downcast_ref::<CFBoolean>().map(CFBoolean::as_bool)
+    };
+    let locked = mac_locked(
+        flag("CGSSessionScreenIsLocked"),
+        flag("kCGSSessionOnConsoleKey"),
+    );
+    let idle = CGEventSource::seconds_since_last_event_type(
+        CGEventSourceStateID::CombinedSessionState,
+        ANY_INPUT,
+    );
+    let milliseconds = |clock| {
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: the call writes one live local; both clocks exist since macOS 10.12.
+        if unsafe { libc::clock_gettime(clock, &mut time) } != 0 {
+            return Err("macOS could not read how long it has been awake.".to_string());
+        }
+        Ok(time.tv_sec.unsigned_abs() * 1000 + time.tv_nsec.unsigned_abs() / 1_000_000)
+    };
+    let clocks = Clocks {
+        total_ms: milliseconds(libc::CLOCK_MONOTONIC_RAW)?,
+        awake_ms: milliseconds(libc::CLOCK_UPTIME_RAW)?,
+    };
+    let idle = std::time::Duration::try_from_secs_f64(idle)
+        .map_err(|_| "macOS could not read input activity.".to_string())?;
+    Ok((idle.as_secs(), locked, clocks))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::{mac_locked, PresenceSource, SystemPresenceSource};
+
+    #[test]
+    fn a_locked_screen_and_another_persons_session_count_as_locked() {
+        assert!(!mac_locked(None, Some(true)));
+        assert!(!mac_locked(Some(false), None));
+        assert!(mac_locked(Some(true), Some(true)));
+        assert!(mac_locked(None, Some(false)));
+    }
+
+    #[test]
+    fn a_sample_is_sane_and_no_sleep_is_seen_between_two() {
+        let mut source = SystemPresenceSource::default();
+        // Without a screen session, as over ssh, there is nothing to sample.
+        let Ok(first) = source.read() else {
+            return;
+        };
+        assert!(first.idle_seconds < 60 * 60 * 24 * 365);
+        assert!(!source.read().expect("a second sample").suspended);
     }
 }
 

@@ -56,15 +56,21 @@ fn trash_target(root: &Path, value: &str) -> Result<PathBuf, String> {
         || value.contains(':')
         || Path::new(value).is_absolute()
     {
-        return Err("Invalid path for the Recycle Bin.".to_string());
+        return Err(crate::system_words::on(
+            "Invalid path for the Recycle Bin.",
+            "Invalid path for the Trash.",
+        )
+        .to_string());
     }
     let parts: Vec<&str> = value.split('/').collect();
     if parts.iter().any(|part| {
         part.is_empty() || *part == "." || *part == ".." || part.eq_ignore_ascii_case(".git")
     }) {
-        return Err(
-            "Cannot move the checkout root or Git metadata to the Recycle Bin.".to_string(),
-        );
+        return Err(crate::system_words::on(
+            "Cannot move the checkout root or Git metadata to the Recycle Bin.",
+            "Cannot move the checkout root or Git metadata to the Trash.",
+        )
+        .to_string());
     }
     if cfg!(windows)
         && parts
@@ -78,7 +84,11 @@ fn trash_target(root: &Path, value: &str) -> Result<PathBuf, String> {
             .to_string_lossy()
             .eq_ignore_ascii_case(".git")
     }) {
-        return Err("Cannot move Git metadata to the Recycle Bin.".to_string());
+        return Err(crate::system_words::on(
+            "Cannot move Git metadata to the Recycle Bin.",
+            "Cannot move Git metadata to the Trash.",
+        )
+        .to_string());
     }
     let mut full = root.to_path_buf();
     for part in &parts {
@@ -86,9 +96,11 @@ fn trash_target(root: &Path, value: &str) -> Result<PathBuf, String> {
         let entry =
             fs::symlink_metadata(&full).map_err(|_| "This path no longer exists.".to_string())?;
         if entry.file_type().is_symlink() {
-            return Err(
-                "Cannot move symbolic links or paths through them to the Recycle Bin.".to_string(),
-            );
+            return Err(crate::system_words::on(
+                "Cannot move symbolic links or paths through them to the Recycle Bin.",
+                "Cannot move symbolic links or paths through them to the Trash.",
+            )
+            .to_string());
         }
     }
     let actual =
@@ -113,7 +125,7 @@ fn validate_tree(path: &Path) -> Result<(), String> {
         let info = fs::symlink_metadata(&candidate)
             .map_err(|_| "Could not validate this folder safely.".to_string())?;
         if info.file_type().is_symlink() {
-            return Err("This folder contains a symbolic link and cannot be safely moved to the Recycle Bin.".to_string());
+            return Err(crate::system_words::on("This folder contains a symbolic link and cannot be safely moved to the Recycle Bin.", "This folder contains a symbolic link and cannot be safely moved to the Trash.").to_string());
         }
         if info.is_dir() {
             for entry in fs::read_dir(candidate)
@@ -126,10 +138,11 @@ fn validate_tree(path: &Path) -> Result<(), String> {
                     .to_string_lossy()
                     .eq_ignore_ascii_case(".git")
                 {
-                    return Err(
-                        "This folder contains Git metadata and cannot be moved to the Recycle Bin."
-                            .to_string(),
-                    );
+                    return Err(crate::system_words::on(
+                        "This folder contains Git metadata and cannot be moved to the Recycle Bin.",
+                        "This folder contains Git metadata and cannot be moved to the Trash.",
+                    )
+                    .to_string());
                 }
                 pending.push(entry.path());
                 if pending.len().saturating_add(visited) > MAX_ENTRIES {

@@ -56,10 +56,15 @@ pub(super) fn popup<'a>(
     let mut lit = None;
     for (child, each) in list.into_iter().enumerate() {
         items = items.push(match each {
-            Row::Heading(words) => container(ui::line(look, Role::Caption, Ink::Text3, words))
-                .padding([0.0, SP2])
-                .center_y(Length::Fixed(HEADING))
-                .into(),
+            Row::Heading(words) => container(ui::line(
+                look,
+                Role::Caption,
+                Ink::Text3,
+                crate::shortcuts::shown(words),
+            ))
+            .padding([0.0, SP2])
+            .center_y(Length::Fixed(HEADING))
+            .into(),
             Row::Refused(words) => container(ui::line(look, Role::Caption, Ink::Needs, words))
                 .padding([0.0, SP2])
                 .center_y(Length::Fixed(HEADING))

@@ -468,7 +468,24 @@ impl ClipboardHistory {
             "Clipboard history could not be encrypted, so it was not saved.".to_string()
         })?;
         let temp = self.path.with_extension("dpapi.tmp");
-        fs::write(&temp, bytes)
+        #[cfg(unix)]
+        let written = {
+            use std::io::Write;
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&temp)
+                .and_then(|mut file| {
+                    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+                    file.write_all(&bytes)
+                })
+        };
+        #[cfg(not(unix))]
+        let written = fs::write(&temp, bytes);
+        written
             .and_then(|()| fs::rename(&temp, &self.path))
             .map_err(|_| {
                 let _ = fs::remove_file(&temp);

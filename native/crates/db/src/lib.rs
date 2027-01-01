@@ -24,6 +24,7 @@ pub mod redis_client;
 pub mod redis_command;
 pub mod redis_edit;
 mod redis_read;
+mod redis_size;
 pub mod redis_values;
 pub mod select;
 pub mod sql_policy;

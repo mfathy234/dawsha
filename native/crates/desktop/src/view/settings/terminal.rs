@@ -13,11 +13,9 @@ fn send(message: SettingsMsg) -> Msg {
 
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let text = &app.settings.terminal_text;
-    let shell = app
-        .settings
-        .shell
-        .clone()
-        .unwrap_or_else(|| "PowerShell (default)".into());
+    let shell = app.settings.shell.clone().unwrap_or_else(|| {
+        crate::system_words::on("PowerShell (default)", "Your login shell (default)").into()
+    });
     let spacing = RowSpace::ALL
         .map(|rows| {
             let pick = send(SettingsMsg::TerminalRows(rows));
@@ -43,7 +41,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         toggle(
             look,
             "Reading view",
-            Some("Opens when you scroll far back and folds long output into one row per command. Ctrl+Alt+Shift+R opens it from the keyboard; Ctrl+Alt+R opens the session summary.".into()),
+            Some(crate::shortcuts::shown("Opens when you scroll far back and folds long output into one row per command. Ctrl+Alt+Shift+R opens it from the keyboard; Ctrl+Alt+R opens the session summary.")),
             text.reading_on_scroll,
             Some(send(SettingsMsg::ReadingOnScroll(!text.reading_on_scroll))),
         ).icon(icons::READING),

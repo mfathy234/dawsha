@@ -72,7 +72,10 @@ pub(super) fn card<'a>(app: &'a App, look: Look, stops: &Stops) -> Element<'a, M
         body = body.push(suggestions);
     }
     body = body.push(ui::t(&look, Role::Secondary, if setup_folder.is_some() {
-        "Type your commands, one per line. Commands run in Command Prompt. Clear this field to skip setup. This choice stays in Dawsha for this project."
+        crate::system_words::on(
+            "Type your commands, one per line. Commands run in Command Prompt. Clear this field to skip setup. This choice stays in Dawsha for this project.",
+            "Type your commands, one per line. Commands run in sh. Clear this field to skip setup. This choice stays in Dawsha for this project.",
+        )
     } else {
         "Choose a project folder to set its setup command."
     }));

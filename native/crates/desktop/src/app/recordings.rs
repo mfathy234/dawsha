@@ -218,10 +218,14 @@ pub(super) fn open_recordings_folder() -> Task<Msg> {
             let path = dawsha_recordings::paths::recordings_dir();
             fs::create_dir_all(&path)
                 .map_err(|error| format!("Could not create the recordings folder: {error}"))?;
-            std::process::Command::new("explorer.exe")
-                .arg(&path)
-                .spawn()
-                .map_err(|error| format!("Could not open the recordings folder: {error}"))?;
+            std::process::Command::new(if cfg!(target_os = "macos") {
+                "open"
+            } else {
+                "explorer.exe"
+            })
+            .arg(&path)
+            .spawn()
+            .map_err(|error| format!("Could not open the recordings folder: {error}"))?;
             Ok(())
         },
         Msg::Notified,

@@ -135,8 +135,13 @@ fn a_tidy_removes_nothing_until_the_sessions_process_has_exited() {
     let key = dawsha_desktop::recent::clean(&main.to_string_lossy()).expect("key");
     app.settings.tidy_up.insert(key);
     app.pr_watch.states.insert("1".into(), merged(&head));
-    let mut child = std::process::Command::new("cmd")
-        .args(["/c", "pause"])
+    let (program, args): (&str, &[&str]) = if cfg!(windows) {
+        ("cmd", &["/c", "pause"])
+    } else {
+        ("/bin/cat", &[])
+    };
+    let mut child = std::process::Command::new(program)
+        .args(args)
         .current_dir(&tree)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
@@ -160,6 +165,8 @@ fn a_tidy_removes_nothing_until_the_sessions_process_has_exited() {
     }));
     assert_eq!(app.panes.len(), 1, "the pane stays until its process exits");
     assert!(tree.join("file.txt").is_file());
+    let running = child.try_wait().expect("look at the process").is_none();
+    assert!(running, "it ran the whole time");
 
     child.kill().expect("end the process");
     child.wait().expect("wait for the process");
@@ -220,6 +227,47 @@ fn a_tidy_keeps_the_session_when_the_window_says_so_and_tries_only_once() {
         app.pr_watch.states.insert("1".into(), merged(&head));
         send(&mut app, PrWatchMsg::Due);
         assert!(app.pr_watch.tidying.is_empty(), "{reason}: tried twice");
+    }
+    fs::remove_dir_all(main.parent().expect("base")).expect("remove test folder");
+}
+
+#[test]
+fn a_tidy_keeps_a_worktree_with_unsaved_edits_or_another_session() {
+    let (main, tree, head) = repository_with_worktree();
+    let key = dawsha_desktop::recent::clean(&main.to_string_lossy()).expect("key");
+    let plan = pr_tidy::check(&tree.to_string_lossy(), &head, true).expect("clean worktree");
+    let held = plan.worktree.clone().expect("a linked worktree");
+    for (reason, said) in [
+        ("edits", "unsaved edits"),
+        ("session", "another session is using its worktree"),
+    ] {
+        let mut app = session_app(&tree, &main);
+        app.settings.tidy_up.insert(key.clone());
+        app.pr_watch.states.insert("1".into(), merged(&head));
+        send(&mut app, PrWatchMsg::Due);
+        if reason == "edits" {
+            let mut document =
+                dawsha_desktop::app::files::editor::EditorDocument::from_bytes(b"one", "file.txt")
+                    .expect("text loads");
+            document.editor.insert_text("!").expect("text edits");
+            app.files.set_folder(Some(held.clone()));
+            app.files.editors.insert("file.txt".into(), document);
+        } else {
+            let below = std::path::Path::new(&held).join("src");
+            let mut other = session_app(&below, &main).panes.remove(0);
+            other.snapshot.session = SessionId(2);
+            app.panes.push(other);
+        }
+        send(
+            &mut app,
+            PrWatchMsg::TidyChecked {
+                key: "1".into(),
+                number: 42,
+                result: Ok(plan.clone()),
+            },
+        );
+        assert!(app.status.contains(said), "{reason}: {}", app.status);
+        assert!(app.unsent.is_empty(), "{reason} must not end the session");
     }
     fs::remove_dir_all(main.parent().expect("base")).expect("remove test folder");
 }

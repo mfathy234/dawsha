@@ -52,7 +52,10 @@ fn picture<'a>(app: &App, look: &Look, large: &Large) -> Element<'a, Msg> {
     match large.picture {
         Pic::Loading => body = body.push(ui::loading(look, "Reading the picture…")),
         Pic::Missing => {
-            let gone = "The picture is not on this PC any more.";
+            let gone = crate::system_words::on(
+                "The picture is not on this PC any more.",
+                "The picture is not on this Mac any more.",
+            );
             body = body.push(ui::tc(look, Role::Body, Ink::Text3, gone));
         }
         Pic::Ready(_) => {}

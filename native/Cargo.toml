@@ -5,7 +5,7 @@ members = ["crates/core", "crates/terminal", "crates/supervisor", "crates/deskto
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "2.2.1"
+version = "2.3.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -32,7 +32,7 @@ debug = 0
 # (vendor/cryoglyph/src/shader.wgsl, coverage_exponent).
 [patch.crates-io]
 cryoglyph = { path = "vendor/cryoglyph" }
-# The window loop with one change: it repaints only the windows a message changed (see set_redraw_filter).
+# The window loop repaints only changed windows and treats Command as Ctrl on macOS.
 iced_winit = { path = "vendor/iced_winit" }
 # The drawing library with two changes: the soft edges of a coloured svg keep their colour, and a theme can say how
 # boxes are drawn (src/shape.rs).

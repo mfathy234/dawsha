@@ -96,7 +96,11 @@ pub fn check_selection(state: &WizardState, recent: &[String]) -> Result<(), Str
 /// Reads one chosen folder. A network or device path from saved data is refused before any file call.
 pub fn read_repository(folder: &str) -> Result<dawsha_missions::planning::Inventory, String> {
     if !is_local(Path::new(folder)) {
-        return Err("Choose a repository on this PC.".into());
+        return Err(crate::system_words::on(
+            "Choose a repository on this PC.",
+            "Choose a repository on this Mac.",
+        )
+        .into());
     }
     let project = ProjectRef {
         id: folder.to_string(),

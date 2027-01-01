@@ -151,6 +151,16 @@ fn get(url: &str) -> Result<ureq::Response, String> {
 
 /// The installer's file name for a version.
 pub fn installer_name(version: &str) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        let arch = match std::env::consts::ARCH {
+            "aarch64" => "arm64",
+            "x86_64" => "x64",
+            other => other,
+        };
+        format!("Dawsha-{version}-mac-{arch}.zip")
+    }
+    #[cfg(not(target_os = "macos"))]
     format!("Dawsha-Setup-{version}.exe")
 }
 
@@ -376,7 +386,14 @@ pub fn download_offer(
 fn remove_older(dir: &Path, keep: &str) {
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name != keep && name.starts_with("Dawsha-Setup-") && name.ends_with(".exe") {
+        let windows = name.starts_with("Dawsha-Setup-") && name.ends_with(".exe");
+        #[cfg(target_os = "macos")]
+        let old = windows
+            || (name.starts_with("Dawsha-")
+                && (name.ends_with("-mac-arm64.zip") || name.ends_with("-mac-x64.zip")));
+        #[cfg(not(target_os = "macos"))]
+        let old = windows;
+        if name != keep && old {
             discard(&entry.path());
         }
     }

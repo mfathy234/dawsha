@@ -52,13 +52,18 @@ fn config() -> ResolvedConfig {
 
 #[test]
 fn fake_adapter_request_preserves_windows_paths_unicode_and_arguments() {
+    let (root, program) = if cfg!(windows) {
+        ("C:\\work\\dawsha", "C:\\work\\dawsha\\custom")
+    } else {
+        ("/work/dawsha", "/work/dawsha/custom")
+    };
     let config = config();
     let tools = NoTools;
     let env = vec![("GREETING".into(), "مرحبا".into())];
     let input = LaunchInput {
         config: &config,
-        root: "C:\\work\\dawsha",
-        cwd: "C:\\work\\dawsha",
+        root,
+        cwd: root,
         app_id: "app-test",
         env: &env,
         dll: None,
@@ -71,9 +76,9 @@ fn fake_adapter_request_preserves_windows_paths_unicode_and_arguments() {
     let LaunchResult::Ready(request) = build_launch_request(&input) else {
         panic!("expected launch request")
     };
-    assert_eq!(request.root, "C:\\work\\dawsha");
+    assert_eq!(request.root, root);
     assert_eq!(request.adapter.args, vec!["C:\\adapter.js"]);
-    assert_eq!(request.args["program"], "C:\\work\\dawsha\\custom");
+    assert_eq!(request.args["program"], program);
     assert_eq!(
         request.args["args"],
         serde_json::json!(["--name", "hello world"])

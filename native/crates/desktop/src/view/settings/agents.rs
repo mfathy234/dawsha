@@ -170,7 +170,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         Block::Group("Tools", "", tools),
         Block::Group("Versions", "", items),
         Block::Group(
-            "Models on this PC",
+            crate::system_words::on("Models on this PC", "Models on this Mac"),
             "Local model servers Dawsha can chat with.",
             local_rows(app, look),
         ),

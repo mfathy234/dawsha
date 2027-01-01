@@ -162,8 +162,16 @@ fn tray_notice(app: &mut App) {
     }
     change_settings(app, |settings| settings.tray_notice_shown = true);
     let text = dawsha_system::NotificationText {
-        title: "Dawsha is still running in the tray".to_string(),
-        body: "Choose Show Dawsha from the tray to return.".to_string(),
+        title: crate::system_words::on(
+            "Dawsha is still running in the tray",
+            "Dawsha is still running in the menu bar",
+        )
+        .to_string(),
+        body: crate::system_words::on(
+            "Choose Show Dawsha from the tray to return.",
+            "Choose Show Dawsha from the menu bar to return.",
+        )
+        .to_string(),
         attribution: "Dawsha".to_string(),
     };
     if let Err(error) = crate::notify_toast::show(&text, !app.settings.notification_sound, 0, None)
@@ -451,13 +459,20 @@ pub(super) fn quit_finished(app: &mut App, result: Result<(), String>) -> Task<M
     if let Err(error) = result {
         app.status = format!("Local History could not be saved: {error}");
     }
+    #[cfg(target_os = "macos")]
+    if let Err(error) = super::update::install_on_quit(app) {
+        app.update.status = crate::updates::UpdateStatus::Error;
+        app.update.error = Some(error);
+        return Task::none();
+    }
     app.services.runtime.stop_container_log();
     close_engine(app);
     if let Some(sender) = &app.remote_command_sender {
         let _ = sender.send(crate::remote_service::RemoteCommand::Shutdown);
     }
     super::day::close(app);
-    super::update::install_on_quit(app);
+    #[cfg(not(target_os = "macos"))]
+    let _ = super::update::install_on_quit(app);
     app.orchestrator.flush();
     if let Some(link) = app.link.as_ref() {
         link.flush();

@@ -54,7 +54,11 @@ fn install_words(app: &App) -> Option<String> {
     let install = &app.remote_install;
     if install.running.is_some() {
         Some(format!(
-            "Installing with winget. Windows may ask for permission. {}",
+            "{} {}",
+            crate::system_words::on(
+                "Installing with winget. Windows may ask for permission.",
+                "Installing with Homebrew. This can take a few minutes.",
+            ),
             install.progress
         ))
     } else if let Some(error) = &install.error {
@@ -92,7 +96,7 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
             vec![off()],
         ),
         RemotePhase::Reachable => (
-            "Your phone can reach this PC",
+            crate::system_words::on("Your phone can reach this PC", "Your phone can reach this Mac"),
             if app.settings.remote_pin_email.is_empty() {
                 "Dawsha pairing is required. Keep this public tunnel URL and its short-lived code private.".to_owned()
             } else {
@@ -111,7 +115,7 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         ),
         RemotePhase::Dropped => (
             "The tunnel dropped",
-            "Your phone cannot reach this PC. Reconnecting gives a new link, so re-scan the code."
+            crate::system_words::on("Your phone cannot reach this PC. Reconnecting gives a new link, so re-scan the code.", "Your phone cannot reach this Mac. Reconnecting gives a new link, so re-scan the code.")
                 .to_owned(),
             vec![again("Reconnect"), off()],
         ),
@@ -126,11 +130,18 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         || app.remote_phase == RemotePhase::Off
             && crate::tunnel::is_missing()
             && !app.remote_install.installed;
-    if offer && !installing {
+    // winget is Windows' own; on a Mac without Homebrew the words say how to install it.
+    let available = crate::remote_install::is_available();
+    if offer && !installing && available {
         actions.insert(0, install_button(look));
     }
     let actions = iced::widget::Row::with_children(actions).spacing(ui::tokens::SP2);
-    let words = install_words(app).map_or(detail.clone(), |extra| format!("{detail} {extra}"));
+    let how = (offer && !available).then(|| {
+        "Install Homebrew from brew.sh and come back, or install cloudflared yourself from developers.cloudflare.com.".to_owned()
+    });
+    let words = install_words(app)
+        .or(how)
+        .map_or(detail.clone(), |extra| format!("{detail} {extra}"));
     let line =
         column![ui::t(look, Role::Label, title), muted(look, words)].spacing(ui::tokens::SP1);
     ui::card(look, column![line, actions].spacing(ui::tokens::SP3))
@@ -206,9 +217,11 @@ fn connect<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
             muted(
                 look,
                 match app.settings.remote_pin_email.as_str() {
-                    "" => {
-                        "Anyone with the link still needs a pairing code from this PC.".to_owned()
-                    }
+                    "" => crate::system_words::on(
+                        "Anyone with the link still needs a pairing code from this PC.",
+                        "Anyone with the link still needs a pairing code from this Mac.",
+                    )
+                    .to_owned(),
                     email => format!(
                         "Cloudflare emails a PIN to {email} first, then Dawsha asks for the code."
                     ),

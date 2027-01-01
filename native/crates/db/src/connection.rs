@@ -142,9 +142,12 @@ pub fn resolve_connection(
     if input.engine == Engine::Sqlite {
         let p = Path::new(&parsed.file);
         if !p.is_absolute() || parsed.file.len() > 1024 || parsed.file.contains('\0') {
-            return Err(
-                "Use the full path of the database file, such as C:\\Data\\store.db.".into(),
-            );
+            return Err(if cfg!(target_os = "macos") {
+                "Use the full path of the database file, such as /Users/me/store.db."
+            } else {
+                "Use the full path of the database file, such as C:\\Data\\store.db."
+            }
+            .into());
         }
         if !contained(p, allowed_roots) {
             return Err("The SQLite database file must be inside an allowed folder.".into());

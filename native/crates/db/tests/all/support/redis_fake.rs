@@ -319,6 +319,16 @@ fn scalar_reply(
             data,
         );
     }
+    if name.eq_ignore_ascii_case(b"HSTRLEN") {
+        let length = data.lock().ok().and_then(|map| match map.get(key) {
+            Some(FakeValue::Hash(values)) => values.get(args.get(2)?).map(Vec::len),
+            _ => None,
+        });
+        return format!(":{}\r\n", length.unwrap_or_default()).into_bytes();
+    }
+    if name.eq_ignore_ascii_case(b"STRLEN") && key == b"hash-key" {
+        return b"-WRONGTYPE Operation against a key holding the wrong kind of value\r\n".to_vec();
+    }
     if [b"STRLEN".as_slice(), b"HLEN", b"SCARD"].contains(&name) {
         return collection_len(name, key, data);
     }

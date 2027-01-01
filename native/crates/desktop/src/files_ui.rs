@@ -640,7 +640,7 @@ impl FilesState {
         self.collect_dirty_paths(&mut entries);
         entries
             .into_iter()
-            .map(|(folder, path)| format!("{folder}\\{path}"))
+            .map(|(folder, path)| format!("{folder}{}{path}", std::path::MAIN_SEPARATOR))
             .collect()
     }
 

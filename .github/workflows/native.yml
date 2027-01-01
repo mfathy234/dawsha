@@ -19,6 +19,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  mac:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+          key: mac
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: cargo test --workspace
+      - run: packaging/build-mac.sh arm64
+      - run: packaging/build-mac.sh x64
+      - name: Name the build
+        id: build
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dawsha-mac-${{ steps.build.outputs.tree }}
+          path: native/target/dist/Dawsha-*-mac-*.zip*
+          retention-days: 14
+
   lint:
     runs-on: windows-latest
     defaults:

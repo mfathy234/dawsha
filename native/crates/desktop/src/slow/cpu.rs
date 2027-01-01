@@ -72,9 +72,12 @@ impl Use {
 }
 
 fn is(entry: &ProcessEntry, names: &[&str]) -> bool {
-    names
-        .iter()
-        .any(|name| entry.image.eq_ignore_ascii_case(name))
+    names.iter().any(|name| {
+        // Only Windows programs carry the ending.
+        let plain = name.trim_end_matches(".exe");
+        entry.image.eq_ignore_ascii_case(name)
+            || (!cfg!(windows) && entry.image.eq_ignore_ascii_case(plain))
+    })
 }
 
 /// `pid` and everything under it, a parent always before its children.
@@ -124,10 +127,7 @@ fn keepers(processes: &[ProcessEntry], roots: &[Root]) -> HashSet<u32> {
 /// Looks at the processes now.
 pub fn look(roots: &[Root], me: u32) -> Option<Look> {
     let processes = process_snapshot()?;
-    let ticks = wanted(&processes, roots, me)
-        .into_iter()
-        .filter_map(|pid| Some((pid, process_cost::cpu_ticks(pid)?)))
-        .collect();
+    let ticks = process_cost::cpu_ticks_of(&wanted(&processes, roots, me));
     Some(Look {
         at: Instant::now(),
         processes,
@@ -239,12 +239,19 @@ pub fn stop(root: u32, program: TreeProcess) -> Result<(), String> {
     if !under {
         return Err("That program has already ended.".into());
     }
-    let members = dawsha_winsafe::process_tree(program.pid);
-    let mut ended = false;
-    for process in members.iter().rev() {
-        ended |= process_cost::terminate(process);
-    }
-    ended
+    #[cfg(unix)]
+    return dawsha_winsafe::end_tree_of(&program)
         .then_some(())
-        .ok_or_else(|| "Windows did not let that program be stopped.".into())
+        .ok_or_else(|| "macOS did not let that program be stopped.".into());
+    #[cfg(windows)]
+    {
+        let members = dawsha_winsafe::process_tree(program.pid);
+        let mut ended = false;
+        for process in members.iter().rev() {
+            ended |= process_cost::terminate(process);
+        }
+        ended
+            .then_some(())
+            .ok_or_else(|| "Windows did not let that program be stopped.".into())
+    }
 }

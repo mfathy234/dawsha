@@ -181,7 +181,11 @@ fn start(app: &mut App, setup: &Setup) -> Result<Task<Msg>, String> {
         .iter()
         .any(|p| dawsha_orchestrator::rules::key(&p.folder) == wanted);
     if !known || !is_local(Path::new(&setup.project)) {
-        return Err("Choose one of your projects on this PC.".into());
+        return Err(crate::system_words::on(
+            "Choose one of your projects on this PC.",
+            "Choose one of your projects on this Mac.",
+        )
+        .into());
     }
     if app.orchestrator.has_open_run(&setup.project) {
         return Err(super::state::BUSY.into());

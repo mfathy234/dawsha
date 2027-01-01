@@ -63,6 +63,8 @@ fn windows_secret_store_keeps_names_as_files_and_round_trips_fake_data() {
 
 #[test]
 fn machine_cipher_round_trips_fake_data_or_reports_platform_unavailability() {
+    #[cfg(target_os = "macos")]
+    crate::keychain_support::ready();
     let store = WindowsSecretStore::new(test_folder("cipher"));
     match store.encrypt(b"fake machine state") {
         Ok(ciphertext) => assert_eq!(

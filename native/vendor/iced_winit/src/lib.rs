@@ -143,9 +143,14 @@ where
     let settings = program.settings();
     let window_settings = program.window();
 
-    let event_loop = EventLoop::with_user_event()
-        .build()
-        .expect("Create event loop");
+    let mut event_loop = EventLoop::with_user_event();
+    // Dawsha: the default menu's Quit ends the process at once; without it Command+Q reaches the program.
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::EventLoopBuilderExtMacOS;
+        let _ = event_loop.with_default_menu(false);
+    }
+    let event_loop = event_loop.build().expect("Create event loop");
 
     let graphics_settings = settings.clone().into();
     let display_handle = event_loop.owned_display_handle();
@@ -499,6 +504,15 @@ where
                                         );
                                 }
                             }
+                            #[cfg(target_os = "macos")]
+                            Control::Hide { others } => {
+                                use winit::platform::macos::ActiveEventLoopExtMacOS;
+                                if others {
+                                    event_loop.hide_other_applications();
+                                } else {
+                                    event_loop.hide_application();
+                                }
+                            }
                         },
                         _ => {
                             break;
@@ -557,6 +571,53 @@ enum Control {
         scale_factor: f32,
     },
     SetAutomaticWindowTabbing(bool),
+    #[cfg(target_os = "macos")]
+    Hide {
+        others: bool,
+    },
+}
+
+/// What a Mac's application menu does for Command+H, Command+Option+H and Command+M. The menu itself is off.
+#[cfg(target_os = "macos")]
+enum MenuKey {
+    Hide { others: bool },
+    Minimize,
+}
+
+#[cfg(target_os = "macos")]
+fn menu_key(
+    event: &winit::event::WindowEvent,
+    modifiers: winit::keyboard::ModifiersState,
+) -> Option<MenuKey> {
+    use winit::keyboard::{Key, KeyCode, PhysicalKey};
+    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+
+    let winit::event::WindowEvent::KeyboardInput { event, .. } = event else {
+        return None;
+    };
+    if !event.state.is_pressed()
+        || event.repeat
+        || !modifiers.super_key()
+        || modifiers.control_key()
+        || modifiers.shift_key()
+    {
+        return None;
+    }
+    // A layout without Latin letters, such as Arabic, goes by the key's place.
+    let letter = match event.key_without_modifiers() {
+        Key::Character(text) if text.is_ascii() => text.to_lowercase(),
+        Key::Character(_) => match event.physical_key {
+            PhysicalKey::Code(KeyCode::KeyH) => "h".to_owned(),
+            PhysicalKey::Code(KeyCode::KeyM) => "m".to_owned(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    match (letter.as_str(), modifiers.alt_key()) {
+        ("h", others) => Some(MenuKey::Hide { others }),
+        ("m", false) => Some(MenuKey::Minimize),
+        _ => None,
+    }
 }
 
 async fn run_instance<P>(
@@ -1134,6 +1195,21 @@ async fn run_instance<P>(
                         else {
                             continue;
                         };
+
+                        #[cfg(target_os = "macos")]
+                        match menu_key(&window_event, window.state.modifiers()) {
+                            Some(MenuKey::Hide { others }) => {
+                                control_sender
+                                    .start_send(Control::Hide { others })
+                                    .expect("Send control action");
+                                continue;
+                            }
+                            Some(MenuKey::Minimize) => {
+                                window.raw.set_minimized(true);
+                                continue;
+                            }
+                            None => {}
+                        }
 
                         match window_event {
                             winit::event::WindowEvent::Resized(_) => {

@@ -316,6 +316,28 @@ fn subscription(app: &App) -> Subscription<Msg> {
         time::every(Duration::from_secs(5)).map(|_| Msg::TaskbarPoll),
     ];
     parts.extend(app.debug_subscription());
+    // Command+Q closes the main window, so quitting saves and asks as the close button does.
+    #[cfg(target_os = "macos")]
+    if let Some(main) = app.main_window {
+        let quits = iced::event::listen_with(|event, _status, _window| match event {
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key,
+                physical_key,
+                modifiers,
+                repeat: false,
+                ..
+            }) => {
+                let latin = dawsha_desktop::input::latin(&key, physical_key);
+                (modifiers.logo() && latin == Some('q')).then_some(())
+            }
+            _ => None,
+        });
+        parts.push(
+            quits
+                .with(main)
+                .map(|(main, ())| Msg::Window(main, window::Event::CloseRequested)),
+        );
+    }
     if app.layout == dawsha_desktop::app::Layout::Files {
         parts.push(iced::event::listen_with(
             |event, _status, _window| match event {
@@ -518,6 +540,8 @@ fn style(app: &App, theme: &iced::Theme) -> iced::theme::Style {
 }
 
 fn main() -> iced::Result {
+    #[cfg(target_os = "macos")]
+    dawsha_core::mac_env::init(true);
     let data_dir = dawsha_supervisor::paths::data_dir();
     // A portable copy never falls back to another folder: it says so and stops before touching anything.
     if dawsha_core::portable::root().is_some() {
@@ -552,7 +576,10 @@ fn main() -> iced::Result {
                 rfd::MessageDialog::new()
                     .set_title("Dawsha")
                     .set_description(
-                        "Dawsha is already open but is not answering. Close it in Task Manager, then start it again.",
+                        dawsha_desktop::system_words::on(
+                            "Dawsha is already open but is not answering. Close it in Task Manager, then start it again.",
+                            "Dawsha is already open but is not answering. Close it in Activity Monitor, then start it again.",
+                        ),
                     )
                     .show();
             }

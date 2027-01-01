@@ -113,3 +113,38 @@ jobs:
           gh release create $tag @files --draft --latest=false --target $env:GITHUB_SHA --title "Dawsha $env:VERSION" --notes-file "$env:RUNNER_TEMP\notes.md" @extra
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           "Draft created. Publish it with: ``gh release edit $tag --draft=false --latest=$latest``" >> $env:GITHUB_STEP_SUMMARY
+          "Mac files are added by the next job. Publish only after it finishes." >> $env:GITHUB_STEP_SUMMARY
+
+  mac:
+    needs: draft
+    runs-on: macos-latest
+    environment: native-release
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+          key: mac
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build the Mac bundles
+        working-directory: native
+        run: |
+          packaging/build-mac.sh arm64
+          packaging/build-mac.sh x64
+      - name: Upload the Mac bundles
+        working-directory: native
+        run: |
+          arm="target/dist/Dawsha-$VERSION-mac-arm64.zip"
+          intel="target/dist/Dawsha-$VERSION-mac-x64.zip"
+          # A second try of this job replaces what the first one uploaded.
+          gh release upload "v$VERSION" --clobber "$arm" "$arm.sha256" "$intel" "$intel.sha256"

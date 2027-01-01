@@ -62,6 +62,7 @@ pub fn menu_danger<'a, M: Clone + 'a>(
 
 /// The keys of a row, printed on every theme.
 fn key_words<'a>(look: &Look, hint: String) -> iced::widget::Text<'a> {
+    let hint = crate::shortcuts::shown(&hint);
     if look.sharp() {
         return line(look, Role::MonoSm, Ink::Text3, hint);
     }

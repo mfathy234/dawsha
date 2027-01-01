@@ -5,6 +5,7 @@ mod app_info;
 pub mod away;
 mod desktop_settings;
 pub mod installed_apps;
+pub mod launch_agent;
 mod limit_messages;
 mod limit_warnings;
 mod login_item;

@@ -69,7 +69,9 @@ fn edits(key: &Key, modifiers: Modifiers) -> bool {
     match key {
         Key::Named(Named::Backspace | Named::Delete | Named::Enter | Named::Tab) => true,
         Key::Named(Named::ArrowUp | Named::ArrowDown) => modifiers.alt(),
-        Key::Character(value) => !modifiers.alt() && !value.chars().all(char::is_control),
+        Key::Character(value) => {
+            (!modifiers.alt() || cfg!(target_os = "macos")) && !value.chars().all(char::is_control)
+        }
         _ => false,
     }
 }

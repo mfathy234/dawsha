@@ -1,7 +1,7 @@
 //! A pane's program starts with Dawsha's markers and without another agent session's markers, and the window learns
 //! the process and folder the pane was started with.
 
-use crate::common::{Screens, Supervisor};
+use crate::common::{one_line, parts, Screens, Supervisor};
 use dawsha_core::message::Message;
 use std::time::{Duration, Instant};
 
@@ -13,11 +13,16 @@ fn panes_get_dawsha_markers_drop_inherited_agent_markers_and_report_their_launch
     let mut client = sup.connect();
     let folder = std::env::temp_dir().join(format!("dawsha-pane-env-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("make folder");
+    let (program, args) = parts(&one_line(if cfg!(windows) {
+        "set CLAUDE & set DAWSHA & cd"
+    } else {
+        "env | grep ^CLAUDE; env | grep ^DAWSHA; pwd"
+    }));
     client
         .writer
         .send(&Message::Spawn {
-            program: "cmd.exe".into(),
-            args: vec!["/c".into(), "set CLAUDE & set DAWSHA & cd".into()],
+            program,
+            args,
             cols: 160,
             rows: 40,
             cwd: folder.display().to_string(),

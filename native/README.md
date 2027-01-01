@@ -18,6 +18,8 @@ cargo clippy -p dawsha-desktop --all-targets -- -D warnings
 cargo test -p dawsha-core
 ```
 
+On macOS 12 or later, run `packaging/build-mac.sh` to build the app bundle and zip in `target/dist` for this machine, or `packaging/build-mac.sh arm64` or `x64` for one architecture; the other one needs `rustup target add aarch64-apple-darwin` or `x86_64-apple-darwin`. It needs .NET 8, Xcode command-line tools and Rust. Set `CARGO_TARGET_DIR` to change the output directory, or `DAWSHA_SKIP_BUILD=1` to package existing release binaries. `DAWSHA_SIGN_IDENTITY` selects a signing identity; the default is ad-hoc signing.
+
 GitHub runs the lint, all tests and the installer on every push (`.github/workflows/native.yml`). `native-release.yml`, started by hand, makes a draft release and never publishes one.
 
 ## Try it without touching your own data

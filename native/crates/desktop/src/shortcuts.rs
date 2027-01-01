@@ -53,7 +53,7 @@ pub struct KeyPress {
     pub shift: bool,
     /// Alt is held.
     pub alt: bool,
-    /// The Windows key is held.
+    /// A key no shortcut uses is held: the Windows key, or Control itself on a Mac.
     pub meta: bool,
 }
 
@@ -84,7 +84,7 @@ fn parse(text: &str, need_modifier: bool) -> Option<KeyBinding> {
         match part.to_ascii_lowercase().as_str() {
             "ctrl" | "control" | "cmd" | "command" | "meta" => ctrl = true,
             "shift" => shift = true,
-            "alt" => alt = true,
+            "alt" | "option" => alt = true,
             _ => return None,
         }
     }
@@ -131,6 +131,35 @@ pub fn format_shortcut(binding: &KeyBinding) -> String {
     }
     parts.push(key);
     parts.join("+")
+}
+
+/// Shortcuts as this system names them, for words on the screen. Saved shortcuts keep "Ctrl".
+pub fn shown(text: &str) -> String {
+    if cfg!(target_os = "macos") {
+        mac_words(text)
+    } else {
+        text.to_string()
+    }
+}
+
+/// The Mac's words for the shortcuts in `text`: Command acts as Ctrl. The app's fonts lack the Mac's key signs. Tab,
+/// Space and ` stay on Control, because macOS keeps them with Command for itself.
+pub fn mac_words(text: &str) -> String {
+    let mut parts = text.split("Ctrl");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let mut key = part;
+        while let Some(rest) = ["+", " ", "Shift", "Alt"]
+            .iter()
+            .find_map(|word| key.strip_prefix(word))
+        {
+            key = rest;
+        }
+        let control = ["Tab", "Space", "`"].iter().any(|own| key.starts_with(own));
+        out.push_str(if control { "Ctrl" } else { "Cmd" });
+        out.push_str(part);
+    }
+    out.replace("Alt+", "Option+").replace("Alt ", "Option ")
 }
 
 /// The key a press stands for: Shift+_ is the "-" key, a space is "Space", letters are lower case.
@@ -196,13 +225,13 @@ fn named(named: key::Named) -> Option<&'static str> {
     })
 }
 
-/// The press iced reports. A letter typed on another alphabet counts as its Latin key.
+/// The press iced reports. A letter typed on another alphabet counts as its Latin key. `key` is what the key gives
+/// without modifiers, so Option shortcuts match on a Mac whatever letter Option makes.
 pub fn key_press(key: &Key, physical: key::Physical, modifiers: Modifiers) -> Option<KeyPress> {
     let name = match key.as_ref() {
         Key::Named(value) => named(value)?.to_string(),
         Key::Character(text) if text.is_ascii() => text.to_string(),
-        Key::Character(text) => key
-            .to_latin(physical)
+        Key::Character(text) => crate::input::latin(key, physical)
             .map_or_else(|| text.to_string(), |latin| latin.to_string()),
         Key::Unidentified => return None,
     };
@@ -211,7 +240,11 @@ pub fn key_press(key: &Key, physical: key::Physical, modifiers: Modifiers) -> Op
         ctrl: modifiers.control(),
         shift: modifiers.shift(),
         alt: modifiers.alt(),
-        meta: modifiers.logo(),
+        meta: if cfg!(target_os = "macos") {
+            crate::input::is_control_itself(key, modifiers)
+        } else {
+            modifiers.logo()
+        },
     })
 }
 
@@ -269,6 +302,10 @@ pub fn record_combo(press: &KeyPress) -> Recorded {
     }
     if press.meta || (!press.ctrl && !press.alt) {
         return Recorded::Invalid("Use Ctrl or Alt with a key.");
+    }
+    let accent = matches!(key_name(press).as_str(), "e" | "i" | "n" | "u" | "`");
+    if cfg!(target_os = "macos") && !press.ctrl && !press.shift && accent {
+        return Recorded::Invalid("macOS types accents with this key. Add Ctrl.");
     }
     match normalize_key(&key_name(press)) {
         Some(key) => Recorded::Binding(KeyBinding {
@@ -378,7 +415,7 @@ pub fn conflict_text(conflicts: &[Conflict], binding: &KeyBinding) -> String {
     let names: Vec<&str> = conflicts.iter().map(Conflict::title).collect();
     format!(
         "{} is already used by {}.",
-        format_shortcut(binding),
+        shown(&format_shortcut(binding)),
         names.join(" and ")
     )
 }
@@ -400,5 +437,25 @@ pub fn reserved_keys(palette_shortcut: &str) -> Vec<ReservedKey> {
                 vec![bind("Ctrl+V"), bind("Ctrl+Shift+C")],
             ),
         ])
+        .chain(
+            MAC_KEYS
+                .iter()
+                .filter(|_| cfg!(target_os = "macos"))
+                .map(|(title, keys)| reserved(title, keys.iter().map(|key| bind(key)).collect())),
+        )
         .collect()
 }
+
+/// Keys that mean the same in every Mac app, or never reach one.
+const MAC_KEYS: [(&str, &[&str]); 7] = [
+    ("Copy", &["Ctrl+C"]),
+    ("Quit Dawsha", &["Ctrl+Q"]),
+    ("Hide Dawsha or the other apps", &["Ctrl+H", "Ctrl+Alt+H"]),
+    ("Minimize the window", &["Ctrl+M"]),
+    (
+        "Take a screenshot",
+        &["Ctrl+Shift+3", "Ctrl+Shift+4", "Ctrl+Shift+5"],
+    ),
+    ("VoiceOver and accessibility", &["Ctrl+F5", "Ctrl+Alt+F5"]),
+    ("Show or hide the Dock", &["Ctrl+Alt+D"]),
+];

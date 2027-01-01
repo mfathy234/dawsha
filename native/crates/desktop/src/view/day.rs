@@ -306,7 +306,7 @@ fn note<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         words.push_str(". ");
     }
     words.push_str(
-        "Kept on this PC for 30 days. Only names, times, states and what was merged. No messages, no commands.",
+        crate::system_words::on("Kept on this PC for 30 days. Only names, times, states and what was merged. No messages, no commands.", "Kept on this Mac for 30 days. Only names, times, states and what was merged. No messages, no commands."),
     );
     let mut list = column![ui::tc(look, Role::Secondary, Ink::Text3, words)].spacing(SP1);
     if !app.settings.record_day {
@@ -404,7 +404,10 @@ pub(super) fn delete_dialog<'a>(app: &App, p: Palette) -> Option<Element<'a, Msg
             ui::Verb::Delete,
             "record",
             "Day record",
-            "holds every saved day on this PC. Deleting it cannot be undone.",
+            crate::system_words::on(
+                "holds every saved day on this PC. Deleting it cannot be undone.",
+                "holds every saved day on this Mac. Deleting it cannot be undone.",
+            ),
             send(DayMsg::Delete),
             send(DayMsg::Keep),
         );

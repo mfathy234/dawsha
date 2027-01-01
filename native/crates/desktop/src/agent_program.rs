@@ -3,6 +3,7 @@
 
 use crate::missions_ui::locator::{locate, search_from_env, Search};
 use crate::pane::Kind;
+use crate::system_words::THIS_PC;
 use std::path::{Path, PathBuf};
 
 /// What to start, and the words that come before the agent's own arguments.
@@ -42,7 +43,7 @@ pub fn find(
     }
     let label = kind.label();
     let script = script_of(configured.unwrap_or(name), search).ok_or_else(|| {
-        format!("{label} was not found on this PC. Settings, Agents can install it.")
+        format!("{label} was not found on {THIS_PC}. Settings, Agents can install it.")
     })?;
     let script = script.to_string_lossy().into_owned();
     if std::iter::once(&script)
@@ -62,6 +63,9 @@ pub fn find(
 }
 
 fn script_of(name: &str, search: &Search) -> Option<PathBuf> {
+    if !search.windows {
+        return None;
+    }
     let is_script = |path: &Path| {
         path.extension()
             .and_then(|ext| ext.to_str())
@@ -72,7 +76,7 @@ fn script_of(name: &str, search: &Search) -> Option<PathBuf> {
     if direct.is_absolute() {
         return is_script(direct).then(|| direct.to_path_buf());
     }
-    if !search.windows || name.contains(['\\', '/', ':']) {
+    if name.contains(['\\', '/', ':']) {
         return None;
     }
     search

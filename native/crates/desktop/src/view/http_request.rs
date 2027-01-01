@@ -155,7 +155,7 @@ fn crumbs<'a>(state: &HttpState, look: &Look, tight: bool, width: f32) -> Elemen
     );
     let controls = row![
         if tight {
-            ui::tip_on(look, save, "Save (Ctrl S)")
+            ui::tip_on(look, save, crate::shortcuts::shown("Save (Ctrl S)"))
         } else {
             save
         },
@@ -274,7 +274,11 @@ fn address_line<'a>(state: &'a HttpState, look: &Look, send: Send) -> Element<'a
         let plain = send != Send::Hinted;
         let button = http_buttons::send_button(look, label, if plain { "" } else { key }, message);
         if plain {
-            ui::tip_on(look, button, format!("{label} ({key})"))
+            ui::tip_on(
+                look,
+                button,
+                crate::shortcuts::shown(&format!("{label} ({key})")),
+            )
         } else {
             button
         }

@@ -87,7 +87,8 @@ pub(super) fn branch_picker(app: &App, p: Palette) -> Option<Element<'static, Ms
     // On one line, and cut at its start: a long path would run out of the dialog.
     let room = ui::tokens::DIALOG - 2.0 * ui::tokens::SP6;
     let folder = picker.folder.replace('\\', "/");
-    let folder = ui::shorten_folder(&folder, room, Role::Secondary).replace('/', "\\");
+    let folder = ui::shorten_folder(&folder, room, Role::Secondary)
+        .replace('/', std::path::MAIN_SEPARATOR_STR);
     let card = column![
         ui::tc(&look, Role::DialogTitle, Ink::Text, TITLE),
         ui::line(&look, Role::Secondary, Ink::Text3, folder),

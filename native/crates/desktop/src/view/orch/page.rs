@@ -172,7 +172,10 @@ fn history<'a>(
     }
     let mut intro = format!("{count} {}.", if count == 1 { "task" } else { "tasks" });
     if run.small.kind == "local" {
-        intro.push_str(" The small ones go to the free model on this PC.");
+        intro.push_str(crate::system_words::on(
+            " The small ones go to the free model on this PC.",
+            " The small ones go to the free model on this Mac.",
+        ));
     }
     if working > 1 {
         intro.push_str(&format!(

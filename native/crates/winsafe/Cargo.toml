@@ -6,8 +6,23 @@ license.workspace = true
 version.workspace = true
 
 [features]
-# The built-in browser's WebView2 calls; only that crate pulls them in.
-webview = ["dep:webview2-com", "dep:windows-core"]
+# The built-in browser's WebView2 and WebKit calls; only that crate pulls them in.
+webview = ["dep:webview2-com", "dep:windows-core", "dep:objc2-web-kit", "dep:raw-window-handle"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+aes-gcm = "0.10"
+base64 = "0.22"
+getrandom = "0.2"
+libc = "0.2"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSBitmapImageRep", "NSButton", "NSCell", "NSControl", "NSDockTile", "NSEvent", "NSGraphics", "NSImage", "NSImageRep", "NSMenu", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSSound", "NSTextField", "NSView", "NSWindow", "block2", "objc2-core-foundation"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEventSource", "CGEventTypes", "CGSession"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSKeyValueCoding", "NSKeyValueObserving", "NSObject", "NSOperation", "NSSet", "NSString", "NSURL", "NSURLError", "NSURLRequest", "NSURLResponse", "NSValue", "block2", "objc2-core-foundation"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, optional = true, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKContentRuleList", "WKContentRuleListStore", "WKContentWorld", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKSnapshotConfiguration", "WKUIDelegate", "WKURLSchemeHandler", "WKURLSchemeTask", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebpagePreferences", "WKWebsiteDataStore", "WKWindowFeatures"] }
+raw-window-handle = { version = "0.6", optional = true }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = { version = "0.39", optional = true }

@@ -97,7 +97,11 @@ fn popup<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
     } else {
         for (icon, label, message) in [
             (icons::PLUS, "New connection", DbMsg::OpenForm),
-            (icons::MONITOR, "Find databases on this PC", DbMsg::Discover),
+            (
+                icons::MONITOR,
+                crate::system_words::on("Find databases on this PC", "Find databases on this Mac"),
+                DbMsg::Discover,
+            ),
         ] {
             items.push(ui::menu_item(
                 look,

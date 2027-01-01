@@ -58,9 +58,12 @@ impl ProgramLauncher for SystemProgramLauncher {
                 .first()
                 .and_then(|argument| argument.strip_prefix("/select,"))
             {
+                #[cfg(windows)]
                 if let Ok(raw) = explorer_select_raw_arg(path) {
                     command.raw_arg(raw);
                 }
+                #[cfg(not(windows))]
+                let _ = path;
             }
             command.args(args.iter().skip(1));
         } else {
@@ -154,7 +157,8 @@ pub fn run_file_action(
             let reveal = request(&root, Some(full), &FileAction::Reveal)?;
             match launcher.launch(&reveal.0, &reveal.1) {
                 Ok(()) => Err(format!(
-                    "Could not open this file: {error}. The file was revealed in Explorer."
+                    "Could not open this file: {error}. The file was revealed in {}.",
+                    crate::system_words::on("Explorer", "Finder")
                 )),
                 Err(reveal_error) => Err(format!(
                     "Could not open this file: {error}. Could not reveal it: {reveal_error}"
@@ -255,6 +259,8 @@ fn reveal_args(path: &Path) -> Result<Vec<String>, String> {
             return Err("Explorer cannot reveal a path that contains a quote.".to_string());
         }
         Ok(vec![format!("/select,{path}")])
+    } else if cfg!(target_os = "macos") {
+        Ok(vec!["-R".into(), path.to_string_lossy().into_owned()])
     } else {
         Ok(vec![path
             .parent()

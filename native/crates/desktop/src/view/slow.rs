@@ -211,7 +211,7 @@ fn use_row<'a>(app: &App, look: &Look, used: &Use) -> Option<Element<'a, Msg>> {
             look,
             icon(icons::TERMINAL),
             "Local models".into(),
-            "Model server on this PC".into(),
+            crate::system_words::on("Model server on this PC", "Model server on this Mac").into(),
             part,
             value,
             Vec::new(),

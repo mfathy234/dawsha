@@ -6,7 +6,7 @@ use crate::commands::{default_keys, keys_of, DEFS};
 use crate::shortcut_sheet::{sheet_group_for, SHEET_GROUPS};
 use crate::shortcuts::{
     bind, find_conflicts, format_shortcut, override_for, parse_shortcut, record_combo,
-    reserved_keys, BindingOwner, Conflict, KeyBinding, KeyPress, Recorded,
+    reserved_keys, shown, BindingOwner, Conflict, KeyBinding, KeyPress, Recorded,
     DEFAULT_PALETTE_SHORTCUT,
 };
 
@@ -112,7 +112,11 @@ pub fn visible_rows(app: &App) -> Vec<Row> {
         .collect();
     let mut rows = rows(app);
     rows.retain(|row| {
-        let keys: Vec<String> = row.keys.iter().map(format_shortcut).collect();
+        let keys: Vec<String> = row
+            .keys
+            .iter()
+            .map(|key| shown(&format_shortcut(key)))
+            .collect();
         let text = format!("{} {} {}", row.group, row.title, keys.join(" ")).to_lowercase();
         words.iter().all(|word| text.contains(word))
     });

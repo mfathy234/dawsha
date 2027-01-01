@@ -148,7 +148,10 @@ fn ask_person(app: &mut App, id: &str, task: &str, rewritten: &Rewritten) -> Res
     let asked = questions::Asked {
         task: Some(task),
         text: &text,
-        why: "A check runs on your PC with your rights, not with the agent's.",
+        why: crate::system_words::on(
+            "A check runs on your PC with your rights, not with the agent's.",
+            "A check runs on your Mac with your rights, not with the agent's.",
+        ),
         options: &options,
         for_person: true,
         files: &[],

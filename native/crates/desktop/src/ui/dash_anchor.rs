@@ -22,7 +22,7 @@ pub fn hero_search<'a, M: Clone + 'a>(
         container(plain(Role::Body, words))
             .width(Length::Fill)
             .clip(true),
-        plain(Role::Caption, keys)
+        plain(Role::Caption, crate::shortcuts::shown(keys))
     ]
     .spacing(SP4)
     .align_y(Vertical::Center);

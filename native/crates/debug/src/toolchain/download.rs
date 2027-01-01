@@ -75,32 +75,24 @@ impl Fetcher for HttpsFetcher {
             .build();
         let mut current = parsed;
         for _ in 0..=10 {
-            match agent.get(current.as_str()).call() {
-                Ok(response) => {
-                    return Ok(FetchedBody {
-                        status: response.status(),
-                        reader: Box::new(response.into_reader()),
-                    });
-                }
-                Err(ureq::Error::Status(status, response)) => {
-                    if !is_redirect(status) {
-                        return Ok(FetchedBody {
-                            status,
-                            reader: Box::new(response.into_reader()),
-                        });
-                    }
-                    let Some(location) = response.header("Location") else {
-                        return Ok(FetchedBody {
-                            status,
-                            reader: Box::new(response.into_reader()),
-                        });
-                    };
-                    current = validate_redirect_target(current.as_str(), location)?;
-                }
+            // A redirect is no error to `ureq` once it is told not to follow any.
+            let response = match agent.get(current.as_str()).call() {
+                Ok(response) | Err(ureq::Error::Status(_, response)) => response,
                 Err(ureq::Error::Transport(_)) => {
                     return Err("The download could not be reached.".to_string());
                 }
+            };
+            let status = response.status();
+            if is_redirect(status) {
+                if let Some(location) = response.header("Location") {
+                    current = validate_redirect_target(current.as_str(), location)?;
+                    continue;
+                }
             }
+            return Ok(FetchedBody {
+                status,
+                reader: Box::new(response.into_reader()),
+            });
         }
         Err("The download server redirected too many times.".to_string())
     }

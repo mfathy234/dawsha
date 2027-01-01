@@ -1,10 +1,12 @@
-//! Keeps the main window's taskbar button (badge, progress and flash) in step with the sessions.
+//! Keeps the main window's taskbar button (badge, progress and flash), or the badge of the Dock icon, in step with the
+//! sessions.
 
 use super::{App, Msg};
 use dawsha_core::ids::SessionId;
 use dawsha_winsafe::{TaskbarProgress, TaskbarState};
 use iced::window::{self, UserAttention};
 use iced::Task;
+#[cfg(not(target_os = "macos"))]
 use iced_runtime::window::raw_window_handle::RawWindowHandle;
 use std::collections::HashSet;
 
@@ -38,9 +40,10 @@ impl Default for TaskbarButton {
 }
 
 impl TaskbarButton {
-    /// Windows made a new, empty button: the window became visible again.
+    /// Windows made a new, empty button: the window became visible again. The Dock icon stays, so it is only given its
+    /// badge again.
     pub(super) fn made_anew(&mut self) {
-        self.shown = Some(TaskbarState::default());
+        self.shown = (!cfg!(target_os = "macos")).then(TaskbarState::default);
     }
 
     /// Tries a failed update again.
@@ -102,14 +105,26 @@ pub(super) fn sync(app: &mut App) -> Task<Msg> {
     };
     let state = TaskbarState {
         waiting: badge_count(app.waiting),
-        progress: app.taskbar.progress,
+        // The Dock shows no progress.
+        progress: app.taskbar.progress.filter(|_| !cfg!(target_os = "macos")),
     };
     // One update at a time, so an older one can never land after a newer one.
-    if !cfg!(windows) || app.taskbar.busy || app.taskbar.shown == Some(state) {
+    if !cfg!(any(windows, target_os = "macos"))
+        || app.taskbar.busy
+        || app.taskbar.shown == Some(state)
+    {
         return flash;
     }
     app.taskbar.busy = true;
     app.taskbar.shown = Some(state);
+    // The Dock may only be touched on the window's own thread, where this runs.
+    #[cfg(target_os = "macos")]
+    let update = window::run(main, move |_| {
+        let mut dock = dawsha_winsafe::SystemTaskbar { hwnd: 0 };
+        dawsha_winsafe::taskbar::TaskbarSink::apply(&mut dock, state)
+    })
+    .map(Msg::TaskbarUpdated);
+    #[cfg(not(target_os = "macos"))]
     let update = window::run(main, handle).then(move |hwnd| {
         crate::work::perform(
             async move {
@@ -142,6 +157,7 @@ pub(super) fn log(line: String) -> Task<Msg> {
     Task::future(async move { dawsha_supervisor::paths::log(&line) }).discard()
 }
 
+#[cfg(not(target_os = "macos"))]
 fn handle(window: &dyn window::Window) -> Result<isize, String> {
     match window.window_handle().map(|handle| handle.as_raw()) {
         Ok(RawWindowHandle::Win32(handle)) => Ok(handle.hwnd.get()),

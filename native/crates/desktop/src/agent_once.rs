@@ -294,6 +294,8 @@ fn read_start(mut reader: impl Read, limit: u64) -> std::io::Result<Vec<u8>> {
 }
 
 fn end_tree(child: &mut Child) {
+    #[cfg(unix)]
+    let _ = dawsha_winsafe::end_tree(child.id());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -579,6 +581,27 @@ mod tests {
         assert!(has("PATH=") && has("SYSTEMROOT="));
         assert!(!has("DAWSHA_"));
         assert!(has("CLAUDE_CONFIG_DIR=C:\\MADE-UP\\.CLAUDE"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_question_that_takes_too_long_ends_everything_it_started() {
+        let marker = std::env::temp_dir().join(format!("dawsha-once-{}", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+        let script = format!("(sleep 2; : > '{}') & wait", marker.display());
+        let output = run_process(Run {
+            program: "/bin/sh",
+            args: &["-c".into(), script],
+            folder: &std::env::temp_dir(),
+            claude_home: None,
+            input: None,
+            limit: Duration::from_millis(500),
+            cancel: None,
+            most: (1024, 1024),
+        });
+        assert!(output.is_err());
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!marker.exists(), "a child outlived the question");
     }
 
     const ID: &str = "12345678-1234-1234-1234-123456789abc";

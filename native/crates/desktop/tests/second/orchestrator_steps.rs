@@ -352,16 +352,25 @@ fn a_clean_up_is_one_commit_that_enters_the_runs_branch_only_when_kept() {
     let outside = root.join("outside");
     std::fs::create_dir_all(&outside).expect("a folder");
     std::fs::write(outside.join("mine.txt"), "keep").expect("a file");
-    let linked = Path::new(&worktree.replace('/', "\\")).join("linked");
-    let made = std::process::Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .args([&linked, &outside])
-        .output()
-        .expect("mklink");
-    assert!(made.status.success());
+    let linked = Path::new(&worktree.replace('/', std::path::MAIN_SEPARATOR_STR)).join("linked");
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([&linked, &outside])
+            .output()
+            .expect("mklink");
+        assert!(made.status.success());
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, &linked).expect("a link");
+    assert!(linked.join("mine.txt").is_file(), "it leads out");
     assert!(git::put_back(&worktree, &["linked/mine.txt".to_string()]).is_err());
     assert!(outside.join("mine.txt").is_file());
+    #[cfg(windows)]
     std::fs::remove_dir(&linked).expect("only the link goes");
+    #[cfg(unix)]
+    std::fs::remove_file(&linked).expect("only the link goes");
     assert_eq!(git_in(&repo, &["rev-parse", "HEAD"]), start);
     assert_eq!(git_in(&repo, &["status", "--porcelain"]), "");
 

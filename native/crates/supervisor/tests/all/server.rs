@@ -1,4 +1,5 @@
 //! The milestone-1 promise: a window can disconnect and reconnect while sessions keep running.
+use crate::common::{one_line, parts, OPEN_SHELL};
 use dawsha_core::handshake::Credential;
 use dawsha_core::message::Message;
 use dawsha_supervisor::server::{connect, serve};
@@ -21,9 +22,10 @@ fn sessions_survive_a_window_reconnect_and_old_windows_are_revoked() {
     let (n, k) = (name.clone(), key.clone());
     std::thread::spawn(move || serve(&n, k, Duration::from_secs(60)).unwrap());
     let (mut r1, mut w1, g1) = until(|| connect(&name, key.clone()).ok());
+    let (program, args) = parts(OPEN_SHELL);
     w1.send(&Message::Spawn {
-        program: "cmd.exe".into(),
-        args: vec!["/q".into(), "/k".into()],
+        program,
+        args,
         cols: 80,
         rows: 24,
         cwd: String::new(),
@@ -92,8 +94,15 @@ fn a_silent_client_does_not_block_the_next_window() {
     let key = Credential([9u8; 32]);
     let serve_name = name.clone();
     std::thread::spawn(move || serve(&serve_name, Credential([9u8; 32]), Duration::from_secs(30)));
-    let silent =
-        until(|| Stream::connect(name.clone().to_ns_name::<GenericNamespaced>().ok()?).ok());
+    let silent = until(|| {
+        Stream::connect(
+            dawsha_core::socket_name::private(&name)
+                .ok()?
+                .to_ns_name::<GenericNamespaced>()
+                .ok()?,
+        )
+        .ok()
+    });
     let started = Instant::now();
     let (_, _, generation) = until(|| connect(&name, Credential(key.0)).ok());
     assert!(generation >= 1);
@@ -111,11 +120,12 @@ fn ask_spawn_returns_the_correlated_session_or_failure() {
     let serve_name = name.clone();
     std::thread::spawn(move || serve(&serve_name, key, Duration::from_secs(30)));
     let (mut reader, mut writer, _) = until(|| connect(&name, Credential([12u8; 32])).ok());
+    let (program, args) = parts(&one_line("exit 0"));
     writer
         .send(&Message::SpawnAsk {
             request: 91,
-            program: "cmd.exe".into(),
-            args: vec!["/c".into(), "exit 0".into()],
+            program: program.clone(),
+            args: args.clone(),
             cols: 80,
             rows: 24,
             cwd: String::new(),
@@ -133,8 +143,8 @@ fn ask_spawn_returns_the_correlated_session_or_failure() {
     writer
         .send(&Message::SpawnAsk {
             request: 92,
-            program: "cmd.exe".into(),
-            args: vec!["/c".into(), "exit 0".into()],
+            program,
+            args,
             cols: 80,
             rows: 24,
             cwd: "C:\\no\\such\\folder".into(),
@@ -159,12 +169,15 @@ fn sessions_start_in_the_chosen_folder_and_bad_folders_are_reported() {
     let (mut reader, mut writer, _) = until(|| connect(&name, Credential(key.0)).ok());
     let folder = std::env::temp_dir().join(format!("dawsha-cwd-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("make folder");
-    let spawn = |cwd: String| Message::Spawn {
-        program: "cmd.exe".into(),
-        args: vec!["/c".into(), "cd".into()],
-        cols: 120,
-        rows: 10,
-        cwd,
+    let spawn = |cwd: String| {
+        let (program, args) = parts(&one_line(if cfg!(windows) { "cd" } else { "pwd" }));
+        Message::Spawn {
+            program,
+            args,
+            cols: 120,
+            rows: 10,
+            cwd,
+        }
     };
     writer
         .send(&spawn(folder.display().to_string()))

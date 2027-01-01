@@ -100,7 +100,9 @@ fn empty<'a>(look: &Look) -> Element<'a, Msg> {
                 look,
                 Role::Secondary,
                 Ink::Text3,
-                "Ctrl+Enter sends. Paste a curl into the URL bar to import it."
+                crate::shortcuts::shown(
+                    "Ctrl+Enter sends. Paste a curl into the URL bar to import it."
+                )
             )
             .align_x(Horizontal::Center)
         )

@@ -11,6 +11,7 @@ use crate::dev_ports::{
     BuildInput, DevPort, Listener, PortConflict, PortWish, PtyRoot, WISH_TTL_MS,
 };
 use crate::error::{ServiceError, ServiceResult};
+#[cfg(windows)]
 use crate::local_command::{LocalCommands, SystemCommands};
 use crate::process_sample::TableRow;
 use crate::process_table::read_native_table;
@@ -21,7 +22,11 @@ pub const PROCESS_CHANGED: &str = "That process has changed, refresh and try aga
 /// The message when a stop request names something that cannot be a process.
 pub const INVALID_REQUEST: &str = "Invalid request.";
 /// The message when the listeners or the process table cannot be read.
-pub const READ_FAILED: &str = "Windows did not let Dawsha read the open ports.";
+pub const READ_FAILED: &str = if cfg!(target_os = "macos") {
+    "macOS did not let Dawsha read the open ports."
+} else {
+    "Windows did not let Dawsha read the open ports."
+};
 /// How long a scan result is reused.
 pub const CACHE_MS: i64 = 2000;
 /// How long the process table is reused before it is read again.
@@ -53,11 +58,17 @@ pub trait TreeKiller {
     fn kill_tree(&self, pid: u32) -> ServiceResult<()>;
 }
 
-/// Stops a process tree with `taskkill /T /F`.
+/// Stops a process tree with `taskkill /T /F` on Windows, and by its list of processes elsewhere.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TaskKill;
 
 impl TreeKiller for TaskKill {
+    #[cfg(unix)]
+    fn kill_tree(&self, pid: u32) -> ServiceResult<()> {
+        Ok(dawsha_winsafe::end_tree(pid)?)
+    }
+
+    #[cfg(windows)]
     fn kill_tree(&self, pid: u32) -> ServiceResult<()> {
         let args = [
             "/PID".to_string(),
@@ -97,7 +108,7 @@ pub struct DevPortsDeps {
     pub self_parent_pid: Option<u32>,
 }
 
-/// The deps for the running app: the Windows listener table, the process table, and the system clock.
+/// The deps for the running app: the system's listener table, the process table, and the system clock.
 pub fn system_deps(self_pid: u32, self_parent_pid: Option<u32>, context: Context) -> DevPortsDeps {
     DevPortsDeps {
         listeners: Box::new(system_listeners),

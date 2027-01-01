@@ -1,8 +1,8 @@
 //! The web views. Every value here stays on the window thread.
 
 use crate::page::{self, Pick};
-use crate::preview::{self, Load, PreviewPage, DOCUMENT};
-use crate::{event_sender, BrowserEvent, Operation, PaneId, NO_WEBVIEW};
+use crate::preview::{self, PreviewPage, DOCUMENT};
+use crate::{publish, BrowserEvent, Operation, PaneId, NO_WEBVIEW};
 use dawsha_winsafe::webview::{self, PageSignal, PreviewSignal};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -28,11 +28,6 @@ struct Entry {
 
 thread_local! {
     static VIEWS: RefCell<HashMap<PaneId, Rc<Entry>>> = RefCell::new(HashMap::new());
-}
-
-pub(crate) fn publish(id: PaneId, event: BrowserEvent) {
-    // Sending fails only when no window is listening any more.
-    let _ = event_sender().send((id, event));
 }
 
 /// Chromium's name for a WebView2 error status, or `None` for a load that was only cancelled.
@@ -136,26 +131,11 @@ const PREVIEW_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartS
     --no-proxy-server --host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-background-networking";
 
 fn answer(page: &PreviewPage, url: &str) -> wry::http::Response<Cow<'static, [u8]>> {
-    let found = match preview::load_of(url) {
-        Load::Document => Some(("text/html; charset=utf-8", page.html.as_bytes().to_vec())),
-        Load::Asset(path) => page.files.as_ref().and_then(|read| read(&path)),
-        Load::Blocked => None,
-    };
-    let status = if found.is_some() { 200 } else { 404 };
-    let (kind, body) = found.unwrap_or(("text/plain", Vec::new()));
-    let mut response = wry::http::Response::new(Cow::Owned(body));
-    *response.status_mut() = wry::http::StatusCode::from_u16(status).unwrap_or_default();
-    let policy = preview::policy(page.files.is_some());
-    for (name, value) in [
-        ("content-type", kind),
-        ("content-security-policy", policy.as_str()),
-        ("x-content-type-options", "nosniff"),
-        ("x-dns-prefetch-control", "off"),
-        ("cache-control", "no-store"),
-        // The sandboxed page has no origin of its own, which fonts need allowed.
-        ("access-control-allow-origin", "*"),
-    ] {
-        if let Ok(value) = wry::http::HeaderValue::from_str(value) {
+    let answer = preview::answer(page, url);
+    let mut response = wry::http::Response::new(Cow::Owned(answer.body));
+    *response.status_mut() = wry::http::StatusCode::from_u16(answer.status).unwrap_or_default();
+    for (name, value) in answer.headers {
+        if let Ok(value) = wry::http::HeaderValue::from_str(&value) {
             response.headers_mut().insert(name, value);
         }
     }

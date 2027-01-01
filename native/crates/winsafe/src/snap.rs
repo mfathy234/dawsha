@@ -205,7 +205,7 @@ pub struct Hotkey;
 #[cfg(not(windows))]
 impl Hotkey {
     pub fn register(_: u32, _: u32) -> Result<(Self, std::sync::mpsc::Receiver<()>), String> {
-        Err("Window shortcuts are only available on Windows.".into())
+        Err("Window shortcuts are not available on macOS yet.".into())
     }
 }
 
@@ -487,7 +487,7 @@ fn draw_window(
 
 #[cfg(not(windows))]
 pub fn foreground_picture() -> Result<WindowPicture, String> {
-    Err("Window pictures are only available on Windows.".into())
+    Err("Window pictures are not available on macOS yet.".into())
 }
 
 #[cfg(test)]

@@ -153,7 +153,9 @@ pub fn send_request(name: &str, request: &Request) -> io::Result<Reply> {
             "The pane credential is too long.",
         ));
     }
-    let mut stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
+    let mut stream = Stream::connect(
+        dawsha_core::socket_name::private(name)?.to_ns_name::<GenericNamespaced>()?,
+    )?;
     let bytes = serde_json::to_vec(request).map_err(io::Error::other)?;
     if bytes.len() > MAX_REQUEST_BYTES {
         return Err(io::Error::new(
@@ -213,9 +215,52 @@ where
 }
 
 fn listener(name: &str) -> io::Result<interprocess::local_socket::Listener> {
+    #[cfg(target_os = "macos")]
+    let plain = name;
+    let name = dawsha_core::socket_name::private(name)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let socket = std::path::Path::new(dawsha_core::socket_name::ROOT).join(&name);
+        let lock = socket.with_file_name(format!("{plain}.lock"));
+        dawsha_core::local_socket::listen(&socket, &lock, || {
+            let listener = ListenerOptions::new()
+                .name(name.as_str().to_ns_name::<GenericNamespaced>()?)
+                .create_sync()?;
+            std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+            Ok(listener)
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
     ListenerOptions::new()
-        .name(name.to_ns_name::<GenericNamespaced>()?)
+        .name(name.as_str().to_ns_name::<GenericNamespaced>()?)
         .create_sync()
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod socket_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn listener_recovers_stale_socket_with_private_mode() {
+        let name = format!("dawsha-cli-test-{}", std::process::id());
+        let path = std::path::Path::new(dawsha_core::socket_name::ROOT)
+            .join(dawsha_core::socket_name::private(&name).unwrap());
+        let stale = UnixListener::bind(&path).unwrap();
+        drop(stale);
+        let live = listener(&name).unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            listener(&name).unwrap_err().kind(),
+            io::ErrorKind::AddrInUse
+        );
+        drop(live);
+    }
 }
 
 fn accept<F>(listener: interprocess::local_socket::Listener, run: F)

@@ -235,7 +235,7 @@ pub(crate) fn is_worker_command(agent: AgentKind, command_line: &str) -> bool {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     //! Command classification uses fake command lines; the parent chain uses invented rows.
 

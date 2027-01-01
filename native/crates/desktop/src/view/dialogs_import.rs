@@ -155,7 +155,7 @@ pub(super) fn data_import_dialog(
                 if scan.is_empty() {
                     (
                         "Bring everything over from Dawsha 1",
-                        words("Nothing from Dawsha 1 was found on this PC."),
+                        words(crate::system_words::on("Nothing from Dawsha 1 was found on this PC.", "Nothing from Dawsha 1 was found on this Mac.")),
                         if *can_undo {
                             actions
                         } else {

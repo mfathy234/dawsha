@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::echo::Echo;
 use crate::pane_env::{CLAUDE_HOME_VAR, CLAUDE_LOGIN_VARS, INHERITED_SESSION_VARS};
@@ -187,6 +187,10 @@ impl Session {
             for name in CLAUDE_LOGIN_VARS {
                 builder.env_remove(name);
             }
+        }
+        // Dawsha started from Apple's Terminal is not that terminal, whose shell scripts keep a history of their own.
+        if cfg!(target_os = "macos") {
+            builder.env_remove("TERM_PROGRAM");
         }
         // Agents read these to choose full colour.
         builder.env("TERM", "xterm-256color");
@@ -570,6 +574,11 @@ impl Session {
         let ended = *self.ended_at.get_or_insert_with(Instant::now);
         let quiet = self.last_output.max(ended).elapsed() >= LAST_OUTPUT_QUIET;
         (quiet || ended.elapsed() >= LAST_OUTPUT_LIMIT).then_some(code)
+    }
+
+    /// When the program was seen to have ended.
+    pub fn ended_at(&self) -> Option<SystemTime> {
+        SystemTime::now().checked_sub(self.ended_at?.elapsed())
     }
 
     pub fn kill(&mut self) {

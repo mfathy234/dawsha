@@ -2,6 +2,21 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.3.0] - 2027-01-01
+
+### Added
+
+- **Dawsha for macOS**, 12 or later, with one download for Apple silicon and one for Intel. It is the same app: sessions, chat, Files, Databases, HTTP, the browser, the Workshop and the phone page. Shortcuts use Command, and Control stays for the terminal. Saved passwords and logins are encrypted with a key kept in your login keychain. Notifications, opening at login, the `dawsha-native` command and updating from inside the app work as on Windows.
+- **Opening it the first time:** Dawsha is not notarised by Apple, so macOS blocks it once. The README and the website show how to allow it.
+- **Not on a Mac yet:** the menu bar icon, starting hidden, and Snap.
+
+### Fixed
+
+- **Debugger downloads** from Settings work again. They stopped at the first redirect.
+- **A statement that ran** no longer looks failed when only the query history could not be saved. The result says so instead.
+- **Taking a project off a database** also ends what its running sessions were allowed. A session you had already let read the database could go on reading it.
+- **Long Redis values** are refused before they are read, for every command that reads strings or hash fields by name. Only `GET` was checked, so `MGET`, `HGET` or `GETRANGE` could fill the memory.
+
 ## [2.2.1] - 2026-12-31
 
 ### Added

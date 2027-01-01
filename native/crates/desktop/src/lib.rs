@@ -130,6 +130,8 @@ pub mod limits_worker;
 pub mod link;
 pub mod live_info;
 pub mod live_requests;
+#[cfg(target_os = "macos")]
+pub mod mac_install;
 pub mod markup;
 pub mod mcp_attach;
 pub mod mcp_details;
@@ -233,6 +235,7 @@ pub mod slow;
 pub mod snap;
 pub mod splits;
 pub mod startup;
+pub mod system_words;
 pub mod team_board_rows;
 pub mod team_board_saved;
 pub mod team_board_text;
@@ -244,8 +247,8 @@ pub mod term_state;
 pub mod theme;
 pub mod timeline_insights;
 pub mod timeline_tools;
-#[cfg(windows)]
 pub mod todo_truth;
+#[cfg(windows)]
 pub mod tray;
 pub mod tried;
 pub mod tunnel;

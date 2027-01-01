@@ -16,10 +16,17 @@ fn native(settings: &Settings) -> Map<String, Value> {
     object(serde_json::from_str(&settings::to_json(settings)).expect("settings"))
 }
 
+/// A project folder as this system writes it; a folder of another system is not brought in.
+const SHOP: &str = if cfg!(windows) {
+    r"C:\work\shop"
+} else {
+    "/work/shop"
+};
+
 fn released() -> Value {
     json!({
         "version": 2,
-        "projects": [{"id": "p1", "name": "Shop", "folder": r"C:\work\shop"}],
+        "projects": [{"id": "p1", "name": "Shop", "folder": SHOP}],
         "workspace": {"focusedIndex": 0, "panes": [{"projectId": "p1", "activeIndex": 0,
             "tabs": [{"agent": "claude", "label": "claude"}]}]},
         "fontSize": 18,

@@ -127,3 +127,21 @@ fn rejects_oversized_and_cancelled_replies() {
         Err(CallError::Failed("Stopped worker.".into()))
     );
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_stopped_worker_ends_with_what_it_started() {
+    let started = std::time::Instant::now();
+    let result = run_cli(
+        std::path::Path::new("/bin/sh"),
+        &["-c".into(), "sleep 60 & wait".into()],
+        &[],
+        &std::env::temp_dir(),
+        None,
+        &AtomicBool::new(false),
+        Duration::from_millis(300),
+    );
+    assert_eq!(result, Err(CallError::Failed("Stopped worker.".into())));
+    // The sleep holds the output open, and the call waits for its end.
+    assert!(started.elapsed().as_secs() < 30);
+}

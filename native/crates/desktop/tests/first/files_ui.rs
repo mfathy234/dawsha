@@ -73,13 +73,18 @@ fn switching_folders_restores_unsaved_text_and_undo_history() {
 }
 
 #[test]
-fn equivalent_windows_folder_spellings_keep_open_tabs_and_pending_open() {
+fn equivalent_folder_spellings_keep_open_tabs_and_pending_open() {
+    let (folder, again) = if cfg!(windows) {
+        (r"C:\work\demo", "c:/work/demo/")
+    } else {
+        ("/work/demo", "/work/demo/")
+    };
     let mut state = FilesState::default();
-    assert!(state.set_folder(Some(r"C:\work\demo".into())));
+    assert!(state.set_folder(Some(folder.into())));
     state.open_tab("src/cart.ts", None);
     state.pending_open = Some(("src/other.ts".into(), None, None));
 
-    assert!(!state.set_folder(Some("c:/work/demo/".into())));
+    assert!(!state.set_folder(Some(again.into())));
     assert_eq!(state.active_path(), Some("src/cart.ts"));
     assert_eq!(
         state

@@ -66,6 +66,7 @@ pub fn area<'a, M: Clone + 'a>(
     // Whole lines only: a part line would be drawn over the box's lower edge.
     let height = ((height - 2.0 * SP2) / AREA_LINE).floor() * AREA_LINE + 2.0 * SP2;
     text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .placeholder(placeholder)
         .on_action(on_action)
         .font(super::fonts::mono())
@@ -188,6 +189,7 @@ pub fn json_area<'a, M: Clone + 'a>(
     let text_space = width - if numbered { gutter_width } else { 0.0 } - 30.0;
     let columns = (text_space / cell).floor().max(8.0) as usize;
     let mut editor = text_editor(content)
+        .key_binding(move |press| crate::input::text_key(content, press))
         .placeholder(placeholder)
         .on_action(on_action)
         .font(super::fonts::mono())

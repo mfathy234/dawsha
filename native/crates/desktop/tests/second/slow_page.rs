@@ -73,3 +73,43 @@ fn the_processor_is_looked_at_only_while_the_page_is_open() {
     let _ = app::update(&mut app, Msg::Tick);
     assert!(!app.slow.watching());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_busy_program_of_a_session_is_listed_and_stopped() {
+    use dawsha_core::ids::SessionId;
+    use dawsha_desktop::slow::cpu::{look, stop, uses, Root, Use};
+    use std::time::Duration;
+    let mut shell = std::process::Command::new("/bin/sh")
+        .args(["-c", "/usr/bin/perl -e '1 while 1'; :"])
+        .spawn()
+        .expect("start a session's shell");
+    let roots = [Root {
+        session: SessionId(7),
+        pid: shell.id(),
+        shell: true,
+    }];
+    let me = std::process::id();
+    std::thread::sleep(Duration::from_millis(300));
+    let before = look(&roots, me).expect("a look");
+    std::thread::sleep(Duration::from_secs(1));
+    let now = look(&roots, me).expect("a second look");
+    let listed = uses(&before, &now, &roots, me, 1);
+    let program = listed.iter().find_map(|one| match one {
+        Use::Program { process, name, .. } => Some((*process, name.clone())),
+        _ => None,
+    });
+    let stopped = program.as_ref().map(|(process, _)| {
+        let mut other = *process;
+        other.created -= 10_000_000;
+        (stop(shell.id(), other), stop(shell.id(), *process))
+    });
+    if !matches!(stopped, Some((_, Ok(())))) {
+        let _ = dawsha_winsafe::end_tree(shell.id());
+    }
+    let _ = shell.wait();
+    let (_, name) = program.unwrap_or_else(|| panic!("not listed: {listed:?}"));
+    assert!(name.starts_with("perl"), "{name}");
+    let (other, same) = stopped.expect("it was stopped");
+    assert!(other.is_err() && same.is_ok());
+}

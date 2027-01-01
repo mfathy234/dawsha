@@ -1,18 +1,24 @@
 //! Each pane's program starts with a random secret that only it and the attached window learn, also after a reconnect.
 //! The assertions never print the secret.
 
-use crate::common::{Client, Screens, Supervisor};
+use crate::common::{parts, Client, Screens, Supervisor};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-fn spawn(client: &mut Client, command: &str) {
+/// Starts a shell that prints its secret and stays open.
+fn spawn(client: &mut Client) {
+    let (program, args) = parts(if cfg!(windows) {
+        &["cmd.exe", "/q", "/k", "echo %DAWSHA_PANE_TOKEN%"]
+    } else {
+        &["/bin/sh", "-c", "echo $DAWSHA_PANE_TOKEN; exec /bin/sh"]
+    });
     client
         .writer
         .send(&Message::Spawn {
-            program: "cmd.exe".into(),
-            args: vec!["/q".into(), "/k".into(), command.into()],
+            program,
+            args,
             cols: 160,
             rows: 30,
             cwd: String::new(),
@@ -53,8 +59,8 @@ fn each_pane_gets_its_own_secret_and_a_new_window_is_told_again() {
     let mut client = sup.connect();
     let mut screens = Screens::default();
     let mut tokens = BTreeMap::new();
-    spawn(&mut client, "echo %DAWSHA_PANE_TOKEN%");
-    spawn(&mut client, "echo %DAWSHA_PANE_TOKEN%");
+    spawn(&mut client);
+    spawn(&mut client);
     collect(&mut client, &mut screens, &mut tokens, |s, t| {
         holds_token(s, t, 0) && holds_token(s, t, 1)
     });

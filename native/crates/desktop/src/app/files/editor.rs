@@ -224,5 +224,6 @@ pub(crate) fn active_document_for_editing(state: &mut FilesState) -> Option<&mut
     state.editors.get_mut(&path)
 }
 
+pub(in crate::app) use super::editor_keys::keeps_on_mac;
 pub(crate) use super::editor_keys::key;
 pub use super::editor_keys::typed_text;

@@ -1,6 +1,10 @@
 //! The words the browser pane puts in an agent's prompt, and the list of the page's errors.
 
 use crate::PickedElement;
+#[cfg(any(windows, target_os = "macos"))]
+use std::cell::RefCell;
+#[cfg(any(windows, target_os = "macos"))]
+use std::time::{Duration, Instant};
 
 /// Maximum number of console errors kept for the current page.
 pub const MAX_CONSOLE_ERRORS: usize = 50;
@@ -68,4 +72,18 @@ fn page_value(value: &str, limit: usize) -> String {
     }
     let head: String = flat.chars().take(limit.saturating_sub(1)).collect();
     format!("{head}…")
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+const EVENTS_PER_SECOND: u32 = 20;
+
+/// Lets at most a handful of lines a second through, so a page that logs in a loop cannot flood the window.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn allowed(rate: &RefCell<(Instant, u32)>) -> bool {
+    let mut rate = rate.borrow_mut();
+    if rate.0.elapsed() >= Duration::from_secs(1) {
+        *rate = (Instant::now(), 0);
+    }
+    rate.1 = rate.1.saturating_add(1);
+    rate.1 <= EVENTS_PER_SECOND
 }

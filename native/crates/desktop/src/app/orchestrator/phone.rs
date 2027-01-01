@@ -5,7 +5,10 @@ use crate::app::App;
 use dawsha_orchestrator::{questions, Action};
 use serde_json::{json, Value};
 
-const ON_THE_PC: &str = "Answer this one on your PC.";
+const ON_THE_PC: &str = crate::system_words::on(
+    "Answer this one on your PC.",
+    "Answer this one on your Mac.",
+);
 
 pub fn runs(app: &App) -> Value {
     let runs: Vec<Value> = app

@@ -51,6 +51,10 @@ pub(crate) fn connection_saved(app: &mut App, form: &super::ConnectionForm, id: 
                     .any(|folder| crate::recent::same(&grant.project, folder))
         });
     });
+    // What a running session was allowed goes too. The folders that stay allowed are still in the settings.
+    if !form.agents_forget.is_empty() {
+        app.db.agents.take_back(id);
+    }
     // A permission never follows a connection to another place unless it is given again.
     let agents = if moved && !form.agents_picked && form.agents == super::AgentsChoice::Project {
         super::AgentsChoice::Ask

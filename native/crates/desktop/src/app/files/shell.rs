@@ -392,7 +392,11 @@ fn tree_done(app: &mut App, result: Result<Done, (Done, String)>) -> Task<Msg> {
     let said = if moved {
         format!("Moved {count} item{}.", plural(count))
     } else {
-        format!("Moved {count} item{} to the Recycle Bin.", plural(count))
+        format!(
+            "Moved {count} item{} to the {}.",
+            plural(count),
+            crate::system_words::on("Recycle Bin", "Trash")
+        )
     };
     app.files.notice = Some(match error {
         Some(error) if count == 0 => error,
@@ -621,7 +625,8 @@ pub(crate) fn key(app: &mut App, event: &iced::keyboard::Event) -> Option<Task<M
     }
     let tree = !app.files.editor_focus && app.files.mode == FilesMode::Explorer;
     if tree && !app.files.shell.marked.is_empty() && app.files.dialog.is_none() {
-        if matches!(key, Key::Named(Named::Delete)) {
+        let delete = matches!(key, Key::Named(Named::Delete));
+        if delete || crate::input::command_delete(key, *modifiers) {
             ask_delete(&mut app.files);
             return Some(Task::none());
         }

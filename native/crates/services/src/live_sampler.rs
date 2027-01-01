@@ -8,7 +8,7 @@ use crate::error::ServiceResult;
 use crate::local_command::{LocalCommands, SystemCommands, DOCKER_HOST};
 use crate::patterns::{matches, CONTAINER_ID_LOOSE_RE};
 use crate::process_sample::{
-    cpu_percent, parse_docker_stats, parse_live_line, LiveContainer, LiveLine,
+    cpu_percent, cpu_time_ms, parse_docker_stats, parse_live_line, LiveContainer, LiveLine,
 };
 
 /// How often a watched process is read again.
@@ -182,6 +182,23 @@ pub fn windows_process_reader(pids: &[u32]) -> ServiceResult<Vec<LiveLine>> {
     Ok(output.lines().filter_map(parse_live_line).collect())
 }
 
+/// Reads the CPU time and resident memory of these processes with `ps`.
+pub fn posix_process_reader(pids: &[u32]) -> ServiceResult<Vec<LiveLine>> {
+    let ids: Vec<String> = pids.iter().map(u32::to_string).collect();
+    let args = ["-o", "pid=,rss=,time=", "-p", &ids.join(",")].map(String::from);
+    let output = SystemCommands.run("/bin/ps", &args)?;
+    Ok(output.lines().filter_map(parse_ps_line).collect())
+}
+
+fn parse_ps_line(line: &str) -> Option<LiveLine> {
+    let mut fields = line.split_whitespace();
+    Some(LiveLine {
+        pid: fields.next()?.parse().ok()?,
+        memory_kb: fields.next()?.parse().ok()?,
+        cpu_ms: cpu_time_ms(fields.next()?)?,
+    })
+}
+
 /// Reads the memory and CPU of these containers with one `docker stats --no-stream` call.
 pub fn docker_container_reader(ids: &[String]) -> ServiceResult<Vec<LiveContainer>> {
     let mut args = vec![
@@ -197,7 +214,7 @@ pub fn docker_container_reader(ids: &[String]) -> ServiceResult<Vec<LiveContaine
     Ok(parse_docker_stats(&output))
 }
 
-/// The sampler the app shares: PowerShell for processes, Docker for containers, and the system clock.
+/// The sampler the app shares: PowerShell or `ps` for processes, Docker for containers, and the system clock.
 pub type SystemLiveSampler = LiveSampler<
     fn(&[u32]) -> ServiceResult<Vec<LiveLine>>,
     fn(&[String]) -> ServiceResult<Vec<LiveContainer>>,
@@ -206,8 +223,13 @@ pub type SystemLiveSampler = LiveSampler<
 
 /// The sampler the app shares, reading the real processes and containers.
 pub fn system_live_sampler() -> SystemLiveSampler {
+    let processes = if cfg!(windows) {
+        windows_process_reader
+    } else {
+        posix_process_reader
+    };
     LiveSampler::new(
-        windows_process_reader as fn(&[u32]) -> ServiceResult<Vec<LiveLine>>,
+        processes as fn(&[u32]) -> ServiceResult<Vec<LiveLine>>,
         docker_container_reader as fn(&[String]) -> ServiceResult<Vec<LiveContainer>>,
         now_millis as fn() -> i64,
     )

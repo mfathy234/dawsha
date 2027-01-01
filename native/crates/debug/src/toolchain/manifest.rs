@@ -61,9 +61,11 @@ pub const TOOLS: [ToolSpec; 4] = [
             ("win32-x64", ArtifactSpec { url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-win64.zip", sha256: "3c410a45fa502415203a94fcb88654af65bf8e3dac158a5527a722e7a6b9274a", size: 3524161, kind: ArchiveKind::Zip, root: "netcoredbg/" }),
             ("linux-x64", ArtifactSpec { url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-linux-amd64.tar.gz", sha256: "080eb3b2d2152465f599d3b33d1ee6e747794e11cc0a3773ec689f5e5f2c5afa", size: 3510717, kind: ArchiveKind::Tgz, root: "netcoredbg/" }),
             ("linux-arm64", ArtifactSpec { url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-linux-arm64.tar.gz", sha256: "065ff49badec8a695dbea2de6ab6a330c774a191e426a217ab8cc05250627ccb", size: 3424271, kind: ArchiveKind::Tgz, root: "netcoredbg/" }),
+            // Samsung builds no newer one for Intel Macs; see `spec_on`.
+            ("darwin-x64", ArtifactSpec { url: "https://github.com/Samsung/netcoredbg/releases/download/3.1.3-1062/netcoredbg-osx-amd64.tar.gz", sha256: "49459b066836b6a452f418501d7ecab57bcd7e60d8464faac21ff70b496b8634", size: 3479468, kind: ArchiveKind::Tgz, root: "netcoredbg/" }),
             ("darwin-arm64", ArtifactSpec { url: "https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-osx-arm64.zip", sha256: "f4fa33b3ff874910cc184b4bb3b9c56d0abdf5c6521cee0b144d7c6e4a6e59ea", size: 3389504, kind: ArchiveKind::Zip, root: "netcoredbg/" }),
         ],
-        entry: &[("win32-x64", "netcoredbg.exe"), ("linux-x64", "netcoredbg"), ("linux-arm64", "netcoredbg"), ("darwin-arm64", "netcoredbg")],
+        entry: &[("win32-x64", "netcoredbg.exe"), ("linux-x64", "netcoredbg"), ("linux-arm64", "netcoredbg"), ("darwin-x64", "netcoredbg"), ("darwin-arm64", "netcoredbg")],
         note: None,
     },
     ToolSpec {
@@ -101,6 +103,33 @@ pub const TOOLS: [ToolSpec; 4] = [
 /// The spec of a tool.
 pub fn spec_of(id: ToolchainId) -> &'static ToolSpec {
     TOOLS.iter().find(|spec| spec.id == id).unwrap_or(&TOOLS[0])
+}
+
+/// The spec of a tool on a platform, with the version its archive there really holds.
+pub fn spec_on(id: ToolchainId, key: &str) -> ToolSpec {
+    let mut spec = spec_of(id).clone();
+    if id == ToolchainId::NetCoreDbg && key == "darwin-x64" {
+        spec.version = "3.1.3-1062";
+    }
+    spec
+}
+
+/// This system as the manifest names it: `win32`, `darwin` or `linux`.
+pub fn this_platform() -> &'static str {
+    match std::env::consts::OS {
+        "windows" => "win32",
+        "macos" => "darwin",
+        other => other,
+    }
+}
+
+/// This build's processor as the manifest names it: `x64` or `arm64`.
+pub fn this_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
+    }
 }
 
 /// The platform key of this build, `win32-x64` style.

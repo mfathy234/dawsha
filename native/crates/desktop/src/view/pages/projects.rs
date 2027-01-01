@@ -398,7 +398,7 @@ fn menu(look: &Look, project: &Project, missing: bool) -> Element<'static, Msg> 
     items.push(ui::menu_item(
         look,
         ui::Lead::None,
-        "Open in Explorer",
+        crate::system_words::on("Open in Explorer", "Open in Finder"),
         None,
         false,
         there.then(|| send(ProjectsMsg::Explore(project.folder.clone()))),

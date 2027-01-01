@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 const WORKER_STOPPED: &str = "The accounts worker stopped. Reopen Dawsha to use accounts again.";
 
 /// How often a login that Claude renewed is copied to the other places that use it.
-const SHARE_EVERY: Duration = Duration::from_secs(2);
+/// Every look at the macOS keychain starts a program, so there it is less often.
+const SHARE_EVERY: Duration = Duration::from_secs(if cfg!(target_os = "macos") { 15 } else { 2 });
 
 /// One piece of account work.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -4,12 +4,15 @@
 use super::{App, Msg};
 use crate::http::UreqSend;
 use crate::services::now_millis;
+#[cfg(not(target_os = "macos"))]
 use crate::startup::is_supported;
 use crate::update_check::{
     download_offer, find_offer, is_newer, is_prerelease, Channel, Found, Offer, UreqDownload,
     UPDATES_DIR,
 };
-use crate::updates::{detect_mode, UpdateMode, UpdateState, UpdateStatus};
+#[cfg(not(target_os = "macos"))]
+use crate::updates::detect_mode;
+use crate::updates::{UpdateMode, UpdateState, UpdateStatus};
 use dawsha_supervisor::paths::data_dir;
 use iced::Task;
 use std::path::{Path, PathBuf};
@@ -22,9 +25,17 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// The update state a window starts with: installed builds check for updates, development runs do not.
 pub fn initial_state() -> UpdateState {
-    let installed = std::env::current_exe().is_ok_and(|exe| is_supported(cfg!(windows), &exe));
-    let portable = dawsha_core::portable::root().map(|root| root.to_string_lossy().into_owned());
-    let mode = detect_mode(installed, portable.as_deref(), false);
+    #[cfg(not(target_os = "macos"))]
+    let mode = {
+        let installed = std::env::current_exe().is_ok_and(|exe| is_supported(cfg!(windows), &exe));
+        let portable =
+            dawsha_core::portable::root().map(|root| root.to_string_lossy().into_owned());
+        detect_mode(installed, portable.as_deref(), false)
+    };
+    #[cfg(target_os = "macos")]
+    let mode = std::env::current_exe().map_or(UpdateMode::Dev, |exe| {
+        crate::updates::mac_mode(&exe, crate::mac_install::bundle_writable(&exe))
+    });
     UpdateState::new(env!("CARGO_PKG_VERSION"), mode)
 }
 
@@ -310,7 +321,7 @@ pub(super) fn install_ready_update(app: &mut App) -> Task<Msg> {
 }
 
 fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
-    match start_installer(installer, true) {
+    match start_installer(installer, app.update.version.as_deref().unwrap_or(""), true) {
         Ok(()) => {
             app.services.runtime.stop_container_log();
             super::restore::flush(app);
@@ -329,14 +340,26 @@ fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
 }
 
 /// A downloaded update is installed when Dawsha quits, without opening it again.
-pub(super) fn install_on_quit(app: &App) {
+pub(super) fn install_on_quit(app: &App) -> Result<(), String> {
     if !can_restart(app) {
-        return;
+        return Ok(());
     }
     if let Some(installer) = app.update_file.as_deref() {
+        #[cfg(target_os = "macos")]
+        return start_installer(
+            installer,
+            app.update.version.as_deref().unwrap_or(""),
+            false,
+        );
+        #[cfg(not(target_os = "macos"))]
         // The window is closing, so there is nowhere left to show a failure; the next start offers it again.
-        let _ = start_installer(installer, false);
+        let _ = start_installer(
+            installer,
+            app.update.version.as_deref().unwrap_or(""),
+            false,
+        );
     }
+    Ok(())
 }
 
 /// Whether quitting now would install a downloaded update.
@@ -346,7 +369,10 @@ pub(super) fn installs_on_quit(app: &App) -> bool {
 
 /// Runs the installer silently. The window does not wait for it: the installer runs on its own.
 /// `/FROMAPP` tells it the person was already asked about the running sessions.
-fn start_installer(installer: &Path, reopen: bool) -> Result<(), String> {
+fn start_installer(installer: &Path, _version: &str, reopen: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return crate::mac_install::start(installer, _version, reopen);
+    #[cfg(not(target_os = "macos"))]
     std::process::Command::new(installer)
         .args(["/S", "/FROMAPP"])
         .args((!reopen).then_some("/NORUN"))

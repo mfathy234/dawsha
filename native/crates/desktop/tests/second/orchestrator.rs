@@ -15,6 +15,7 @@ use dawsha_desktop::cli::handle;
 use dawsha_desktop::mcp_attach::McpEntry;
 use dawsha_desktop::remote::{answer, RemoteEnvelope, RemoteReply, RemoteRequest};
 use dawsha_desktop::settings::Settings;
+use dawsha_desktop::system_words::on;
 use dawsha_orchestrator::moves::Moved;
 use dawsha_orchestrator::plan::Draft;
 use dawsha_orchestrator::questions::{self, Asked};
@@ -478,7 +479,11 @@ fn a_phone_may_refuse_more_files_but_not_grant_them() {
     };
     for (text, allowed) in [("Yes", Some(true)), ("Yes", None), ("No", Some(true))] {
         let (refused, may_change) = ask(text, allowed);
-        assert_eq!(refused.as_deref(), Some("Answer this one on your PC."));
+        let words = on(
+            "Answer this one on your PC.",
+            "Answer this one on your Mac.",
+        );
+        assert_eq!(refused.as_deref(), Some(words));
         assert_eq!(may_change, ["a"]);
     }
     let (refused, may_change) = ask("No", Some(false));

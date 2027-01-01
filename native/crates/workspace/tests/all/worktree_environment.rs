@@ -127,7 +127,10 @@ fn refuses_outside_source_and_destination_junctions() {
         now
     )
     .is_err());
+    #[cfg(windows)]
     fs::remove_dir(root.join("config")).expect("remove junction");
+    #[cfg(not(windows))]
+    fs::remove_file(root.join("config")).expect("remove link");
     fs::create_dir_all(root.join("config")).expect("config");
     fs::write(root.join("config").join(".env"), "local").expect("local");
     link_dir(&outside, &destination.join("config"));

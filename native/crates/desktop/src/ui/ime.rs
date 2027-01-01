@@ -1,15 +1,18 @@
 //! Composed typing (an input method) for what is not a text field, the terminal first. [`caret`]
 //! says where the terminal's cursor is; [`host`], round the whole window, asks Windows for
 //! composition there when no field did, shows the composed text and hands it over once. It also
-//! sees every press, so a click or Escape gives the keyboard back from a field reached by Tab.
+//! sees every press, so a click or Escape gives the keyboard back from a field reached by Tab, and on
+//! a Mac keeps a Control key typed in a text field from the terminal behind it.
 
 use iced::advanced::input_method::{self, InputMethod, Preedit, Purpose};
 use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::operation::Focusable;
 use iced::advanced::widget::tree::{self, Tree};
-use iced::advanced::widget::{Operation, Widget};
+use iced::advanced::widget::{Id, Operation, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
 use iced::keyboard::{self, key::Named, Key};
 use iced::{window, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
+use std::any::Any;
 use std::cell::Cell;
 
 thread_local! {
@@ -37,6 +40,28 @@ pub fn host<'a, M: 'a>(
         content: content.into(),
         commit,
     })
+}
+
+/// Finds out whether a text field has the keyboard. A pressable piece says what it is just before.
+#[derive(Default)]
+struct FieldFocus {
+    pressable: bool,
+    found: bool,
+}
+
+impl Operation for FieldFocus {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn custom(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Any) {
+        self.pressable = state.is::<super::focus::FocusState>();
+    }
+
+    fn focusable(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+        let pressable = std::mem::take(&mut self.pressable);
+        self.found |= !pressable && state.is_focused();
+    }
 }
 
 struct Caret<'a, M> {
@@ -158,13 +183,25 @@ impl<M> Widget<M, Theme, Renderer> for Host<'_, M> {
                 }
                 shell.request_redraw();
             }
-            Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => {
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
                 if matches!(key, Key::Named(Named::Escape)) {
                     super::focus::set_field(false);
                 }
                 // A key that is still composing is never a shortcut or terminal input.
                 if state.owner && state.preedit.is_some() {
                     shell.capture_event();
+                }
+                if crate::input::is_control_itself(key, *modifiers) && !shell.is_event_captured() {
+                    let mut field = FieldFocus::default();
+                    self.content.as_widget_mut().operate(
+                        &mut tree.children[0],
+                        layout,
+                        renderer,
+                        &mut field,
+                    );
+                    if field.found {
+                        shell.capture_event();
+                    }
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(_)) => super::focus::set_field(false),

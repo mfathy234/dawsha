@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::App;
+use crate::system_words::THIS_PC;
 
 const MAX_ENTRIES: usize = 50;
 const SAME_AGAIN_MS: u64 = 10_000;
@@ -25,7 +26,7 @@ pub fn describe(entry: &ActivityEntry) -> String {
     let detail = entry.detail.as_deref();
     let within = detail.map_or_else(String::new, |detail| format!(" in {detail}"));
     match entry.activity {
-        Activity::Paired => format!("{device} paired with this PC"),
+        Activity::Paired => format!("{device} paired with {THIS_PC}"),
         Activity::Approved => format!("{device} allowed {}", detail.unwrap_or("a prompt")),
         Activity::Denied => format!("{device} denied {}", detail.unwrap_or("a prompt")),
         Activity::Message => format!("{device} sent a message{within}"),

@@ -53,7 +53,12 @@ fn placed(folder: String, file: FileRef) -> (String, FileRef) {
         .is_absolute()
         .then(|| Some((path.parent()?.to_str()?, path.file_name()?.to_str()?)))
         .flatten()
-        .map(|(folder, name)| (folder.replace('/', "\\"), name.to_string()));
+        .map(|(folder, name)| {
+            (
+                folder.replace('/', std::path::MAIN_SEPARATOR_STR),
+                name.to_string(),
+            )
+        });
     match apart {
         Some((folder, path)) => (folder, FileRef { path, ..file }),
         None => (folder, file),

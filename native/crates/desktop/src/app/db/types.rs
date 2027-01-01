@@ -418,8 +418,8 @@ pub enum DbPayload {
         Option<EditInfo>,
         dawsha_db::redis_edit::RedisKeyInfo,
     ),
-    /// The rows of a statement.
-    Query(QueryResult, Option<EditInfo>),
+    /// The rows of a statement, and whether the history has it.
+    Query(QueryResult, Option<EditInfo>, bool),
     /// A readable plan and the time it took.
     Plan(String),
     /// Changes saved.

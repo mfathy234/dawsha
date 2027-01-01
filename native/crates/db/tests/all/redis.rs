@@ -344,3 +344,72 @@ fn stale_hash_edit_and_watch_conflict_are_refused() {
         "The key changed while saving. Nothing was written."
     );
 }
+
+#[test]
+fn a_command_that_would_return_too_much_is_refused_before_it_runs() {
+    use dawsha_db::{
+        redis_client::RedisClient,
+        types::{Driver, RunOptions},
+    };
+    let server = redis_fake::FakeRedis::start().expect("fake server");
+    if let Ok(mut data) = server.data.lock() {
+        for (key, length) in [("big", 1_000_001), ("half", 600_000)] {
+            data.insert(
+                key.into(),
+                redis_fake::FakeValue::String(vec![b'x'; length]),
+            );
+        }
+        data.insert(
+            b"big-hash".to_vec(),
+            redis_fake::FakeValue::Hash(std::collections::BTreeMap::from([
+                (b"big".to_vec(), vec![b'x'; 1_000_001]),
+                (b"half".to_vec(), vec![b'x'; 600_000]),
+                (b"small".to_vec(), b"v".to_vec()),
+            ])),
+        );
+    }
+    let client = RedisClient::connect(&connection(&server, false), 1_000).expect("connect");
+    let options = RunOptions {
+        max_rows: 100,
+        timeout_ms: 1_000,
+        read_only: false,
+    };
+    let run = |text: &str| client.query(text, options);
+    for text in [
+        "GET big",
+        "GETDEL big",
+        "GETEX big",
+        "GETSET big v",
+        "SET big v get",
+        "MGET string-key big",
+        "MGET half half",
+        "GETRANGE big 0 -1",
+        "getrange big -1000001 1000000",
+        "SUBSTR big 0 1000000",
+        "HGET big-hash big",
+        "HMGET big-hash half half",
+    ] {
+        let refused = run(text).expect_err(text);
+        assert!(refused.contains("bytes"), "{text}: {refused}");
+        let sent = server.commands.lock().expect("log");
+        let name = text.split(' ').next().unwrap_or_default();
+        assert!(
+            !sent.iter().any(|args| args[0] == name.as_bytes()),
+            "{text} was sent"
+        );
+    }
+    for text in [
+        "GET half",
+        "SET big-copy GET",
+        "MGET string-key half hash-key",
+        "GETRANGE big 0 999999",
+        "GETRANGE big -10 -1",
+        "GETRANGE big 5 1",
+        "GETRANGE string-key 0 99999999",
+        "HGET big-hash small",
+        "HMGET big-hash half small",
+        "HMGET big-hash",
+    ] {
+        run(text).expect(text);
+    }
+}

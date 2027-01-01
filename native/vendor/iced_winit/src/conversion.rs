@@ -275,6 +275,8 @@ pub fn window_event(
             let modified_key = self::key(logical_key);
             let physical_key = self::physical_key(physical_key);
             let modifiers = self::modifiers(modifiers);
+            #[cfg(target_os = "macos")]
+            let text = if modifiers.logo() { None } else { text };
 
             let location = match location {
                 winit::keyboard::KeyLocation::Standard => {
@@ -574,6 +576,11 @@ pub fn modifiers(
     result.set(keyboard::Modifiers::CTRL, modifiers.control_key());
     result.set(keyboard::Modifiers::ALT, modifiers.alt_key());
     result.set(keyboard::Modifiers::LOGO, modifiers.super_key());
+
+    #[cfg(target_os = "macos")]
+    if modifiers.super_key() {
+        result.insert(keyboard::Modifiers::CTRL);
+    }
 
     result
 }

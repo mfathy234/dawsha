@@ -578,7 +578,13 @@ pub fn draw(renderer: &mut Renderer, labels: &[Label], clip: Rectangle) {
 pub fn no_card(renderer: &mut Renderer, ink: Color, area: Rectangle) {
     let lines = [
         ("The workshop needs the graphics card", Role::DialogTitle),
-        ("Dawsha draws without it on this PC.", Role::Body),
+        (
+            crate::system_words::on(
+                "Dawsha draws without it on this PC.",
+                "Dawsha draws without it on this Mac.",
+            ),
+            Role::Body,
+        ),
     ];
     let mut y = area.center_y() - 24.0;
     for (words, role) in lines {

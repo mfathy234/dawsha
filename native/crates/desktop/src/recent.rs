@@ -1,8 +1,9 @@
 //! Recently used project folders, most recent first. Windows paths: two spellings of one folder
-//! (case, `/` or `\`, trailing separators) count as the same entry.
+//! (case, `/` or `\`, trailing separators) count as the same entry. A Mac path (`/Users/me`) keeps its `/`.
 
 /// Tidies a folder path: trims spaces and surrounding quotes, uses `\` throughout and drops
-/// trailing separators, except that a drive root keeps one (`C:` and `C:\` give `C:\`).
+/// trailing separators, except that a drive root keeps one (`C:` and `C:\` give `C:\`). On a Mac a path
+/// from the root is only trimmed: there `\` is no separator.
 /// None when nothing is left.
 pub fn clean(path: &str) -> Option<String> {
     let trimmed = path.trim();
@@ -10,7 +11,12 @@ pub fn clean(path: &str) -> Option<String> {
         .strip_prefix('"')
         .and_then(|p| p.strip_suffix('"'))
         .unwrap_or(trimmed);
-    let slashes = unquoted.trim().replace('/', "\\");
+    let unquoted = unquoted.trim();
+    if separator(unquoted) == '/' {
+        let body = unquoted.trim_end_matches('/');
+        return Some(if body.is_empty() { "/" } else { body }.to_string());
+    }
+    let slashes = unquoted.replace('/', "\\");
     let body = slashes.trim_end_matches('\\');
     if body.is_empty() {
         return None;
@@ -19,6 +25,15 @@ pub fn clean(path: &str) -> Option<String> {
         return Some(format!("{body}\\"));
     }
     Some(body.to_string())
+}
+
+/// What stands between the parts of a tidied path: `/` in a Mac path, else `\`.
+pub fn separator(path: &str) -> char {
+    if cfg!(not(windows)) && path.starts_with('/') {
+        '/'
+    } else {
+        '\\'
+    }
 }
 
 /// A bare drive such as `C:`.
@@ -60,9 +75,13 @@ pub fn label(path: &str) -> String {
     let Some(clean) = clean(path) else {
         return String::new();
     };
-    let body = clean.trim_end_matches('\\');
+    let separator = separator(&clean);
+    let body = clean.trim_end_matches(separator);
+    if body.is_empty() {
+        return clean;
+    }
     if is_drive(body) {
         return body.to_string();
     }
-    body.rsplit('\\').next().unwrap_or(body).to_string()
+    body.rsplit(separator).next().unwrap_or(body).to_string()
 }

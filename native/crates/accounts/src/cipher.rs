@@ -1,6 +1,8 @@
 //! Encryption of saved logins: the cipher trait and safeStorage's Windows format.
 
+#[cfg(windows)]
 use serde_json::Value;
+#[cfg(windows)]
 use std::fs;
 use std::path::{Path, PathBuf};
 

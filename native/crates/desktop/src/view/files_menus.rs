@@ -143,7 +143,7 @@ fn tab_menu(app: &App, path: &str, items: &mut Items<'static>) {
         ("Copy path", FilesMsg::CopyPath(held.clone(), false)),
         ("Copy relative path", FilesMsg::CopyPath(held.clone(), true)),
         (
-            "Reveal in File Explorer",
+            crate::system_words::on("Reveal in File Explorer", "Reveal in Finder"),
             FilesMsg::FileAction(FileAction::Reveal, Some(held.clone())),
         ),
         (
@@ -214,7 +214,7 @@ fn row_menu(app: &App, menu: &RowMenu, items: &mut Items<'static>) {
     if marked > 1 && app.files.shell.marked.contains(&path) {
         items.entry(
             &format!("Delete {marked} items…"),
-            Some("Del"),
+            Some(crate::system_words::on("Del", "Ctrl+Delete")),
             FilesMsg::Shell(ShellMsg::AskDeleteMarked),
         );
     }
@@ -258,7 +258,7 @@ fn row_menu(app: &App, menu: &RowMenu, items: &mut Items<'static>) {
         }
     }
     items.entry(
-        "Reveal in File Explorer",
+        crate::system_words::on("Reveal in File Explorer", "Reveal in Finder"),
         Some("Shift+Alt+R"),
         action(FileAction::Reveal),
     );
@@ -339,7 +339,7 @@ fn project_menu(app: &App, items: &mut Items<'static>) {
     items.rule();
     items.entry("Copy path", None, FilesMsg::CopyPath(String::new(), false));
     items.entry(
-        "Reveal in File Explorer",
+        crate::system_words::on("Reveal in File Explorer", "Reveal in Finder"),
         None,
         FilesMsg::FileAction(FileAction::Reveal, None),
     );

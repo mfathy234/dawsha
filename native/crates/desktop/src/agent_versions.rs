@@ -193,10 +193,13 @@ pub fn run_path(path: &Path, args: &[&str]) -> Option<String> {
 
 /// [`run_path`] with its own time limit.
 pub fn run_path_within(path: &Path, args: &[&str], limit: Duration) -> Option<String> {
-    let via_shell = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "cmd" | "bat"));
+    let via_shell = cfg!(windows)
+        && path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                matches!(extension.to_ascii_lowercase().as_str(), "cmd" | "bat")
+            });
     let mut command = if via_shell {
         shell_command(path, args)?
     } else {
@@ -240,6 +243,8 @@ pub fn run_path_within(path: &Path, args: &[&str], limit: Duration) -> Option<St
 
 /// Ends the process and everything it started: a `.cmd` leaves its program running when only `cmd.exe` is stopped.
 fn end_tree(child: &mut Child) {
+    #[cfg(unix)]
+    let _ = dawsha_winsafe::end_tree(child.id());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -152,7 +152,7 @@ fn a_large_file_opens_through_a_bounded_read_only_head_in_the_window() {
             modified_key: iced::keyboard::Key::Character("a".into()),
             physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::KeyA),
             location: iced::keyboard::Location::Standard,
-            modifiers: iced::keyboard::Modifiers::CTRL,
+            modifiers: dawsha_desktop::input::PRIMARY,
             text: None,
             repeat: false,
         }),

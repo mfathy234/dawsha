@@ -10,13 +10,20 @@ import subprocess
 import sys
 
 PROGRAMS = ("dawsha-desktop", "dawsha-supervisor", "dawsha-cli")
-TARGET = "x86_64-pc-windows-msvc"
+TARGETS = ("x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-apple-darwin")
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice|unlicense)", re.I)
 
 
 def crates():
-    """The crates linked into the programs, without build tools, test helpers and Dawsha's own."""
-    command = ["cargo", "metadata", "--format-version", "1", "--filter-platform", TARGET]
+    """The crates linked into the programs on any system, without build tools, test helpers and Dawsha's own."""
+    found = {}
+    for target in TARGETS:
+        found.update(crates_on(target))
+    return sorted(found.values(), key=lambda p: (p["name"], p["version"]))
+
+
+def crates_on(target):
+    command = ["cargo", "metadata", "--format-version", "1", "--filter-platform", target]
     text = subprocess.run(command, cwd="native", capture_output=True, check=True).stdout
     data = json.loads(text)
     packages = {p["id"]: p for p in data["packages"]}
@@ -33,7 +40,7 @@ def crates():
             if any(kind["kind"] is None for kind in dep["dep_kinds"]):
                 todo.append(dep["pkg"])
     macros = {i for i in seen if any("proc-macro" in t["kind"] for t in packages[i]["targets"])}
-    return sorted((packages[i] for i in seen - own - macros), key=lambda p: (p["name"], p["version"]))
+    return {i: packages[i] for i in seen - own - macros}
 
 
 def licence_texts(folder, wanted):

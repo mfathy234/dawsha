@@ -1,6 +1,8 @@
 //! The commands that exist whatever is open, in Dawsha 1's order with its ids, titles,
 //! words and keys. Commands whose feature the native window lacks are not here.
 
+use crate::system_words::on;
+
 /// One command of the table.
 #[derive(Debug, Clone, Copy)]
 pub struct Def {
@@ -48,7 +50,16 @@ const fn focus(id: &'static str, title: &'static str, keys: &'static [&'static s
     searched(grid(def(id, title, "", keys)))
 }
 
-/// Every such command.
+/// The Mac's own key and then the one every system has; elsewhere only the latter.
+const fn mac_first(keys: &'static [&'static str; 2]) -> &'static [&'static str] {
+    if cfg!(target_os = "macos") {
+        keys
+    } else {
+        keys.split_at(1).1
+    }
+}
+
+/// Every such command. On a Mac Command+F5 is VoiceOver, F11 shows the desktop and Option with an arrow moves by a word.
 pub const DEFS: &[Def] = &[
     def("session.new", "New session", "", &["Ctrl+N"]),
     searched(def("session.new-other", "New session with the next agent", "", &["Ctrl+Shift+N"])),
@@ -98,7 +109,7 @@ pub const DEFS: &[Def] = &[
         &["Ctrl+Shift+M"],
     ),
     def("pane.vscode", "Open in VS Code", "editor folder", &[]),
-    def("pane.explorer", "Open in Explorer", "folder files", &[]),
+    def("pane.explorer", on("Open in Explorer", "Open in Finder"), "folder files", &[]),
     def("pane.terminal", "Open a terminal here", "shell tab", &[]),
     def("git.pull", "Pull", "git fast-forward update upstream", &[]),
     def("agents.pause-all", "Pause all working agents…", "interrupt stop escape everything halt", &["Ctrl+Shift+."]),
@@ -145,10 +156,10 @@ pub const DEFS: &[Def] = &[
     def("files.definition", "Go to Definition", "files code jump declaration f12", &["F12"]),
     def("files.implementation", "Go to Implementation", "files code jump implements f12", &["Ctrl+F12"]),
     def("files.references", "Find All References", "files code usages peek f12", &["Shift+F12"]),
-    def("files.back", "Go Back", "files code previous location history navigate", &["Alt+ArrowLeft"]),
-    def("files.forward", "Go Forward", "files code next location history navigate", &["Alt+ArrowRight"]),
+    def("files.back", "Go Back", "files code previous location history navigate", mac_first(&["Ctrl+Alt+ArrowLeft", "Alt+ArrowLeft"])),
+    def("files.forward", "Go Forward", "files code next location history navigate", mac_first(&["Ctrl+Alt+ArrowRight", "Alt+ArrowRight"])),
     def("files.rename", "Rename Symbol…", "files code refactor name all files preview", &["F2"]),
-    def("debug.run", "Run", "run start app without debugging", &["Ctrl+F5"]),
+    def("debug.run", "Run", "run start app without debugging", &[on("Ctrl+F5", "Alt+F5")]),
     def("debug.continue", "Continue", "debug continue resume", &["F5"]),
     def("debug.start", "Start debugging", "debug run attach f5", &["F5"]),
     def("debug.hot", "Run with Hot Reload", "hot reload watch dotnet", &[]),
@@ -159,8 +170,8 @@ pub const DEFS: &[Def] = &[
     def("debug.breakpoint", "Toggle breakpoint", "debug breakpoint line f9", &["F9"]),
     def("debug.pause", "Pause", "debug pause break", &["F6"]),
     def("debug.step-over", "Step over", "debug step next line", &["F10"]),
-    def("debug.step-into", "Step into", "debug step into call", &["F11"]),
-    def("debug.step-out", "Step out", "debug step out return", &["Shift+F11"]),
+    def("debug.step-into", "Step into", "debug step into call", mac_first(&["Ctrl+F11", "F11"])),
+    def("debug.step-out", "Step out", "debug step out return", mac_first(&["Ctrl+Shift+F11", "Shift+F11"])),
     def("files.replace", "Replace in Files…", "files code search replace across files preview", &["Ctrl+Shift+H"]),
     def("files.calls", "Call Hierarchy", "files code callers callees incoming outgoing", &["Ctrl+Shift+Alt+H"]),
     def("files.stale", "Show Callers the Agent Did Not Update", "files unupdated stale callers implementations changed find", &[]),

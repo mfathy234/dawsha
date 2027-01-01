@@ -90,7 +90,9 @@ fn setting_label(key: &str) -> &str {
         "notificationSound" => "Notification sound",
         "notifyLongCommands" => "Notifications for long shell commands",
         "catchUp" => "Catch-up after an absence",
-        "startHidden" => "Start hidden in the tray",
+        "startHidden" => {
+            crate::system_words::on("Start hidden in the tray", "Start hidden in the menu bar")
+        }
         "clipboardHistory" => "Clipboard history",
         "recordSessions" => "Record sessions",
         "recordDay" => "Record your day",
@@ -113,7 +115,10 @@ fn setting_label(key: &str) -> &str {
         "appearance" => "Appearance",
         "hiddenPages" => "Pages hidden from the bar",
         "showRecap" => "Session recap",
-        "keepAwake" => "Keep the PC awake while agents work",
+        "keepAwake" => crate::system_words::on(
+            "Keep the PC awake while agents work",
+            "Keep the Mac awake while agents work",
+        ),
         "liveActivityMotion" => "Live activity motion",
         "reduceMotion" => "Reduce motion",
         "shellDrawerHeight" => "Shell drawer height",

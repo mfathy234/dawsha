@@ -6,7 +6,10 @@ pub mod awake;
 pub mod disk;
 pub mod file_holders;
 pub mod frame;
+pub mod leftovers;
 pub mod listening_tcp;
+#[cfg(target_os = "macos")]
+pub mod macos_notice;
 #[cfg(windows)]
 pub mod pipe;
 pub mod presence;
@@ -17,6 +20,10 @@ pub mod shell;
 pub mod snap;
 pub mod sound;
 pub mod taskbar;
+#[cfg(unix)]
+mod unix_processes;
+#[cfg(all(target_os = "macos", feature = "webview"))]
+pub mod webkit;
 #[cfg(all(windows, feature = "webview"))]
 pub mod webview;
 
@@ -29,6 +36,8 @@ pub use screen::keep_on_screen;
 pub use shell::{allow_foreground, set_jump_list, JumpEntry};
 pub use sound::play_wav;
 pub use taskbar::{SystemTaskbar, TaskbarController, TaskbarProgress, TaskbarSink, TaskbarState};
+#[cfg(unix)]
+pub use unix_processes::{end_tree, end_tree_of};
 
 /// The only process details needed to link a running Claude or Codex worker to a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -372,6 +381,29 @@ pub fn protect(input: &[u8]) -> Result<Vec<u8>, String> {
     dpapi(input, true)
 }
 
+#[cfg(target_os = "macos")]
+mod macos_safe_storage;
+#[cfg(target_os = "macos")]
+mod macos_secrets;
+
+/// Unprotects a `v10` record Dawsha 1 saved, with its key in the current user's login keychain.
+#[cfg(target_os = "macos")]
+pub fn unprotect_dawsha_1(record: &[u8]) -> Result<Vec<u8>, String> {
+    macos_safe_storage::unprotect(record)
+}
+
+/// Protects bytes using the current user's login keychain.
+#[cfg(target_os = "macos")]
+pub fn protect(input: &[u8]) -> Result<Vec<u8>, String> {
+    macos_secrets::protect(input)
+}
+
+/// Unprotects bytes using the current user's login keychain.
+#[cfg(target_os = "macos")]
+pub fn unprotect(input: &[u8]) -> Result<Vec<u8>, String> {
+    macos_secrets::unprotect(input)
+}
+
 /// Unprotects bytes with the current Windows user's DPAPI key.
 #[cfg(windows)]
 pub fn unprotect(input: &[u8]) -> Result<Vec<u8>, String> {
@@ -379,13 +411,13 @@ pub fn unprotect(input: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// Returns an unsupported-platform error outside Windows.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn protect(_input: &[u8]) -> Result<Vec<u8>, String> {
     Err("Saved account encryption is available only on Windows.".to_string())
 }
 
 /// Returns an unsupported-platform error outside Windows.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn unprotect(_input: &[u8]) -> Result<Vec<u8>, String> {
     Err("Saved account encryption is available only on Windows.".to_string())
 }

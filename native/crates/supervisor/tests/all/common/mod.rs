@@ -11,6 +11,55 @@ use std::process::{Child, Command};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
+/// The system's plain shell, waiting for input.
+pub const OPEN_SHELL: &[&str] = if cfg!(windows) {
+    &["cmd.exe", "/q", "/k"]
+} else {
+    &["/bin/sh"]
+};
+
+/// The system's plain shell running one line and then ending.
+pub fn one_line(line: &str) -> [&str; 3] {
+    if cfg!(windows) {
+        ["cmd.exe", "/c", line]
+    } else {
+        ["/bin/sh", "-c", line]
+    }
+}
+
+/// A command as the program and the arguments a message carries.
+pub fn parts(command: &[&str]) -> (String, Vec<String>) {
+    let args = command[1..].iter().map(|a| a.to_string()).collect();
+    (command[0].into(), args)
+}
+
+/// Whether a program with `marker` in its command line is running.
+#[cfg(windows)]
+pub fn running(marker: &str) -> bool {
+    let script = format!(
+        "@(Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{marker}*' -and $_.Name -eq 'powershell.exe' -and $_.ProcessId -ne $PID }}).Count"
+    );
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .output()
+        .expect("query processes");
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse::<u32>()
+        .unwrap_or(0)
+        > 0
+}
+
+/// Whether a program with `marker` in its command line is running.
+#[cfg(not(windows))]
+pub fn running(marker: &str) -> bool {
+    let out = Command::new("ps")
+        .args(["-axww", "-o", "command="])
+        .output()
+        .expect("query processes");
+    String::from_utf8_lossy(&out.stdout).contains(marker)
+}
+
 pub struct Supervisor {
     pub child: Child,
     pub home: std::path::PathBuf,
@@ -121,9 +170,10 @@ pub fn pump_until(
 }
 
 pub fn spawn(conn: &mut Client, command: &[&str]) {
+    let (program, args) = parts(command);
     let msg = Message::Spawn {
-        program: command[0].into(),
-        args: command[1..].iter().map(|a| a.to_string()).collect(),
+        program,
+        args,
         cols: 100,
         rows: 30,
         cwd: String::new(),

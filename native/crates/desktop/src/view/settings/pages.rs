@@ -14,12 +14,12 @@ const ROW: f32 = 40.0;
 fn show_all<'a>(look: &Look) -> Item<'a> {
     let press = Msg::Pages(PagesMsg::ShowAll);
     let title = "Show every page";
-    let hint = "Find a hidden page under More or with search (Ctrl+K).";
+    let hint = crate::shortcuts::shown("Find a hidden page under More or with search (Ctrl+K).");
     let button = ui::btn(look, Kind::Ghost, "Show all").on_press(press.clone());
-    let face = container(ui::pref_row(look, title, Some(hint.into()), button))
+    let face = container(ui::pref_row(look, title, Some(hint.clone()), button))
         .id(iced::widget::Id::new(PAGES_CARD));
     Item::new(
-        super::words(title, Some(hint)),
+        super::words(title, Some(&hint)),
         face,
         Keys::press(Some(press)),
     )

@@ -172,11 +172,12 @@ pub(super) fn key(app: &mut App, pressed: &Key, modifiers: Modifiers) -> Option<
     let control = modifiers.control();
     let shift = modifiers.shift();
     let alt = modifiers.alt();
+    let delete = matches!(pressed, Key::Named(Named::Delete)) && !control && !alt;
     let message = match pressed {
         Key::Named(Named::ContextMenu) => FilesMsg::RowMenu(path, folder),
         Key::Named(Named::F10) if shift => FilesMsg::RowMenu(path, folder),
         Key::Named(Named::F2) => FilesMsg::AskRename(path),
-        Key::Named(Named::Delete) if !control && !alt => {
+        _ if delete || crate::input::command_delete(pressed, modifiers) => {
             let kind = if folder {
                 EntryKind::Folder
             } else {

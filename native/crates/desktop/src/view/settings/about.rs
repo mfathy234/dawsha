@@ -75,6 +75,13 @@ pub(super) fn blocks<'a>(look: &Look) -> Vec<Block<'a>> {
     ];
     vec![
         Block::Group("Dawsha", "", program),
-        Block::Group("Your data", "Everything Dawsha keeps is on this PC.", data),
+        Block::Group(
+            "Your data",
+            crate::system_words::on(
+                "Everything Dawsha keeps is on this PC.",
+                "Everything Dawsha keeps is on this Mac.",
+            ),
+            data,
+        ),
     ]
 }

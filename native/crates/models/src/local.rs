@@ -23,7 +23,12 @@ pub fn prepare(model: &Model, search: &Search) -> Result<u32, String> {
         .filter(|_| valid_id(&model.id))
         .ok_or("This is not a local model Dawsha can start.")?;
     if address::local_address(&local.address).as_deref() != Ok(local.address.as_str()) {
-        return Err("The model server's address is not on this PC.".into());
+        return Err(if cfg!(target_os = "macos") {
+            "The model server's address is not on this Mac."
+        } else {
+            "The model server's address is not on this PC."
+        }
+        .into());
     }
     if local.largest.is_some_and(|largest| largest < MIN_WINDOW) {
         return Err(TOO_SMALL.into());

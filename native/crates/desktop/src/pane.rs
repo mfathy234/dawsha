@@ -34,9 +34,10 @@ impl Kind {
         }
     }
 
-    /// Claude Code lays out right-to-left text itself and prints it in visual order.
+    /// On Windows, Claude Code lays out right-to-left text itself and prints it in visual order. Elsewhere it leaves
+    /// that to the terminal.
     pub fn prints_visual_order(self) -> bool {
-        self == Kind::Claude
+        cfg!(windows) && self == Kind::Claude
     }
 }
 

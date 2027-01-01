@@ -31,7 +31,7 @@ fn enter() -> Msg {
 fn ctrl_shift(character: &str) -> Msg {
     press(
         Key::Character(character.into()),
-        Modifiers::CTRL | Modifiers::SHIFT,
+        dawsha_desktop::input::PRIMARY | Modifiers::SHIFT,
     )
 }
 

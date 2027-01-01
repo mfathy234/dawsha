@@ -15,7 +15,7 @@ test('the Arabic page is readable without JavaScript and has Arabic share metada
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', /دوشة/)
   await expect(page.getByRole('heading', { level: 1 })).toContainText('وكلاء')
   await expect(page.getByText('النقل من دوشة 1', { exact: true })).toBeVisible()
-  await expect(page.locator('#windows-download p')).toContainText('ويندوز')
+  await expect(page.locator('#windows-download p').first()).toContainText('ويندوز')
   await expect(page.locator('.code .c').first()).toContainText('أضف هذا المجلد')
   await expect(page.locator('.hero-shot img')).toHaveJSProperty('complete', true)
   await expect(page.getByRole('link', { name: 'English' })).toHaveAttribute('href', '../index.html')
@@ -92,6 +92,25 @@ test('a zip portable build is linked and named as a zip', async ({ page }) => {
   await expect(page.locator('[data-portable-type]')).toHaveText('.zip')
 })
 
+test('a Mac visitor is sent to the two Mac downloads, and each links its own zip', async ({ page }) => {
+  const base = 'https://github.com/mfathy234/dawsha/releases/download/v2.3.0/'
+  const names = ['Dawsha-2.3.0-mac-arm64.zip.sha256', 'Dawsha-2.3.0-mac-arm64.zip', 'Dawsha-2.3.0-mac-x64.zip', 'Dawsha-Setup-2.3.0.exe']
+  await page.route('https://api.github.com/repos/mfathy234/dawsha/releases/latest', route => route.fulfill({
+    json: { tag_name: 'v2.3.0', assets: names.map(name => ({ name, browser_download_url: base + name })) }
+  }))
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }))
+  for (const [address, title] of [[url, 'Download for macOS'], [arabicUrl, 'حمّل لماك']]) {
+    await page.goto(address)
+    const main = page.locator('.hero [data-main-download]')
+    await expect(main).toContainText(title)
+    await expect(main.locator('[data-version-tag]')).toHaveText('v2.3.0')
+    await expect(main).toHaveAttribute('href', '#mac-download')
+    await expect(page.locator('[data-dl="mac-arm"]')).toHaveAttribute('href', base + names[1])
+    await expect(page.locator('[data-dl="mac-intel"]')).toHaveAttribute('href', base + names[2])
+    await expect(page.locator('[data-dl="setup"]')).toHaveAttribute('href', base + names[3])
+  }
+})
+
 test('API failure retains working release links', async ({ page }) => {
   await page.route('https://api.github.com/repos/mfathy234/dawsha/releases/latest', route => route.fulfill({ status: 403, body: '{}' }))
   await page.goto(url)
@@ -107,7 +126,8 @@ test('download links stay usable on mobile without JavaScript', async ({ browser
     await page.goto(address)
     await expect(page.locator('.hero [data-main-download]')).toHaveAttribute('data-dl', 'setup')
     await expect(page.locator('#download [data-dl="portable"]')).toBeVisible()
-    await expect(page.locator('#download .platform-download')).toHaveCount(2)
+    await expect(page.locator('#download .platform-download')).toHaveCount(4)
+    await expect(page.locator('#mac-open li')).toHaveCount(4)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   }
   await context.close()
@@ -297,7 +317,7 @@ test('the Arabic page translates the 2.0 section, the earlier releases and the d
   await expect(page.locator('#remote')).toContainText('وافق من هاتفك')
   await expect(page.locator('#remote')).toContainText('في مرحلة بيتا')
   await expect(page.getByText('انسخ احتياطيًا وانقل')).toBeVisible()
-  await expect(page.locator('.demo-video')).toHaveAttribute('poster', '../assets/demo-poster-ar.jpg')
+  await expect(page.locator('.demo .demo-video')).toHaveAttribute('poster', '../assets/demo-poster-ar.jpg')
   const english = await page.locator('#new, #earlier, #remote').evaluateAll((nodes) => nodes.map((node) => node.textContent ?? '').join(' '))
   expect(english).not.toMatch(/Sessions board|Approve from your phone|Session timeline|Work dashboard|Earlier releases|beta feature/)
   const names = await page.locator('.works .badges bdi').allTextContents()

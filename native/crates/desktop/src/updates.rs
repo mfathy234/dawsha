@@ -58,6 +58,38 @@ pub fn detect_mode(packaged: bool, portable_dir: Option<&str>, fake: bool) -> Up
     UpdateMode::Installed
 }
 
+/// Detects a Mac bundle and whether it can update in place.
+#[cfg(target_os = "macos")]
+pub fn mac_mode(exe: &std::path::Path, writable: bool) -> UpdateMode {
+    let Some(bundle) = exe
+        .parent()
+        .and_then(|path| path.parent())
+        .and_then(|path| path.parent())
+    else {
+        return UpdateMode::Dev;
+    };
+    if exe.parent().and_then(|path| path.file_name()) != Some(std::ffi::OsStr::new("MacOS"))
+        || exe
+            .parent()
+            .and_then(|path| path.parent())
+            .and_then(|path| path.file_name())
+            != Some(std::ffi::OsStr::new("Contents"))
+        || bundle.extension() != Some(std::ffi::OsStr::new("app"))
+        || exe.components().any(|part| part.as_os_str() == "target")
+    {
+        return UpdateMode::Dev;
+    }
+    if !writable
+        || exe
+            .components()
+            .any(|part| part.as_os_str() == "AppTranslocation")
+    {
+        UpdateMode::Portable
+    } else {
+        UpdateMode::Installed
+    }
+}
+
 /// Determines if the update pill should be displayed in the top bar.
 pub fn show_pill(s: &UpdateState) -> bool {
     match s.mode {

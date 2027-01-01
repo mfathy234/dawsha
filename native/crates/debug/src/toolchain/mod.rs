@@ -15,7 +15,10 @@ use regex::Regex;
 
 use crate::model::{DebugEvent, ToolchainId, ToolchainState, ToolchainStatus};
 use download::{install_artifact, Fetcher, HttpsFetcher, InstallOptions, MARKER};
-use manifest::{artifact_for, platform_key, spec_of, ArchiveKind, Artifact, ToolSpec};
+use manifest::{
+    artifact_for, platform_key, spec_of, spec_on, this_arch, this_platform, ArchiveKind, Artifact,
+    ToolSpec,
+};
 use quarantine::{system_xattr, Xattr};
 
 /// Where an installed tool lives: the folder and the file to start.
@@ -68,8 +71,8 @@ impl ToolchainOptions {
         Self {
             dir,
             fetcher: Arc::new(HttpsFetcher),
-            platform: std::env::consts::OS.to_string(),
-            arch: std::env::consts::ARCH.to_string(),
+            platform: this_platform().to_string(),
+            arch: this_arch().to_string(),
             dotnet_runtimes: Arc::new(read_dotnet_runtimes),
             fake_installed: false,
             fake_sharpdbg: None,
@@ -143,7 +146,7 @@ impl ToolchainService {
     }
 
     fn resolve(&self, id: ToolchainId) -> Resolved {
-        let spec = spec_of(id).clone();
+        let spec = spec_on(id, &self.key);
         if let Some(fake) = self.fake_for(id) {
             let entry = artifact_for(&spec, &self.key)
                 .map(|(_, entry)| entry)

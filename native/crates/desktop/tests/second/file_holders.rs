@@ -1,6 +1,5 @@
-//! Windows names the process that holds a file open.
+//! The system names the process that holds a file open.
 
-#[cfg(windows)]
 #[test]
 fn an_open_file_names_this_process_and_a_closed_one_names_none() {
     let path = std::env::temp_dir().join(format!("dawsha-holder-{}.txt", std::process::id()));

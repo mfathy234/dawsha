@@ -1,5 +1,6 @@
 //! Font discovery and pure helpers for grouping, filtering and resolving saved choices.
 
+use crate::system_words::THIS_PC;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One de-duplicated family available in a font database.
@@ -108,7 +109,7 @@ pub fn group_families(families: &[FontFamily], query: &str) -> Vec<FontGroup> {
             fonts: bundled,
         },
         FontGroup {
-            label: "Installed on this PC",
+            label: crate::system_words::on("Installed on this PC", "Installed on this Mac"),
             fonts: installed,
         },
     ]
@@ -158,7 +159,7 @@ pub fn resolve_choice(
         Some(name) => ResolvedChoice {
             family: default.to_string(),
             warning: Some(format!(
-                "{name} isn't installed on this PC any more, so {default} is used. Your choice is kept in case it comes back."
+                "{name} isn't installed on {THIS_PC} any more, so {default} is used. Your choice is kept in case it comes back."
             )),
         },
         None => ResolvedChoice {

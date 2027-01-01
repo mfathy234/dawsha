@@ -61,7 +61,7 @@ pub fn cell_editor<'a, M: Clone + 'a>(
         ]))
         .key_binding(move |press| {
             if !focused(&press) {
-                return Binding::from_key_press(press);
+                return crate::input::text_key(content, press);
             }
             let message = match press.key.as_ref() {
                 Key::Named(Named::Enter) => Some(&keys.commit),
@@ -74,7 +74,7 @@ pub fn cell_editor<'a, M: Clone + 'a>(
             };
             match message {
                 Some(message) => Some(Binding::Custom(message.clone())),
-                None => Binding::from_key_press(press),
+                None => crate::input::text_key(content, press),
             }
         })
         .style(move |_, _| text_editor::Style {
@@ -167,7 +167,7 @@ pub fn sql_editor<'a, M: Clone + 'a>(
             if run {
                 Some(Binding::Custom(on_run.clone()))
             } else {
-                Binding::from_key_press(press)
+                crate::input::text_key(content, press)
             }
         })
         .style(move |_, _| text_editor::Style {

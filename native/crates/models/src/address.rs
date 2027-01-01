@@ -14,7 +14,11 @@ impl Addresses {
     }
 }
 
-const NOT_HERE: &str = "Use an address on this PC, such as http://127.0.0.1:1234.";
+const NOT_HERE: &str = if cfg!(target_os = "macos") {
+    "Use an address on this Mac, such as http://127.0.0.1:1234."
+} else {
+    "Use an address on this PC, such as http://127.0.0.1:1234."
+};
 
 /// `text` as `scheme://host[:port]` when it names this PC over http or https. Empty stays empty.
 pub fn local_address(text: &str) -> Result<String, &'static str> {

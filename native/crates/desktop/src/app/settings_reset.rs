@@ -20,11 +20,17 @@ macro_rules! part {
             copy: |to, from| { $(to.$($field).+.clone_from(&from.$($field).+);)+ },
         }
     };
+    ($windows:literal, $mac:literal: $($field:tt)+) => {
+        Part {
+            name: crate::system_words::on($windows, $mac),
+            ..part!($windows: $($field)+)
+        }
+    };
 }
 
 const GENERAL: &[Part] = &[
     part!("Window close behavior": close_behavior),
-    part!("Start hidden in the tray": start_hidden),
+    part!("Start hidden in the tray", "Start hidden in the menu bar": start_hidden),
     part!("Show mini window": mini_on_minimize),
     part!("Prevent sleep during agent activity": more.keep_awake),
     part!("PlantUML path": more.plantuml_jar_path),
@@ -122,9 +128,10 @@ fn parts(section: SettingsSection) -> Option<&'static [Part]> {
 /// What a reset leaves as it is although it stands on the page.
 pub fn left_alone(section: SettingsSection) -> Option<&'static str> {
     match section {
-        SettingsSection::General => Some(
+        SettingsSection::General => Some(crate::system_words::on(
             "Launch at startup and Terminal command stay as they are: they change Windows itself.",
-        ),
+            "Launch at startup and Terminal command stay as they are: they change macOS itself.",
+        )),
         SettingsSection::Notifications => {
             Some("Session info and your highlight rules stay as they are.")
         }

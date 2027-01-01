@@ -7,7 +7,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::error::ServiceResult;
 use crate::local_command::LocalCommands;
 use crate::local_command::SystemCommands;
-use crate::process_sample::{cpu_percent, parse_posix_table, parse_windows_table, TableRow};
+use crate::process_sample::{
+    cpu_percent, parse_posix_table, parse_windows_table, with_program_names, TableRow,
+};
 
 /// How long a table read is reused.
 pub const TABLE_TTL_MS: i64 = 2000;
@@ -141,8 +143,10 @@ pub fn read_native_table() -> ServiceResult<Vec<TableRow>> {
         "-axo".to_string(),
         "pid=,ppid=,lstart=,rss=,time=,command=".into(),
     ];
-    let output = commands.run("ps", &args)?;
-    Ok(parse_posix_table(&output))
+    let output = commands.run("/bin/ps", &args)?;
+    // A command line does not say where a program path with spaces ends, so the names are read apart.
+    let programs = commands.run("/bin/ps", &["-axo".to_string(), "pid=,comm=".into()])?;
+    Ok(with_program_names(parse_posix_table(&output), &programs))
 }
 
 /// The table type the app shares: platform reader and system clock.

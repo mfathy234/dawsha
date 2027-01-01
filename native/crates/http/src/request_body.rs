@@ -2,6 +2,12 @@
 
 use serde_json::{json, Value};
 
+const NOT_HERE: &str = if cfg!(target_os = "macos") {
+    "Request files must be files on this Mac."
+} else {
+    "Request files must be files on this PC."
+};
+
 pub(crate) fn encode_body(
     body: &Value,
     project_dir: Option<&str>,
@@ -152,7 +158,7 @@ fn body_file(
     }
     let target = std::path::Path::new(project.unwrap_or("")).join(path);
     if path.is_empty() || !dawsha_core::local_path::is_local(&target) {
-        return Err("Request files must be files on this PC.".to_owned());
+        return Err(NOT_HERE.to_owned());
     }
     Ok(target)
 }
@@ -165,7 +171,7 @@ pub fn resolve_file(path: &str, project: Option<&str>) -> Result<std::path::Path
         .iter()
         .any(|part| !dawsha_core::local_path::is_local(std::path::Path::new(part)))
     {
-        return Err("Request files must be files on this PC.".to_owned());
+        return Err(NOT_HERE.to_owned());
     }
     let root = std::fs::canonicalize(project)
         .map_err(|_| "The project folder could not be found.".to_owned())?;

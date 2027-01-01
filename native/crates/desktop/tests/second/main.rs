@@ -34,12 +34,17 @@ mod http_screen;
 mod http_websocket_frame;
 mod input;
 mod instruction_files;
+#[cfg(target_os = "macos")]
+#[path = "../keychain_support/mod.rs"]
+mod keychain_support;
 mod keystore;
 mod knowledge;
 mod knowledge_screens;
 mod layout;
 mod layout_restore;
 mod live_requests_window;
+#[cfg(target_os = "macos")]
+mod mac_keys;
 mod mcp_attach;
 mod mcp_settings;
 mod mini;

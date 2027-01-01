@@ -16,7 +16,7 @@ use dawsha_core::message::Message;
 use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
 
-pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
+pub(super) fn key(app: &mut App, event: &keyboard::Event, typed: &keyboard::Event) -> Task<Msg> {
     if app.chat.lightbox.is_some() {
         if let keyboard::Event::KeyPressed {
             key: Key::Named(named),
@@ -167,7 +167,7 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         scroll_focused(app, lines);
         return Task::none();
     }
-    if let Some(bytes) = bytes_for(event) {
+    if let Some(bytes) = bytes_for(typed) {
         if let Some(pane) = app.panes.get_mut(app.focused) {
             pane.selection = None;
         }
@@ -411,6 +411,9 @@ fn shortcut(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         return None;
     }
     let chord = press.ctrl && !press.alt && !press.shift;
+    if editing && crate::app::files::editor::keeps_on_mac(key, *modifiers) {
+        return None;
+    }
     if editing && (app.files.nav_ctrl_k || chord && matches!(press.key.as_str(), "k" | "/")) {
         return None;
     }

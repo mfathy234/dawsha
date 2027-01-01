@@ -1,6 +1,7 @@
 //! Turns a hook off, or moves it to the end of the reply, in a project's own Claude settings only. The file as it was
 //! is kept, and Undo puts it back byte for byte.
 
+use crate::system_words::THIS_PC;
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,7 +31,7 @@ pub struct Undo {
 }
 
 fn refused(folder: &Path) -> String {
-    format!("{} is not a folder on this PC.", folder.display())
+    format!("{} is not a folder on {THIS_PC}.", folder.display())
 }
 
 /// A settings file inside the project folder, refusing network folders and links that lead out.

@@ -439,5 +439,11 @@ pub fn rename(folder: &str, from: &str, to: &str) -> Result<(), String> {
 pub fn delete(folder: &str, path: &str) -> Result<(), String> {
     let (full, _) =
         existing_entry(folder, path).map_err(|error| describe(error, "Could not delete it."))?;
-    trash::delete(&full).map_err(|_| "It could not be moved to the Recycle Bin.".to_string())
+    trash::delete(&full).map_err(|_| {
+        crate::system_words::on(
+            "It could not be moved to the Recycle Bin.",
+            "It could not be moved to the Trash.",
+        )
+        .to_string()
+    })
 }

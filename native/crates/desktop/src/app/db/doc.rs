@@ -196,7 +196,7 @@ impl Doc {
     /// A query document.
     pub fn query(id: u64, connection: &str, catalog: &str, number: u64, sql: &str) -> Self {
         let mut doc = Self::new(id, connection, catalog, DocKind::Query { number }, sql);
-        doc.summary = "Press Ctrl+Enter to run.".into();
+        doc.summary = crate::shortcuts::shown("Press Ctrl+Enter to run.");
         doc
     }
 

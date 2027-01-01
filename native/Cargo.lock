@@ -1585,7 +1585,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "dawsha-accounts"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "aes-gcm",
  "dawsha-winsafe",
@@ -1597,7 +1597,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-agents"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "chrono",
  "dawsha-accounts",
@@ -1608,20 +1608,25 @@ dependencies = [
 
 [[package]]
 name = "dawsha-browser"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "base64 0.22.1",
  "dawsha-winsafe",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
  "regex",
  "serde_json",
  "tokio",
  "url",
+ "winit",
  "wry",
 ]
 
 [[package]]
 name = "dawsha-chat"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "base64 0.22.1",
  "dawsha-timeline",
@@ -1630,7 +1635,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-cli"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-core",
  "dawsha-winsafe",
@@ -1641,11 +1646,11 @@ dependencies = [
 
 [[package]]
 name = "dawsha-core"
-version = "2.2.1"
+version = "2.3.0"
 
 [[package]]
 name = "dawsha-db"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "chrono",
  "fallible-iterator 0.2.0",
@@ -1665,7 +1670,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-debug"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-services",
  "flate2",
@@ -1679,7 +1684,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-desktop"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "arboard",
  "bytes",
@@ -1755,7 +1760,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-devops"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "base64 0.22.1",
  "dawsha-accounts",
@@ -1767,7 +1772,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-devtools"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -1795,7 +1800,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-editor"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-files",
  "fancy-regex 0.21.0",
@@ -1807,7 +1812,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-files"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-git",
  "dawsha-workspace",
@@ -1823,7 +1828,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-git"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-core",
  "serde_json",
@@ -1831,7 +1836,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-http"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-core",
  "flate2",
@@ -1852,7 +1857,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-knowledge"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-core",
  "dawsha-sessions",
@@ -1865,9 +1870,10 @@ dependencies = [
 
 [[package]]
 name = "dawsha-lsp"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-git",
+ "dawsha-winsafe",
  "dawsha-workspace",
  "serde_json",
  "sha2 0.10.9",
@@ -1875,7 +1881,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-mcp"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "serde_json",
  "toml_edit 0.22.27",
@@ -1883,7 +1889,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-migrate"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-core",
  "dawsha-missions",
@@ -1894,9 +1900,10 @@ dependencies = [
 
 [[package]]
 name = "dawsha-missions"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-git",
+ "dawsha-winsafe",
  "regex",
  "rusqlite",
  "serde",
@@ -1906,7 +1913,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-models"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "serde_json",
  "ureq",
@@ -1914,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-orchestrator"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "chrono",
  "dawsha-core",
@@ -1927,8 +1934,9 @@ dependencies = [
 
 [[package]]
 name = "dawsha-profiler"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
+ "dawsha-winsafe",
  "regex",
  "serde",
  "serde_json",
@@ -1936,7 +1944,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-recap"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "chrono",
  "dawsha-agents",
@@ -1950,7 +1958,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-recordings"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-core",
  "serde_json",
@@ -1959,7 +1967,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-remote"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "axum",
  "dawsha-devtools",
@@ -1973,7 +1981,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-services"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "chrono",
  "dawsha-winsafe",
@@ -1984,7 +1992,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-sessions"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-agents",
  "dawsha-chat",
@@ -1997,14 +2005,14 @@ dependencies = [
 
 [[package]]
 name = "dawsha-skills"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "sha2 0.10.9",
 ]
 
 [[package]]
 name = "dawsha-status"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "fancy-regex 0.21.0",
  "regex",
@@ -2014,14 +2022,14 @@ dependencies = [
 
 [[package]]
 name = "dawsha-store"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "dawsha-supervisor"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-core",
  "dawsha-recordings",
@@ -2035,7 +2043,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-system"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "chrono",
  "serde_json",
@@ -2044,7 +2052,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-terminal"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "alacritty_terminal",
  "base64 0.22.1",
@@ -2057,7 +2065,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-testing"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "regex",
  "serde_json",
@@ -2066,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-timeline"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "chrono",
  "regex",
@@ -2075,10 +2083,11 @@ dependencies = [
 
 [[package]]
 name = "dawsha-turns"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-agents",
  "dawsha-git",
+ "dawsha-winsafe",
  "regex",
  "serde_json",
  "sha1 0.10.7",
@@ -2087,7 +2096,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-usage"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "chrono",
  "serde_json",
@@ -2095,8 +2104,21 @@ dependencies = [
 
 [[package]]
 name = "dawsha-winsafe"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "block2 0.6.2",
+ "getrandom 0.2.17",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications 0.3.2",
+ "objc2-web-kit",
+ "raw-window-handle",
  "webview2-com",
  "windows 0.61.3",
  "windows-core 0.62.2",
@@ -2104,7 +2126,7 @@ dependencies = [
 
 [[package]]
 name = "dawsha-workspace"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dawsha-core",
  "dawsha-git",
@@ -5627,7 +5649,7 @@ dependencies = [
  "objc2-quartz-core 0.2.2",
  "objc2-symbols",
  "objc2-uniform-type-identifiers",
- "objc2-user-notifications",
+ "objc2-user-notifications 0.2.2",
 ]
 
 [[package]]
@@ -5665,6 +5687,18 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-core-location",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "objc2-user-notifications"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]

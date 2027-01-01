@@ -4,9 +4,7 @@
 
 use crate::cipher::Cipher;
 use crate::homes::home_dir;
-use crate::login::{
-    identity_of, read_credentials, read_oauth_account, write_credentials, write_oauth_account,
-};
+use crate::login::{folder_store, identity_of, read_oauth_account, write_oauth_account};
 use crate::service::AccountsService;
 use crate::usage::{claude_oauth, oauth_fields, HttpSend};
 use crate::vault::{account_id, Account, AccountVault, SavedLogin};
@@ -27,9 +25,9 @@ pub fn sign_in_home<C: Cipher>(
     if !usable || !belongs(&login.credentials, &login.oauth_account) {
         return Ok(());
     }
-    let path = home.join(".credentials.json");
+    let store = folder_store(home);
     let config = home.join(".claude.json");
-    let now = read_credentials(&path);
+    let now = store.read();
     if has_login(now.as_deref()) {
         let owner = owner_of(read_oauth_account(&config).as_ref());
         let other = owner.is_some_and(|owner| owner != id);
@@ -37,7 +35,7 @@ pub fn sign_in_home<C: Cipher>(
             return Ok(());
         }
     }
-    write_credentials(&path, &with_login(now.as_deref(), &login.credentials))?;
+    store.write(&with_login(now.as_deref(), &login.credentials))?;
     write_oauth_account(&config, Some(&login.oauth_account))
 }
 
@@ -63,8 +61,8 @@ impl<C: Cipher, H: HttpSend> AccountsService<C, H> {
 
     fn home_login(&self, id: &str) -> Option<String> {
         let home = home_dir(self.deps.vault.dir(), id).ok()?;
-        let oauth = read_oauth_account(&home.join(".claude.json"));
-        own_login(read_credentials(&home.join(".credentials.json")), oauth, id)
+        let oauth = read_oauth_account(&home.join(".claude.json"))?;
+        own_login(folder_store(&home).read(), Some(oauth), id)
     }
 
     /// Copies the account's newest login to the places that are signed in to it. A place that was signed out stays so.
@@ -99,8 +97,8 @@ impl<C: Cipher, H: HttpSend> AccountsService<C, H> {
             self.deps.vault.save(account, &login)?;
         }
         if let Some(old) = at_home.filter(|old| is_newer(&newest, Some(old))) {
-            let path = home_dir(self.deps.vault.dir(), id)?.join(".credentials.json");
-            write_credentials(&path, &with_login(Some(&old), &newest))?;
+            let home = home_dir(self.deps.vault.dir(), id)?;
+            folder_store(&home).write(&with_login(Some(&old), &newest))?;
         }
         if let Some(old) = at_main.filter(|old| is_newer(&newest, Some(old))) {
             self.deps.store.write(&with_login(Some(&old), &newest))?;

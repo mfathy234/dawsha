@@ -325,7 +325,7 @@ fn tip<'a>(look: &Look, doc: &'a Doc) -> (Element<'a, Msg>, Place) {
     };
     let first: Element<'a, Msg> = match &cell.error {
         Some(error) => ui::tc(look, Role::Label, Ink::Danger, error.clone()).into(),
-        None => ui::t(look, Role::Label, keys).into(),
+        None => ui::t(look, Role::Label, crate::shortcuts::shown(keys)).into(),
     };
     let words =
         container(column![first, ui::t(look, Role::Caption, edits.hint(cell.column))].spacing(2))

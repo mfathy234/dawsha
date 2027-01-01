@@ -151,7 +151,7 @@ fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             look,
             Role::Secondary,
             Ink::Text3,
-            "Tab switches agent · Ctrl+R toggles New/Resume"
+            crate::shortcuts::shown("Tab switches agent · Ctrl+R toggles New/Resume")
         ),
         ui::icon_btn(
             look,

@@ -23,6 +23,7 @@ pub const INHERITED_SESSION_VARS: &[&str] = &[
     "DAWSHA_PANE_ID",
     "DAWSHA_PANE_TOKEN",
     "DAWSHA_CLI",
+    dawsha_winsafe::leftovers::MARK,
 ];
 
 /// Tells Claude Code which config folder, and so which account, a session uses.

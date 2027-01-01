@@ -1,7 +1,7 @@
 //! A session on its own Claude account gets that account's folder and no other login, and only a window that reads
 //! accounts is told about it.
 
-use crate::common::{Client, Supervisor};
+use crate::common::{parts, Client, Supervisor};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::{window_features, Message, FEATURES, FEATURE_ACCOUNTS};
 use std::time::{Duration, Instant};
@@ -27,15 +27,24 @@ fn read_until(client: &Client, mut done: impl FnMut(&Message) -> bool) -> Vec<Me
 }
 
 fn start(request: Option<u64>, home: &str) -> Message {
+    // The key's value is not printed: a failure message must not show a login.
+    let (program, args) = parts(if cfg!(windows) {
+        &[
+            "cmd.exe",
+            "/k",
+            "echo home=%CLAUDE_CONFIG_DIR%& if defined ANTHROPIC_API_KEY (echo key=kept) else (echo key=gone)",
+        ]
+    } else {
+        &[
+            "/bin/sh",
+            "-c",
+            "echo home=$CLAUDE_CONFIG_DIR; if [ -n \"$ANTHROPIC_API_KEY\" ]; then echo key=kept; else echo key=gone; fi; exec /bin/sh",
+        ]
+    });
     Message::SpawnAs {
         request,
-        program: "cmd.exe".into(),
-        // The key's value is not printed: a failure message must not show a login.
-        args: vec![
-            "/k".into(),
-            "echo home=%CLAUDE_CONFIG_DIR%& if defined ANTHROPIC_API_KEY (echo key=kept) else (echo key=gone)"
-                .into(),
-        ],
+        program,
+        args,
         cols: 200,
         rows: 30,
         cwd: String::new(),
@@ -122,10 +131,15 @@ fn a_session_on_its_own_account_uses_only_that_accounts_folder() {
         })
         .expect("features");
     let mut seen = read_until(&old, answered);
+    let (program, args) = parts(if cfg!(windows) {
+        &["cmd.exe", "/k", "echo plain"]
+    } else {
+        &["/bin/sh", "-c", "echo plain; exec /bin/sh"]
+    });
     old.writer
         .send(&Message::Spawn {
-            program: "cmd.exe".into(),
-            args: vec!["/k".into(), "echo plain".into()],
+            program,
+            args,
             cols: 80,
             rows: 24,
             cwd: String::new(),

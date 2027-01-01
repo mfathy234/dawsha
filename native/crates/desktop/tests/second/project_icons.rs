@@ -45,13 +45,19 @@ fn an_icon_is_found_in_a_web_project_and_never_through_a_link_out_of_the_folder(
     let project = root.join("project");
     let served = project.join("Src/Group/Web/wwwroot");
     fs::create_dir_all(&served).expect("web project");
-    let linked = std::process::Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .arg(project.join("public"))
-        .arg(&outside)
-        .output()
-        .expect("link command");
-    assert!(linked.status.success());
+    #[cfg(windows)]
+    {
+        let linked = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(project.join("public"))
+            .arg(&outside)
+            .output()
+            .expect("link command");
+        assert!(linked.status.success());
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, project.join("public")).expect("link");
+    assert!(project.join("public/favicon.svg").is_file(), "it leads out");
     let folder = project.to_string_lossy().into_owned();
     fs::write(served.join("logo.svg"), WIDE).expect("wordmark");
     assert_eq!(detected_icon_label(&folder), Ok(None));
@@ -60,7 +66,10 @@ fn an_icon_is_found_in_a_web_project_and_never_through_a_link_out_of_the_folder(
         detected_icon_label(&folder),
         Ok(Some("Src/Group/Web/wwwroot/icon.svg".into()))
     );
+    #[cfg(windows)]
     fs::remove_dir(project.join("public")).expect("link is removed");
+    #[cfg(unix)]
+    fs::remove_file(project.join("public")).expect("link is removed");
     fs::remove_dir_all(root).expect("temporary project is removed");
     fs::remove_dir_all(outside).expect("temporary folder is removed");
 }

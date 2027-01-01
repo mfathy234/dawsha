@@ -4,9 +4,11 @@ The public website is [dawsha.pages.dev](https://dawsha.pages.dev/). Cloudflare 
 
 Both languages render without JavaScript. The language links switch between `/` and `/ar/`, which have separate canonical URLs and social metadata. `i18n.js` is the translation source used to regenerate the Arabic page with `npm run arabic` in `site-tools/`; commit the regenerated `ar/index.html` whenever the English content or translations change.
 
-The hero download button downloads the Windows installer, and a secondary button jumps to the Download section, which lists direct links for the Windows installer and portable build (a zip from 2.0.0, an exe before; `release.js` accepts both). `release.js` asks `api.github.com` for the newest release, resolves each available package, and fills in the version. Missing packages, disabled JavaScript and API failures retain a link to the latest release. Download controls have no motion effects.
+The hero download button downloads the Windows installer. On a Mac it jumps to the macOS card instead, because a browser does not say whether a Mac has Apple silicon or Intel. A secondary button jumps to the Download section, which lists direct links for the Windows installer and portable build (a zip from 2.0.0, an exe before; `release.js` accepts both) and for the two Mac zips. `release.js` asks `api.github.com` for the newest release, resolves each available package, and fills in the version. Missing packages, disabled JavaScript and API failures retain a link to the latest release. Download controls have no motion effects.
 
-Windows packages are built in CI and published by the `native-release` workflow. Package filenames must match the patterns in `release.js`. To verify the site, run `npm ci`, `npm run arabic` and `npm test` in `site-tools/`.
+The clip beside the Mac steps (`assets/mac-open.mp4`) is the moving part of `assets/mac-install.gif`, which the repository's README shows whole. Its step list is left out because the page says the steps in its own language.
+
+Windows and Mac packages are built in CI and published by the `native-release` workflow. Package filenames must match the patterns in `release.js`. To verify the site, run `npm ci`, `npm run arabic` and `npm test` in `site-tools/`.
 
 ## Hosting
 

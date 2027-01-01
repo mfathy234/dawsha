@@ -148,8 +148,10 @@ pub trait WorkerCall: Send + Sync {
     ) -> Result<String, CallError>;
 }
 
-/// Stops a worker or check process and, on Windows, everything it started.
+/// Stops a worker or check process and everything it started.
 pub fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    let _ = dawsha_winsafe::end_tree(child.id());
     if cfg!(windows) {
         let _ = std::process::Command::new("taskkill")
             .args(["/pid", &child.id().to_string(), "/T", "/F"])

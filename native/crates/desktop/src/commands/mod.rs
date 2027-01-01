@@ -43,7 +43,9 @@ pub struct Command {
 impl Command {
     /// The first of its keys, as text.
     pub fn shortcut(&self) -> Option<String> {
-        self.keys.first().map(format_shortcut)
+        self.keys
+            .first()
+            .map(|key| shortcuts::shown(&format_shortcut(key)))
     }
 }
 
@@ -84,7 +86,9 @@ pub fn keys_of(app: &App, def: &Def) -> Vec<KeyBinding> {
 /// The text of the key a command answers to, for menus and hints.
 pub fn shortcut_for(app: &App, id: &str) -> Option<String> {
     let def = DEFS.iter().find(|def| def.id == id)?;
-    keys_of(app, def).first().map(format_shortcut)
+    keys_of(app, def)
+        .first()
+        .map(|key| shortcuts::shown(&format_shortcut(key)))
 }
 
 /// The palette's keys: the chosen one, then Ctrl+Shift+P.
@@ -96,7 +100,7 @@ pub fn palette_bindings(app: &App) -> [KeyBinding; 2] {
 
 /// The palette's key as text.
 pub fn palette_label(app: &App) -> String {
-    format_shortcut(&palette_bindings(app)[0])
+    shortcuts::shown(&format_shortcut(&palette_bindings(app)[0]))
 }
 
 /// Whether `press` opens or closes the palette.

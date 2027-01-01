@@ -59,7 +59,8 @@ pub fn send_button<'a, M: Clone + 'a>(
         .spacing(SP2)
         .align_y(Vertical::Center);
     if !key.is_empty() {
-        content = content.push(line(look, Role::MonoSm, Ink::Text, key).color(ink));
+        content = content
+            .push(line(look, Role::MonoSm, Ink::Text, crate::shortcuts::shown(key)).color(ink));
     }
     face(
         content,
@@ -119,8 +120,15 @@ pub fn quiet<'a, M: Clone + 'a>(
     }
     content = content.push(line(look, Role::Secondary, Ink::Text, label.into()).color(ink));
     if let Some(key) = key {
-        content =
-            content.push(line(look, Role::Caption, Ink::Text3, key).font(super::fonts::mono()));
+        content = content.push(
+            line(
+                look,
+                Role::Caption,
+                Ink::Text3,
+                crate::shortcuts::shown(key),
+            )
+            .font(super::fonts::mono()),
+        );
     }
     face(
         content,

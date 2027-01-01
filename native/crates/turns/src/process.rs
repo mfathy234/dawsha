@@ -18,22 +18,22 @@ pub fn hide_window(command: &mut Command) -> &mut Command {
 
 /// Stops a process and everything it started, by pid.
 pub fn kill_tree(pid: u32) -> io::Result<()> {
-    let status = if cfg!(windows) {
+    #[cfg(unix)]
+    return dawsha_winsafe::end_tree(pid);
+    #[cfg(windows)]
+    {
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
         let taskkill = format!("{root}\\System32\\taskkill.exe");
-        hide_window(Command::new(taskkill).args(["/PID", &pid.to_string(), "/T", "/F"]))
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()?
-    } else {
-        Command::new("kill")
-            .args(["-KILL", &pid.to_string()])
-            .status()?
-    };
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other("Could not stop the run process tree."))
+        let status =
+            hide_window(Command::new(taskkill).args(["/PID", &pid.to_string(), "/T", "/F"]))
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other("Could not stop the run process tree."))
+        }
     }
 }

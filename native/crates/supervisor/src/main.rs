@@ -7,6 +7,8 @@ use dawsha_supervisor::server::serve_and_save;
 use std::time::Duration;
 
 fn main() -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    dawsha_core::mac_env::init(false);
     // Everything this process starts inherits the job; when the supervisor ends, however it ends,
     // Windows closes the job and ends those programs too. Kept alive for the whole run.
     #[cfg(windows)]
@@ -14,7 +16,11 @@ fn main() -> std::io::Result<()> {
     let credential = new_credential()?;
     // Off the start-up path: the temp folder can be large.
     std::thread::spawn(remove_old_shell_files);
-    serve_and_save(&pipe_name(), credential, Duration::from_secs(30))
+    // A Mac has no such job: what a supervisor could not end itself is ended when the next one starts.
+    std::thread::spawn(dawsha_winsafe::leftovers::end_left_over);
+    let served = serve_and_save(&pipe_name(), credential, Duration::from_secs(30));
+    dawsha_winsafe::leftovers::end_own();
+    served
 }
 
 fn remove_old_shell_files() {

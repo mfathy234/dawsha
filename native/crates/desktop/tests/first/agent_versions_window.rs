@@ -6,6 +6,31 @@ use dawsha_desktop::agent_versions::{
 use std::fs;
 use std::time::Duration;
 
+#[cfg(unix)]
+#[test]
+fn unix_symlink_to_shebang_script_reports_version() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let folder =
+        std::env::temp_dir().join(format!("dawsha-version-symlink-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let script = folder.join("codex.js");
+    fs::write(&script, "#!/bin/sh\necho 4.5.6\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    let link = folder.join("codex");
+    symlink(&script, &link).unwrap();
+    assert_eq!(
+        resolve_executable(link.to_str().unwrap()),
+        Some(link.clone())
+    );
+    assert_eq!(
+        run_path(&link, &["--version"])
+            .as_deref()
+            .and_then(parse_version),
+        Some("4.5.6".into())
+    );
+    fs::remove_dir_all(folder).unwrap();
+}
+
 #[cfg(windows)]
 fn spaced_folder(name: &str) -> std::path::PathBuf {
     let folder = std::env::temp_dir().join(format!("dawsha agent {name} {}", std::process::id()));
@@ -50,4 +75,34 @@ fn a_call_that_takes_too_long_ends_everything_it_started() {
         "a child outlived the call"
     );
     let _ = fs::remove_dir_all(folder);
+}
+
+/// Whether a program whose command line ends in `text` runs.
+#[cfg(target_os = "macos")]
+fn runs(text: &str) -> bool {
+    let listed = std::process::Command::new("/bin/ps")
+        .args(["-xww", "-o", "command="])
+        .output()
+        .expect("list processes");
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .any(|line| line.ends_with(text))
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_call_that_takes_too_long_ends_everything_it_started() {
+    let nap = format!("sleep 61.{}", std::process::id());
+    let script = format!("{nap} & {nap}; :");
+    let call = std::thread::spawn(move || {
+        run_path_within(
+            std::path::Path::new("/bin/sh"),
+            &["-c", &script],
+            Duration::from_secs(1),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(runs(&nap));
+    assert_eq!(call.join().expect("the call returns"), None);
+    assert!(!runs(&nap), "a child outlived the call");
 }

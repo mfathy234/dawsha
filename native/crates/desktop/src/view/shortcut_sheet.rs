@@ -6,7 +6,7 @@ use crate::commands::{keys_of, palette_label, DEFS};
 use crate::shortcut_sheet::{
     build_sheet, filter_sheet, fixed_entries, SheetCommand, SheetEntry, SheetGroup,
 };
-use crate::shortcuts::format_shortcut;
+use crate::shortcuts::{format_shortcut, shown};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role};
 use iced::alignment::Vertical;
@@ -25,7 +25,9 @@ pub fn groups(app: &App) -> Vec<SheetGroup> {
         .map(|def| SheetCommand {
             id: def.id.into(),
             title: def.title.into(),
-            shortcut: keys_of(app, def).first().map(format_shortcut),
+            shortcut: keys_of(app, def)
+                .first()
+                .map(|key| shown(&format_shortcut(key))),
         })
         .collect();
     build_sheet(&commands, &fixed_entries(&palette_label(app)))

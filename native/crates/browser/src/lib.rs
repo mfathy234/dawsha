@@ -5,10 +5,20 @@ mod pick;
 mod preview;
 mod text;
 
+#[cfg(target_os = "macos")]
+mod mac;
 #[cfg(windows)]
 mod page;
 #[cfg(windows)]
 mod windows;
+#[cfg(target_os = "macos")]
+use mac as native;
+#[cfg(target_os = "macos")]
+use raw_window_handle::HasWindowHandle;
+#[cfg(windows)]
+use windows as native;
+#[cfg(windows)]
+use wry::raw_window_handle::HasWindowHandle;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -23,7 +33,7 @@ pub use text::{
 /// An identifier for one live web view.
 pub type PaneId = u64;
 
-/// What a page without WebView2 is told.
+/// What a page without a web view is told.
 pub const NO_WEBVIEW: &str = "The built-in browser needs WebView2. Install it from https://developer.microsoft.com/microsoft-edge/webview2/.";
 
 /// A picked element with its picture, taken from the page itself.
@@ -116,41 +126,43 @@ pub fn event_sender() -> tokio::sync::broadcast::Sender<(PaneId, BrowserEvent)> 
         .clone()
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+fn publish(id: PaneId, event: BrowserEvent) {
+    // Sending fails only when no window is listening any more.
+    let _ = event_sender().send((id, event));
+}
+
 /// The WebView2 user data folder beneath the app's data folder.
 pub fn profile_directory(data_directory: &Path) -> PathBuf {
     data_directory.join("dawsha-browser")
 }
 
 /// Creates a hidden web view inside the window. Runs on the window thread.
-#[cfg(windows)]
-pub fn create<W: wry::raw_window_handle::HasWindowHandle>(
-    id: PaneId,
-    window: &W,
-    profile: &Path,
-) -> Result<(), String> {
-    windows::create(id, window, profile)
+#[cfg(any(windows, target_os = "macos"))]
+pub fn create<W: HasWindowHandle>(id: PaneId, window: &W, profile: &Path) -> Result<(), String> {
+    native::create(id, window, profile)
 }
 
-/// Web views exist only on Windows.
-#[cfg(not(windows))]
+/// Web views exist only on Windows and macOS.
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn create<W: ?Sized>(_id: PaneId, _window: &W, _profile: &Path) -> Result<(), String> {
     Err(NO_WEBVIEW.to_string())
 }
 
 /// Creates a hidden, locked-down view of untrusted HTML; [`operate`] moves, shows and closes it. Runs on the window
 /// thread.
-#[cfg(windows)]
-pub fn create_preview<W: wry::raw_window_handle::HasWindowHandle>(
+#[cfg(any(windows, target_os = "macos"))]
+pub fn create_preview<W: HasWindowHandle>(
     id: PaneId,
     window: &W,
     profile: &Path,
     page: PreviewPage,
 ) -> Result<(), String> {
-    windows::create_preview(id, window, profile, page)
+    native::create_preview(id, window, profile, page)
 }
 
-/// Web views exist only on Windows.
-#[cfg(not(windows))]
+/// Web views exist only on Windows and macOS.
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn create_preview<W: ?Sized>(
     _id: PaneId,
     _window: &W,
@@ -166,13 +178,13 @@ pub fn preview_directory(data_directory: &Path) -> PathBuf {
 }
 
 /// Runs an operation on the thread that owns the web view.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn operate(id: PaneId, operation: Operation) -> Result<(), String> {
-    windows::operate(id, operation)
+    native::operate(id, operation)
 }
 
-/// Web views exist only on Windows.
-#[cfg(not(windows))]
+/// Web views exist only on Windows and macOS.
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn operate(_id: PaneId, _operation: Operation) -> Result<(), String> {
     Err(NO_WEBVIEW.to_string())
 }

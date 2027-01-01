@@ -1,6 +1,8 @@
 //! Processor time of a process, ending a process that is still the one it was, and a thread that stays out of the way.
 
+#[cfg(windows)]
 use crate::TreeProcess;
+use std::collections::{HashMap, HashSet};
 
 /// The processor time a process has used, in 100-nanosecond ticks. None when it cannot be inspected.
 #[cfg(windows)]
@@ -61,16 +63,20 @@ pub fn background_thread() {
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
 }
 
-/// Outside Windows no processor time is read.
-#[cfg(not(windows))]
-pub fn cpu_ticks(_pid: u32) -> Option<u64> {
-    None
+/// The processor time each of `pids` has used, in 100-nanosecond ticks.
+#[cfg(windows)]
+pub fn cpu_ticks_of(pids: &HashSet<u32>) -> HashMap<u32, u64> {
+    pids.iter()
+        .filter_map(|pid| Some((*pid, cpu_ticks(*pid)?)))
+        .collect()
 }
 
-/// Outside Windows nothing is ended from here.
-#[cfg(not(windows))]
-pub fn terminate(_process: &TreeProcess) -> bool {
-    false
+/// The processor time each of `pids` has used, in 100-nanosecond ticks, from one `ps`.
+#[cfg(unix)]
+pub fn cpu_ticks_of(pids: &HashSet<u32>) -> HashMap<u32, u64> {
+    let mut ticks = crate::unix_processes::cpu_ticks();
+    ticks.retain(|pid, _| pids.contains(pid));
+    ticks
 }
 
 /// Outside Windows the thread keeps its priority.

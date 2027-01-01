@@ -77,6 +77,25 @@ impl CredentialStore for FileCredentialStore {
     }
 }
 
+/// Where Claude Code keeps the login it uses now: the keychain on macOS, the credential file elsewhere.
+pub fn live_store(paths: &LoginPaths) -> Box<dyn CredentialStore> {
+    #[cfg(target_os = "macos")]
+    if let Some(store) = crate::keychain::KeychainCredentialStore::live(paths) {
+        return Box::new(store);
+    }
+    Box::new(FileCredentialStore::new(&paths.credentials))
+}
+
+/// Where Claude Code keeps the login of a config folder of its own.
+pub fn folder_store(folder: &Path) -> Box<dyn CredentialStore> {
+    // With a Claude folder of its own, as in tests, Dawsha leaves the person's keychain alone.
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("DAWSHA_CLAUDE_HOME").is_none_or(|value| value.is_empty()) {
+        return Box::new(crate::keychain::KeychainCredentialStore::of_folder(folder));
+    }
+    Box::new(FileCredentialStore::new(&folder.join(".credentials.json")))
+}
+
 /// Reads a credential file as opaque UTF-8 text; missing and blank files return `None`.
 pub fn read_credentials(path: &Path) -> Option<String> {
     fs::read_to_string(path)
@@ -103,6 +122,12 @@ pub fn write_credentials(path: &Path, text: &str) -> Result<(), String> {
     let mut file = options
         .open(&temp)
         .map_err(|_| "The temporary credential file could not be created.".to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|_| "The temporary credential file could not be secured.".to_string())?;
+    }
     file.write_all(text.as_bytes())
         .map_err(|_| "The temporary credential file could not be written.".to_string())?;
     file.sync_all()

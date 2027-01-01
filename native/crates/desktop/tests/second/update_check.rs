@@ -13,6 +13,90 @@ const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495
 const HELLO_SHA256: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 const DOWNLOAD_HOST: &str = "https://github.com/mfathy234/dawsha/releases/download/";
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_update_modes_use_bundle_location_and_writability() {
+    use dawsha_desktop::updates::mac_mode;
+    assert_eq!(
+        mac_mode(
+            Path::new("/Apps/My Dawsha.app/Contents/MacOS/dawsha-native"),
+            true
+        ),
+        UpdateMode::Installed
+    );
+    assert_eq!(
+        mac_mode(
+            Path::new("/Apps/My Dawsha.app/Contents/MacOS/dawsha-native"),
+            false
+        ),
+        UpdateMode::Portable
+    );
+    assert_eq!(
+        mac_mode(
+            Path::new("/private/AppTranslocation/a/Dawsha.app/Contents/MacOS/dawsha-native"),
+            true
+        ),
+        UpdateMode::Portable
+    );
+    assert_eq!(
+        mac_mode(
+            Path::new("/work/target/Dawsha.app/Contents/MacOS/dawsha-native"),
+            true
+        ),
+        UpdateMode::Dev
+    );
+    assert_eq!(
+        mac_mode(Path::new("/work/dawsha-native"), true),
+        UpdateMode::Dev
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_update_helper_swaps_rolls_back_and_waits() {
+    use dawsha_desktop::mac_install::HELPER;
+    use std::process::Command;
+
+    let root = scratch("mac helper ' space");
+    let old = root.join("Renamed ' Dawsha.app");
+    let stage = root.join(".stage ' space");
+    let new = stage.join("Dawsha.app");
+    fn bundle(path: &Path, marker: &str) {
+        fs::create_dir_all(path.join("Contents/MacOS")).unwrap();
+        fs::write(
+            path.join("Contents/MacOS/dawsha-native"),
+            "#!/bin/sh\nexit 0\n",
+        )
+        .unwrap();
+        fs::write(path.join("marker"), marker).unwrap();
+    }
+    fn run(stage: &Path, old: &Path, pid: u32, wait: &str) -> bool {
+        Command::new("/bin/sh")
+            .args(["-c", HELPER, "dawsha-update"])
+            .arg(stage)
+            .arg(old)
+            .arg(pid.to_string())
+            .args(["false", wait])
+            .status()
+            .unwrap()
+            .success()
+    }
+    bundle(&old, "old");
+    bundle(&new, "new");
+    let mut exited = Command::new("/usr/bin/true").spawn().unwrap();
+    let pid = exited.id();
+    exited.wait().unwrap();
+    assert!(run(&stage, &old, pid, "1"));
+    assert_eq!(fs::read_to_string(old.join("marker")).unwrap(), "new");
+    fs::create_dir_all(&stage).unwrap();
+    assert!(!run(&stage, &old, pid, "1"));
+    assert_eq!(fs::read_to_string(old.join("marker")).unwrap(), "new");
+    bundle(&new, "later");
+    assert!(!run(&stage, &old, std::process::id(), "1"));
+    assert_eq!(fs::read_to_string(old.join("marker")).unwrap(), "new");
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("dawsha-desktop-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -33,6 +117,30 @@ fn native_release(version: &str) -> Value {
             asset(&format!("{installer}.sha256"), DOWNLOAD_HOST),
         ],
     })
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn mac_release_uses_the_current_architecture_zip() {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        other => panic!("unsupported architecture: {other}"),
+    };
+    assert_eq!(
+        installer_name("2.3.0"),
+        format!("Dawsha-2.3.0-mac-{arch}.zip")
+    );
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_release_without_a_mac_zip_is_not_offered() {
+    let release = json!([{"tag_name": "v2.3.0", "assets": [
+        asset("Dawsha-Setup-2.3.0.exe", DOWNLOAD_HOST),
+        asset("Dawsha-Setup-2.3.0.exe.sha256", DOWNLOAD_HOST)
+    ]}]);
+    assert!(select_release(&release, "2.1.0").is_none());
 }
 
 fn release_list() -> Value {
@@ -89,9 +197,11 @@ fn only_releases_newer_than_this_build_are_offered() {
         picked.version, "2.10.0",
         "versions compare by number, not text"
     );
-    assert_eq!(picked.asset, "Dawsha-Setup-2.10.0.exe");
+    assert_eq!(picked.asset, installer_name("2.10.0"));
     assert!(picked.installer_url.starts_with(DOWNLOAD_HOST));
-    assert!(picked.checksum_url.ends_with(".exe.sha256"));
+    assert!(picked
+        .checksum_url
+        .ends_with(&format!("{}.sha256", picked.asset)));
 }
 
 #[test]

@@ -6,10 +6,11 @@ use dawsha_desktop::app::palette::CommandMsg;
 use dawsha_desktop::app::shortcut_settings::PALETTE_ID;
 use dawsha_desktop::app::{apply, update, App, Layout, Msg};
 use dawsha_desktop::commands::{self, DEFS};
+use dawsha_desktop::input::PRIMARY;
 use dawsha_desktop::settings::Settings;
 use iced::keyboard::{self, key, key::Named, Key, Location, Modifiers};
 
-const CTRL_SHIFT: Modifiers = Modifiers::CTRL.union(Modifiers::SHIFT);
+const CTRL_SHIFT: Modifiers = PRIMARY.union(Modifiers::SHIFT);
 
 fn app() -> App {
     let mut settings = Settings::default();
@@ -86,7 +87,7 @@ fn ctrl_k_opens_from_every_screen_and_never_reaches_the_shell() {
     ] {
         let mut app = app();
         app.layout = layout;
-        letter(&mut app, "k", Modifiers::CTRL);
+        letter(&mut app, "k", PRIMARY);
         assert!(app.keyboard.palette.is_some(), "{layout:?}");
         letter(&mut app, "a", Modifiers::empty());
         named(&mut app, Named::ArrowDown, Modifiers::empty());

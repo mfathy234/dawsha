@@ -96,3 +96,33 @@ fn running_again_over_unsaved_edits_asks_first() {
     assert_eq!(app.db.pending_changes(), 0);
     assert!(editable(&app));
 }
+
+#[test]
+fn a_statement_that_ran_says_so_when_the_history_cannot_be_saved() {
+    let _one = lock();
+    let (mut app, file) = ready("query-history");
+    // A folder in the history file's place, so it can be neither read nor written.
+    let blocked = data_dir().join("db-query-history.json");
+    std::fs::create_dir_all(&blocked).expect("blocks the history");
+    send(&mut app, DbMsg::NewQuery);
+    run(&mut app, "INSERT INTO Orders(CustomerId) VALUES(7)");
+    send(&mut app, DbMsg::Answer(true));
+    let doc = app.db.active_doc().expect("open");
+    let (summary, error) = (doc.summary.clone(), doc.error.clone());
+    run(&mut app, "SELECT * FROM Nowhere");
+    let refused = app.db.active_doc().expect("open").error.clone();
+    std::fs::remove_dir(&blocked).expect("the history is free again");
+    assert!(error.is_none(), "{error:?}");
+    assert!(
+        summary.starts_with("Statement ran · 1 row affected")
+            && summary.ends_with("The query history could not be saved"),
+        "{summary}"
+    );
+    let orders = read(&file, "SELECT count(*) FROM Orders WHERE CustomerId=7");
+    assert_eq!(orders[0][0], json!(1), "written once");
+    let refused = format!("{refused:?}");
+    assert!(
+        refused.contains("Nowhere") && refused.contains("history could not be saved"),
+        "{refused}"
+    );
+}

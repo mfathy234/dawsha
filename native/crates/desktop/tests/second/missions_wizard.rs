@@ -12,7 +12,10 @@ use std::sync::{Arc, Mutex};
 fn a_network_path_from_saved_data_is_refused_before_it_is_read() {
     assert_eq!(
         read_repository(r"\\server\share\repo"),
-        Err("Choose a repository on this PC.".into())
+        Err(format!(
+            "Choose a repository on {}.",
+            dawsha_desktop::system_words::THIS_PC
+        ))
     );
 }
 
