@@ -17,16 +17,24 @@ pub fn ready() {
         let folder = home.join("Library/Keychains");
         std::fs::create_dir_all(&folder).expect("keychain folder");
         let keychain = folder.join("login.keychain-db");
-        let security = |verb: &str| {
-            let status = Command::new("/usr/bin/security")
-                .args([verb, "-p", "test"])
+        let security = |args: &[&str]| {
+            Command::new("/usr/bin/security")
+                .args(args)
                 .arg(&keychain)
-                .status();
-            assert!(status.is_ok_and(|status| status.success()), "{verb}");
+                .output()
+                .is_ok_and(|output| output.status.success())
         };
-        if !keychain.exists() {
-            security("create-keychain");
+        let unlock = ["unlock-keychain", "-p", "test"];
+        // On a new machine macOS can make this keychain first, with a password of its own.
+        if keychain.exists() && !security(&unlock) {
+            assert!(security(&["delete-keychain"]), "delete-keychain");
         }
-        security("unlock-keychain");
+        if !keychain.exists() {
+            assert!(
+                security(&["create-keychain", "-p", "test"]),
+                "create-keychain"
+            );
+        }
+        assert!(security(&unlock), "unlock-keychain");
     });
 }
