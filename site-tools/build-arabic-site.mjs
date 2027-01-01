@@ -8,6 +8,8 @@ const browser = await chromium.launch()
 
 try {
   const page = await browser.newPage({ reducedMotion: 'reduce' })
+  // The page is saved as a Windows visitor sees it, whatever this runs on.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Win32' }))
   await page.route(/^https?:/, (route) => route.abort())
   await page.goto(`${pathToFileURL(join(siteDir, 'index.html')).href}?lang=ar`)
   const translationScript = await page.addScriptTag({ path: join(siteDir, 'i18n.js') })

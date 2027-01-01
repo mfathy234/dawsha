@@ -146,4 +146,5 @@ jobs:
         run: |
           arm="target/dist/Dawsha-$VERSION-mac-arm64.zip"
           intel="target/dist/Dawsha-$VERSION-mac-x64.zip"
-          gh release upload "v$VERSION" "$arm" "$arm.sha256" "$intel" "$intel.sha256"
+          # A second try of this job replaces what the first one uploaded.
+          gh release upload "v$VERSION" --clobber "$arm" "$arm.sha256" "$intel" "$intel.sha256"
