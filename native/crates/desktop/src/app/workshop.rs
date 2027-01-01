@@ -129,6 +129,9 @@ fn worker(app: &App, session: &crate::frame::model::Session, pane: &Pane) -> Wor
     Worker {
         id: session.id,
         name: session.title.clone(),
+        model: crate::workshop::facts::readable_model(
+            crate::app::live_info::model_name(app, pane).as_deref(),
+        ),
         kind: pane.kind,
         state,
         limited: super::limit_switch::is_limited(app, id),

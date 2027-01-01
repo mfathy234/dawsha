@@ -85,6 +85,8 @@ pub enum Confirm {
     RemoveConnection { id: String, name: String },
     /// Run a statement that may change data.
     Write { doc: u64, sql: String },
+    /// Turn off read only for a saved connection.
+    AllowChanges { id: String, name: String },
     /// Delete a saved query.
     DeleteSaved { id: String, name: String },
     /// Replace the saved query of the same name.
@@ -200,6 +202,8 @@ pub enum DbMsg {
     Field(&'static str, String),
     /// Change a form option.
     Toggle(&'static str, bool),
+    /// Change the selected connection's read only setting.
+    ReadOnly(bool),
     /// Select details or connection string.
     ConnectionMode(bool),
     /// Browse for an SQLite file.
@@ -333,6 +337,8 @@ pub enum DbOp {
     Save(Box<ConnectionForm>),
     /// Remove the connection.
     Remove,
+    /// Change the saved connection's read only setting.
+    ReadOnly { on: bool },
     /// Read the databases of the connection in use.
     Catalogs,
     /// Read the databases of a server that need not be the one in use.
@@ -401,11 +407,17 @@ pub enum DbPayload {
     /// A server's databases, and the one its saved details name.
     Catalogs(Vec<String>, String),
     /// Schemas, the chosen one and its tables.
-    Explore(Vec<String>, String, Vec<DbTable>),
+    Explore(Vec<String>, String, Vec<DbTable>, bool),
     /// A table's columns.
     Columns(EditInfo),
     /// A table's rows and columns.
     Preview(QueryResult, Option<EditInfo>),
+    /// A Redis key's rows, edit metadata and type details.
+    KeyPreview(
+        QueryResult,
+        Option<EditInfo>,
+        dawsha_db::redis_edit::RedisKeyInfo,
+    ),
     /// The rows of a statement, and whether the history has it.
     Query(QueryResult, Option<EditInfo>, bool),
     /// A readable plan and the time it took.

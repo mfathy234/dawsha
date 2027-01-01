@@ -3,7 +3,9 @@
 use super::operations::HISTORY_UNSAVED;
 use super::{source, DbOp, DbPayload, Doc};
 use crate::app::{App, Msg};
-use dawsha_db::{edit_apply::EditInfo, edit_model::EditModel, types::QueryResult};
+use dawsha_db::{
+    edit_apply::EditInfo, edit_model::EditModel, redis_edit::RedisKeyInfo, types::QueryResult,
+};
 use iced::Task;
 
 const BROWSE_ROWS: usize = 500;
@@ -18,6 +20,37 @@ fn duration(ms: u64) -> String {
 
 fn rows_word(count: usize) -> String {
     format!("{count} {}", if count == 1 { "row" } else { "rows" })
+}
+
+fn redis_ttl(ttl_ms: Option<u64>) -> String {
+    let Some(ms) = ttl_ms else {
+        return "no expiry".into();
+    };
+    let seconds = ms / 1000;
+    let hours = seconds / 3600;
+    let minutes = seconds % 3600 / 60;
+    if hours > 0 {
+        format!("expires in {hours} h {minutes} min")
+    } else if minutes > 0 {
+        format!("expires in {minutes} min {} s", seconds % 60)
+    } else if seconds > 0 {
+        format!("expires in {seconds} s")
+    } else {
+        "expires in less than a second".into()
+    }
+}
+
+fn grouped(value: u64) -> String {
+    let digits = value.to_string();
+    let mut groups = Vec::new();
+    let mut end = digits.len();
+    while end > 3 {
+        groups.push(digits[end - 3..end].to_owned());
+        end -= 3;
+    }
+    groups.push(digits[..end].to_owned());
+    groups.reverse();
+    groups.join(",")
 }
 
 pub(super) fn document(
@@ -35,6 +68,9 @@ pub(super) fn document(
     doc.running = None;
     match outcome {
         Ok(DbPayload::Preview(result, info)) => preview(doc, &engine, read_only, result, info),
+        Ok(DbPayload::KeyPreview(result, info, key)) => {
+            redis_preview(doc, read_only, result, info, key)
+        }
         Ok(DbPayload::Query(result, info, recorded)) => {
             query(doc, &op, &engine, read_only, (result, info));
             if !recorded {
@@ -79,6 +115,60 @@ pub(super) fn document(
     Task::none()
 }
 
+fn redis_preview(
+    doc: &mut Doc,
+    read_only: bool,
+    result: QueryResult,
+    info: Option<EditInfo>,
+    key: RedisKeyInfo,
+) {
+    let ms = result.ms;
+    doc.info = info.clone();
+    doc.read_only = read_only;
+    doc.set_result(result);
+    doc.redis = Some(key.clone());
+    let lifetime = redis_ttl(key.ttl_ms);
+    let (unit, noun) = match &key.kind {
+        dawsha_db::redis_edit::RedisKind::Hash => ("field", "fields"),
+        dawsha_db::redis_edit::RedisKind::List => ("item", "items"),
+        dawsha_db::redis_edit::RedisKind::Set | dawsha_db::redis_edit::RedisKind::SortedSet => {
+            ("member", "members")
+        }
+        dawsha_db::redis_edit::RedisKind::Stream => ("entry", "entries"),
+        dawsha_db::redis_edit::RedisKind::String => ("value", "values"),
+        dawsha_db::redis_edit::RedisKind::Other(_) => ("row", "rows"),
+    };
+    let length = if matches!(&key.kind, dawsha_db::redis_edit::RedisKind::String) {
+        1
+    } else {
+        key.length
+    };
+    let count = format!(
+        "{} {}",
+        grouped(length),
+        if length == 1 { unit } else { noun }
+    );
+    let loaded = doc.rows().len();
+    let count = if !matches!(&key.kind, dawsha_db::redis_edit::RedisKind::String)
+        && loaded < usize::try_from(key.length).unwrap_or(usize::MAX)
+    {
+        format!("first {loaded} of {} {noun}", grouped(key.length))
+    } else {
+        count
+    };
+    doc.summary = format!("{count} \u{00b7} {lifetime} \u{00b7} {}", duration(ms));
+    if let (Some(info), Some(result)) = (info, doc.result.as_deref()) {
+        match EditModel::redis(info, &result.columns, result.rows.len()) {
+            Ok(model) if !read_only => {
+                doc.edits = Some(model);
+                doc.summary.push_str(" \u{00b7} Editing on");
+            }
+            Ok(_) => {}
+            Err(reason) => doc.notice = Some(reason),
+        }
+    }
+}
+
 fn preview(
     doc: &mut Doc,
     engine: &str,
@@ -90,6 +180,7 @@ fn preview(
     let ms = result.ms;
     let clipped = result.truncated || count >= BROWSE_ROWS;
     doc.info = info.clone();
+    doc.read_only = read_only;
     doc.set_result(result);
     doc.summary = if count == 0 {
         "This table has no rows.".into()
@@ -105,15 +196,16 @@ fn preview(
     let Some(engine) = source::engine(engine) else {
         return;
     };
-    let (Some(info), false, Some(result)) = (info, read_only, doc.result.as_deref()) else {
+    let (Some(info), Some(result)) = (info, doc.result.as_deref()) else {
         return;
     };
     let key = info.key.join(", ");
     match EditModel::new(engine, info, &result.columns, result.rows.len()) {
-        Ok(model) => {
+        Ok(model) if !read_only => {
             doc.edits = Some(model);
             doc.summary = format!("{} · Editing on, {key} identifies each row", doc.summary);
         }
+        Ok(_) => {}
         Err(reason) => doc.notice = Some(reason),
     }
 }

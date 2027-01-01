@@ -11,6 +11,34 @@ pub const DESKS: usize = 2;
 /// The most rooms the building gets.
 pub const ROOMS: usize = 8;
 
+fn capital(word: &str) -> String {
+    let mut chars = word.chars();
+    let first = chars.next().map(|first| first.to_ascii_uppercase());
+    first.into_iter().chain(chars).collect()
+}
+
+/// A model as people say it: "claude-opus-5-6[1m]" is "Opus 5.6". A name that is already readable stays as it is.
+pub fn readable_model(model: Option<&str>) -> Option<String> {
+    let model = model.map(str::trim).filter(|model| !model.is_empty())?;
+    let id = model.split('[').next().unwrap_or(model);
+    if let Some(rest) = id.strip_prefix("claude-") {
+        let is_number = |part: &&str| part.bytes().all(|b| b.is_ascii_digit());
+        let family = rest.split('-').find(|part| !is_number(part))?;
+        // A long number is the day the model came out.
+        let version: Vec<&str> = rest
+            .split('-')
+            .filter(|part| is_number(part) && part.len() < 3)
+            .collect();
+        let name = format!("{} {}", capital(family), version.join("."));
+        return Some(name.trim_end().to_string());
+    }
+    if let Some(rest) = id.strip_prefix("gpt-") {
+        let words: Vec<String> = rest.split('-').map(capital).collect();
+        return Some(format!("GPT-{}", words.join(" ")));
+    }
+    Some(model.to_string())
+}
+
 /// Somebody in the building: a session, or one of the helpers that work for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Who {
@@ -33,6 +61,7 @@ pub struct Helper {
     /// Its id in short, the same as long as it works.
     pub key: u64,
     pub name: String,
+    pub model: Option<String>,
     pub kind: Kind,
     /// The last things it did, the newest at the end.
     pub recent: Vec<String>,
@@ -50,6 +79,7 @@ pub struct Worker {
     /// The supervisor's session number.
     pub id: u64,
     pub name: String,
+    pub model: Option<String>,
     pub kind: Kind,
     pub state: State,
     /// Waits for its usage limit to end.
@@ -153,4 +183,25 @@ pub fn summary(rooms: &[Room], left: usize) -> (Option<String>, String) {
         .map(|(n, word)| format!("{n} {word}"))
         .collect();
     (needs, rest.join(", "))
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+
+    #[test]
+    fn raw_model_ids_are_readable_and_named_models_stay_as_written() {
+        let pairs = [
+            ("claude-haiku-5-5", "Haiku 5.5"),
+            ("claude-opus-5-6[1m]", "Opus 5.6"),
+            ("claude-opus-5-20260401", "Opus 5"),
+            ("claude-3-5-sonnet-20241022", "Sonnet 3.5"),
+            ("gpt-6-luna", "GPT-6 Luna"),
+            ("Opus 5.6", "Opus 5.6"),
+        ];
+        for (id, name) in pairs {
+            assert_eq!(readable_model(Some(id)).as_deref(), Some(name));
+        }
+        assert_eq!(readable_model(Some(" ")), None);
+    }
 }

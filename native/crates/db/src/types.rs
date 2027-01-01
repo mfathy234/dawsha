@@ -9,6 +9,7 @@ pub enum Engine {
     Mysql,
     Sqlite,
     MongoDb,
+    Redis,
 }
 /// SQL engines supported by editable statements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

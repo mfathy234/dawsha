@@ -11,6 +11,9 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::time::Duration;
 
+/// How many schemas there are, every table with its schema, and whether some were left out.
+type Tables = (usize, Vec<(String, DbTable)>, bool);
+
 const SCHEMAS: usize = 8;
 /// The longest a list, a description or a table lookup may take altogether.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -28,6 +31,7 @@ pub struct Found {
 pub(super) struct From {
     id: String,
     name: String,
+    engine: String,
     catalog: String,
     folder: PathBuf,
 }
@@ -47,6 +51,7 @@ impl From {
         Self {
             id: connection.id.clone(),
             name: connection.name.clone(),
+            engine: connection.engine.clone(),
             catalog: catalog(app, &connection.id),
             folder: PathBuf::from(&call.folder),
         }
@@ -69,21 +74,29 @@ impl From {
     }
 
     /// Every table with its schema, the usual schema first.
-    fn tables(&self, filter: &str) -> Result<(usize, Vec<(String, DbTable)>), String> {
+    fn tables(&self, filter: &str) -> Result<Tables, String> {
         let connection = self.open().map_err(|_| self.failed())?;
         let explore =
             |schema: &str| worker::explore(&connection, schema, filter).map_err(|_| self.failed());
-        let (schemas, first, tables) = explore("")?;
+        let (schemas, first, tables, more) = explore("")?;
         let mut all: Vec<_> = tables.into_iter().map(|t| (first.clone(), t)).collect();
         for schema in schemas.iter().filter(|s| **s != first).take(SCHEMAS - 1) {
-            let (_, schema, tables) = explore(schema)?;
+            let (_, schema, tables, _) = explore(schema)?;
             all.extend(tables.into_iter().map(|t| (schema.clone(), t)));
         }
-        Ok((schemas.len(), all))
+        Ok((schemas.len(), all, more))
     }
 
     fn resolve(&self, wanted: &str) -> Result<Found, String> {
-        let (_, all) = self.tables("")?;
+        if self.is_redis() {
+            let connection = self.open().map_err(|_| self.failed())?;
+            worker::key_info(&connection, wanted).map_err(|_| self.failed())?;
+            return Ok(Found {
+                schema: self.catalog.clone(),
+                table: wanted.to_owned(),
+            });
+        }
+        let (_, all, _) = self.tables("")?;
         let wanted = wanted.to_lowercase();
         let qualified = all
             .iter()
@@ -98,8 +111,8 @@ impl From {
     }
 
     fn list(&self, filter: &str) -> Result<Value, String> {
-        let (schemas, all) = self.tables(filter)?;
-        let cut = all.len() > TABLES || schemas > SCHEMAS;
+        let (schemas, all, more) = self.tables(filter)?;
+        let cut = more || all.len() > TABLES || schemas > SCHEMAS;
         let tables: Vec<Value> = all
             .into_iter()
             .take(TABLES)
@@ -118,6 +131,16 @@ impl From {
     fn columns(&self, wanted: &str) -> Result<Value, String> {
         let found = self.resolve(wanted)?;
         let connection = self.open().map_err(|_| self.failed())?;
+        if self.is_redis() {
+            let info = worker::key_info(&connection, &found.table).map_err(|_| self.failed())?;
+            return Ok(json!({
+                "key": found.table,
+                "type": info.kind.name(),
+                "ttlSeconds": info.ttl_ms.map(|millis| millis / 1000),
+                "length": info.length,
+                "columns": redis_columns(&info.kind),
+            }));
+        }
         let info = worker::edit_info(&connection, &found.schema, &found.table)
             .map_err(|_| self.failed())?;
         let columns: Vec<Value> = info
@@ -131,6 +154,22 @@ impl From {
         Ok(
             json!({ "schema": found.schema, "table": found.table, "columns": columns, "key": info.key }),
         )
+    }
+
+    fn is_redis(&self) -> bool {
+        self.engine == "redis"
+    }
+}
+
+fn redis_columns(kind: &dawsha_db::redis_edit::RedisKind) -> Vec<&'static str> {
+    match kind {
+        dawsha_db::redis_edit::RedisKind::String => vec!["value"],
+        dawsha_db::redis_edit::RedisKind::Hash => vec!["field", "value"],
+        dawsha_db::redis_edit::RedisKind::List => vec!["index", "value"],
+        dawsha_db::redis_edit::RedisKind::Set => vec!["member"],
+        dawsha_db::redis_edit::RedisKind::SortedSet => vec!["member", "score"],
+        dawsha_db::redis_edit::RedisKind::Stream => vec!["id", "fields"],
+        dawsha_db::redis_edit::RedisKind::Other(_) => Vec::new(),
     }
 }
 

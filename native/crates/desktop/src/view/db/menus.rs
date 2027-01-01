@@ -109,6 +109,7 @@ pub(super) fn engine_name(engine: &str) -> &'static str {
         "mysql" => "MySQL",
         "sqlserver" => "SQL Server",
         "mongodb" => "MongoDB",
+        "redis" => "Redis",
         _ => "SQLite",
     }
 }
@@ -177,6 +178,18 @@ fn connections<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
                 .on_press(db(DbMsg::SwitchConnection(id)))
                 .into(),
         );
+    }
+    if !app.db.selected.is_empty() && !app.db.read_only() {
+        items.push(ui::menu_separator(look));
+        items.push(ui::menu_group(look, "Database"));
+        items.push(ui::menu_item(
+            look,
+            Lead::Icon(icons::LOCK),
+            "Read only",
+            None,
+            true,
+            Some(db(DbMsg::ReadOnly(true))),
+        ));
     }
     items.push(ui::menu_separator(look));
     for (icon, label, message) in [

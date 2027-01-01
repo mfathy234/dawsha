@@ -80,6 +80,29 @@ pub fn pane_foot(app: &App, pane: &Pane) -> Option<Foot> {
     shown
 }
 
+/// The model shown for a pane, from chat state or the status line already read for it.
+pub fn model_name(app: &App, pane: &Pane) -> Option<String> {
+    app.chat
+        .model_name_of(pane.snapshot.session)
+        .or_else(|| {
+            pane.agent_session
+                .as_ref()
+                .and_then(|session| app.live.statuses.get(session))
+                .and_then(|status| status.model_name.clone())
+                .filter(|model| !model.is_empty())
+        })
+        .or_else(|| {
+            let session = pane.agent_session.as_deref()?;
+            app.ops
+                .snapshots
+                .iter()
+                .find(|snapshot| snapshot.session_id == session)?
+                .model
+                .clone()
+                .filter(|model| !model.is_empty())
+        })
+}
+
 /// The parts that fit a pane `width` wide. A maximized pane's header already names the branch.
 pub fn fit(app: &App, width: f32) -> Fit {
     let mut fit = Fit::of(width);

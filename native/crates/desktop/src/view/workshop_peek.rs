@@ -45,21 +45,38 @@ fn bar<'a>(
     app: &App,
     look: &Look,
     kind: Agent,
-    name: &str,
+    (name, model): (&str, Option<&str>),
     (words, tone): (&'static str, Tone),
     end: Option<Element<'a, Msg>>,
     wide: f32,
 ) -> Element<'a, Msg> {
-    let name = ui::fit_width(name, wide - BESIDE_NAME, Role::CardTitle, None);
+    let model_width = model.map_or(0.0, |model| {
+        ui::text_width(model, Role::Secondary, None) + SP2
+    });
+    let name = ui::fit_width(
+        name,
+        wide - BESIDE_NAME - model_width,
+        Role::CardTitle,
+        None,
+    );
     let name = ui::line(look, Role::CardTitle, Ink::Text, name);
-    let line = row![
+    let mut line = row![
         super::pane_head::mark_box(look, app, kind),
         container(name).width(Length::Fill),
-        ui::chip(look, tone, words)
-    ]
-    .push(end)
-    .spacing(SP2)
-    .align_y(Vertical::Center);
+    ];
+    if let Some(model) = model {
+        line = line.push(ui::line(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            model.to_owned(),
+        ));
+    }
+    line = line
+        .push(ui::chip(look, tone, words))
+        .push(end)
+        .spacing(SP2)
+        .align_y(Vertical::Center);
     container(line)
         .height(crate::app::workshop::BAR)
         .padding(Padding::from([0.0, SP3]))
@@ -97,7 +114,7 @@ fn glance<'a>(app: &App, look: &Look, worker: &Worker) -> Element<'a, Msg> {
         app,
         look,
         worker.kind,
-        &worker.name,
+        (&worker.name, worker.model.as_deref()),
         doing(worker),
         None,
         GLANCE,
@@ -135,7 +152,7 @@ fn live<'a>(
         app,
         look,
         worker.kind,
-        &worker.name,
+        (&worker.name, worker.model.as_deref()),
         doing(worker),
         Some(end.into()),
         wide,
@@ -162,7 +179,15 @@ fn helper_card<'a>(
 ) -> Element<'a, Msg> {
     let state = ("Working", Tone::Working);
     let end = open.then(|| close(look, "Close (Esc)"));
-    let head = bar(app, look, helper.kind, &helper.name, state, end, GLANCE);
+    let head = bar(
+        app,
+        look,
+        helper.kind,
+        (&helper.name, helper.model.as_deref()),
+        state,
+        end,
+        GLANCE,
+    );
     let print = |text: &str| HistoryRow {
         text: format!("● {text}"),
         ..HistoryRow::default()

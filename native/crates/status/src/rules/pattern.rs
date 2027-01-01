@@ -91,6 +91,40 @@ pub fn screen_lines(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Where a side column can start: further left, a bar belongs to the conversation.
+const SIDE_COLUMN_FROM: usize = 20;
+
+/// The conversation's own part of each line. Codex can open a second column beside it, for its helpers or a document,
+/// and the words there would end up on the status line.
+pub fn main_column(lines: Vec<String>) -> Vec<String> {
+    let mut bars: HashMap<usize, usize> = HashMap::new();
+    for line in &lines {
+        for (at, _) in line
+            .chars()
+            .enumerate()
+            .filter(|(at, sign)| *at >= SIDE_COLUMN_FROM && *sign == '│')
+        {
+            *bars.entry(at).or_default() += 1;
+        }
+    }
+    // The leftmost bar that runs down most of the screen.
+    let edge = bars
+        .into_iter()
+        .filter(|(_, rows)| *rows >= 3 && rows * 2 > lines.len())
+        .map(|(at, _)| at)
+        .min();
+    let Some(edge) = edge else {
+        return lines;
+    };
+    lines
+        .iter()
+        .map(|line| {
+            let own: String = line.chars().take(edge).collect();
+            own.trim_end().to_string()
+        })
+        .collect()
+}
+
 /// The text a rule reads from its region, bounded to the last characters of the region.
 pub fn region_text(rule: &AgentRule, title: &str, lines: &[String]) -> String {
     match &rule.region {

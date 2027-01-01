@@ -131,13 +131,19 @@ fn grid_key(app: &App, key: &Key, modifiers: Modifiers) -> Option<DbMsg> {
         Key::Named(Named::Enter) if modifiers.shift() => {
             Some(DbMsg::Grid(GridMsg::Inspect(row, column)))
         }
-        Key::Named(Named::Enter | Named::F2) => Some(DbMsg::Grid(if doc.edits.is_some() {
-            GridMsg::Edit(row, column)
-        } else {
-            GridMsg::Inspect(row, column)
-        })),
+        Key::Named(Named::Enter | Named::F2) => Some(DbMsg::Grid(
+            if doc.edits.is_some()
+                || (doc.read_only && doc.info.as_ref().is_some_and(|info| !info.key.is_empty()))
+            {
+                GridMsg::Edit(row, column)
+            } else {
+                GridMsg::Inspect(row, column)
+            },
+        )),
         Key::Named(Named::Delete | Named::Backspace)
-            if doc.edits.is_some() && (nulls || *key == Key::Named(Named::Delete)) =>
+            if doc.edits.is_some()
+                && app.db.engine() != "redis"
+                && (nulls || *key == Key::Named(Named::Delete)) =>
         {
             Some(DbMsg::Grid(GridMsg::SetNull))
         }

@@ -89,6 +89,7 @@ pub(super) fn default_port(engine: Engine) -> u16 {
         Engine::SqlServer => 1433,
         Engine::Mysql => 3306,
         Engine::MongoDb => 27017,
+        Engine::Redis => 6379,
         Engine::Sqlite => 0,
     }
 }
@@ -127,6 +128,7 @@ fn parse_url(engine: Engine, raw: &str) -> Result<ParsedConnection, String> {
         Engine::SqlServer => ["sqlserver", "mssql"].as_slice(),
         Engine::Mysql => ["mysql"].as_slice(),
         Engine::MongoDb => ["mongodb", "mongodb+srv"].as_slice(),
+        Engine::Redis => ["redis", "rediss"].as_slice(),
         Engine::Sqlite => [].as_slice(),
     };
     if !allowed.iter().any(|s| scheme.eq_ignore_ascii_case(s)) {
@@ -167,6 +169,9 @@ fn parse_url(engine: Engine, raw: &str) -> Result<ParsedConnection, String> {
         }
     }
     if scheme.eq_ignore_ascii_case("mongodb+srv") {
+        out.ssl = true;
+    }
+    if scheme.eq_ignore_ascii_case("rediss") {
         out.ssl = true;
     }
     Ok(out)
@@ -256,6 +261,9 @@ pub fn parse_connection_string(engine: Engine, input: &str) -> Result<ParsedConn
     }
     if out.port == 0 {
         out.port = default_port(engine);
+    }
+    if engine == Engine::Redis && !out.database.is_empty() && out.database.parse::<u16>().is_err() {
+        return Err("The database number must be a whole number, such as 0.".into());
     }
     Ok(out)
 }

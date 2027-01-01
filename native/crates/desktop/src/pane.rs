@@ -303,7 +303,13 @@ pub fn read_activity(
     if pane.exit.is_some() {
         return None;
     }
-    let text = status_tail(pane.live_lines());
+    let text = if agent == "codex" {
+        // The bar of a second column gives every empty row text, so it goes before the last rows are counted.
+        let own = dawsha_status::rules::main_column(pane.live_lines().to_vec());
+        status_tail(&own)
+    } else {
+        status_tail(pane.live_lines())
+    };
     let screen = dawsha_status::rules::Screen {
         text: &text,
         title: None,

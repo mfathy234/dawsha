@@ -26,6 +26,19 @@ pub(super) fn statement(editor: &text_editor::Content) -> String {
     statement_offset(&text, before.saturating_add(cursor.column))
 }
 
+fn redis_line(editor: &text_editor::Content) -> String {
+    if let Some(selected) = editor.selection().filter(|text| !text.trim().is_empty()) {
+        return selected.trim().to_owned();
+    }
+    editor
+        .text()
+        .lines()
+        .nth(editor.cursor().position.line)
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
+}
+
 fn statement_offset(text: &str, offset: usize) -> String {
     let mut at = offset.min(text.len());
     while !text.is_char_boundary(at) {
@@ -52,6 +65,7 @@ pub(super) fn apply(app: &mut App, message: DbMsg) -> Task<Msg> {
         DbMsg::Agent(message) => super::agents::update(app, *message),
         DbMsg::Grid(message) => super::grid_update::grid(app, message),
         DbMsg::Answer(yes) => super::answers::answer(app, yes),
+        DbMsg::ReadOnly(on) => read_only(app, on),
         DbMsg::Load => load(app),
         DbMsg::AskAgent => super::ask::ask(app),
         DbMsg::AskError => crate::app::db_error(app),
@@ -110,6 +124,26 @@ pub(super) fn apply(app: &mut App, message: DbMsg) -> Task<Msg> {
         | DbMsg::OpenTable(..)) => explorer(app, message),
         message => document(app, message),
     }
+}
+
+fn read_only(app: &mut App, on: bool) -> Task<Msg> {
+    if app.db.read_only() == on || app.db.selected.is_empty() {
+        return Task::none();
+    }
+    if on && app.db.pending_changes() > 0 {
+        if let Some(doc) = app.db.active_doc_mut() {
+            doc.note = Some("Save or discard the pending changes first.".into());
+        }
+        return Task::none();
+    }
+    if on {
+        return send(app, DbOp::ReadOnly { on }, None);
+    }
+    app.db.confirm = Some(Confirm::AllowChanges {
+        id: app.db.selected.clone(),
+        name: app.db.connection_text("name").to_owned(),
+    });
+    Task::none()
 }
 
 /// Uses another connection; its tabs close, so pending changes are asked about first.
@@ -177,6 +211,7 @@ fn explorer(app: &mut App, message: DbMsg) -> Task<Msg> {
             app.db.expanded.clear();
             app.db.table_columns.clear();
             app.db.tables.clear();
+            app.db.explorer_more = false;
             return super::finished::open_selected(app);
         }
         DbMsg::Filter(filter) => {
@@ -227,7 +262,25 @@ fn document(app: &mut App, message: DbMsg) -> Task<Msg> {
                 return Task::none();
             }
             leave_cell(app);
-            let text = table_query(app);
+            let text = if app.db.engine() == "redis" {
+                app.db
+                    .active_doc()
+                    .and_then(|doc| match &doc.kind {
+                        DocKind::Table { table, .. } => {
+                            let kind = app
+                                .db
+                                .tables
+                                .iter()
+                                .find(|key| key.name == *table)
+                                .map_or("string", |key| key.kind.as_str());
+                            Some(dawsha_db::redis_command::browse_text(kind, table))
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_default()
+            } else {
+                table_query(app)
+            };
             app.db.new_query(&text);
             return iced::widget::operation::focus(iced::widget::Id::new("db-sql"));
         }
@@ -326,7 +379,11 @@ fn ready(app: &mut App) -> Option<(u64, String)> {
     if !matches!(doc.kind, DocKind::Query { .. }) || doc.running.is_some() {
         return None;
     }
-    let sql = statement(&doc.editor);
+    let sql = if app.db.engine() == "redis" {
+        redis_line(&doc.editor)
+    } else {
+        statement(&doc.editor)
+    };
     (!sql.is_empty()).then_some((doc.id, sql))
 }
 
@@ -345,6 +402,14 @@ fn run_query(app: &mut App) -> Task<Msg> {
 /// Sends a statement, asking first when it writes.
 pub(super) fn start(app: &mut App, id: u64, sql: String) -> Task<Msg> {
     let engine = super::agents::place::engine(app.db.engine());
+    let refusal = (app.db.engine() == "redis").then(|| dawsha_db::redis_command::class_of(&sql));
+    if let Some(dawsha_db::redis_command::RedisClass::Refused(reason)) = refusal {
+        if let Some(doc) = app.db.doc_mut(id) {
+            doc.fail("The command did not run", reason.to_owned());
+            doc.summary = "Not run".into();
+        }
+        return Task::none();
+    }
     let writes = sql_policy::is_write_statement(engine, &sql);
     if !writes && !super::agents::doubtful(app, id, &sql) {
         return send(app, DbOp::Query { sql, write: false }, Some(id));
@@ -372,6 +437,9 @@ pub(super) fn start(app: &mut App, id: u64, sql: String) -> Task<Msg> {
 }
 
 fn explain(app: &mut App) -> Task<Msg> {
+    if app.db.engine() == "redis" {
+        return Task::none();
+    }
     match ready(app) {
         Some((id, sql)) => send(app, DbOp::Explain { sql }, Some(id)),
         None => Task::none(),

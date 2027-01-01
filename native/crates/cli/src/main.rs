@@ -110,7 +110,9 @@ fn run_mcp(server: McpServer) {
         }
         McpServer::Worker => dawsha_cli::orchestrator_mcp::serve_stdio(input, output, send, false),
         McpServer::Notes => dawsha_cli::notes_mcp::serve_notes(input, output, send),
-        McpServer::Database => dawsha_cli::db_mcp::serve_db(input, output, send),
+        McpServer::Database => {
+            dawsha_cli::db_mcp::serve_db(input, output, send, db_start(cwd.clone(), pane.clone()))
+        }
         McpServer::Factory => dawsha_cli::factory_mcp::serve_factory(input, output, send),
         McpServer::App => dawsha_cli::app_mcp::serve_app(input, output, send),
         McpServer::Knowledge => {
@@ -120,6 +122,25 @@ fn run_mcp(server: McpServer) {
     };
     if result.is_err() {
         std::process::exit(1);
+    }
+}
+
+fn db_start(
+    cwd: String,
+    pane: Option<dawsha_cli::PaneCredential>,
+) -> impl FnMut() -> Option<String> {
+    use dawsha_cli::db_mcp::{quickly, start_args, told, QUICK};
+    move || {
+        let request = dawsha_cli::Request {
+            args: start_args(),
+            cwd: cwd.clone(),
+            tty: Some(false),
+            pane: pane.clone(),
+        };
+        Some(quickly(QUICK, move || {
+            let reply = dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request).ok()?;
+            told(&reply)
+        }))
     }
 }
 

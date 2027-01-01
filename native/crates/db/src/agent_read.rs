@@ -415,6 +415,7 @@ fn call_is_known(engine: Engine, tokens: &[Token], at: usize) -> bool {
                 Engine::Postgres => POSTGRES,
                 Engine::Mysql => MYSQL,
                 Engine::MongoDb => &[],
+                Engine::Redis => &[],
             };
             if before == Some(&Token::Mark('.')) {
                 return false;
@@ -432,6 +433,9 @@ fn call_is_known(engine: Engine, tokens: &[Token], at: usize) -> bool {
 
 /// Whether a statement is certainly one plain read.
 pub fn runs_without_asking(engine: Engine, sql: &str) -> bool {
+    if engine == Engine::Redis {
+        return crate::redis_command::class_of(sql) == crate::redis_command::RedisClass::Read;
+    }
     let body = sql.trim();
     let body = body.strip_suffix(';').unwrap_or(body);
     if engine == Engine::MongoDb || is_write_statement(engine, body) {

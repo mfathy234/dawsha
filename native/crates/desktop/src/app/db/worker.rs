@@ -1,6 +1,7 @@
 //! Database validation and engine operations used by background tasks.
 
 mod driver;
+pub(crate) use driver::key_info;
 pub(super) use driver::{
     apply, cancel, databases, edit_info, explore, open_saved, table_result, test_connection,
 };
@@ -81,8 +82,9 @@ fn input(form: &ConnectionForm) -> Result<ConnectionInput, String> {
         "mysql" => Engine::Mysql,
         "sqlserver" => Engine::SqlServer,
         "mongodb" => Engine::MongoDb,
+        "redis" => Engine::Redis,
         "sqlite" => Engine::Sqlite,
-        _ => return Err("Choose SQLite, PostgreSQL, MySQL, SQL Server or MongoDB.".into()),
+        _ => return Err("Choose SQLite, PostgreSQL, MySQL, SQL Server, MongoDB or Redis.".into()),
     };
     let port = if engine == Engine::Sqlite {
         0
@@ -111,7 +113,7 @@ fn input(form: &ConnectionForm) -> Result<ConnectionInput, String> {
 /// The record the store saves for the dialog's values.
 pub(super) fn saved_record(form: &ConnectionForm) -> Value {
     let string_mode = form.connection_string_mode && !form.connection_string.is_empty();
-    json!({"id":form.id,"name":form.name,"engine":form.engine,"host":form.host,"port":form.port.parse::<u16>().ok(),"database":form.database,"file":form.file,"user":form.user,"password":form.password,"connectionString":if string_mode { form.connection_string.as_str() } else { "" },"mode":if string_mode {"string"} else {"details"},"readOnly":form.read_only,"ssl":form.ssl,"authWindows":form.auth_windows})
+    json!({"id":form.id,"name":form.name,"engine":form.engine,"host":form.host,"port":form.port.parse::<u16>().ok(),"database":form.database,"file":form.file,"user":form.user,"password":form.password,"connectionString":if string_mode { form.connection_string.as_str() } else { "" },"mode":if string_mode {"string"} else {"details"},"readOnly":form.read_only,"ssl":form.ssl,"authWindows":form.auth_windows,"agents":form.agents.record()})
 }
 
 pub(super) fn resolved(value: &Value, roots: &[PathBuf]) -> Result<ResolvedConnection, String> {
@@ -120,6 +122,7 @@ pub(super) fn resolved(value: &Value, roots: &[PathBuf]) -> Result<ResolvedConne
         "mysql" => Engine::Mysql,
         "sqlserver" => Engine::SqlServer,
         "mongodb" => Engine::MongoDb,
+        "redis" => Engine::Redis,
         "sqlite" => Engine::Sqlite,
         _ => return Err("The saved connection has an unsupported database engine.".into()),
     };
@@ -162,6 +165,29 @@ pub(super) fn check_form(
     roots: &[PathBuf],
 ) -> Result<ResolvedConnection, String> {
     safe_resolve(&input(form)?, roots)
+}
+
+pub(crate) fn redis_preview(
+    connection: &ResolvedConnection,
+    key: &str,
+) -> Result<
+    (
+        QueryResult,
+        Option<EditInfo>,
+        dawsha_db::redis_edit::RedisKeyInfo,
+    ),
+    String,
+> {
+    let client = dawsha_db::redis_client::RedisClient::connect(connection, 10_000)?;
+    let (result, info) = client.preview(key, 500)?;
+    let edits = Some(client.edit_info(key).unwrap_or_else(|reason| EditInfo {
+        schema: connection.database.clone(),
+        table: key.to_owned(),
+        key: Vec::new(),
+        columns: Vec::new(),
+        reason: Some(reason),
+    }));
+    Ok((result, edits, info))
 }
 pub(super) fn explain(
     connection: &ResolvedConnection,

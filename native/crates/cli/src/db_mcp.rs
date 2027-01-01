@@ -3,8 +3,10 @@
 
 use std::io::{self, BufRead, Write};
 
-use crate::missions_mcp::{serve, Server};
+use crate::missions_mcp::{serve_told, Server};
 use serde_json::{json, Value};
+use std::sync::mpsc;
+use std::time::Duration;
 
 /// The tools in the order the MCP page lists them.
 pub const TOOLS: [&str; 7] = [
@@ -21,6 +23,8 @@ pub const SQL_MAX: usize = 20_000;
 /// The most characters of a query's title.
 pub const TITLE_MAX: usize = 40;
 const NAME_MAX: usize = 200;
+pub const INSTRUCTIONS: &str = "Dawsha holds the person's saved databases. Use these tools, not a shell client or a connection string.";
+pub const QUICK: Duration = Duration::from_secs(2);
 
 const WRONG: &str = "Invalid tool arguments.";
 
@@ -52,7 +56,7 @@ fn tools() -> Value {
         ),
         tool(
             "db_tables",
-            "List the tables and views of a connection. The person is asked before the first read.",
+            "List the tables and views of a connection. The person is asked before the first read. On a Redis connection a table is a key and a statement is one Redis command, such as HGET user:1 name; only plain reads run by themselves.",
             json!({ "connection": name, "filter": name }),
             &["connection"],
         ),
@@ -70,13 +74,13 @@ fn tools() -> Value {
         ),
         tool(
             "db_write_query",
-            "Whenever the person asks you to write, draft or change a query, also when they say not to run it: put it in the database pane instead of printing it in the chat. It does not run; they read it there and run it. Break it into lines, one clause per line.",
+            "Whenever the person asks you to write, draft or change a query, also when they say not to run it: put it in the database pane instead of printing it in the chat. It does not run; they read it there and run it. Break it into lines, one clause per line. On a Redis connection a table is a key and a statement is one Redis command, such as HGET user:1 name; only plain reads run by themselves.",
             query.clone(),
             &["connection", "sql"],
         ),
         tool(
             "db_run_query",
-            "When the person says \"show me\" data: run one statement and show the rows in the database pane. Break it into lines, one clause per line. Only a plain SELECT (or WITH ... SELECT) runs by itself: write it with no comments, no backslashes, one statement, and only common functions such as count, sum, coalesce or lower. Anything else, including SHOW, EXPLAIN and PRAGMA, is only placed there and waits for the person.",
+            "When the person says \"show me\" data: run one statement and show the rows in the database pane. Break it into lines, one clause per line. Only a plain SELECT (or WITH ... SELECT) runs by itself: write it with no comments, no backslashes, one statement, and only common functions such as count, sum, coalesce or lower. Anything else, including SHOW, EXPLAIN and PRAGMA, is only placed there and waits for the person. On a Redis connection a table is a key and a statement is one Redis command, such as HGET user:1 name; only plain reads run by themselves.",
             query,
             &["connection", "sql"],
         ),
@@ -151,17 +155,42 @@ pub fn request_args(name: &str, input: &Value) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
-/// Serves the database tools over stdio.
-pub fn serve_db<R, W, F>(input: R, output: W, send: F) -> io::Result<()>
+/// Serves database tools with a short session-start brief.
+pub fn serve_db<R, W, F, I>(input: R, output: W, send: F, instructions: I) -> io::Result<()>
 where
     R: BufRead,
     W: Write,
     F: FnMut(Vec<String>) -> Result<crate::Reply, String>,
+    I: FnMut() -> Option<String>,
 {
     let server = Server {
         name: "dawsha-db",
         tools,
         request_args,
     };
-    serve(input, output, send, &server)
+    serve_told(input, output, send, &server, instructions)
+}
+
+/// Words that ask the window for the session-start brief.
+pub fn start_args() -> Vec<String> {
+    vec!["db".into(), "brief".into()]
+}
+
+/// Reads the window's brief from its reply.
+pub fn told(reply: &crate::Reply) -> Option<String> {
+    let value: Value = serde_json::from_str(&reply.out).ok()?;
+    value["result"]["instructions"].as_str().map(str::to_owned)
+}
+
+/// Waits briefly for the window, then returns the fixed fallback.
+pub fn quickly(limit: Duration, ask: impl FnOnce() -> Option<String> + Send + 'static) -> String {
+    let (sender, answer) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(ask());
+    });
+    answer
+        .recv_timeout(limit)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| INSTRUCTIONS.to_owned())
 }

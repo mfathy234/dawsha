@@ -47,6 +47,7 @@ mod db_keys;
 mod db_leave;
 mod db_pick;
 mod db_query_edit;
+mod db_redis;
 mod debug_window;
 mod delivery_agent_choice;
 mod delivery_detail;

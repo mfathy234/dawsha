@@ -11,6 +11,7 @@ fn worker(id: u64, state: State) -> Worker {
     Worker {
         id,
         name: format!("Session {id}"),
+        model: None,
         kind: Kind::Claude,
         state,
         limited: false,
@@ -26,6 +27,7 @@ fn helper(key: u64) -> Helper {
     Helper {
         key,
         name: "a".into(),
+        model: None,
         kind: Kind::Claude,
         recent: Vec::new(),
     }
@@ -303,6 +305,7 @@ fn a_helper_sits_in_the_room_of_its_lead_and_can_be_hit_alone() {
         .map(|id| Helper {
             key: key_of(id),
             name: id.into(),
+            model: None,
             kind: Kind::Codex,
             recent: Vec::new(),
         })

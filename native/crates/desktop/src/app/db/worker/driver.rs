@@ -1,7 +1,9 @@
 //! Database engine operations for explorer, preview and query requests.
 
 mod metadata;
+mod redis;
 pub(crate) use metadata::edit_info;
+pub(crate) use redis::key_info;
 
 use super::super::explorer_objects;
 use dawsha_db::{
@@ -10,6 +12,7 @@ use dawsha_db::{
     mongo_client::MongoClient,
     mysql_client::MysqlClient,
     postgres_client::PostgresClient,
+    redis_client::RedisClient,
     sqlite_client::SqliteClient,
     sqlserver_client::SqlServerClient,
     types::{DbTable, Driver, Engine, QueryResult, RunOptions, SqlEngine},
@@ -96,6 +99,10 @@ pub(super) fn with_driver<T>(
             let client = MongoClient::connect_resolved(connection, 10_000)?;
             work(&client)
         }
+        Engine::Redis => {
+            let client = RedisClient::connect(connection, 10_000)?;
+            work(&client)
+        }
     }
 }
 
@@ -108,12 +115,21 @@ fn preferred(schemas: &[String], selected: &str, database: &str) -> String {
         .unwrap_or_default()
 }
 
+fn redis_name(connection: &ResolvedConnection) -> String {
+    let database = connection.database.parse::<u16>().unwrap_or_default();
+    format!("db{database}")
+}
+
 pub(crate) fn explore(
     connection: &ResolvedConnection,
     selected: &str,
     filter: &str,
-) -> Result<(Vec<String>, String, Vec<DbTable>), String> {
-    let filter = filter.to_lowercase();
+) -> Result<(Vec<String>, String, Vec<DbTable>, bool), String> {
+    let filter = if connection.engine == Engine::Redis {
+        filter.to_owned()
+    } else {
+        filter.to_lowercase()
+    };
     match connection.engine {
         Engine::Sqlite => {
             let client = SqliteClient::open(Path::new(&connection.file), connection.read_only)?;
@@ -126,7 +142,7 @@ pub(crate) fn explore(
                 },
             )?;
             let tables = explorer_objects(&result, &filter);
-            Ok((vec!["main".into()], "main".into(), tables))
+            Ok((vec!["main".into()], "main".into(), tables, false))
         }
         Engine::Postgres => {
             let client = PostgresClient::connect(connection, 10_000)?;
@@ -138,7 +154,7 @@ pub(crate) fn explore(
                 .into_iter()
                 .filter(|table| table.name.to_lowercase().contains(&filter))
                 .collect();
-            Ok((schemas, schema, tables))
+            Ok((schemas, schema, tables, false))
         }
         Engine::Mysql => {
             let client = MysqlClient::connect(connection, 10_000)?;
@@ -150,7 +166,7 @@ pub(crate) fn explore(
                 .into_iter()
                 .filter(|table| table.name.to_lowercase().contains(&filter))
                 .collect();
-            Ok((schemas, schema, tables))
+            Ok((schemas, schema, tables, false))
         }
         Engine::SqlServer => {
             let client = SqlServerClient::connect(connection, 10_000)?;
@@ -162,7 +178,7 @@ pub(crate) fn explore(
                 .into_iter()
                 .filter(|table| table.name.to_lowercase().contains(&filter))
                 .collect();
-            Ok((schemas, schema, tables))
+            Ok((schemas, schema, tables, false))
         }
         Engine::MongoDb => {
             let client = MongoClient::connect_resolved(connection, 10_000)?;
@@ -174,7 +190,18 @@ pub(crate) fn explore(
                 .into_iter()
                 .filter(|table| table.name.to_lowercase().contains(&filter))
                 .collect();
-            Ok((schemas, database, tables))
+            Ok((schemas, database, tables, false))
+        }
+        Engine::Redis => {
+            let client = RedisClient::connect(connection, 10_000)?;
+            let database = redis_name(connection);
+            let listing = client.keys(&filter, BROWSE_ROWS)?;
+            Ok((
+                vec![database.clone()],
+                database,
+                listing.tables,
+                listing.more,
+            ))
         }
     }
 }
@@ -196,6 +223,7 @@ pub(crate) fn table_result(
         Engine::SqlServer => SqlEngine::SqlServer,
         Engine::Sqlite => SqlEngine::Sqlite,
         Engine::MongoDb => return Err("MongoDB does not support SQL table edits.".into()),
+        Engine::Redis => return Err("Redis keys do not use SQL table edits.".into()),
     };
     let target = if connection.engine == Engine::Sqlite {
         dawsha_db::edit_apply::quote_ident(engine, table)
@@ -248,10 +276,27 @@ pub(crate) fn apply(
             SqlServerClient::connect(connection, 10_000)?.apply_marking(info, changes, failed)
         }
         Engine::MongoDb => Err("MongoDB documents are read only here.".into()),
+        Engine::Redis => {
+            RedisClient::connect(connection, 10_000)?.apply_marking(info, changes, failed)
+        }
     }
 }
 
 pub(crate) fn test_connection(connection: &ResolvedConnection, request: u64) -> Result<(), String> {
+    if connection.engine == Engine::Redis {
+        return with_driver(connection, request, |driver| {
+            driver
+                .query(
+                    "PING",
+                    RunOptions {
+                        max_rows: 1,
+                        timeout_ms: 10_000,
+                        read_only: true,
+                    },
+                )
+                .map(|_| ())
+        });
+    }
     if connection.engine == Engine::MongoDb {
         MongoClient::connect_resolved(connection, 10_000)?;
         return Ok(());
@@ -283,6 +328,11 @@ pub(crate) fn open_saved(
     // Set after the details are read, so it also holds for a connection string.
     if matches!(connection.engine, Engine::SqlServer | Engine::Postgres) && !catalog.is_empty() {
         connection.database = catalog.to_owned();
+    } else if connection.engine == Engine::Redis {
+        connection.database = catalog
+            .strip_prefix("db")
+            .unwrap_or(&connection.database)
+            .to_owned();
     }
     Ok(connection)
 }
@@ -303,7 +353,13 @@ pub(crate) fn databases(id: &str, roots: &[PathBuf]) -> Result<(Vec<String>, Str
         }
         Engine::Mysql => MysqlClient::connect(&connection, 10_000)?.schemas()?,
         Engine::MongoDb => MongoClient::connect_resolved(&connection, 10_000)?.schemas()?,
+        Engine::Redis => RedisClient::connect(&connection, 10_000)?.databases()?,
         Engine::Sqlite => return Err("A SQLite file is one database.".into()),
     };
-    Ok((names, connection.database))
+    let saved = if connection.engine == Engine::Redis {
+        redis_name(&connection)
+    } else {
+        connection.database
+    };
+    Ok((names, saved))
 }

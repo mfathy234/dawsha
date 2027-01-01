@@ -240,7 +240,7 @@ fn db_card(app: &App, look: &Look) -> Element<'static, Msg> {
         look,
         "Databases",
         "dawsha-db",
-        "Your saved connections, in the database pane. You are asked before a session first reads one, and agents never change data.",
+        "Your saved connections, in the database pane. Each connection chooses Off, Ask first or Allowed in its form. Agents never change data.",
         rows,
     );
     switch_card(look, icons::DATABASE, words)

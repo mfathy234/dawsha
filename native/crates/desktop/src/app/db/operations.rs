@@ -82,6 +82,14 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
                 )),
             }
         }
+        DbOp::ReadOnly { on } => {
+            let mut record = store
+                .get(id)?
+                .ok_or_else(|| "Choose a saved connection first.".to_owned())?;
+            record["readOnly"] = serde_json::Value::Bool(*on);
+            store.save(&record)?;
+            Ok(DbPayload::Connections(store.list()?))
+        }
         DbOp::Test(form) => {
             let connection = worker::check_form(form, &roots)?;
             worker::test_connection(&connection, request)?;
@@ -91,6 +99,7 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
                 Engine::SqlServer => "SQL Server",
                 Engine::Sqlite => "SQLite",
                 Engine::MongoDb => "MongoDB",
+                Engine::Redis => "Redis",
             };
             Ok(DbPayload::Status(format!("Connection works · {engine}")))
         }
@@ -99,8 +108,8 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
             Ok(DbPayload::Catalogs(names, saved))
         }
         DbOp::Explore { schema, filter } => {
-            let (schemas, schema, tables) = worker::explore(&open()?, schema, filter)?;
-            Ok(DbPayload::Explore(schemas, schema, tables))
+            let (schemas, schema, tables, more) = worker::explore(&open()?, schema, filter)?;
+            Ok(DbPayload::Explore(schemas, schema, tables, more))
         }
         DbOp::Columns { schema, table } => Ok(DbPayload::Columns(worker::edit_info(
             &open()?,
@@ -108,8 +117,14 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
             table,
         )?)),
         DbOp::Preview { schema, table } => {
-            let (result, info) = worker::table_result(&open()?, schema, table, request)?;
-            Ok(DbPayload::Preview(result, info))
+            let connection = open()?;
+            if connection.engine == Engine::Redis {
+                let (result, info, key_info) = worker::redis_preview(&connection, table)?;
+                Ok(DbPayload::KeyPreview(result, info, key_info))
+            } else {
+                let (result, info) = worker::table_result(&connection, schema, table, request)?;
+                Ok(DbPayload::Preview(result, info))
+            }
         }
         DbOp::Cancel { request } => {
             if worker::cancel(*request) {
@@ -244,6 +259,8 @@ fn place(record: &serde_json::Value) -> Vec<String> {
     .map(|key| match &record[*key] {
         serde_json::Value::String(text) => text.clone(),
         serde_json::Value::Null => String::new(),
+        // Older records hold 0 where there is no port.
+        value if *key == "port" && value.as_u64() == Some(0) => String::new(),
         other => other.to_string(),
     })
     .collect()

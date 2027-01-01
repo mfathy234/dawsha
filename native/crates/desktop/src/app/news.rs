@@ -433,17 +433,22 @@ pub(super) fn at_work(app: &App, session: u64) -> Vec<Helper> {
         .filter(|each| each.state == WorkerState::Running)
         .collect();
     found.sort_by_key(|each| (each.started_ms, &each.id));
-    let helper = |each: &&Found| Helper {
+    found.iter().map(|each| helper_at_work(each)).collect()
+}
+
+fn helper_at_work(each: &Found) -> Helper {
+    let kind = match each.maker {
+        Maker::Codex | Maker::Local => PaneKind::Codex,
+        Maker::Antigravity => PaneKind::Antigravity,
+        Maker::Claude => PaneKind::Claude,
+    };
+    Helper {
         key: crate::workshop::facts::key_of(&each.id),
         name: crate::news::one_line(&each.name, 60),
-        kind: match each.maker {
-            Maker::Codex | Maker::Local => PaneKind::Codex,
-            Maker::Antigravity => PaneKind::Antigravity,
-            Maker::Claude => PaneKind::Claude,
-        },
+        model: crate::workshop::facts::readable_model(each.model.as_deref()),
+        kind,
         recent: each.recent.clone(),
-    };
-    found.iter().map(helper).collect()
+    }
 }
 
 /// The id a helper has in the logs, from the short key of the workshop.
@@ -643,4 +648,24 @@ pub(super) fn news_update(app: &mut App, message: NewsMsg) -> Task<Msg> {
     };
     refresh(app, Instant::now());
     task
+}
+
+#[cfg(test)]
+mod workshop_tests {
+    use super::*;
+
+    #[test]
+    fn a_workshop_helper_keeps_a_readable_model_name() {
+        let each = Found {
+            id: "helper-a".into(),
+            maker: Maker::Codex,
+            name: "Fix the test".into(),
+            model: Some("gpt-6-luna".into()),
+            state: WorkerState::Running,
+            started_ms: 1,
+            ended_ms: 0,
+            recent: Vec::new(),
+        };
+        assert_eq!(helper_at_work(&each).model.as_deref(), Some("GPT-6 Luna"));
+    }
 }
