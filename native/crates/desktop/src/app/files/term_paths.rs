@@ -4,7 +4,7 @@ use super::row_menu::absolute;
 use super::{explorer, wrap};
 use crate::app::{App, Layout, Msg};
 use crate::file_actions::{run_file_action, FileAction};
-use crate::file_links::{cached_segments, FileRef};
+use crate::file_links::{cached_segments, hyperlinked, FileRef};
 use crate::files_ui::FilesMsg;
 use iced::Task;
 use std::path::Path;
@@ -28,6 +28,13 @@ pub(in crate::app) fn under_pointer(app: &App, pane: usize) -> Option<(String, F
     let folder = &pane.launch.as_ref()?.cwd;
     let raw = pane.snapshot.lines.get(point.row)?;
     let line = crate::pane::display_line(raw, pane.kind.prints_visual_order());
+    let printed = hyperlinked(&app.file_link_cache, folder, pane, point.row);
+    let hit = printed
+        .into_iter()
+        .find(|(start, end, _)| (*start..*end).contains(&point.col));
+    if let Some((_, _, file)) = hit {
+        return Some((folder.clone(), file));
+    }
     let mut end = 0;
     cached_segments(&app.file_link_cache, folder, &line)?
         .iter()

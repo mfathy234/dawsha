@@ -306,3 +306,18 @@ fn the_other_themes_carry_no_lantern_colours() {
         assert_eq!(look.second_fill, p.needs);
     }
 }
+
+#[test]
+fn the_header_of_a_table_reads_on_glass() {
+    for (member, light) in Member::ALL
+        .into_iter()
+        .flat_map(|m| [(m, false), (m, true)])
+    {
+        let look = Look::new(palette(member.theme(light), Prefs::default(), true));
+        let head = look.head_fill();
+        for ink in [look.p.text, look.p.text2] {
+            let ratio = contrast(ink, head);
+            assert!(ratio >= 4.5, "{member:?} light {light}: {ratio:.1}");
+        }
+    }
+}

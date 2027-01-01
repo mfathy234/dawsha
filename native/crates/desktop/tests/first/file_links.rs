@@ -123,6 +123,8 @@ fn clicking_a_terminal_or_chat_file_link_opens_the_files_tab_at_its_column() {
         ),
     );
     assert!(app.files.tabs.is_empty());
+    // Files may still show another project.
+    app.files.set_folder(Some("C:/another/project".into()));
     let number = app.file_link_click_number;
     let result = dawsha_files::probe_paths(&root.to_string_lossy(), &["src/main.rs".into()]);
     let _task = app::update(
@@ -147,4 +149,88 @@ fn clicking_a_terminal_or_chat_file_link_opens_the_files_tab_at_its_column() {
     assert_eq!(app.files.tabs[0].path, "src/main.rs");
     assert_eq!(app.files.tabs[0].line, Some(1));
     assert_eq!(app.files.tabs[0].column, Some(5));
+}
+
+#[test]
+fn a_hyperlink_to_a_file_works_on_both_rows_it_is_broken_over() {
+    use dawsha_core::ids::SessionId;
+    use dawsha_core::message::Message;
+    use dawsha_core::snapshot::{Cursor, LinkRun, Snapshot};
+    use dawsha_desktop::file_links::{existing_file_segments, hyperlink_row, hyperlinked};
+    let root = temp_root();
+    let file = root.join("src").join("my page.tsx");
+    std::fs::write(&file, "x").expect("temp file should be writable");
+    let mut app = App::new(None, String::new(), Settings::default());
+    let session = SessionId(1);
+    // As Codex prints `the page (src/my page.tsx:12)` in a narrow pane.
+    let lines = vec!["  the page (src/".to_string(), "  my page.tsx:12)".into()];
+    app::apply(
+        &mut app,
+        Message::Snapshot(Snapshot {
+            session,
+            generation: 1,
+            seq: 0,
+            cols: 16,
+            rows: 2,
+            lines,
+            styles: Vec::new(),
+            cursor: Cursor { row: 0, col: 0 },
+        }),
+    );
+    let path = file.to_string_lossy().replace('\\', "/");
+    let url = format!("file:///{}", path.trim_start_matches('/')).replace(' ', "%20");
+    let run = |row, col, len| LinkRun {
+        row,
+        col,
+        len,
+        url: url.clone(),
+    };
+    let links = vec![run(0, 12, 4), run(1, 2, 14)];
+    app::apply(&mut app, Message::Links { session, links });
+
+    let folder = root.to_string_lossy().into_owned();
+    let asked = hyperlink_row(&url).expect("a local file");
+    let found = existing_file_segments(&root, &asked);
+    app.file_link_cache
+        .insert(folder.clone(), asked, found, std::time::Instant::now());
+    let at = |row| hyperlinked(&app.file_link_cache, &folder, &app.panes[0], row);
+    let page = FileRef {
+        path: "src/my page.tsx".into(),
+        line: Some(12),
+        column: None,
+    };
+    assert_eq!(at(0), [(12, 16, page.clone())]);
+    assert_eq!(at(1), [(2, 16, page)]);
+
+    // The same path in plain words, without a hyperlink.
+    let links = Vec::new();
+    app::apply(&mut app, Message::Links { session, links });
+    std::fs::write(root.join("src").join("long_name.tsx"), "x").expect("temp file");
+    app.panes[0].snapshot.lines = vec!["  see src/long_".into(), "  name.tsx:7, then".into()];
+    let asked = dawsha_desktop::file_links::screen_rows(&app.panes[0]);
+    assert_eq!(asked, ["\"src/long_name.tsx:7\""]);
+    let found = existing_file_segments(&root, &asked[0]);
+    app.file_link_cache.insert(
+        folder.clone(),
+        asked[0].clone(),
+        found,
+        std::time::Instant::now(),
+    );
+    let at = |row| hyperlinked(&app.file_link_cache, &folder, &app.panes[0], row);
+    let long = FileRef {
+        path: "src/long_name.tsx".into(),
+        line: Some(7),
+        column: None,
+    };
+    assert_eq!(at(0), [(6, 15, long.clone())]);
+    assert_eq!(at(1), [(2, 12, long)]);
+
+    for refused in [
+        "file://server/share/a.rs",
+        "file:////server/share/a.rs",
+        "file:///%5C%5Cserver/share/a.rs",
+        "https://example.com/a.rs",
+    ] {
+        assert_eq!(hyperlink_row(refused), None, "{refused}");
+    }
 }

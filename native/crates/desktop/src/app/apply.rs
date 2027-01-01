@@ -253,6 +253,8 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     .into_iter()
                     .partition(|link| link.url.starts_with(dawsha_terminal::screen::IMAGE_SCHEME));
                 app.panes[i].links = links;
+                // They come after the screen they belong to, which may have been looked through already.
+                app.file_link_pane_seq.remove(&session);
                 app.panes[i].images = images;
             }
         }

@@ -1,6 +1,7 @@
 //! Existing project-file references found in terminal and chat text.
 
 use dawsha_core::local_path::{is_local, stays_local};
+use dawsha_core::snapshot::LinkRun;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -118,6 +119,159 @@ pub fn cached_segments<'a>(
         .get(root)
         .and_then(|rows| rows.get(text))
         .map(|(_, segments, _)| segments.as_slice())
+}
+
+/// The row under which a hyperlink's file is looked up and cached: its whole path in quotes.
+pub fn hyperlink_row(address: &str) -> Option<String> {
+    let path = dawsha_terminal::osc::file_path(address)?;
+    (!path.contains(['"', '\''])).then(|| format!("\"{path}\""))
+}
+
+/// The most rows one path is followed across.
+const PATH_ROWS: usize = 4;
+
+/// A path an agent broke over several rows: the row it is looked up under and the characters it has in each row.
+struct Broken {
+    asked: String,
+    parts: Vec<(usize, usize, usize)>,
+}
+
+/// The paths that may start at the end of row `first` and go on in the rows under it, which agents indent.
+fn broken_from(lines: &[String], first: usize) -> Vec<Broken> {
+    let chars = |text: &str| text.chars().count();
+    let part = |row: usize, (start, end): (usize, usize)| {
+        let line = &lines[row];
+        (row, chars(&line[..start]), chars(&line[..end]))
+    };
+    let Some(line) = lines.get(first) else {
+        return Vec::new();
+    };
+    let Some(last) = tokens(line).pop().filter(|(start, end)| {
+        *end == line.trim_end().len() && line[*start..*end].contains(['/', '\\'])
+    }) else {
+        return Vec::new();
+    };
+    let mut joined = line[last.0..last.1].to_string();
+    let mut parts = vec![part(first, last)];
+    let mut found = Vec::new();
+    for (row, line) in lines.iter().enumerate().skip(first + 1).take(PATH_ROWS - 1) {
+        let Some(&(start, end)) = tokens(line).first() else {
+            break;
+        };
+        if !line[..start].trim().is_empty() {
+            break;
+        }
+        joined.push_str(&line[start..end]);
+        parts.push(part(row, (start, end)));
+        let path = split_location(&joined).map(|(path, _, _)| path);
+        if let Some(path) = path.filter(|path| Path::new(path).extension().is_some()) {
+            if !path.contains(['"', '\'']) {
+                found.push(Broken {
+                    asked: format!("\"{joined}\""),
+                    parts: parts.clone(),
+                });
+            }
+        }
+        if end != line.trim_end().len() {
+            break;
+        }
+    }
+    found
+}
+
+/// Everything a pane's screen asks to be looked up besides its rows: hyperlinks, and paths broken over rows.
+pub fn screen_rows(pane: &crate::pane::Pane) -> Vec<String> {
+    let lines = &pane.snapshot.lines;
+    let broken = (0..lines.len()).flat_map(|row| broken_from(lines, row));
+    let links = pane.links.iter();
+    links
+        .filter_map(|link| hyperlink_row(&link.url))
+        .chain(broken.map(|broken| broken.asked))
+        .collect()
+}
+
+/// The part of a broken path in row `row`, when the whole path names a file.
+fn broken_in(
+    cache: &LinkSegmentCache,
+    folder: &str,
+    lines: &[String],
+    row: usize,
+) -> Vec<(usize, usize, FileRef)> {
+    (row.saturating_sub(PATH_ROWS - 1)..=row)
+        .flat_map(|first| broken_from(lines, first))
+        .filter_map(|broken| {
+            let (_, start, end) = *broken.parts.iter().find(|(at, _, _)| *at == row)?;
+            let found = cached_segments(cache, folder, &broken.asked)?;
+            let file = found.iter().find_map(|segment| segment.link.clone())?;
+            Some((start, end, file))
+        })
+        .collect()
+}
+
+/// The files that hyperlinks and broken paths lead to in screen row `row`, by their characters. Only files that were found
+/// are given, and the line comes from the words, which may go on in the next row.
+pub fn hyperlinked(
+    cache: &LinkSegmentCache,
+    folder: &str,
+    pane: &crate::pane::Pane,
+    row: usize,
+) -> Vec<(usize, usize, FileRef)> {
+    let here = |link: &LinkRun| usize::from(link.row) == row;
+    let lines = &pane.snapshot.lines;
+    // A reordered row no longer lines up with the columns the links name.
+    if lines
+        .get(row)
+        .is_none_or(|raw| pane.display_line(raw) != *raw)
+    {
+        return Vec::new();
+    }
+    let links = pane.links.iter().enumerate();
+    let mut files: Vec<_> = links
+        .filter(|(_, link)| here(link))
+        .filter_map(|(at, link)| {
+            let asked = hyperlink_row(&link.url)?;
+            let found = cached_segments(cache, folder, &asked)?;
+            let file = found.iter().find_map(|segment| segment.link.clone())?;
+            let words = words_of(pane, at);
+            let (line, column) =
+                split_location(&words).map_or((None, None), |(_, line, column)| (line, column));
+            let start = usize::from(link.col);
+            let end = start + usize::from(link.len);
+            Some((
+                start,
+                end,
+                FileRef {
+                    line,
+                    column,
+                    ..file
+                },
+            ))
+        })
+        .collect();
+    files.extend(broken_in(cache, folder, lines, row));
+    files
+}
+
+/// The words of link `at`, with the parts of it in the rows before and after.
+fn words_of(pane: &crate::pane::Pane, at: usize) -> String {
+    let links = &pane.links;
+    let goes_on = |one: &LinkRun, next: &LinkRun| one.url == next.url && one.row + 1 == next.row;
+    let mut first = at;
+    while first > 0 && goes_on(&links[first - 1], &links[first]) {
+        first -= 1;
+    }
+    let mut last = at;
+    while last + 1 < links.len() && goes_on(&links[last], &links[last + 1]) {
+        last += 1;
+    }
+    links[first..=last]
+        .iter()
+        .filter_map(|link| {
+            let line = pane.snapshot.lines.get(usize::from(link.row))?;
+            let words = line.chars().skip(usize::from(link.col));
+            Some(words.take(usize::from(link.len)).collect::<String>())
+        })
+        .collect()
 }
 
 /// The file a text names at its start. Nothing is looked at here; opening it checks the path.

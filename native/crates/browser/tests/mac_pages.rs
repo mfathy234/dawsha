@@ -205,6 +205,8 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
         seen: Vec<BrowserEvent>,
         step: usize,
         clicked: bool,
+        /// The first page was asked for a second time.
+        retried: bool,
         /// When the preview had asked for all its files.
         loaded: Option<Instant>,
         since: Instant,
@@ -257,6 +259,10 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
         events.iter().any(
             |event| matches!(event, BrowserEvent::Address { url: at, back: true, .. } if *at == url),
         )
+    }
+
+    fn failed(event: &BrowserEvent) -> bool {
+        matches!(event, BrowserEvent::Loaded(Some(_)))
     }
 
     fn unreachable(events: &[BrowserEvent], _: &str) -> bool {
@@ -517,6 +523,11 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
                 if check(&self.seen, &self.server) {
                     self.step += 1;
                     self.begin();
+                } else if self.step == 0 && !self.retried && self.seen.iter().any(failed) {
+                    // The very first page can fail while a cold Mac still starts WebKit's network process.
+                    println!("the first page failed, once more: {:?}", self.seen);
+                    self.retried = true;
+                    self.begin();
                 } else {
                     assert!(self.since.elapsed() < WAIT, "{name}: {:#?}", self.seen);
                 }
@@ -598,6 +609,7 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
             seen: Vec::new(),
             step: 0,
             clicked: false,
+            retried: false,
             loaded: None,
             since: Instant::now(),
         };

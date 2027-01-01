@@ -634,7 +634,7 @@ pub fn head_cell<'a, M: 'a>(
     label: impl Into<String>,
     width: Length,
 ) -> Element<'a, M> {
-    let bg = super::look::mix(look.p.text, look.p.chrome, 5.0);
+    let bg = look.head_fill();
     let cell = container(
         line(look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::ui_medium()),
     )
@@ -655,7 +655,7 @@ pub fn sort_head<'a, M: Clone + 'a>(
     on_press: M,
 ) -> Element<'a, M> {
     let look = *look;
-    let bg = super::look::mix(look.p.text, look.p.chrome, 5.0);
+    let bg = look.head_fill();
     let words = container(
         line(&look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::ui_medium()),
     )

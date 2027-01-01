@@ -31,6 +31,20 @@ fn short_float(value: f64) -> String {
         .map_or_else(|_| value.to_string(), |rounded| rounded.to_string())
 }
 
+/// The width at which the last column shows its first rows whole. Wide values there use the room beside them.
+pub fn last_wants(columns: &[String], rows: &[Vec<DbCell>]) -> f32 {
+    let Some(last) = columns.len().checked_sub(1) else {
+        return 0.0;
+    };
+    let longest = rows
+        .iter()
+        .take(SAMPLE_ROWS)
+        .filter_map(|row| row.get(last))
+        .map(|cell| cell_text(cell).chars().count())
+        .max();
+    pixels(longest.unwrap_or(0), 28)
+}
+
 fn pixels(chars: usize, extra: usize) -> f32 {
     let total = chars
         .saturating_mul(CHAR_WIDTH)

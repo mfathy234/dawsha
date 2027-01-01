@@ -197,6 +197,16 @@ fn marker_end(bytes: &[u8]) -> MarkerEnd {
     MarkerEnd::Open
 }
 
+/// The local path a `file:` address names. Network shares and devices are refused after decoding.
+pub fn file_path(address: &str) -> Option<String> {
+    let scheme = address.get(..7)?;
+    scheme
+        .eq_ignore_ascii_case("file://")
+        .then(|| decode_directory(&address[7..]))?
+        // `file://server/share` leaves a relative name.
+        .filter(|path| Path::new(path).is_absolute())
+}
+
 /// The folder in a `file://` address. One on a network share or a device is dropped, judged after
 /// decoding, because only looking at it would make Windows send the login proof to that host.
 fn decode_directory(uri: &str) -> Option<String> {

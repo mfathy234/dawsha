@@ -286,6 +286,32 @@ fn memo_does_not_reuse_a_detection_across_titles_or_options() {
 }
 
 #[test]
+fn codex_works_above_a_message_box_with_lines_round_it() {
+    // As Codex 0.180 draws it.
+    let line = "─".repeat(70);
+    let composer = format!(
+        "\n\n{line}\n› Ask Codex to do anything\n{line}\n  GPT-6 Luna low ·\n  C:\\shop\n  ← for agents · ? for shortcuts"
+    );
+    let state = |above: &str| {
+        let screen = format!("› List the files\n\n{above}{composer}");
+        explain_detection("codex", Screen::new(&screen), &enhanced()).map(|d| d.state)
+    };
+    for status in [
+        "• Working (0s • esc to interrupt)",
+        "• Working (3s • esc to interrupt) · Running hook",
+    ] {
+        assert_eq!(state(status), Some(RuleState::Working), "{status}");
+    }
+    for still in [
+        "• Working (3s • esc to interrupt)\n\n• Done.",
+        "• Working (3s • esc to interrupt)\n\n─ Worked for 3s ─────",
+        "■ You’ve hit your usage limit.",
+    ] {
+        assert_ne!(state(still), Some(RuleState::Working), "{still}");
+    }
+}
+
+#[test]
 fn codex_works_in_a_narrow_pane_beside_its_helpers_and_under_a_long_queue() {
     let composer =
         "\n\n\n› Ask Codex to do anything\n\n  gpt-test default · C:\\shop\n  ? for shortcuts";

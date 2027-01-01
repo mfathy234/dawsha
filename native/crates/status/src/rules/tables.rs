@@ -363,9 +363,9 @@ fn codex_rules() -> Vec<AgentRule> {
             BottomLines(24),
             vec![
                 // The status line, also cut short by a narrow pane or without its timer, then only what Codex draws
-                // under it.
+                // under it, such as the lines round its message box.
                 regex(
-                    r"^(?:(?:[•◦]\s+)?[^\s›•◦■✗✓─][^\n]* \((?:[0-9]+[hm] )*[0-9]+s(?:(?: • [^\n]+? to interrupt)?\)(?: · [^\n]*)?| •[^\n)]*…)|[•◦] Working)(?:\n(?:[ \t]+\S[^\n]*|›[^\n]*|•[ \t]+(?:Queued follow-up inputs|Messages to be submitted)[^\n]*|[ \t]*(?=\n|(?![\s\S]))))*(?![\s\S])",
+                    r"^(?:(?:[•◦]\s+)?[^\s›•◦■✗✓─][^\n]* \((?:[0-9]+[hm] )*[0-9]+s(?:(?: • [^\n]+? to interrupt)?\)(?: · [^\n]*)?| •[^\n)]*…)|[•◦] Working)(?:\n(?:[ \t]+\S[^\n]*|─{3,}|›[^\n]*|•[ \t]+(?:Queued follow-up inputs|Messages to be submitted)[^\n]*|[ \t]*(?=\n|(?![\s\S]))))*(?![\s\S])",
                 ),
                 not(contains("Reconnect failed")),
             ],

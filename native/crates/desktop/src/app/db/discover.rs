@@ -3,8 +3,8 @@
 use super::DbPayload;
 use dawsha_db::{
     discovery::{
-        merge_candidates, parse_container_databases, project_sqlite_files, Candidate, ContainerRow,
-        Source,
+        known_ports, merge_candidates, parse_container_databases, project_sqlite_files, Candidate,
+        ContainerRow, Source,
     },
     types::Engine,
 };
@@ -13,7 +13,6 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const PORTS: [u16; 4] = [1433, 5432, 3306, 27017];
 const LIMIT: Duration = Duration::from_secs(5);
 
 /// What a program printed, or nothing when it is missing, fails or takes too long.
@@ -94,7 +93,7 @@ fn listening_ports() -> Vec<u16> {
             local.rsplit(':').next()?.parse().ok()
         })
         .collect();
-    PORTS
+    known_ports()
         .into_iter()
         .filter(|port| listening.contains(port))
         .collect()
@@ -114,7 +113,7 @@ fn listening_ports() -> Vec<u16> {
             u16::from_str_radix(local.rsplit(':').next()?, 16).ok()
         })
         .collect();
-    PORTS
+    known_ports()
         .into_iter()
         .filter(|port| listening.contains(port))
         .collect()
