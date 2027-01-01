@@ -205,6 +205,8 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
         seen: Vec<BrowserEvent>,
         step: usize,
         clicked: bool,
+        /// When the preview had asked for all its files.
+        loaded: Option<Instant>,
         since: Instant,
     }
 
@@ -529,11 +531,19 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
                     "a clicked link: {:?}",
                     self.seen
                 );
-            } else if self.since.elapsed() > PREVIEW {
+            } else if self.loaded.is_none() {
                 let mut files = self.files.lock().expect("the files").clone();
                 files.sort();
                 files.dedup();
-                assert_eq!(files, ["above.svg", "beside.css", "beside.svg", "css.svg"]);
+                if files == ["above.svg", "beside.css", "beside.svg", "css.svg"] {
+                    self.loaded = Some(Instant::now());
+                } else {
+                    assert!(
+                        self.since.elapsed() < WAIT,
+                        "the preview's files: {files:?}"
+                    );
+                }
+            } else if self.loaded.is_some_and(|at| at.elapsed() > PREVIEW) {
                 assert_eq!(*self.asked.lock().expect("the log"), Vec::<String>::new());
                 assert_eq!(
                     self.seen,
@@ -588,6 +598,7 @@ body {{ font-family: x; background: url("{server}/background") }}</style>
             seen: Vec::new(),
             step: 0,
             clicked: false,
+            loaded: None,
             since: Instant::now(),
         };
         EventLoop::builder()
